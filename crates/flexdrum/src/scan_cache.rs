@@ -386,8 +386,17 @@ mod tests {
         let dir = temp_dir("bench");
         let path = dir.join("6x17.fff");
         let img = six_by_seventeen();
-        let meta = flexdrum_imaging::document::flexdrum_metadata(6400.0);
-        let source = flexdrum_imaging::document::SourceInfo::scanner_848(6400.0, 3, 2.0, "SIM");
+        let meta = flexdrum_imaging::document::flexdrum_metadata(
+            6400.0,
+            flexdrum_imaging::document::SOFTWARE,
+        );
+        let source = flexdrum_imaging::document::SourceInfo::scanner_848(
+            6400.0,
+            3,
+            2.0,
+            "SIM",
+            flexdrum_imaging::document::SOFTWARE,
+        );
         let setting = workflow::default_setting(Film::ColorNegative);
         ScanDocument::new(img, 6400.0, setting, meta, source)
             .save(&path, Flavor::Flexdrum)

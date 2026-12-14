@@ -1139,6 +1139,7 @@ fn write_outputs_with(
             },
             SaveOptions {
                 binary_settings: out.max_compat,
+                ..Default::default()
             },
         )?;
         eprintln!("wrote {}", p.display());
@@ -1895,8 +1896,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         ImportArg::Flexcolor => PixelEncoding::FlexColorGamma2,
                         ImportArg::Linear => PixelEncoding::Linear16,
                     };
-                    ScanDocument::import_tiff(&input, enc, base_setting(&out)?)
-                        .map_err(|e| format!("{}: {e}", input.display()))?
+                    ScanDocument::import_tiff(
+                        &input,
+                        enc,
+                        base_setting(&out)?,
+                        flexdrum_imaging::document::SOFTWARE,
+                    )
+                    .map_err(|e| format!("{}: {e}", input.display()))?
                 }
             };
             eprintln!(

@@ -199,6 +199,7 @@ impl Workspace {
         let doc = d.doc().clone();
         let opts = SaveOptions {
             binary_settings: self.settings.max_flexcolor_compat,
+            ..Default::default()
         };
         let task = Task::new(
             "Saving",

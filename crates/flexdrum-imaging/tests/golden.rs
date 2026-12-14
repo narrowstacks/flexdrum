@@ -330,7 +330,7 @@ fn synthetic(path: &Path, correction: ImageCorrection, w: usize, h: usize) {
         3200.0,
         ImageSetting::new("Golden", correction),
         meta,
-        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
     );
     doc.save(path, Flavor::FlexColor).unwrap();
 }

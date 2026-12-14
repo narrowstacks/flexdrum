@@ -6,17 +6,20 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
+repository = "https://github.com/narrowstacks/flexdrum"
 
 [workspace.dependencies]
-flextight-transport = { path = "crates/flextight-transport" }
-flextight = { path = "crates/flextight" }
+# The MIT crates are published to crates.io, so their path dependencies also carry the version
+# that crates.io resolves. Keep each one equal to that crate's own `version`.
+flextight-transport = { path = "crates/flextight-transport", version = "0.1.0" }
+flextight = { path = "crates/flextight", version = "0.1.0" }
 flexdrum-imaging = { path = "crates/flexdrum-imaging" }
-fff-format = { path = "crates/fff-format" }
-flexdrum-pool = { path = "crates/flexdrum-pool" }
+fff-format = { path = "crates/fff-format", version = "0.1.0" }
+flexdrum-pool = { path = "crates/flexdrum-pool", version = "0.1.0" }
 flexdrum-library = { path = "crates/flexdrum-library" }
 flexdrum-acquisition = { path = "crates/flexdrum-acquisition" }
 flexdrum-session = { path = "crates/flexdrum-session" }
-flextight-remote = { path = "crates/flextight-remote" }
+flextight-remote = { path = "crates/flextight-remote", version = "0.1.0" }
 flexdrum-update = { path = "crates/flexdrum-update" }
 thiserror = "2"
 log = "0.4"

@@ -323,7 +323,7 @@ impl Inner {
                 },
                 _,
             )) => {
-                log::info!("{peer} runs Flexdrum {version} with features {features:?}");
+                log::info!("{peer} runs flextight-remote {version} with features {features:?}");
                 id
             }
             Ok((other, _)) => {

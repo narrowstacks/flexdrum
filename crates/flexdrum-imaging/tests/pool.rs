@@ -74,7 +74,7 @@ fn outputs(img: &Image) -> Vec<Vec<u8>> {
             dpi: 3200.0,
             ..Default::default()
         },
-        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
     );
     let path = std::env::temp_dir().join(format!("fd-pool-{}.tif", std::process::id()));
     doc.export_tiff_with(&path, 16, &ExportOptions::default())

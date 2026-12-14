@@ -38,7 +38,7 @@ fn doc() -> ScanDocument {
         3200.0,
         ImageSetting::new("Scan", ImageCorrection::color_negative()),
         meta,
-        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
     )
 }
 

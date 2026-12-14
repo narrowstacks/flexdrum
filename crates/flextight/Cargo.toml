@@ -1,9 +1,17 @@
 [package]
 name = "flextight"
 description = "Hasselblad/Imacon Flextight scanner driver (protocol 2: 848, 646, 949, X1, X5), reimplemented from FlexColor 4.8.13"
-version.workspace = true
+# Its own version, not the app's: bump it (and the workspace dependency) only when this crate
+# changes, by semver. See docs/releasing.md, Publishing the libraries.
+version = "0.1.0"
 edition.workspace = true
 license = "MIT"
+repository.workspace = true
+readme = "README.md"
+keywords = ["flextight", "scanner", "film", "hasselblad", "imacon"]
+categories = ["hardware-support", "multimedia::images"]
+# Recorded scanner traffic for the replay tests: 3 MB that a library user does not need.
+exclude = ["tests/fixtures"]
 
 [dependencies]
 flextight-transport.workspace = true

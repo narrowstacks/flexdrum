@@ -4,6 +4,9 @@ description = "The scan library: rolls, scans, thumbnails and edit history in SQ
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+# Part of the app, not a library for others: not published to crates.io.
+publish = false
 
 [dependencies]
 flexdrum-imaging.workspace = true

@@ -96,10 +96,11 @@ pub struct HostInfo {
 }
 
 impl HostInfo {
-    /// This program, installed as `install`.
-    pub fn this(install: Install) -> HostInfo {
+    /// The flexctl at `version` (the caller's `CARGO_PKG_VERSION`), installed as `install`.
+    /// The caller gives the version because this crate's own version is not flexctl's.
+    pub fn this(version: &str, install: Install) -> HostInfo {
         HostInfo {
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: version.to_string(),
             install,
         }
     }
@@ -274,11 +275,8 @@ mod tests {
             serde_json::from_str(r#"{"version":"0.9.0","install":"flatpak"}"#).unwrap();
         assert_eq!(info.install, Install::Unknown);
         assert_eq!(
-            serde_json::to_string(&HostInfo::this(Install::SystemPackage)).unwrap(),
-            format!(
-                r#"{{"version":"{}","install":"system-package"}}"#,
-                env!("CARGO_PKG_VERSION")
-            )
+            serde_json::to_string(&HostInfo::this("0.1.0", Install::SystemPackage)).unwrap(),
+            r#"{"version":"0.1.0","install":"system-package"}"#
         );
     }
 }

@@ -1184,7 +1184,13 @@ mod tests {
             1600.0,
             crate::workflow::default_setting(crate::develop::Film::Positive),
             Default::default(),
-            crate::document::SourceInfo::scanner_848(1600.0, 3, 2.0, "SIM"),
+            crate::document::SourceInfo::scanner_848(
+                1600.0,
+                3,
+                2.0,
+                "SIM",
+                crate::document::SOFTWARE,
+            ),
         );
         doc.source.created = Default::default();
         let f = NameFields::of_document(

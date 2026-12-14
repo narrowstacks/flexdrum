@@ -4,6 +4,9 @@ description = "Turns a finished Flextight acquisition into the document's scan d
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+# Part of the app, not a library for others: not published to crates.io.
+publish = false
 
 [dependencies]
 flextight.workspace = true

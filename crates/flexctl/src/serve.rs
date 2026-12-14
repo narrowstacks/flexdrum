@@ -88,7 +88,7 @@ pub fn run(a: ServeArgs) -> Result<()> {
         sim_speed: SimSpeed::from_env(SimSpeed::REALISTIC),
         pairing: code.clone(),
         hold: HoldConfig::new(Spill::new(config.spill(), spill::MEMORY_BOUND)),
-        info: HostInfo::this(install),
+        info: HostInfo::this(env!("CARGO_PKG_VERSION"), install),
         update,
         firmware: Some(config.firmware_root()),
         accept_firmware: !a.no_remote_firmware,

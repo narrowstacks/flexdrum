@@ -4,6 +4,9 @@ description = "Finder thumbnails and Quick Look previews for 3F files: reads the
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+# Part of the app, not a library for others: not published to crates.io.
+publish = false
 
 [lib]
 # staticlib is linked into the Swift extension executables; rlib is for the tests and flexctl.

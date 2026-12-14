@@ -31,13 +31,13 @@ pub fn scan(seed: u32, film: Film) -> ScanDocument {
             img.data[i + 2] = v.saturating_sub(1600);
         }
     }
-    let meta = flexdrum_metadata(1600.0);
+    let meta = flexdrum_metadata(1600.0, flexdrum_imaging::document::SOFTWARE);
     ScanDocument::new(
         img,
         1600.0,
         workflow::default_setting(film),
         meta,
-        SourceInfo::scanner_848(1600.0, 3, 2.0, "SIM"),
+        SourceInfo::scanner_848(1600.0, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
     )
 }
 
@@ -162,8 +162,8 @@ pub fn write_exposure_roll(dir: &Path) -> Result<Vec<PathBuf>> {
             img,
             dpi,
             workflow::default_setting(Film::ColorNegative),
-            flexdrum_metadata(dpi),
-            SourceInfo::scanner_848(dpi, 3, 2.0, "SIM"),
+            flexdrum_metadata(dpi, flexdrum_imaging::document::SOFTWARE),
+            SourceInfo::scanner_848(dpi, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
         );
         doc.set_catalog(Some(&Catalog::new(r.clone(), Some(n.to_string()))));
         let path = sub.join(format!("{} {n:02}.fff", r.label));
@@ -195,8 +195,8 @@ pub fn write_checker(path: &Path) -> Result<()> {
         img,
         dpi,
         workflow::default_setting(Film::Positive),
-        flexdrum_metadata(dpi),
-        SourceInfo::scanner_848(dpi, 3, 2.0, "SIM"),
+        flexdrum_metadata(dpi, flexdrum_imaging::document::SOFTWARE),
+        SourceInfo::scanner_848(dpi, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
     )
     .save(path, Flavor::Flexdrum)?;
     Ok(())
@@ -231,8 +231,8 @@ pub fn write_dusty(path: &Path) -> Result<()> {
         img,
         dpi,
         workflow::default_setting(Film::Positive),
-        flexdrum_metadata(dpi),
-        SourceInfo::scanner_848(dpi, 3, 2.0, "SIM"),
+        flexdrum_metadata(dpi, flexdrum_imaging::document::SOFTWARE),
+        SourceInfo::scanner_848(dpi, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
     )
     .save(path, Flavor::Flexdrum)?;
     Ok(())

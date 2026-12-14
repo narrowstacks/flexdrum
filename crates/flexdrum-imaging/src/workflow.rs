@@ -15,6 +15,7 @@ pub fn open_scan_file(path: &std::path::Path) -> crate::Result<ScanDocument> {
             path,
             crate::document::PixelEncoding::FlexColorGamma2,
             default_setting(Film::ColorNegative),
+            SOFTWARE,
         )
     })
 }
@@ -126,6 +127,6 @@ pub fn document_from_scan(
         ..Provenance::new(SOFTWARE, d.dpi)
     }
     .store(&mut meta);
-    let source = SourceInfo::scanner_848_at(d.dpi, d.frame_id, 2.0, &d.serial, now);
+    let source = SourceInfo::scanner_848_at(d.dpi, d.frame_id, 2.0, &d.serial, SOFTWARE, now);
     ScanDocument::new_at(image, d.dpi, setting, meta, source, now)
 }

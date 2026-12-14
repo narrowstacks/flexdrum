@@ -200,7 +200,12 @@ pub fn scan_info(path: &Path) -> Result<ScanInfo> {
         }
         drop(t);
         let setting = workflow::default_setting(Film::ColorNegative);
-        let doc = ScanDocument::import_tiff(path, PixelEncoding::FlexColorGamma2, setting)?;
+        let doc = ScanDocument::import_tiff(
+            path,
+            PixelEncoding::FlexColorGamma2,
+            setting,
+            flexdrum_imaging::document::SOFTWARE,
+        )?;
         let small = doc.image.load()?.downscale(THUMB_SIDE * 2);
         let dpi_small = doc.dpi_resized(doc.image.width(), small.width);
         let cur = doc.current();

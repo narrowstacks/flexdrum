@@ -181,7 +181,7 @@ fn log_tiff_holds_the_log_encoding() {
         1016.0,
         s,
         ScanMetadata::default(),
-        SourceInfo::scanner_848(1016.0, 3, 2.0, "SIM"),
+        SourceInfo::scanner_848(1016.0, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
     );
     let dir = std::env::temp_dir().join(format!("flexdrum-lut-tif-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

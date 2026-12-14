@@ -26,8 +26,8 @@ fn main() {
         img,
         3200.0,
         ImageSetting::new("Scan", ImageCorrection::positive()),
-        flexdrum_metadata(3200.0),
-        SourceInfo::scanner_848(3200.0, 3, 2.0, "SYNTHETIC"),
+        flexdrum_metadata(3200.0, "Flexdrum"),
+        SourceInfo::scanner_848(3200.0, 3, 2.0, "SYNTHETIC", "Flexdrum"),
     );
     let identity = |p: &Image, _: &ImageSetting, _: f32, _: f64| p.clone();
     doc.write_3f(
