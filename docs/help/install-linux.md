@@ -6,7 +6,7 @@ order: 12
 web-only: true
 platforms: linux
 ---
-Flexdrum for Linux is in development. The Linux scanner connection is not tested with a real scanner.
+Flexdrum for Linux is in development. The scanner connection on Linux is tested with a Flextight 848.
 
 ## AppImage
 

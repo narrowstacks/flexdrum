@@ -13,6 +13,7 @@ The **Flextight 848** scans with Flexdrum through FireWire:
 
 - on Windows, with the Hasselblad scanner driver
 - on a Mac with macOS 11 (Big Sur)
+- on Linux, through the SCSI generic driver
 
 Previews, final scans, holder reading, autofocus and the detail view work on this scanner.
 
@@ -20,7 +21,6 @@ Previews, final scans, holder reading, autofocus and the detail view work on thi
 
 - The Flextight 343, 646, 949, X1 and X5. Flexdrum knows these models, but nobody tested them. Some of these models possibly need different firmware files.
 - FireWire on macOS 26 and later. Apple removed its FireWire drivers in macOS 26. Flexdrum has its own path for these versions, but it did not run on a scanner yet.
-- FireWire on Linux.
 
 If you have one of these scanners, you can help. Tell us what works on the [issue tracker](https://github.com/narrowstacks/flexdrum/issues).
 
