@@ -1,0 +1,58 @@
+# Publishes the MIT library crates to crates.io: flexdrum-pool, fff-format, flextight-transport,
+# flextight and flextight-remote (every crate without `publish = false`), in dependency order.
+# Run it by hand (Actions > Publish crates > Run workflow). It is a dry run unless "publish" is
+# ticked. A version already on crates.io cannot be published again: bump the crates that changed
+# first (see docs/releasing.md, Publishing the libraries) and list only those.
+#
+# Secret: CARGO_REGISTRY_TOKEN, a crates.io API token with the publish-new and publish-update
+# scopes. crates.io takes a new crate's first version only with a token; once every crate has
+# this repository as a trusted publisher, this can move to rust-lang/crates-io-auth-action.
+name: Publish crates
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish (unticked: dry run only)"
+        type: boolean
+        default: false
+      crates:
+        description: "Crates to publish, space-separated (empty: all of them)"
+        type: string
+        default: ""
+
+concurrency:
+  group: publish-crates
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: ${{ inputs.publish && 'Publish' || 'Dry run' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        # rust-toolchain.toml pins the version; this installs it.
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CRATES: ${{ inputs.crates }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          args=(--locked)
+          if [ -n "$CRATES" ]; then
+            for c in $CRATES; do args+=(-p "$c"); done
+          else
+            args+=(--workspace)
+          fi
+          if [ "$PUBLISH" != "true" ]; then
+            args+=(--dry-run)
+          elif [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::error::CARGO_REGISTRY_TOKEN is not set"
+            exit 1
+          fi
+          cargo publish "${args[@]}"
