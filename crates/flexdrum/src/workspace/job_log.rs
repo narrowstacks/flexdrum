@@ -57,6 +57,18 @@ impl Workspace {
         }
     }
 
+    /// The batch defaults job `id` started with: the setting, film type and conversion its
+    /// batch was started (or retried) with. A retry keeps each job's own, so a crop "As batch"
+    /// never takes another batch's look (#522).
+    pub(super) fn job_defaults(&self, id: u64) -> Option<super::job_plan::BatchDefaults> {
+        let q = self.queue.iter().find(|q| q.id == id)?;
+        Some(super::job_plan::BatchDefaults {
+            setting: q.again.setting.clone(),
+            film: q.again.film.unwrap_or(self.batch_film),
+            engine: q.again.engine.unwrap_or(self.batch_engine),
+        })
+    }
+
     /// What Again holds for the job `id` that is about to be queued.
     pub(super) fn again_for(&self, id: u64) -> Again {
         Again {
@@ -187,6 +199,8 @@ impl Workspace {
             return;
         };
         self.load_log();
+        // The batch's own defaults (its roll) are the first job's. Each job keeps its own in
+        // `again`, which `job_look` reads, so a mixed selection keeps every job's look.
         let again = first_old.again.clone();
         self.batch_setting = again.setting.clone();
         self.batch_film = again.film.unwrap_or(self.batch_film);

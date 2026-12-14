@@ -7,7 +7,31 @@ use flexdrum_acquisition::FramePlan;
 use flexdrum_imaging::catalog::Catalog;
 use flexdrum_imaging::orient::Orient;
 
+use flexdrum_imaging::develop::{EngineKind, Film};
+use flexdrum_imaging::settings::ImageSetting;
+
+use crate::batch::CropLook;
 use crate::naming::NameFields;
+
+/// The look a batch starts its jobs with: the preview's setting, the film type and the
+/// conversion, as they were when the batch started.
+#[derive(Clone, Debug)]
+pub(super) struct BatchDefaults {
+    pub setting: Option<ImageSetting>,
+    pub film: Film,
+    pub engine: EngineKind,
+}
+
+impl BatchDefaults {
+    /// The setting, film type and conversion a crop with `look` scans with: the crop's own film
+    /// type and conversion over these, and the setting only when they are still the batch's
+    /// (a setting made for another look does not fit).
+    pub fn resolve(self, look: CropLook) -> (Option<ImageSetting>, Film, EngineKind) {
+        let (film, engine) = look.resolve(self.film, self.engine);
+        let shared = film == self.film && engine == self.engine;
+        (self.setting.filter(|_| shared), film, engine)
+    }
+}
 
 /// One job's plan: how its frame is finished, and what its file name is made from.
 #[derive(Clone, Debug, Default)]
@@ -88,6 +112,45 @@ impl JobPlans {
 mod tests {
     use super::*;
     use flexdrum_imaging::catalog::Roll;
+
+    /// Two batches' defaults with different settings (a Print batch and a Flat one).
+    fn two_batches() -> (BatchDefaults, BatchDefaults) {
+        let batch = |name: &str, engine| BatchDefaults {
+            setting: Some(ImageSetting::new(name, Default::default())),
+            film: Film::ColorNegative,
+            engine,
+        };
+        (
+            batch("Print", EngineKind::Print),
+            batch("Flat", EngineKind::Flat),
+        )
+    }
+
+    #[test]
+    fn as_batch_crops_keep_their_own_batch_look_in_either_order() {
+        let (print, flat) = two_batches();
+        for jobs in [[print.clone(), flat.clone()], [flat, print]] {
+            for job in jobs {
+                let (name, engine) = (job.setting.clone().and_then(|s| s.name), job.engine);
+                let (setting, film, got_engine) = job.resolve(CropLook::BATCH);
+                assert_eq!(setting.and_then(|s| s.name), name);
+                assert_eq!((film, got_engine), (Film::ColorNegative, engine));
+            }
+        }
+    }
+
+    #[test]
+    fn a_crop_with_its_own_film_does_not_take_the_batch_setting() {
+        let (a, _) = two_batches();
+        let other = Film::Positive;
+        let look = CropLook {
+            film: Some(other),
+            engine: None,
+        };
+        let (setting, film, engine) = a.clone().resolve(look);
+        assert!(setting.is_none(), "a setting for another film does not fit");
+        assert_eq!((film, engine), (other, a.engine));
+    }
 
     fn names() -> NameFields {
         NameFields::new(
