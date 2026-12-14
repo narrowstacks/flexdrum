@@ -23,9 +23,9 @@ pub struct Bind {
 }
 
 impl Bind {
-    fn new(keys: &str, action: &str) -> Bind {
+    fn new_for(keys: &str, action: &str, mac: bool) -> Bind {
         Bind {
-            keys: normalize(keys).unwrap_or_else(|| keys.to_string()),
+            keys: normalize_for(keys, mac).unwrap_or_else(|| keys.to_string()),
             action: action.to_string(),
         }
     }
@@ -158,13 +158,19 @@ fn is_removed(o: &Overrides, d: &Bind) -> bool {
 
 /// The shipped shortcuts for this platform.
 pub fn defaults() -> Vec<Bind> {
-    let mut out: Vec<Bind> = DEFAULTS.iter().map(|(k, a)| Bind::new(k, a)).collect();
-    if crate::platform::MAC {
-        out.push(Bind::new("secondary-h", "HideApp"));
-        out.push(Bind::new("ctrl-alt-secondary-h", "HideOthers"));
-        out.push(Bind::new("ctrl-secondary-f", "ToggleFullScreen"));
+    defaults_for(crate::platform::MAC)
+}
+
+/// The shipped shortcuts for macOS (`mac`) or for Windows and Linux.
+pub fn defaults_for(mac: bool) -> Vec<Bind> {
+    let bind = |k: &str, a: &str| Bind::new_for(k, a, mac);
+    let mut out: Vec<Bind> = DEFAULTS.iter().map(|(k, a)| bind(k, a)).collect();
+    if mac {
+        out.push(bind("secondary-h", "HideApp"));
+        out.push(bind("ctrl-alt-secondary-h", "HideOthers"));
+        out.push(bind("ctrl-secondary-f", "ToggleFullScreen"));
     } else {
-        out.push(Bind::new("f11", "ToggleFullScreen"));
+        out.push(bind("f11", "ToggleFullScreen"));
     }
     out
 }
@@ -395,7 +401,11 @@ fn split(keys: &str) -> Option<(Vec<&str>, &str)> {
 /// Keys in one canonical spelling: modifiers in the order ctrl, alt, shift, super, secondary, fn;
 /// Cmd on macOS and Ctrl elsewhere become `secondary`. None when the keys cannot be read.
 pub fn normalize(keys: &str) -> Option<String> {
-    let mac = crate::platform::MAC;
+    normalize_for(keys, crate::platform::MAC)
+}
+
+/// [`normalize`] as a Mac (`mac`) or a Windows or Linux computer reads the keys.
+fn normalize_for(keys: &str, mac: bool) -> Option<String> {
     let (mods, key) = split(keys)?;
     let (mut ctrl, mut alt, mut shift, mut sup, mut sec, mut func) =
         (false, false, false, false, false, false);
@@ -657,7 +667,7 @@ mod tests {
     };
 
     fn bind(keys: &str, action: &str) -> Bind {
-        Bind::new(keys, action)
+        Bind::new_for(keys, action, crate::platform::MAC)
     }
 
     #[test]

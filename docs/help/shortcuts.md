@@ -14,6 +14,8 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Settings**: `⌘,` on macOS, `Ctrl+,` on Windows and Linux
 - **Flexdrum Help**: `F1`
 - **Keyboard Shortcuts**: `⌘/` on macOS, `Ctrl+/` on Windows and Linux
+- **Hide Flexdrum**: `⌘H` on macOS
+- **Hide Others**: `⌃⌥⌘H` on macOS
 - **Quit Flexdrum**: `⌘Q` on macOS, `Ctrl+Q` on Windows and Linux
 
 ## File
@@ -94,7 +96,7 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 ## Window
 
 - **Minimize**: `⌘M` on macOS, `Ctrl+M` on Windows and Linux
-- **Enter Full Screen**: `F11`
+- **Enter Full Screen**: `⌃⌘F` on macOS, `F11` on Windows and Linux
 
 ## Help
 

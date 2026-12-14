@@ -66,7 +66,10 @@ mod generate {
     /// The keyboard shortcuts topic: each menu's actions with their keys on macOS and on Windows and
     /// Linux, in menu order.
     fn shortcuts_topic() -> String {
-        let binds = shortcuts::defaults();
+        let (mac_binds, other_binds) = (
+            shortcuts::defaults_for(true),
+            shortcuts::defaults_for(false),
+        );
         let mut s = header(
             "Keyboard shortcuts",
             "All the keyboard shortcuts, and how to change them.",
@@ -81,28 +84,27 @@ mod generate {
         for group in GROUPS {
             let mut lines = Vec::new();
             for (_, action, label) in shortcuts::ACTIONS.iter().filter(|(g, ..)| g == group) {
-                let keys: Vec<&str> = binds
-                    .iter()
-                    .filter(|b| b.action == *action)
-                    .map(|b| b.keys.as_str())
-                    .collect();
-                if keys.is_empty() {
-                    continue;
-                }
-                let shown = |mac: bool| {
-                    keys.iter()
-                        .map(|k| format!("`{}`", shortcuts::display_for(k, mac)))
+                let shown = |binds: &[shortcuts::Bind], mac: bool| {
+                    binds
+                        .iter()
+                        .filter(|b| b.action == *action)
+                        .map(|b| format!("`{}`", shortcuts::display_for(&b.keys, mac)))
                         .collect::<Vec<_>>()
                         .join(" or ")
                 };
-                let (mac, other) = (shown(true), shown(false));
+                let (mac, other) = (shown(&mac_binds, true), shown(&other_binds, false));
+                let label = plain_label(label);
                 lines.push(if mac == other {
-                    format!("- **{}**: {mac}", plain_label(label))
+                    if mac.is_empty() {
+                        continue;
+                    }
+                    format!("- **{label}**: {mac}")
+                } else if other.is_empty() {
+                    format!("- **{label}**: {mac} on macOS")
+                } else if mac.is_empty() {
+                    format!("- **{label}**: {other} on Windows and Linux")
                 } else {
-                    format!(
-                        "- **{}**: {mac} on macOS, {other} on Windows and Linux",
-                        plain_label(label)
-                    )
+                    format!("- **{label}**: {mac} on macOS, {other} on Windows and Linux")
                 });
             }
             if !lines.is_empty() {
