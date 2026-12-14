@@ -230,13 +230,22 @@ pub fn secret_get(account: &str) -> Result<Option<String>, String> {
     imp::secret_get(account)
 }
 
-/// Stores `secret` under `account`, replacing any earlier one.
-/// False when the OS has no credential store to save in at all (Linux with no Secret Service
-/// provider), so a failed save can say what to install. Always true where the OS has one.
-pub fn secret_store_running() -> bool {
-    imp::secret_store_running()
+/// What the OS credential store can do, asked after a failed save so the message can say what
+/// to install or set up. Always `Ready` on macOS and Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretStoreState {
+    /// No store answers (Linux with no Secret Service provider running or installed).
+    Missing,
+    /// A store runs but has no default keyring to save in, and could not make one.
+    NoDefault,
+    Ready,
 }
 
+pub fn secret_store_state() -> SecretStoreState {
+    imp::secret_store_state()
+}
+
+/// Stores `secret` under `account`, replacing any earlier one.
 pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
     imp::secret_set(account, secret)
 }

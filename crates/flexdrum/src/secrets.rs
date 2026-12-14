@@ -3,6 +3,7 @@
 //! keychain. Secrets are keyed by account name; #286's pairing writes the paired host's secret
 //! through [`SecretStore::set`] under its own account.
 
+use crate::platform::SecretStoreState;
 use crate::workspace::NetworkSettings;
 
 /// The account the network scanner host's secret is kept under.
@@ -117,21 +118,23 @@ pub fn store_network_secret(
 }
 
 /// The line under the Secret field in Settings when the last save failed: what failed and what
-/// it means. None when the save worked, which clears an earlier message. `store_running` is
-/// asked only after a failed save (`platform::secret_store_running`): with no store at all the
-/// line says what to install or turn on (#469).
+/// it means. None when the save worked, which clears an earlier message. `store_state` is asked
+/// only after a failed save (`platform::secret_store_state`): with no store, or one with no
+/// default keyring, the line says what to install or set up (#469).
 pub fn save_failure_note(
     secret: &str,
     r: &Result<(), String>,
-    store_running: impl FnOnce() -> bool,
+    store_state: impl FnOnce() -> SecretStoreState,
 ) -> Option<String> {
     let why = r.as_ref().err()?;
     Some(if secret.is_empty() {
         crate::t!("secret-remove-failed", why = why.as_str())
-    } else if !store_running() {
-        crate::t!("secret-no-store")
     } else {
-        crate::t!("secret-save-failed", why = why.as_str())
+        match store_state() {
+            SecretStoreState::Missing => crate::t!("secret-no-store"),
+            SecretStoreState::NoDefault => crate::t!("secret-no-keyring"),
+            SecretStoreState::Ready => crate::t!("secret-save-failed", why = why.as_str()),
+        }
     })
 }
 
@@ -233,12 +236,17 @@ mod tests {
     #[test]
     fn with_no_store_running_the_note_says_what_to_install() {
         let r = Err("no Secret Service is running".to_string());
-        let note = save_failure_note(SECRET, &r, || false).unwrap();
+        let note = save_failure_note(SECRET, &r, || SecretStoreState::Missing).unwrap();
         assert!(note.contains("GNOME Keyring"), "{note}");
         assert!(note.contains("until you quit"), "{note}");
+        // A store with no default keyring (GNOME Keyring without PAM, KeePassXC with no group)
+        // says how to make one.
+        let note = save_failure_note(SECRET, &r, || SecretStoreState::NoDefault).unwrap();
+        assert!(note.contains("no default keyring"), "{note}");
+        assert!(note.contains("KeePassXC"), "{note}");
         // A store that runs but refuses keeps the reason, and a removal never asks.
         assert!(
-            save_failure_note(SECRET, &r, || true)
+            save_failure_note(SECRET, &r, || SecretStoreState::Ready)
                 .unwrap()
                 .contains("no Secret Service")
         );
@@ -263,14 +271,14 @@ mod tests {
         let mut n = NetworkSettings::default();
         let r = store_network_secret(&mut n, SECRET.into(), &Refuse);
         assert_eq!(n.secret, SECRET);
-        let note = save_failure_note(SECRET, &r, || true).unwrap();
+        let note = save_failure_note(SECRET, &r, || SecretStoreState::Ready).unwrap();
         assert!(note.contains("access denied"), "{note}");
         assert!(note.contains("until you quit"), "{note}");
         assert!(!note.contains(SECRET));
         let gone = save_failure_note(
             "",
             &store_network_secret(&mut n, String::new(), &Refuse),
-            || true,
+            || SecretStoreState::Ready,
         )
         .unwrap();
         assert!(gone.contains("remove"), "{gone}");
@@ -279,7 +287,7 @@ mod tests {
             save_failure_note(
                 SECRET,
                 &store_network_secret(&mut n, SECRET.into(), &store),
-                || true
+                || SecretStoreState::Ready
             ),
             None
         );

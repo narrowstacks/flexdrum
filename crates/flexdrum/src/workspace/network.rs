@@ -212,7 +212,7 @@ impl Workspace {
                             n.secret_note = crate::secrets::save_failure_note(
                                 &secret,
                                 &saved,
-                                crate::platform::secret_store_running,
+                                crate::platform::secret_store_state,
                             );
                         }
                         this.save_settings(cx);
@@ -371,7 +371,7 @@ impl Workspace {
                 n.secret_note = crate::secrets::save_failure_note(
                     &secret,
                     &saved,
-                    crate::platform::secret_store_running,
+                    crate::platform::secret_store_state,
                 );
                 if saved.is_err() {
                     self.status.push_str(&t!("network-secret-not-saved"));
