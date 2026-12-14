@@ -83,6 +83,10 @@ pub fn screen_fps(window: &Window) -> Option<u32> {
 /// bare container, a minimal window-manager install). Empty where the OS always has one.
 pub const FALLBACK_FONTS: &[&[u8]] = imp::FALLBACK_FONTS;
 
+/// The family GPUI's `.SystemUIFont` stands for, where it may not be installed (Linux names a
+/// fixed family). None where it is always the OS's own UI font.
+pub const SYSTEM_UI_FAMILY: Option<&str> = imp::SYSTEM_UI_FAMILY;
+
 /// The OS accent color as 0xRRGGBB.
 pub fn system_accent() -> Option<u32> {
     imp::system_accent()
