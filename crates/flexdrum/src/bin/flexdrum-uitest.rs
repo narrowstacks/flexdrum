@@ -135,9 +135,15 @@
 //!                          feeding KIND's input and then drawing the window (without the
 //!                          forced full refresh the other commands use); prints the median and
 //!                          p95 (and the slowest) main-thread CPU per frame and the process
-//!                          CPU. KIND:
+//!                          CPU. FLEXDRUM_BENCH_NATURAL draws only when the window is
+//!                          dirty, as the app does; FLEXDRUM_BENCH_SPIN waits for the next
+//!                          frame busy, so the CPU's clock does not drop between frames
+//!                          (docs/perf/frame-budget.md); FLEXDRUM_BENCH_FRAMES prints every
+//!                          frame's time to stderr. KIND:
 //!                          `still` (no input), `scroll X Y DY` (DY points a frame, reversing
-//!                          every 60 frames), `hover X Y1 Y2` (pointer sweeps Y1..Y2 and back),
+//!                          every 60 frames), `wheel X Y LINES` (a mouse wheel at X Y,
+//!                          LINES a frame, in for 60 frames then out: zooms the viewer),
+//!                          `hover X Y1 Y2` (pointer sweeps Y1..Y2 and back),
 //!                          `drag-id ID DX` (holds ID's center and sweeps DX points either way),
 //!                          `sweep-id ID DX DY` (holds ID's center and moves DX DY points in
 //!                          even steps, one way: a long pan into parts not seen yet),
@@ -381,6 +387,9 @@ impl Harness {
         let period = Duration::from_micros(16_667);
         // Leave drawing to the platform's frame callback (draws only when the window is dirty).
         let natural = std::env::var_os("FLEXDRUM_BENCH_NATURAL").is_some();
+        // Wait for the next frame busy instead of asleep: the CPU stays at full speed, so a
+        // comparison of two builds is not skewed by its clock dropping between light frames.
+        let spin = std::env::var_os("FLEXDRUM_BENCH_SPIN").is_some();
         let mut per_frame = Vec::with_capacity(frames);
         let mut walls = Vec::with_capacity(frames);
         let mut look = FrameLook::default();
@@ -402,7 +411,11 @@ impl Harness {
             walls.push(w0.elapsed());
             look.frame(self);
             next += period;
-            if let Some(d) = next.checked_duration_since(Instant::now()) {
+            if spin {
+                while Instant::now() < next {
+                    std::hint::spin_loop();
+                }
+            } else if let Some(d) = next.checked_duration_since(Instant::now()) {
                 std::thread::sleep(d);
             }
         }
@@ -411,6 +424,13 @@ impl Harness {
             / wall.as_secs_f64()
             * 100.0;
         let work1 = flexdrum_app::perf::counts();
+        if std::env::var_os("FLEXDRUM_BENCH_FRAMES").is_some() {
+            let times: Vec<String> = per_frame
+                .iter()
+                .map(|d| format!("{:.2}", d.as_secs_f64() * 1000.0))
+                .collect();
+            eprintln!("bench {name} frames_ms: {}", times.join(" "));
+        }
         per_frame.sort();
         // The test dispatcher runs background tasks on this thread until they finish, so a
         // tile job lands in the frame that asked for it (no tile is ever missing in view) and
@@ -1267,6 +1287,24 @@ impl Harness {
                                 ScrollEvent {
                                     position: pos,
                                     delta: ScrollDelta::Pixels(point(px(0.0), px(dir * dy))),
+                                    ..Default::default()
+                                },
+                            );
+                        })?
+                    }
+                    "wheel" => {
+                        // A mouse wheel (line steps): zooms the viewer about the pointer, in for
+                        // 60 frames, then out.
+                        let (pos, lines) = (Self::point(num(0)?, num(1)?), num(2)?);
+                        self.cx
+                            .simulate_mouse_move(w, pos, None, Modifiers::default());
+                        self.bench(&name, frames, |h, i| {
+                            let dir = if (i / 60) % 2 == 0 { -1.0 } else { 1.0 };
+                            h.cx.simulate_event(
+                                h.window,
+                                ScrollEvent {
+                                    position: pos,
+                                    delta: ScrollDelta::Lines(point(0.0, dir * lines)),
                                     ..Default::default()
                                 },
                             );

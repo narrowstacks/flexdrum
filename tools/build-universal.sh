@@ -71,6 +71,9 @@ case " $packages " in
         mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
         cp dist/flexdrum "$app/Contents/MacOS/flexdrum"
         cp packaging/icons/flexdrum.icns "$app/Contents/Resources/flexdrum.icns"
+        # macOS 26+ reads the icon named by CFBundleIconName from Assets.car (light, dark and
+        # tinted looks); older releases use CFBundleIconFile.
+        cp packaging/icons/Assets.car "$app/Contents/Resources/Assets.car"
         version=$(cargo pkgid -p flexdrum | sed 's/.*[#@]//')
         # Releases set FLEXDRUM_BUILD (the commit count), which Sparkle compares with the
         # appcast's sparkle:version; other builds use the version.
@@ -83,6 +86,7 @@ case " $packages " in
     <key>CFBundleIdentifier</key><string>org.flexdrum.app</string>
     <key>CFBundleExecutable</key><string>flexdrum</string>
     <key>CFBundleIconFile</key><string>flexdrum</string>
+    <key>CFBundleIconName</key><string>flexdrum</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>${FLEXDRUM_BUILD:-$version}</string>

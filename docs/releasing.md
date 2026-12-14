@@ -188,6 +188,14 @@ and `brew info` on them, for every OS and architecture, whenever they change. Th
 the app already uses) on an amber tile. `tools/make-icons.sh` renders the committed `.icns`, `.ico`
 and `.png`; the Windows program icon is embedded by `crates/flexdrum/build.rs`.
 
+On macOS 26 and later the icon comes from `packaging/icons/flexdrum.icon` (an Icon Composer
+document), compiled to the committed `Assets.car`: a dark mark on amber in light mode, an amber
+mark on black in dark mode, and a white mark the system tints in tinted and clear modes. Edit it in
+Icon Composer (in Xcode) or by hand, then run `tools/make-icons.sh` on a Mac with Xcode 26 or
+later; it also writes `packaging/icons/checksums.sha256`, which CI (`tools/check-icons.sh`) compares
+with the sources and outputs, so an edit without a new run fails. Preview each look with Icon Composer's `ictool`
+(`Icon Composer.app/Contents/Executables/ictool flexdrum.icon --export-image --rendition Dark ...`).
+
 ## Not done yet
 
 - No tagged release yet. A manual run of the Release workflow (a dry run) has built every

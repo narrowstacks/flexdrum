@@ -8,10 +8,15 @@
 //! a notification. Each region observes `Workspace` and notifies itself when it does, which is
 //! what upstream GPUI needs to draw a cached view again.
 //!
+//! The toolbar and the status bar are cached too, at their fixed heights. On upstream GPUI a view
+//! that draws again redraws its ancestors, so every viewer-only frame (a pan, a crop drag, a
+//! hover with the densitometer) renders `Workspace` itself: with the bars cached, that is only
+//! the window's frame around the regions.
+//!
 //! The scan progress readouts (the status bar, the Scan button's footer, the queue and tasks
 //! drawer) are views of the same kind, so a progress report, one per band of a scan, draws them
-//! and not the panels. They are not cached: each is laid out as its builder's root, and draws
-//! again whenever `Workspace` does. The parts that show progress also observe the report
+//! and not the panels. The footer and the drawer are not cached (no fixed height): each is
+//! laid out as its builder's root, and draws again whenever `Workspace` does. The parts that show progress also observe the report
 //! ([`ScannerProgress`]) and draw again when it changes; on upstream GPUI that redraws the view's
 //! ancestors too, so the filmstrip's progress rings are drawn by the whole filmstrip region.
 
@@ -30,12 +35,21 @@ enum Part {
     StatusBar,
     ScanFooter,
     Drawer,
+    /// The open sheet over the window (Settings, Export, the welcome guide...).
+    Sheet,
+    /// The toolbar (the window's title bar).
+    Toolbar,
 }
 
 impl Part {
     /// A progress readout rather than a region: not cached, and not counted as a region render.
     fn readout(self) -> bool {
         matches!(self, Part::StatusBar | Part::ScanFooter | Part::Drawer)
+    }
+
+    /// Counted as a region render (the toolbar is chrome, drawn with `Workspace`, like a readout).
+    fn counted(self) -> bool {
+        !self.readout() && self != Part::Toolbar
     }
 
     /// Whether a progress report changes what this part draws while a batch is (`batch`) or is not
@@ -45,7 +59,12 @@ impl Part {
         match self {
             Part::StatusBar | Part::Drawer => true,
             Part::ScanFooter | Part::Filmstrip => batch,
-            Part::Left | Part::Right | Part::Viewer | Part::Library => false,
+            Part::Left
+            | Part::Right
+            | Part::Viewer
+            | Part::Library
+            | Part::Sheet
+            | Part::Toolbar => false,
         }
     }
 }
@@ -68,7 +87,7 @@ impl Render for Region {
             crate::perf::count(crate::perf::Work::ViewerRender);
             // A pan draws the viewer alone, dropping tiles as it goes: free their textures.
             crate::render::free_unused_images(window, cx);
-        } else if !part.readout() {
+        } else if part.counted() {
             crate::perf::count(crate::perf::Work::RegionRender);
         }
         let (el, flash) = self
@@ -80,11 +99,20 @@ impl Render for Region {
                     Part::Viewer => ws.viewer(cx).into_any_element(),
                     Part::Filmstrip => ws.filmstrip(cx).into_any_element(),
                     Part::Library => ws.library_view(cx).into_any_element(),
-                    Part::StatusBar => ws.status_bar(cx).into_any_element(),
+                    // Laid out as a root, the bars would take their content's width: a
+                    // column stretches them across the window, as the workspace's column does.
+                    Part::StatusBar => full_width(ws.status_bar(cx).into_any_element()),
+                    Part::Toolbar => full_width(ws.toolbar(cx)),
                     Part::ScanFooter => ws.scan_footer(cx).into_any_element(),
                     Part::Drawer => ws.drawer(window, cx),
+                    Part::Sheet => ws
+                        .sheet_layer(window, cx)
+                        .unwrap_or_else(|| div().into_any_element()),
                 };
-                (el, ws.settings.dev.flash_repaints && !part.readout())
+                (
+                    el,
+                    ws.settings.dev.flash_repaints && part.counted() && part != Part::Sheet,
+                )
             })
             .unwrap_or_else(|_| (div().into_any_element(), false));
         if let Some(start) = start {
@@ -113,6 +141,15 @@ impl Render for Region {
     }
 }
 
+fn full_width(el: AnyElement) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .size_full()
+        .child(el)
+        .into_any_element()
+}
+
 pub(super) struct Regions {
     left: Entity<Region>,
     right: Entity<Region>,
@@ -122,6 +159,8 @@ pub(super) struct Regions {
     status_bar: Entity<Region>,
     scan_footer: Entity<Region>,
     drawer: Entity<Region>,
+    sheet: Entity<Region>,
+    toolbar: Entity<Region>,
 }
 
 impl Regions {
@@ -161,6 +200,8 @@ impl Regions {
             status_bar: region(Part::StatusBar),
             scan_footer: region(Part::ScanFooter),
             drawer: region(Part::Drawer),
+            sheet: region(Part::Sheet),
+            toolbar: region(Part::Toolbar),
         }
     }
 
@@ -225,8 +266,25 @@ impl Regions {
         self.library.clone().cached(style).into_any_element()
     }
 
+    /// Cached, at the bar's fixed height: a frame that draws only the viewer reuses it.
     pub(super) fn status_bar(&self) -> AnyElement {
-        self.status_bar.clone().into_any_element()
+        let style = StyleRefinement::default()
+            .w_full()
+            .h(px(23.))
+            .flex_shrink_0();
+        self.status_bar.clone().cached(style).into_any_element()
+    }
+
+    /// Cached, at the title bar's height (twice it on Windows and Linux, under the menu row): a
+    /// frame that draws only the viewer reuses it.
+    pub(super) fn toolbar(&self, menu_row: bool) -> AnyElement {
+        // gpui-kit's TITLE_BAR_HEIGHT, which it does not export.
+        let rows = if menu_row { 2. } else { 1. };
+        let style = StyleRefinement::default()
+            .w_full()
+            .h(px(34. * rows))
+            .flex_shrink_0();
+        self.toolbar.clone().cached(style).into_any_element()
     }
 
     pub(super) fn scan_footer(&self) -> AnyElement {
@@ -235,5 +293,12 @@ impl Regions {
 
     pub(super) fn drawer(&self) -> AnyElement {
         self.drawer.clone().into_any_element()
+    }
+
+    /// The open sheet, as a cached view: scrolling it or hovering its rows draws the sheet
+    /// alone, not every region behind it.
+    pub(super) fn sheet(&self) -> AnyElement {
+        let style = StyleRefinement::default().absolute().size_full();
+        self.sheet.clone().cached(style).into_any_element()
     }
 }

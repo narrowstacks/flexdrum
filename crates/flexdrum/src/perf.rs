@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 /// A kind of work counted.
 #[derive(Clone, Copy, Debug)]
 pub enum Work {
-    /// `Workspace` rendered: the toolbar, status bar and every region's frame.
+    /// `Workspace` rendered: the window's frame around the regions, the toolbar and the status bar
+    /// (views of their own, drawn again with it only when it changed).
     WorkspaceRender,
     /// A region other than the viewer rendered (left, right, filmstrip, library).
     RegionRender,

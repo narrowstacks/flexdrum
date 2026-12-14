@@ -153,7 +153,9 @@ impl Workspace {
         self.pan = (a.0 - (a.0 - self.pan.0) * k, a.1 - (a.1 - self.pan.1) * k);
         self.view_zoom = new;
         self.clamp_pan();
-        cx.notify();
+        // Only the viewer shows the zoom: a wheel or pinch draws it alone, as a pan does.
+        self.ensure_tiles(cx);
+        self.notify_viewer(cx);
     }
 
     pub(super) fn zoom_fit(&mut self, cx: &mut Context<Self>) {
@@ -530,16 +532,18 @@ impl Workspace {
 
     fn on_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
         let local = self.local(ev.position);
+        // The brush ring and the densitometer's loupe show only in the viewer: a hover draws it
+        // alone, not every region on each pointer move.
         if self.brushing() {
             self.dust_ui.hover = Some(local);
             if self.gesture.is_none() {
-                return cx.notify();
+                return self.notify_viewer(cx);
             }
         }
         if self.dens.on {
             self.dens_hover(self.to_image_coords(ev.position), local);
             if self.gesture.is_none() {
-                return cx.notify();
+                return self.notify_viewer(cx);
             }
         }
         let Some(g) = self.gesture else { return };
@@ -591,22 +595,29 @@ impl Workspace {
             Gesture::Pan { start, orig } => {
                 return self.pan_to((orig.0 + local.0 - start.0, orig.1 + local.1 - start.1), cx);
             }
+            // The split, the measured area and the stroke show only in the viewer until the
+            // pointer goes up: each move draws the viewer alone.
             Gesture::Split => {
                 if let Some((x, _, w, _)) = self.selected_rect() {
                     self.compare = Some(((local.0 - x) / w.max(1.0)).clamp(0.0, 1.0));
                 }
+                // The "before" shows more or fewer tiles as the split moves.
+                self.ensure_tiles(cx);
+                return self.notify_viewer(cx);
             }
             Gesture::Sample { anchor, .. } => {
                 self.gesture = Some(Gesture::Sample {
                     anchor,
                     to: (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0)),
-                })
+                });
+                return self.notify_viewer(cx);
             }
             Gesture::Navigate => {}
             Gesture::Brush => {
                 if let Some((_, _, w, h)) = self.selected_rect() {
                     self.brush_move(p, w, h);
                 }
+                return self.notify_viewer(cx);
             }
         }
         cx.notify();

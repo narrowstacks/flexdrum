@@ -36,6 +36,7 @@ jobs:
       x86_64: ${{ steps.f.outputs.x86_64 }}
       ui: ${{ steps.f.outputs.ui }}
       homebrew: ${{ steps.f.outputs.homebrew }}
+      icons: ${{ steps.f.outputs.icons }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -65,13 +66,16 @@ jobs:
           sed -i -E '/^crates\/.*\.md$/d' "$RUNNER_TEMP/changed"
           has() { grep -qE "$1" "$RUNNER_TEMP/changed"; }
           rust_except() { grep -E "$rust" "$RUNNER_TEMP/changed" | grep -vE "$1" | grep -c . >/dev/null; }
-          linux=false native=false x86_64=false ui=false lint=false homebrew=false
+          linux=false native=false x86_64=false ui=false lint=false homebrew=false icons=false
           if has "$rust|^tools/release/linux-deps\.sh$"; then linux=true; fi
           if rust_except "$not_native"; then native=true; fi
           if [ "$native" = true ] || has '^tools/check-macos-min\.sh$'; then x86_64=true; fi
           if rust_except "$not_app" || has '^(tests/ui/|tools/ui-test\.sh$)'; then ui=true; fi
           if has '^(packaging/homebrew/|tools/release/(homebrew|check-homebrew)\.sh$|\.github/workflows/ci\.yml$)'; then
             homebrew=true
+          fi
+          if has '^(packaging/icons/|tools/(make|check)-icons\.sh$|\.github/workflows/ci\.yml$)'; then
+            icons=true
           fi
           if [ "$linux$native$x86_64$ui" != falsefalsefalsefalse ] \
             || has '^(\.github/workflows/ci\.yml|tools/check-platform\.sh)$'; then
@@ -84,7 +88,20 @@ jobs:
           x86_64=$x86_64
           ui=$ui
           homebrew=$homebrew
+          icons=$icons
           OUT
+
+  # The committed icon files match their sources (tools/make-icons.sh was run after an edit).
+  icons:
+    name: Icons
+    needs: changes
+    if: needs.changes.outputs.icons == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the icon files
+        run: tools/check-icons.sh
 
   # The cask templates, filled in and checked with the runner's Homebrew (brew style, brew info).
   homebrew:

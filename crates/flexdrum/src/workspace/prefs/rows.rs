@@ -46,7 +46,7 @@ fn mark_hit(row: Div, label: &str, cx: &App) -> Div {
         .bg(p.accent.opacity(0.14))
         .child(
             canvas(
-                move |bounds, window, _| {
+                move |bounds, window, cx| {
                     let tries = hit.tries.get();
                     if tries == u8::MAX {
                         return;
@@ -57,20 +57,27 @@ fn mark_hit(row: Div, label: &str, cx: &App) -> Div {
                     // A pane that just opened has no scroll extent yet: try again next frame.
                     if bounds.bottom() > view.bottom() && max.y <= px(0.) && tries < 10 {
                         hit.tries.set(tries + 1);
-                        window.refresh();
+                        redraw_view(window, cx);
                         return;
                     }
                     hit.tries.set(u8::MAX);
                     // A little room above the row, so its group heading shows too.
                     let y = at.y - (bounds.top() - view.top() - px(32.));
                     hit.scroll.set_offset(point(at.x, y.clamp(-max.y, px(0.))));
-                    window.refresh();
+                    redraw_view(window, cx);
                 },
                 |_, _, _, _| {},
             )
             .absolute()
             .size_full(),
         )
+}
+
+/// Draws the view being laid out (the sheet, a cached view) again: a window refresh alone would
+/// reuse its last frame.
+fn redraw_view(window: &mut Window, cx: &mut App) {
+    cx.notify(window.current_view());
+    window.refresh();
 }
 
 impl Workspace {

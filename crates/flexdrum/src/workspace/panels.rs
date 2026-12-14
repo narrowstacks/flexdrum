@@ -48,7 +48,6 @@ impl Render for Workspace {
             editor.clone().update(cx, |e, cx| e.set_backdrop(b, cx));
         }
         let p = palette(cx);
-        let sheet = self.sheet_layer(window, cx);
         if self.regions.is_none() {
             self.regions = Some(super::regions::Regions::new(
                 &cx.entity(),
@@ -67,6 +66,7 @@ impl Render for Workspace {
         }
         let file_drop = self.file_drop_layer(cx);
         let r = self.regions.as_ref().expect("regions made above");
+        let sheet = self.sheet.is_some().then(|| r.sheet());
         // Layered cards: every region is a rounded card on the darker window ground, with gaps
         // instead of divider lines. Rich draws the inspector's cards translucent but takes the same
         // room as Flat: the style never moves an element.
@@ -131,7 +131,7 @@ impl Render for Workspace {
             .bg(effects::ground_fill(&p).unwrap_or(p.app.into()))
             .text_color(p.fg)
             .children(texture::grain(&p, 1, px(0.)))
-            .child(self.toolbar(cx))
+            .child(r.toolbar(self.menu_bar.is_some()))
             .child(
                 div()
                     .v_flex()
