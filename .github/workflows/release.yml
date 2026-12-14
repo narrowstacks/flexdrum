@@ -191,7 +191,11 @@ jobs:
           }
           if (-not (Test-Path "$env:ProgramFiles\Inno Setup 7\ISCC.exe")) { throw 'Inno Setup 7 did not install' }
 
+      # A normal build takes 15 to 20 minutes. v0.1.1's x64 job finished its script and then hung
+      # with the step still open (a leftover child process, cause unknown); fail instead of waiting
+      # out the 6-hour default, then re-run the job.
       - name: Build, sign and package
+        timeout-minutes: 45
         env:
           WINDOWS_SIGN_PFX_B64: ${{ secrets.WINDOWS_SIGN_PFX_B64 }}
           WINDOWS_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
