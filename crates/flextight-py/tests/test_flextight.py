@@ -12,6 +12,12 @@ import flextight
 WINDOW_MM = (20.0, 20.0, 10.0, 8.0)
 
 
+def test_version_matches_the_installed_package():
+    from importlib.metadata import version
+
+    assert flextight.__version__ == version("flextight")
+
+
 @pytest.fixture
 def session():
     with flextight.Session.open_sim() as s:
