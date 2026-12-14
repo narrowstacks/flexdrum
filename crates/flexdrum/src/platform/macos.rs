@@ -13,6 +13,9 @@ pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
 
 pub const MAC: bool = true;
 
+/// The OS always has a UI font.
+pub const FALLBACK_FONTS: &[&[u8]] = &[];
+
 /// `open -a <app> <file>`, or `open <file>` for the default app.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
     let mut c = std::process::Command::new("open");

@@ -41,6 +41,8 @@ fn main() {
     // macOS: a click on the Dock icon with no window open opens the main window again.
     app.on_reopen(workspace::show_main_window);
     app.run(move |cx| {
+        // A UI font GPUI can draw with, before anything measures text.
+        flexdrum_app::fonts::ensure_ui_font(cx);
         gpui_kit::init(cx);
         // The user's look (dark by default, like an image editor) before any window draws.
         let s = workspace::AppSettings::load();

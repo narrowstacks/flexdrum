@@ -33,6 +33,9 @@ pub const DEFAULT_APP_IN_OS_SETTINGS: bool = true;
 
 pub const MAC: bool = false;
 
+/// The OS always has a UI font.
+pub const FALLBACK_FONTS: &[&[u8]] = &[];
+
 /// The chosen program, or Explorer for the default app: `cmd /c start` would read `&` or `^` in
 /// an unquoted path as shell syntax.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {

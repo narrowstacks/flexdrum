@@ -11,6 +11,12 @@ pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
 
 pub const MAC: bool = false;
 
+/// IBM Plex Sans, the family GPUI's `.SystemUIFont` names on Linux (`assets/fonts/README.md`).
+pub const FALLBACK_FONTS: &[&[u8]] = &[
+    include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf"),
+];
+
 /// The chosen program, or `xdg-open` for the default app.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
     std::process::Command::new(app.map_or(std::ffi::OsStr::new("xdg-open"), |a| a.as_os_str()))

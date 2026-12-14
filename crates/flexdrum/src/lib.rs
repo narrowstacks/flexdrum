@@ -3,6 +3,7 @@ pub mod clock;
 pub mod diagnostics;
 pub mod display;
 pub mod doc;
+pub mod fonts;
 pub mod help;
 pub mod holder_editor;
 pub mod i18n;

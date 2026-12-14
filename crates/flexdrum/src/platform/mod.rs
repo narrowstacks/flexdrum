@@ -79,6 +79,10 @@ pub fn screen_fps(window: &Window) -> Option<u32> {
     imp::screen_fps(window)
 }
 
+/// Font files the app carries for a system with none of GPUI's UI font families installed (a
+/// bare container, a minimal window-manager install). Empty where the OS always has one.
+pub const FALLBACK_FONTS: &[&[u8]] = imp::FALLBACK_FONTS;
+
 /// The OS accent color as 0xRRGGBB.
 pub fn system_accent() -> Option<u32> {
     imp::system_accent()
