@@ -476,7 +476,8 @@ impl Workspace {
             window,
             cx
         ));
-        let d = on!(d, ToggleHelp, |this, window, cx| this.toggle_help(cx));
+        let d = on!(d, ToggleHelp, |this, window, cx| this
+            .toggle_help(window, cx));
         let d = on!(d, ShowWelcomeGuide, |this, window, cx| this
             .open_setup(window, cx));
         let d = on!(d, Open, |this, window, cx| this.open_files(cx));

@@ -1,5 +1,7 @@
 ---
 title: The viewer
+section: scanning
+order: 10
 elements: viewer-card
 ---
 ## Viewer

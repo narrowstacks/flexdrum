@@ -1,5 +1,7 @@
 ---
 title: Keyboard shortcuts and settings
+section: scanners-help
+order: 10
 elements: inspector
 ---
 ## Shortcuts

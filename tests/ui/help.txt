@@ -13,6 +13,14 @@ shot help-welcome.png
 click-id help-topics
 expect help: open=true topic=None
 expect-visible help-topic-shortcuts
+# The topic list has a search field: typing a word shows only the topics with it.
+click-id help-search
+type viewer
+expect-visible help-topic-viewer
+expect-hidden help-topic-shortcuts
+shot help-search.png
+keys secondary-a backspace
+expect-visible help-topic-shortcuts
 click-id help-topic-shortcuts
 expect topic=Some("shortcuts")
 click-id help-close

@@ -1,5 +1,7 @@
 ---
 title: Welcome
+section: get-started
+order: 0
 elements:
 ---
 The help topics are not complete. We write them when the features and the interface are stable.
