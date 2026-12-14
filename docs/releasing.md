@@ -56,7 +56,7 @@ copy it by hand (instructions in the file).
 `tools/release/notes.sh <version>` prints a section; the GitHub release shows it as Markdown and
 the update windows (Sparkle, WinSparkle) as plain text through `tools/release/plain-notes.sh`
 (links reduced to their text, code spans quoted). Until there is a second release the file says
-only "Initial release." for 0.1.0; from then on, user-facing notes go under `## [Unreleased]` as
+only "Initial release." and its known limits for 0.1.0; from then on, user-facing notes go under `## [Unreleased]` as
 changes land, and that heading is renamed to the version when it ships.
 
 ## One-time setup
