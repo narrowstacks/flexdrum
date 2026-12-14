@@ -9,14 +9,14 @@ A Flextight connects through FireWire (IEEE 1394). Most modern computers do not 
 
 ## Mac
 
-- A Mac with Thunderbolt 3 or 4 needs two Apple adapters: Thunderbolt 3 (USB-C) to Thunderbolt 2, then Thunderbolt to FireWire 800.
+- A Mac with Thunderbolt 3 or 4 possibly works with two Apple adapters: Thunderbolt 3 (USB-C) to Thunderbolt 2, then Thunderbolt to FireWire 800. We did not test this connection.
 - Apple removed its FireWire drivers in macOS 26. Flexdrum has its own path for macOS 26 and later, but this path is not tested with a scanner.
 - An older Mac can be a scanner host for a newer computer. See [scan from another computer](help:network-host).
 
 ## Windows
 
 1. Put a FireWire card in the computer.
-2. Install the Hasselblad scanner driver. The FlexColor download for Windows includes the driver.
+2. Install FlexColor for Windows. We think that its installer adds the Hasselblad scanner driver. We tested only on a computer that already had FlexColor.
 3. Turn on the scanner. Make sure that the scanner uses the Hasselblad driver in Device Manager.
 
 ## Linux
