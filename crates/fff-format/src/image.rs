@@ -1,6 +1,6 @@
 //! Interleaved RGB images on the 0..16383 scale.
 
-/// Fewest source pixels worth downscaling on more than one thread.
+/// Fewest source pixels worth processing on more than one thread.
 const MIN_PARALLEL_PIXELS: usize = 1 << 18;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,17 +175,43 @@ impl Image {
             q => {
                 let (w, h) = (self.height, self.width);
                 let mut out = Image::new(w, h);
-                for y in 0..self.height {
-                    for x in 0..self.width {
-                        let (nx, ny) = if q == 1 {
-                            (self.height - 1 - y, x)
-                        } else {
-                            (y, self.width - 1 - x)
-                        };
-                        let i = (ny * w + nx) * 3;
-                        out.data[i..i + 3].copy_from_slice(&self.pixel(x, y));
-                    }
+                if out.data.is_empty() {
+                    return out;
                 }
+                // Each worker owns output rows (source columns). Read a short strip
+                // of source rows at a time so adjacent columns reuse cache lines
+                // and each write covers a contiguous run of output pixels.
+                const STRIP_ROWS: usize = 16;
+                let parts = if w * h < MIN_PARALLEL_PIXELS {
+                    1
+                } else {
+                    flexdrum_pool::threads()
+                };
+                let rows = h.div_ceil(parts);
+                let src = self.data.as_chunks::<3>().0;
+                let dst = out.data.as_chunks_mut::<3>().0;
+                flexdrum_pool::map(dst.chunks_mut(rows * w).enumerate(), |(i, band)| {
+                    for (j, strip) in src.chunks(STRIP_ROWS * h).enumerate() {
+                        let first = j * STRIP_ROWS;
+                        let n = strip.len() / h;
+                        for (x, line) in (i * rows..).zip(band.chunks_exact_mut(w)) {
+                            let source_rows = strip.chunks_exact(h);
+                            if q == 1 {
+                                for (px, row) in line[w - first - n..w - first]
+                                    .iter_mut()
+                                    .zip(source_rows.rev())
+                                {
+                                    *px = row[x];
+                                }
+                            } else {
+                                for (px, row) in line[first..first + n].iter_mut().zip(source_rows)
+                                {
+                                    *px = row[h - 1 - x];
+                                }
+                            }
+                        }
+                    }
+                });
                 out
             }
         }
@@ -240,6 +266,46 @@ mod tests {
         assert_eq!(img.rotate(1).rotate(1), img.rotate(2));
         assert_eq!(img.rotate(1).pixel(1, 0), img.pixel(0, 0));
         assert_eq!(img.mirror().mirror(), img);
+    }
+
+    #[test]
+    fn quarter_turns_match_coordinates() {
+        for (w, h) in [(0, 5), (5, 0), (1, 7), (9, 1), (67, 35), (641, 481)] {
+            let img = noise(w, h);
+            for q in [1, 3] {
+                let out = img.rotate(q);
+                assert_eq!((out.width, out.height), (h, w));
+                for y in 0..h {
+                    for x in 0..w {
+                        let (u, v) = if q == 1 {
+                            (h - 1 - y, x)
+                        } else {
+                            (y, w - 1 - x)
+                        };
+                        assert_eq!(out.pixel(u, v), img.pixel(x, y));
+                    }
+                }
+            }
+        }
+    }
+
+    /// cargo test --release -p fff-format rotate_time -- --ignored --nocapture
+    #[test]
+    #[ignore = "timing only"]
+    fn rotate_time() {
+        let img = noise(6000, 4000);
+        for q in [1, 3] {
+            std::hint::black_box(img.rotate(q));
+            let mut times = [0.0; 7];
+            for ms in &mut times {
+                let start = std::time::Instant::now();
+                let out = img.rotate(q);
+                *ms = start.elapsed().as_secs_f64() * 1000.0;
+                std::hint::black_box(out);
+            }
+            times.sort_by(f64::total_cmp);
+            eprintln!("{}° 24 MP median {:.2} ms", q * 90, times[3]);
+        }
     }
 
     #[test]
