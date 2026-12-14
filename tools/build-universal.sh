@@ -112,10 +112,13 @@ case " $packages " in
             </array>
         </dict>
         <!-- 3F scans: Alternate too, so installing never takes the default; Settings > Files
-             makes Flexdrum the default (LaunchServices needs this declaration for that). -->
+             makes Flexdrum the default (LaunchServices needs this declaration for that). The
+             document icon is the one macOS 11+ makes from the app icon (a page with the icon on
+             it), shown where Flexdrum opens 3F files and Quick Look has no thumbnail yet. -->
         <dict>
             <key>CFBundleTypeName</key><string>3F scan</string>
             <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>CFBundleTypeIconSystemGenerated</key><integer>1</integer>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>LSItemContentTypes</key>
             <array>
