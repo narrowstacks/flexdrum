@@ -917,11 +917,27 @@ fn pair(py: Python<'_>, address: &str, code: &str, port: Option<u16>) -> PyResul
     Ok(paired.secret.display())
 }
 
+/// The package version as pip spells it: Cargo's "0.1.0-alpha.1" is PyPI's "0.1.0a1", as
+/// maturin writes it in the wheel's metadata.
+fn pep440(cargo: &str) -> String {
+    let Some((release, pre)) = cargo.split_once('-') else {
+        return cargo.to_string();
+    };
+    let (kind, n) = pre.split_once('.').unwrap_or((pre, "0"));
+    let tag = match kind {
+        "alpha" | "a" => "a",
+        "beta" | "b" => "b",
+        "rc" => "rc",
+        _ => return cargo.to_string(),
+    };
+    format!("{release}{tag}{n}")
+}
+
 #[pymodule]
 #[pyo3(name = "flextight")]
 fn flextight_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
-    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add("__version__", pep440(env!("CARGO_PKG_VERSION")))?;
     m.add("SIM_ID", api::SIM_ID)?;
     m.add("FULL_SCALE", 65532u16)?;
     m.add("NEGATIVE_WHITE_LEVEL", float(api::NEGATIVE_WHITE_LEVEL))?;
