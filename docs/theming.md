@@ -8,7 +8,7 @@ type scale and a style. The built-in themes (Black, Dark, Medium, Light) are wri
 
 Flexdrum ships twelve themes made from well-known palettes: Catppuccin (Latte, Frappé,
 Macchiato, Mocha), Dracula, Gruvbox Dark and Light, Nord, Rosé Pine, Solarized Dark and Light,
-and Tokyo Night. Settings > Application lists them under Included themes.
+and Tokyo Night. Settings > Application > Theme lists them in its Included group.
 
 - They are theme files like a user's, in `crates/flexdrum/assets/themes/`, embedded in the app
   (`crates/flexdrum/src/theme/included.rs`) and read with the same parser and validation.
@@ -36,8 +36,9 @@ Put `*.json` files in the `Themes` folder of the config folder:
 - Windows: `%APPDATA%\Flexdrum\Themes\`
 
 `FLEXDRUM_CONFIG_DIR` moves the config folder; `FLEXDRUM_THEMES_DIR` points at a themes folder
-directly. Settings > Application > Custom themes lists the themes, opens the folder and reloads it
-after you edit a file. The choice is saved with the other settings.
+directly. Settings > Application > Theme lists the built-in, included and custom themes in one menu;
+the pointer on an item previews that theme until the menu closes or you click one. Custom
+themes opens the folder and reloads it after you edit a file. The choice is saved with the other settings.
 
 ## Format
 

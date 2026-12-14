@@ -120,7 +120,7 @@ pub(super) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (ScannerCare, Row, "prefs-scanner-breakdown"),
     (ScannerCare, Row, "prefs-scanner-activity"),
     (Application, Group, "prefs-group-appearance"),
-    (Application, Row, "appearance-interface"),
+    (Application, Row, "appearance-theme"),
     (Application, Row, "appearance-custom-themes"),
     (Application, Row, "appearance-accent"),
     (Application, Row, "appearance-text-size"),

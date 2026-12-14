@@ -3,15 +3,22 @@ title: Themes
 description: Select a theme for the interface, or make your own theme file.
 section: settings
 order: 10
-elements: pref-included-themes, pref-themes-open, pref-themes-reload
+elements: pref-theme, pref-themes-open, pref-themes-reload
 ---
-A theme sets the colors of the interface: the panels, the text, the lines and the accent color. To select a theme, go to **Settings > Application**.
+A theme sets the colors of the interface: the panels, the text, the lines and the accent color.
 
-- **Interface** has the four built-in themes: **Black**, **Dark**, **Medium** and **Light**. They are neutral gray.
-- **Included themes** has themes that use the colors of known color palettes.
-- **Custom themes** has the themes that you make.
+1. Go to **Settings > Application**.
+2. Click the **Theme** menu.
+3. Put the pointer on a theme. The window shows that theme, but Flexdrum does not keep it yet.
+4. Click the theme that you want. Flexdrum keeps your selection with the other settings.
 
-The theme changes at the same time that you click it. Flexdrum keeps your selection with the other settings.
+If you close the menu and do not click a theme, the window goes back to your theme.
+
+The menu has three groups:
+
+- **Built-in**: **Black**, **Dark**, **Medium** and **Light**. These themes are neutral gray.
+- **Included**: themes that use the colors of known color palettes.
+- **Custom**: the themes that you make.
 
 ## What a theme does not change
 
@@ -50,7 +57,7 @@ A theme file is a JSON file. It names a built-in theme as its base, and it chang
 2. Click **Show themes folder** next to **Custom themes**. Flexdrum makes the folder if it does not exist.
 3. Put a theme file in the folder. The file name must end in `.json`.
 4. Click **Reload themes**.
-5. Click the name of your theme in **Custom themes**.
+5. Select your theme in the **Custom** group of the **Theme** menu.
 
 The themes folder is at these locations:
 

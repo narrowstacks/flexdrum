@@ -9,14 +9,18 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::prefs::{AppSettings, config_dir};
-use super::testid::{Tagged, tid};
+use super::testid::tid;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{
     self, Accent, Brightness, Look, TextRole, TextRoleExt, TextSize, UserThemes, ViewerSurround,
     palette,
 };
-use crate::widgets::{segment, segmented, tool_button};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+
+use crate::widgets::{
+    ButtonKind, ButtonSize, button, segment, segmented, select_chrome, select_content, tool_button,
+};
 
 /// Where user theme files live (`$FLEXDRUM_THEMES_DIR` overrides it, see `theme`).
 pub fn themes_dir() -> PathBuf {
@@ -57,16 +61,29 @@ fn theme_id(name: &str) -> String {
         .collect()
 }
 
-/// One included theme in Settings: a dot of its panel color with its accent inside, then its
-/// name; selected, an accent ring like a selected segment.
-fn theme_chip(
-    id: &str,
-    spec: &theme::ThemeSpec,
-    selected: bool,
-    cx: &App,
-) -> Tagged<Stateful<Div>> {
-    let accent = spec.accent.unwrap_or(spec.surfaces.panel);
-    let dot = div()
+/// What a theme menu item stands for.
+#[derive(Clone, Debug, PartialEq)]
+enum ThemePick {
+    BuiltIn(Brightness),
+    /// An included theme or a user file, by name.
+    Named(String),
+}
+
+impl ThemePick {
+    fn set(&self, s: &mut AppSettings) {
+        match self {
+            ThemePick::BuiltIn(b) => {
+                s.brightness = *b;
+                s.user_theme = None;
+            }
+            ThemePick::Named(n) => s.user_theme = Some(n.clone()),
+        }
+    }
+}
+
+/// A dot of a theme's panel color with its accent inside, so the menu shows each theme's look.
+fn theme_dot(spec: &theme::ThemeSpec, accent: theme::Color) -> Div {
+    div()
         .size(px(14.))
         .flex_shrink_0()
         .rounded_full()
@@ -76,20 +93,7 @@ fn theme_chip(
         .flex()
         .items_center()
         .justify_center()
-        .child(div().size(px(6.)).rounded_full().bg(accent.hsla()));
-    // The segment's own label is empty (it would come before the dot); the name follows it.
-    segment(
-        SharedString::from(id.to_string()),
-        "",
-        None,
-        selected,
-        false,
-        cx,
-    )
-    .flex_none()
-    .px_1p5()
-    .child(dot)
-    .child(spec.name.clone())
+        .child(div().size(px(6.)).rounded_full().bg(accent.hsla()))
 }
 
 impl Workspace {
@@ -97,6 +101,136 @@ impl Workspace {
         f(&mut self.settings);
         apply_look(&self.settings, cx);
         self.save_settings(cx);
+    }
+
+    /// Shows `pick` without saving it while the pointer is on its menu item; None goes back to
+    /// the saved theme (the menu closed).
+    fn preview_theme(&mut self, pick: Option<&ThemePick>, cx: &mut Context<Self>) {
+        let mut s = self.settings.clone();
+        if let Some(pick) = pick {
+            pick.set(&mut s);
+        }
+        theme::apply(&s.look(), cx);
+        cx.notify();
+    }
+
+    /// The Theme dropdown: the built-in themes, the included themes, then the user's files. The
+    /// window takes a theme's look while the pointer is on its item, and goes back to the saved
+    /// theme when the menu closes without a click.
+    fn theme_dropdown(&self, themes: &UserThemes, cx: &mut Context<Self>) -> AnyElement {
+        let s = &self.settings;
+        let current = match s.user_theme.as_deref().and_then(|n| themes.find(n)) {
+            Some(t) => ThemePick::Named(t.spec.name.clone()),
+            None => ThemePick::BuiltIn(s.brightness),
+        };
+        let label = match &current {
+            ThemePick::BuiltIn(b) => b.name(),
+            ThemePick::Named(n) => n.clone(),
+        };
+        // (pick, test id, name, spec) for every item, in menu order, with a group heading
+        // before each group.
+        type Item = (ThemePick, String, String, theme::ThemeSpec);
+        let builtin: Vec<Item> = Brightness::ALL
+            .into_iter()
+            .map(|b| {
+                (
+                    ThemePick::BuiltIn(b),
+                    format!("pref-bright-{}", b.label()),
+                    b.name(),
+                    b.spec(),
+                )
+            })
+            .collect();
+        let named = |list: &[theme::user_themes::UserTheme]| -> Vec<Item> {
+            list.iter()
+                .map(|t| {
+                    (
+                        ThemePick::Named(t.spec.name.clone()),
+                        format!("pref-theme-{}", theme_id(&t.spec.name)),
+                        t.spec.name.clone(),
+                        t.spec.clone(),
+                    )
+                })
+                .collect()
+        };
+        let groups: Vec<(String, Vec<Item>)> = [
+            (t!("appearance-group-builtin"), builtin),
+            (t!("appearance-group-included"), named(&themes.included)),
+            (t!("appearance-group-custom"), named(&themes.themes)),
+        ]
+        .into_iter()
+        .filter(|(_, items)| !items.is_empty())
+        .collect();
+        let accent = s.accent;
+        let ws = cx.entity().downgrade();
+        let ws_close = ws.clone();
+        let trigger = select_chrome(
+            button("pref-theme", ButtonKind::Ghost, ButtonSize::Small, cx),
+            false,
+            cx,
+        )
+        .child(select_content(IconName::Palette, false, label, cx))
+        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+            menu = menu.min_w(px(240.)).max_h(px(420.)).scrollable(true);
+            for (gi, (heading, items)) in groups.iter().enumerate() {
+                if gi > 0 {
+                    menu = menu.separator();
+                }
+                menu = menu.label(heading.clone());
+                for (pick, id, name, spec) in items {
+                    let dot_accent = spec
+                        .accent
+                        .unwrap_or_else(|| accent.fill(spec.dark, spec.surfaces.panel));
+                    let spec = spec.clone();
+                    let (hover_ws, click_ws) = (ws.clone(), ws.clone());
+                    let (hover_pick, click_pick) = (pick.clone(), pick.clone());
+                    let (id, name) = (id.clone(), name.clone());
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, cx| {
+                            let p = palette(cx);
+                            let hover_ws = hover_ws.clone();
+                            let hover_pick = hover_pick.clone();
+                            tid(
+                                id.clone(),
+                                div()
+                                    .id(SharedString::from(format!("{id}-row")))
+                                    .w_full()
+                                    .h_flex()
+                                    .gap_2()
+                                    .text_role_with(TextRole::Body, &p)
+                                    .child(theme_dot(&spec, dot_accent))
+                                    .child(name.clone())
+                                    .on_hover(move |over: &bool, _, cx| {
+                                        if *over {
+                                            hover_ws
+                                                .update(cx, |this, cx| {
+                                                    this.preview_theme(Some(&hover_pick), cx)
+                                                })
+                                                .ok();
+                                        }
+                                    }),
+                            )
+                        })
+                        .checked(*pick == current)
+                        .on_click(move |_, _, cx| {
+                            let pick = click_pick.clone();
+                            click_ws
+                                .update(cx, |this, cx| this.change_look(|s| pick.set(s), cx))
+                                .ok();
+                        }),
+                    );
+                }
+            }
+            menu
+        })
+        .on_open_change(move |open, _, cx| {
+            if !*open {
+                ws_close
+                    .update(cx, |this, cx| this.preview_theme(None, cx))
+                    .ok();
+            }
+        });
+        tid("pref-theme", div().w(px(260.)).child(trigger)).into_any_element()
     }
 
     fn reload_themes(&mut self, cx: &mut Context<Self>) {
@@ -125,48 +259,7 @@ impl Workspace {
         // The chosen theme when it is not built in: a user file or an included theme.
         let user = s.user_theme.as_deref().and_then(|n| themes.find(n));
 
-        let mut bright = segmented(cx);
-        for b in Brightness::ALL {
-            bright = bright.child(
-                segment(
-                    SharedString::from(format!("pref-bright-{}", b.label())),
-                    &b.name(),
-                    None,
-                    user.is_none() && s.brightness == b,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.change_look(
-                        |s| {
-                            s.brightness = b;
-                            s.user_theme = None;
-                        },
-                        cx,
-                    )
-                })),
-            );
-        }
-
-        // Included themes: chips that show each theme's panel and accent.
-        let mut included = div().h_flex().flex_wrap().gap(px(4.));
-        for t in &themes.included {
-            let name = t.spec.name.clone();
-            let selected = user.is_some_and(|u| u.spec.name == name) && !themes.is_users(&name);
-            included = included.child(
-                theme_chip(
-                    &format!("pref-theme-{}", theme_id(&name)),
-                    &t.spec,
-                    selected,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let name = name.clone();
-                    this.change_look(|s| s.user_theme = Some(name), cx)
-                })),
-            );
-        }
-        let included = tid("pref-included-themes", included);
+        let theme_menu = self.theme_dropdown(&themes, cx);
 
         // User themes, then what went wrong with the files that did not load.
         let caption = |text: String, color: Hsla| {
@@ -176,28 +269,6 @@ impl Workspace {
                 .child(text)
         };
         let mut custom = div().h_flex().flex_wrap().gap_2();
-        if !themes.themes.is_empty() {
-            let mut seg = segmented(cx);
-            for t in &themes.themes {
-                let name = t.spec.name.clone();
-                let selected = user.is_some_and(|u| u.spec.name == name) && themes.is_users(&name);
-                seg = seg.child(
-                    segment(
-                        SharedString::from(format!("pref-theme-{}", theme_id(&name))),
-                        &name,
-                        None,
-                        selected,
-                        false,
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let name = name.clone();
-                        this.change_look(|s| s.user_theme = Some(name), cx)
-                    })),
-                );
-            }
-            custom = custom.child(seg);
-        }
         let dir = themes.dir.clone();
         custom = custom
             .child(tid(
@@ -326,15 +397,9 @@ impl Workspace {
             .v_flex()
             .pt_2()
             .child(Self::pref_row(
-                &t!("appearance-interface"),
-                bright,
-                None,
-                cx,
-            ))
-            .child(Self::pref_row(
-                &t!("appearance-included-themes"),
-                included,
-                Some(caption(t!("appearance-included-note"), p.muted).into_any_element()),
+                &t!("appearance-theme"),
+                theme_menu,
+                Some(caption(t!("appearance-theme-note"), p.muted).into_any_element()),
                 cx,
             ))
             .child(Self::pref_row(

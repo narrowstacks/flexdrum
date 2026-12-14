@@ -12,6 +12,7 @@ expect style: setting=Flat drawn=Flat
 expect-hidden pref-style-flat
 # Dark amber with near-black on it; crops are two-tone white and black in every theme, not the accent.
 expect colors: accent=#f2a93b on_accent=#17171a accent_text=#f2a93b crop=#ffffff/#000000
+click-id pref-theme
 click-id pref-bright-light
 expect look: Light Amber Normal theme=None
 # Light has its own deep amber with white on it, readable as text on the panel.
@@ -22,6 +23,7 @@ expect look: Light Blue Normal
 expect colors: accent=#1d66b8 on_accent=#ffffff
 click-id pref-accent-teal
 expect look: Light Teal Normal
+click-id pref-theme
 click-id pref-theme-darkroom-red
 expect theme=Some("Darkroom Red")
 # The theme file asks for Rich, which is hidden for now: still drawn Flat.
@@ -37,9 +39,11 @@ expect surround=Black
 [not-mac] click-id pref-accent-graphite
 [not-mac] expect look: Light Graphite Normal
 # A built-in theme replaces the user theme.
+click-id pref-theme
 click-id pref-bright-dark
 [mac] expect look: Dark System Normal theme=None
 [not-mac] expect look: Dark Graphite Normal theme=None
+click-id pref-theme
 click-id pref-theme-darkroom-red
 click-id pref-themes-reload
 expect theme=Some("Darkroom Red")

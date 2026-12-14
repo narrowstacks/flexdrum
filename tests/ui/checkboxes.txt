@@ -15,6 +15,7 @@ wait 500
 shot checkbox-dark-amber-unchecked.png
 keys secondary-,
 click-id pref-pane-application
+click-id pref-theme
 click-id pref-bright-light
 click-id pref-accent-blue
 keys escape

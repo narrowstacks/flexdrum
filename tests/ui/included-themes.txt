@@ -1,19 +1,30 @@
-# Settings > Application > Included themes: a palette theme sets its own accent, keeps the
-# viewer neutral, and a built-in theme replaces it. Kept after a restart.
+# Settings > Application > Theme: one dropdown with the built-in, included and custom themes.
+# The pointer on an item shows that theme without saving it; closing the menu goes back to the
+# saved theme. An included theme sets its own accent and keeps the viewer neutral. Kept after a
+# restart.
 # env: FLEXDRUM_THEMES_DIR=tests/ui/fixtures/themes
 sim
 idle 60
 keys secondary-,
 click-id pref-pane-application
 expect look: Dark Amber Normal theme=None
+click-id pref-theme
+hover-id pref-theme-dracula
+expect colors: accent=#bd93f9
+# Only a preview: the saved theme is still Dark.
+expect look: Dark Amber Normal theme=None
+shot included-themes-menu.png
+hover-id pref-bright-light
+expect colors: accent=#9a5608
+keys escape
+expect colors: accent=#f2a93b
+expect look: Dark Amber Normal theme=None
+click-id pref-theme
 click-id pref-theme-catppuccin-mocha
 expect theme=Some("Catppuccin Mocha")
 expect colors: accent=#cba6f7
 shot included-themes-mocha.png
-click-id pref-theme-gruvbox-light
-expect theme=Some("Gruvbox Light")
-expect colors: accent=#af3a03
-shot included-themes-gruvbox-light.png
+click-id pref-theme
 click-id pref-theme-nord
 expect theme=Some("Nord")
 keys escape
@@ -22,5 +33,6 @@ restart
 expect look: Dark Amber Normal theme=Some("Nord")
 keys secondary-,
 click-id pref-pane-application
+click-id pref-theme
 click-id pref-bright-dark
 expect look: Dark Amber Normal theme=None
