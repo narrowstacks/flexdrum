@@ -36,6 +36,9 @@ pub const MAC: bool = false;
 /// The OS always has a UI font.
 pub const FALLBACK_FONTS: &[&[u8]] = &[];
 
+/// `.SystemUIFont` is the OS's own UI font.
+pub const SYSTEM_UI_FAMILY: Option<&str> = None;
+
 /// The chosen program, or Explorer for the default app: `cmd /c start` would read `&` or `^` in
 /// an unquoted path as shell syntax.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {

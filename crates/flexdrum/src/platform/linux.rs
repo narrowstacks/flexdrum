@@ -12,6 +12,9 @@ pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
 pub const MAC: bool = false;
 
 /// IBM Plex Sans, the family GPUI's `.SystemUIFont` names on Linux (`assets/fonts/README.md`).
+/// GPUI's Linux text system names IBM Plex Sans for `.SystemUIFont`, which few desktops install.
+pub const SYSTEM_UI_FAMILY: Option<&str> = Some("IBM Plex Sans");
+
 pub const FALLBACK_FONTS: &[&[u8]] = &[
     include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf"),
     include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf"),
