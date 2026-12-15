@@ -657,6 +657,8 @@ pub struct Workspace {
     /// What the histogram counts.
     hist_source: HistSource,
     viewer_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The item lit in the open Theme menu, by index (see `appearance::theme_dropdown`).
+    theme_menu_lit: Rc<Cell<Option<usize>>>,
     /// Screen pixels per point where the window is.
     screen_scale: f32,
     dens: densitometer::Densi,
@@ -933,6 +935,7 @@ impl Workspace {
             before_kind: BeforeKind::default(),
             hist_source: HistSource::default(),
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
+            theme_menu_lit: Rc::new(Cell::new(None)),
             screen_scale: 1.0,
             dens: Default::default(),
             dust_ui: Default::default(),

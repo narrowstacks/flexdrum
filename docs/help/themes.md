@@ -9,8 +9,8 @@ A theme sets the colors of the interface: the panels, the text, the lines and th
 
 1. Go to **Settings > Application**.
 2. Click the **Theme** menu.
-3. Put the pointer on a theme. The window shows that theme, but Flexdrum does not keep it yet.
-4. Click the theme that you want. Flexdrum keeps your selection with the other settings.
+3. Put the pointer on a theme, or press the Up Arrow or Down Arrow key to go to a theme. The window shows that theme, but Flexdrum does not keep it yet.
+4. Click the theme that you want, or press Return (Enter). Flexdrum keeps your selection with the other settings.
 
 If you close the menu and do not click a theme, the window goes back to your theme.
 
