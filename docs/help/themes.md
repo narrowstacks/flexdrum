@@ -16,7 +16,7 @@ If you close the menu and do not click a theme, the window goes back to your the
 
 The menu has three groups:
 
-- **Built-in**: **Black**, **Dark**, **Medium** and **Light**. These themes are neutral gray.
+- **Built-in**: **System**, **Black**, **Dark**, **Medium** and **Light**. These themes are neutral gray. **System** uses **Dark** or **Light**, as your computer does, and changes when your computer changes. A new installation starts with **System**.
 - **Included**: themes that use the colors of known color palettes.
 - **Custom**: the themes that you make.
 

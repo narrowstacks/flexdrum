@@ -187,6 +187,10 @@ pub struct AppSettings {
     /// until checked on a real 848.
     pub autofocus: bool,
     pub brightness: Brightness,
+    /// The System theme: Dark or Light as the OS is. New installs start on it; settings saved
+    /// before it existed keep their theme (a missing key reads false).
+    #[serde(default)]
+    pub follow_system: bool,
     pub accent: Accent,
     pub text_size: TextSize,
     /// A user theme by name (Settings > Application); None uses `brightness`.
@@ -604,6 +608,7 @@ impl Default for AppSettings {
             check_holder: false,
             autofocus: false,
             brightness: Brightness::Dark,
+            follow_system: true,
             accent: Accent::Amber,
             text_size: TextSize::Normal,
             user_theme: None,

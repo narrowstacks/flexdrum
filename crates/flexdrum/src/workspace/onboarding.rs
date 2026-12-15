@@ -1,5 +1,5 @@
 //! The welcome guide asks one question at a time: where the scanner is, then firmware or pairing,
-//! the output folder, the 3F file default, and a last page. This module holds which question
+//! the output folder, the 3F file default, the appearance, and a last page. This module holds which question
 //! shows and where Back and Skip go. Plain data, so it tests without GPUI; the sheet that draws
 //! it is `setup_sheet.rs`.
 
@@ -17,6 +17,8 @@ pub(super) enum Question {
     Output,
     /// Open .fff and .3f files here.
     Files,
+    /// Theme, style, the live-scan effect and the scan line glow, with a preview.
+    Appearance,
     /// The last page.
     Done,
 }
@@ -30,17 +32,19 @@ impl Question {
             Question::Pairing => "pairing",
             Question::Output => "output",
             Question::Files => "files",
+            Question::Appearance => "appearance",
             Question::Done => "done",
         }
     }
 
-    /// The step number in "Step N of 4", or `None` on the last page.
+    /// The step number in "Step N of 5", or `None` on the last page.
     pub(super) fn number(self) -> Option<usize> {
         match self {
             Question::Connection => Some(1),
             Question::Firmware | Question::Pairing => Some(2),
             Question::Output => Some(3),
             Question::Files => Some(4),
+            Question::Appearance => Some(5),
             Question::Done => None,
         }
     }
@@ -56,6 +60,9 @@ pub(super) enum Link {
     /// No scanner now: files and the simulator.
     NoScanner,
 }
+
+/// The numbered questions (the progress bar's segments).
+pub(super) const STEPS: usize = 5;
 
 /// Where the user is in the guide.
 #[derive(Clone, Debug, Default)]
@@ -95,7 +102,8 @@ impl SetupFlow {
             Question::Pairing => Question::Firmware,
             Question::Firmware => Question::Output,
             Question::Output => Question::Files,
-            Question::Files | Question::Done => Question::Done,
+            Question::Files => Question::Appearance,
+            Question::Appearance | Question::Done => Question::Done,
         };
     }
 
@@ -111,7 +119,8 @@ impl SetupFlow {
                 _ => Question::Connection,
             },
             Question::Files => Question::Output,
-            Question::Done => Question::Files,
+            Question::Appearance => Question::Files,
+            Question::Done => Question::Appearance,
         };
     }
 
@@ -125,9 +134,9 @@ impl SetupFlow {
         self.question != Question::Done
     }
 
-    /// The four segments of the progress bar: done, current, or to do.
-    pub(super) fn segments(&self) -> [Segment; 4] {
-        let at = self.question.number().map_or(4, |n| n - 1);
+    /// The five segments of the progress bar: done, current, or to do.
+    pub(super) fn segments(&self) -> [Segment; STEPS] {
+        let at = self.question.number().map_or(STEPS, |n| n - 1);
         std::array::from_fn(|i| match i.cmp(&at) {
             std::cmp::Ordering::Less => Segment::Done,
             std::cmp::Ordering::Equal => Segment::Current,
@@ -166,7 +175,7 @@ mod tests {
         let mut f = SetupFlow::default();
         f.choose(Link::Local);
         let mut seen = vec![f.question()];
-        for _ in 0..4 {
+        for _ in 0..5 {
             f.next();
             seen.push(f.question());
         }
@@ -176,6 +185,7 @@ mod tests {
                 Question::Firmware,
                 Question::Output,
                 Question::Files,
+                Question::Appearance,
                 Question::Done,
                 Question::Done
             ]
@@ -214,13 +224,21 @@ mod tests {
     fn segments_follow_the_step_number() {
         use Segment::*;
         let mut f = SetupFlow::default();
-        assert_eq!(f.segments(), [Current, ToDo, ToDo, ToDo]);
+        assert_eq!(f.segments(), [Current, ToDo, ToDo, ToDo, ToDo]);
         f.choose(Link::Local);
-        assert_eq!(f.segments(), [Done, Current, ToDo, ToDo]);
+        assert_eq!(f.segments(), [Done, Current, ToDo, ToDo, ToDo]);
         f.next();
+        f.next();
+        f.next();
+        assert_eq!(f.question(), Question::Appearance);
+        assert_eq!(f.segments(), [Done, Done, Done, Done, Current]);
+        f.back();
+        assert_eq!(f.question(), Question::Files);
         f.next();
         f.next();
         assert_eq!(f.question(), Question::Done);
-        assert_eq!(f.segments(), [Done; 4]);
+        assert_eq!(f.segments(), [Done; STEPS]);
+        f.back();
+        assert_eq!(f.question(), Question::Appearance);
     }
 }

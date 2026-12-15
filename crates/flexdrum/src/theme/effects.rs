@@ -243,6 +243,7 @@ mod tests {
     fn look(style: Style) -> Look {
         Look {
             brightness: Brightness::Dark,
+            follow_system: false,
             user_theme: None,
             accent: Accent::Amber,
             text_size: TextSize::Normal,

@@ -1,6 +1,6 @@
 ---
 title: The Welcome Guide
-description: The first steps after you install Flexdrum: connection, firmware, folder and files.
+description: The first steps after you install Flexdrum: connection, firmware, folder, files and appearance.
 section: get-started
 order: 20
 elements:
@@ -16,6 +16,7 @@ The Welcome Guide shows when you open Flexdrum for the first time. It asks one q
 3. **Connect.** Turn on the scanner and click **Connect**. For a network scanner, select the scanner host and type its pairing code.
 4. **Where do your scans go?** Select the folder for scans and exports.
 5. **Open .fff and .3f files in Flexdrum?** Then a double-click on a 3F file opens it in Flexdrum.
+6. **How do you want Flexdrum to look?** Select a [theme](help:themes), **Flat** or **Rich**, the effect on the **Unscanned area** during a scan, and the glow around the scan line. A small preview above the settings runs a sample scan with your settings, and the window changes too. **Aurora** and **Embers** need full effects: on a computer that uses light effects, the preview shows **Blur** or **Shimmer** in their place, as a real scan does. To see a theme before you select it, put the pointer on it in the **Theme** menu. **System** is the default: it uses Dark or Light, as your computer does.
 
 You can click **Skip** at each step. You can do each step later in Settings.
 

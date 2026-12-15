@@ -1448,11 +1448,12 @@ prefs-firmware-group = Scanner firmware
 ## Welcome guide (one question at a time)
 
 # $step: 1 to 4. $name: the question, by its key.
-setup-kicker = Step { $step } of 4 · { $name ->
+setup-kicker = Step { $step } of 5 · { $name ->
     [connection] Connection
     [firmware] Firmware
     [pairing] Pairing
     [output] Output
+    [appearance] Appearance
    *[files] Files
 }
 setup-kicker-done = Done
@@ -1496,6 +1497,11 @@ setup-files-title = Open .fff and .3f files in { -app-name }?
 setup-files-body = Then a double-click on a scan opens it in { -app-name }. { -app-name } does not change this without your permission.
 setup-files-body-windows = Only you can change this in Windows. { -app-name } opens Default Apps. Select { -app-name } for .fff and for .3f.
 setup-files-no = Not Now
+setup-look-title = How do you want { -app-name } to look?
+setup-look-body = The preview and the window show each change. You can change these later in Settings > Application.
+setup-look-theme-note = System uses Dark or Light, as your computer does.
+# $effect: the selected effect (Aurora or Embers); $light: the effect shown in its place.
+setup-look-effect-light = { $effect } needs full effects. This computer shows { $light } in its place.
 setup-done-title = Ready to scan.
 setup-done-scanner = Put a holder in the scanner and make a preview.
 setup-done-no-scanner = Open a 3F or TIFF file. You can connect a scanner from the toolbar at any time.
@@ -1517,6 +1523,9 @@ setup-fact-files = .fff and .3f files
 setup-fact-files-ok = Open in { -app-name }
 setup-fact-files-not-now = Not now
 setup-fact-not-set = Not set
+setup-fact-look = Appearance
+# $theme: the theme's name; $style: Flat or Rich.
+setup-fact-look-ok = { $theme }, { $style }
 prefs-welcome-guide = Welcome guide
     .info = The welcome guide asks for the scanner connection, the firmware, the output folder and the application for 3F files, one question at a time.
 prefs-welcome-guide-button = Open Welcome Guide
@@ -2262,6 +2271,7 @@ holders-import-failed = Cannot import { $path }: { $error }
 
 ## Appearance
 
+appearance-system = System
 appearance-black = Black
 appearance-dark = Dark
 appearance-medium = Medium

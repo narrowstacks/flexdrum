@@ -49,6 +49,8 @@ fn main() {
         let s = workspace::AppSettings::load();
         // The UI language before any menu or window is built.
         flexdrum_app::i18n::init(s.language.as_deref());
+        // The System theme needs the OS appearance; the window corrects it when it opens.
+        flexdrum_app::theme::set_system_dark(cx.window_appearance(), cx);
         workspace::apply_look(&s, cx);
         workspace::bind_keys(cx);
         cx.set_menus(workspace::menus());

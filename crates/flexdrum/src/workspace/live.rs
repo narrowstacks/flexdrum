@@ -878,22 +878,6 @@ impl Workspace {
         area: (f32, f32, f32, f32),
         cx: &App,
     ) -> Vec<AnyElement> {
-        let p = palette(cx);
-        let (ax, ay, aw, ah) = area;
-        let o = l.orientation;
-        let f = l.fraction();
-        let place = |r: NRect| {
-            div()
-                .absolute()
-                .left(px(ax + r.x * aw))
-                .top(px(ay + r.y * ah))
-                .w(px(r.w * aw))
-                .h(px(r.h * ah))
-        };
-        let mut out: Vec<AnyElement> = Vec::new();
-        let rest = o.unscanned(f);
-        let effect = self.shown_effect(cx);
-        let full = self.full_effects(cx);
         let (t, boost) = if cx.reduce_motion() {
             (0.0, 0.0)
         } else {
@@ -902,237 +886,305 @@ impl Workspace {
                 (-l.last_band.elapsed().as_secs_f32() / 0.3).exp(),
             )
         };
-        let accent = {
-            let a = Rgba::from(p.accent);
-            [a.r, a.g, a.b]
+        let draw = LiveDraw {
+            orientation: l.orientation,
+            fraction: l.fraction(),
+            scanning: l.received < l.total,
+            effect: self.shown_effect(cx),
+            full: self.full_effects(cx),
+            glow: self.settings.glow_line,
+            t,
+            boost,
+            backdrop: l.backdrop.clone(),
+            frame: l.frame.as_ref(),
+            tint: l.frame.as_ref().map(|fr| fr.tint.as_slice()).unwrap_or(&[]),
+            bursts: &l.bursts,
         };
-        let tint = l.frame.as_ref().map(|fr| fr.tint.as_slice()).unwrap_or(&[]);
-        let (along, down) = {
-            let r = o.rect(NRect {
-                x: 0.0,
-                y: 0.0,
-                w: 1.0,
-                h: 1.0,
-            });
-            let (w, h) = (r.w * aw, r.h * ah);
-            if o.swaps() { (h, w) } else { (w, h) }
-        };
-        // Nothing lies under the live scan (a batch crop is shown on its own too), so the rows
-        // to come get an opaque placeholder.
-        let placeholder = Hsla {
-            l: p.surround.l * 0.45,
-            ..p.surround
-        };
-        out.push(place(rest).bg(placeholder).into_any_element());
-        match effect {
-            LiveEffect::None => {}
-            LiveEffect::Blur => {
-                let angle = o.advance_angle();
-                if let Some(b) = l.backdrop.clone() {
-                    // The previous preview (or the crop cut from it), blurred by stretching,
-                    // under the rows to come.
-                    let full = place(o.rect(NRect {
-                        x: 0.0,
-                        y: 0.0,
-                        w: 1.0,
-                        h: 1.0,
-                    }));
-                    out.push(
-                        place(rest)
-                            .overflow_hidden()
-                            .opacity(0.45)
-                            .child(
-                                full.left(px(-(rest.x * aw))).top(px(-(rest.y * ah))).child(
-                                    img(ImageSource::Render(b))
-                                        .size_full()
-                                        .object_fit(ObjectFit::Fill),
-                                ),
-                            )
-                            .into_any_element(),
-                    );
-                } else if let Some(fr) = &l.frame {
-                    // The newest rows smeared on ahead of the scan line, fading out.
-                    let reach = (1.0 - f).min(0.35);
-                    let band = o.rect(NRect {
-                        x: 0.0,
-                        y: f,
-                        w: 1.0,
-                        h: reach,
-                    });
-                    out.push(
-                        place(band)
-                            .opacity(0.8)
-                            .overflow_hidden()
-                            .child(
-                                // Sized in points: a percentage size lets the image's own
-                                // aspect (48 x 1) decide the other side.
-                                img(ImageSource::Render(fr.smear.clone()))
-                                    .w(px(band.w * aw))
-                                    .h(px(band.h * ah))
-                                    .object_fit(ObjectFit::Fill),
-                            )
-                            .into_any_element(),
-                    );
-                    out.push(
-                        place(band)
-                            .bg(linear_gradient(
-                                angle,
-                                linear_color_stop(placeholder.opacity(0.0), 0.0),
-                                linear_color_stop(placeholder, 1.0),
-                            ))
-                            .into_any_element(),
-                    );
-                }
-            }
-            LiveEffect::Shimmer => {
-                // Up to 80 x 12 boxes ahead of the line, each twinkling on its own; only the
-                // lit ones are drawn (at most 960 quads). Near the line they take the colors
-                // of the newest rows, further out the accent, and they fade with distance.
-                let cols = ((along / SHIMMER_CELL).floor() as usize).clamp(1, SHIMMER_COLS);
-                let cell = along / cols as f32;
-                let accent = Rgba::from(p.accent);
-                for r in 0..SHIMMER_ROWS {
-                    let y0 = f + r as f32 * cell / down.max(1.0);
-                    let hgt = (cell / down.max(1.0)).min(1.0 - y0);
-                    if hgt <= 0.0 {
-                        break;
-                    }
-                    let away = r as f32 / (SHIMMER_ROWS - 1) as f32;
-                    let fade = (1.0 - away).powf(1.5);
-                    for c in 0..cols {
-                        let lit = twinkle(c as u32, r as u32, t, boost);
-                        let sample = tint.get(c * tint.len() / cols).copied();
-                        let lum = sample.map_or(0.5, |[r, g, b]| 0.3 * r + 0.59 * g + 0.11 * b);
-                        let a = fade * (0.06 + 0.94 * lit) * (0.75 + 0.25 * lum);
-                        if a < 0.03 {
-                            continue;
-                        }
-                        // The arriving hue at full strength (dark film still sparkles), lifted
-                        // toward white at the peak of a flash.
-                        let k = sample.map_or(0.0, |_| (1.0 - away) * 0.85);
-                        let [pr, pg, pb] = sample.map_or([accent.r, accent.g, accent.b], |c| {
-                            let m = c[0].max(c[1]).max(c[2]).max(0.2);
-                            c.map(|v| v / m + (1.0 - v / m) * 0.5 * lit)
-                        });
-                        let color = Rgba {
-                            r: accent.r + (pr - accent.r) * k,
-                            g: accent.g + (pg - accent.g) * k,
-                            b: accent.b + (pb - accent.b) * k,
-                            a,
-                        };
-                        let cr = o.rect(NRect {
-                            x: c as f32 / cols as f32,
-                            y: y0,
-                            w: 1.0 / cols as f32,
-                            h: hgt,
-                        });
-                        let inset = 1.5;
-                        out.push(
-                            div()
-                                .absolute()
-                                .left(px(ax + cr.x * aw + inset))
-                                .top(px(ay + cr.y * ah + inset))
-                                .w(px((cr.w * aw - 2.0 * inset).max(1.0)))
-                                .h(px((cr.h * ah - 2.0 * inset).max(1.0)))
-                                .rounded(px(2.))
-                                .bg(color)
-                                .into_any_element(),
-                        );
-                    }
-                }
-            }
-            LiveEffect::Aurora => {
-                let glows = fx::aurora(t, boost, &l.bursts, f, along, down, tint, accent);
-                out.push(glow_canvas(glows, o, area, Some(rest)));
-            }
-            LiveEffect::Embers => {}
-        }
-        if let Some(fr) = &l.frame {
-            out.push(
-                place(o.scanned(f))
-                    .child(
-                        img(ImageSource::Render(fr.image.clone()))
-                            .size_full()
-                            .object_fit(ObjectFit::Fill),
-                    )
-                    .into_any_element(),
-            );
-        }
-        if effect == LiveEffect::Embers && l.received < l.total {
-            let sparks = fx::embers(t, &l.bursts, f, along, down, tint, accent);
-            out.push(glow_canvas(sparks, o, area, None));
-        }
-        if l.received < l.total && full && self.settings.glow_line {
-            // The reactive line: segments glowing in the colors of the rows beneath them, a
-            // read head sweeping along, and the rows just developed lit up behind it.
-            let depth = f.min(0.02 + 0.015 * boost);
-            let flash = fx::glow_color(fx::average(tint).unwrap_or(accent), accent);
-            let mut glows = vec![fx::Glow {
-                u: 0.0,
-                y: f - depth,
-                w: 1.0,
-                h: depth,
-                blur: 0.0,
-                spread: 0.0,
-                color: flash,
-                alpha: fx::develop_flash(boost),
-                fill: fx::Fill::FadeBack,
-            }];
-            let thick = 3.0 / down;
-            for (u0, u1, color, alpha) in fx::line_segments(t, boost, LINE_SEGMENTS, tint, accent) {
-                glows.push(fx::Glow {
-                    u: u0,
-                    y: f - thick / 2.0,
-                    w: u1 - u0,
-                    h: thick,
-                    blur: 10.0 + 10.0 * alpha,
-                    spread: 0.0,
-                    color,
-                    alpha,
-                    fill: fx::Fill::Flat,
-                });
-            }
-            out.push(glow_canvas(glows, o, area, None));
-        }
-        if l.received < l.total {
-            // The scan line, with a soft glow when asked for.
-            let line = o.rect(NRect {
-                x: 0.0,
-                y: f,
-                w: 1.0,
-                h: 0.0,
-            });
-            let vertical_line = line.w < line.h || line.w == 0.0;
-            let thick = |r: NRect, t: f32| {
-                let (x, y, w, h) = (ax + r.x * aw, ay + r.y * ah, r.w * aw, r.h * ah);
-                if vertical_line {
-                    (x - t / 2.0, y, t, h)
-                } else {
-                    (x, y - t / 2.0, w, t)
-                }
-            };
-            let mut layers = vec![(2.0, 0.95)];
-            if full && self.settings.glow_line {
-                layers = vec![(1.5, 0.9)];
-            } else if self.settings.glow_line {
-                layers = vec![(22.0, 0.06), (12.0, 0.12), (6.0, 0.25), (2.0, 1.0)];
-            }
-            for (t, a) in layers {
-                let (x, y, w, h) = thick(line, t);
+        draw_live(&draw, &palette(cx), area)
+    }
+}
+
+/// What one frame of a live scan draws from. The viewer fills it from the scan; the welcome
+/// guide's appearance preview fills it from a made-up scan of its own picture.
+pub(super) struct LiveDraw<'a> {
+    pub orientation: Orientation,
+    /// How far the scan line is (0..1).
+    pub fraction: f32,
+    /// Rows are still to come (the scan line shows).
+    pub scanning: bool,
+    /// The effect to draw: already its light stand-in when `full` is off.
+    pub effect: LiveEffect,
+    pub full: bool,
+    /// The glow around the scan line.
+    pub glow: bool,
+    /// Seconds since the scan began (0 with reduced motion).
+    pub t: f32,
+    /// 1 just as a band lands, falling to 0 (0 with reduced motion).
+    pub boost: f32,
+    pub backdrop: Option<Arc<RenderImage>>,
+    pub frame: Option<&'a LiveFrame>,
+    /// The newest row's colors (scanner order), for the effects that take them.
+    pub tint: &'a [[f32; 3]],
+    pub bursts: &'a [fx::Burst],
+}
+
+/// The live scan drawn over `area` (x, y, w, h in points): rows so far, the effect on the rest,
+/// and the scan line.
+pub(super) fn draw_live(
+    d: &LiveDraw,
+    p: &crate::theme::Palette,
+    area: (f32, f32, f32, f32),
+) -> Vec<AnyElement> {
+    let p = *p;
+    let (ax, ay, aw, ah) = area;
+    let o = d.orientation;
+    let f = d.fraction;
+    let place = |r: NRect| {
+        div()
+            .absolute()
+            .left(px(ax + r.x * aw))
+            .top(px(ay + r.y * ah))
+            .w(px(r.w * aw))
+            .h(px(r.h * ah))
+    };
+    let mut out: Vec<AnyElement> = Vec::new();
+    let rest = o.unscanned(f);
+    let (effect, full, t, boost) = (d.effect, d.full, d.t, d.boost);
+    let accent = {
+        let a = Rgba::from(p.accent);
+        [a.r, a.g, a.b]
+    };
+    let tint = d.tint;
+    let (along, down) = {
+        let r = o.rect(NRect {
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+        });
+        let (w, h) = (r.w * aw, r.h * ah);
+        if o.swaps() { (h, w) } else { (w, h) }
+    };
+    // Nothing lies under the live scan (a batch crop is shown on its own too), so the rows
+    // to come get an opaque placeholder.
+    let placeholder = Hsla {
+        l: p.surround.l * 0.45,
+        ..p.surround
+    };
+    out.push(place(rest).bg(placeholder).into_any_element());
+    match effect {
+        LiveEffect::None => {}
+        LiveEffect::Blur => {
+            let angle = o.advance_angle();
+            if let Some(b) = d.backdrop.clone() {
+                // The previous preview (or the crop cut from it), blurred by stretching,
+                // under the rows to come.
+                let full = place(o.rect(NRect {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 1.0,
+                    h: 1.0,
+                }));
                 out.push(
-                    div()
-                        .absolute()
-                        .left(px(x))
-                        .top(px(y))
-                        .w(px(w))
-                        .h(px(h))
-                        .rounded(px(t / 2.0))
-                        .bg(p.accent.opacity(a))
+                    place(rest)
+                        .overflow_hidden()
+                        .opacity(0.45)
+                        .child(
+                            full.left(px(-(rest.x * aw))).top(px(-(rest.y * ah))).child(
+                                img(ImageSource::Render(b))
+                                    .size_full()
+                                    .object_fit(ObjectFit::Fill),
+                            ),
+                        )
+                        .into_any_element(),
+                );
+            } else if let Some(fr) = d.frame {
+                // The newest rows smeared on ahead of the scan line, fading out.
+                let reach = (1.0 - f).min(0.35);
+                let band = o.rect(NRect {
+                    x: 0.0,
+                    y: f,
+                    w: 1.0,
+                    h: reach,
+                });
+                out.push(
+                    place(band)
+                        .opacity(0.8)
+                        .overflow_hidden()
+                        .child(
+                            // Sized in points: a percentage size lets the image's own
+                            // aspect (48 x 1) decide the other side.
+                            img(ImageSource::Render(fr.smear.clone()))
+                                .w(px(band.w * aw))
+                                .h(px(band.h * ah))
+                                .object_fit(ObjectFit::Fill),
+                        )
+                        .into_any_element(),
+                );
+                out.push(
+                    place(band)
+                        .bg(linear_gradient(
+                            angle,
+                            linear_color_stop(placeholder.opacity(0.0), 0.0),
+                            linear_color_stop(placeholder, 1.0),
+                        ))
                         .into_any_element(),
                 );
             }
         }
-        out
+        LiveEffect::Shimmer => {
+            // Up to 80 x 12 boxes ahead of the line, each twinkling on its own; only the
+            // lit ones are drawn (at most 960 quads). Near the line they take the colors
+            // of the newest rows, further out the accent, and they fade with distance.
+            let cols = ((along / SHIMMER_CELL).floor() as usize).clamp(1, SHIMMER_COLS);
+            let cell = along / cols as f32;
+            let accent = Rgba::from(p.accent);
+            for r in 0..SHIMMER_ROWS {
+                let y0 = f + r as f32 * cell / down.max(1.0);
+                let hgt = (cell / down.max(1.0)).min(1.0 - y0);
+                if hgt <= 0.0 {
+                    break;
+                }
+                let away = r as f32 / (SHIMMER_ROWS - 1) as f32;
+                let fade = (1.0 - away).powf(1.5);
+                for c in 0..cols {
+                    let lit = twinkle(c as u32, r as u32, t, boost);
+                    let sample = tint.get(c * tint.len() / cols).copied();
+                    let lum = sample.map_or(0.5, |[r, g, b]| 0.3 * r + 0.59 * g + 0.11 * b);
+                    let a = fade * (0.06 + 0.94 * lit) * (0.75 + 0.25 * lum);
+                    if a < 0.03 {
+                        continue;
+                    }
+                    // The arriving hue at full strength (dark film still sparkles), lifted
+                    // toward white at the peak of a flash.
+                    let k = sample.map_or(0.0, |_| (1.0 - away) * 0.85);
+                    let [pr, pg, pb] = sample.map_or([accent.r, accent.g, accent.b], |c| {
+                        let m = c[0].max(c[1]).max(c[2]).max(0.2);
+                        c.map(|v| v / m + (1.0 - v / m) * 0.5 * lit)
+                    });
+                    let color = Rgba {
+                        r: accent.r + (pr - accent.r) * k,
+                        g: accent.g + (pg - accent.g) * k,
+                        b: accent.b + (pb - accent.b) * k,
+                        a,
+                    };
+                    let cr = o.rect(NRect {
+                        x: c as f32 / cols as f32,
+                        y: y0,
+                        w: 1.0 / cols as f32,
+                        h: hgt,
+                    });
+                    let inset = 1.5;
+                    out.push(
+                        div()
+                            .absolute()
+                            .left(px(ax + cr.x * aw + inset))
+                            .top(px(ay + cr.y * ah + inset))
+                            .w(px((cr.w * aw - 2.0 * inset).max(1.0)))
+                            .h(px((cr.h * ah - 2.0 * inset).max(1.0)))
+                            .rounded(px(2.))
+                            .bg(color)
+                            .into_any_element(),
+                    );
+                }
+            }
+        }
+        LiveEffect::Aurora => {
+            let glows = fx::aurora(t, boost, d.bursts, f, along, down, tint, accent);
+            out.push(glow_canvas(glows, o, area, Some(rest)));
+        }
+        LiveEffect::Embers => {}
+    }
+    if let Some(fr) = d.frame {
+        out.push(
+            place(o.scanned(f))
+                .child(
+                    img(ImageSource::Render(fr.image.clone()))
+                        .size_full()
+                        .object_fit(ObjectFit::Fill),
+                )
+                .into_any_element(),
+        );
+    }
+    if effect == LiveEffect::Embers && d.scanning {
+        let sparks = fx::embers(t, d.bursts, f, along, down, tint, accent);
+        out.push(glow_canvas(sparks, o, area, None));
+    }
+    if d.scanning && full && d.glow {
+        // The reactive line: segments glowing in the colors of the rows beneath them, a
+        // read head sweeping along, and the rows just developed lit up behind it.
+        let depth = f.min(0.02 + 0.015 * boost);
+        let flash = fx::glow_color(fx::average(tint).unwrap_or(accent), accent);
+        let mut glows = vec![fx::Glow {
+            u: 0.0,
+            y: f - depth,
+            w: 1.0,
+            h: depth,
+            blur: 0.0,
+            spread: 0.0,
+            color: flash,
+            alpha: fx::develop_flash(boost),
+            fill: fx::Fill::FadeBack,
+        }];
+        let thick = 3.0 / down;
+        for (u0, u1, color, alpha) in fx::line_segments(t, boost, LINE_SEGMENTS, tint, accent) {
+            glows.push(fx::Glow {
+                u: u0,
+                y: f - thick / 2.0,
+                w: u1 - u0,
+                h: thick,
+                blur: 10.0 + 10.0 * alpha,
+                spread: 0.0,
+                color,
+                alpha,
+                fill: fx::Fill::Flat,
+            });
+        }
+        out.push(glow_canvas(glows, o, area, None));
+    }
+    if d.scanning {
+        // The scan line, with a soft glow when asked for.
+        let line = o.rect(NRect {
+            x: 0.0,
+            y: f,
+            w: 1.0,
+            h: 0.0,
+        });
+        let vertical_line = line.w < line.h || line.w == 0.0;
+        let thick = |r: NRect, t: f32| {
+            let (x, y, w, h) = (ax + r.x * aw, ay + r.y * ah, r.w * aw, r.h * ah);
+            if vertical_line {
+                (x - t / 2.0, y, t, h)
+            } else {
+                (x, y - t / 2.0, w, t)
+            }
+        };
+        for &(t, a) in scan_line_layers(full, d.glow) {
+            let (x, y, w, h) = thick(line, t);
+            out.push(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(w))
+                    .h(px(h))
+                    .rounded(px(t / 2.0))
+                    .bg(p.accent.opacity(a))
+                    .into_any_element(),
+            );
+        }
+    }
+    out
+}
+
+/// The scan line's layers, (thickness in px, accent opacity), widest first: a soft glow when
+/// `glow` is on, drawn by the line segments instead in full effects. The welcome guide's
+/// preview draws the same line.
+pub(super) fn scan_line_layers(full: bool, glow: bool) -> &'static [(f32, f32)] {
+    match (full, glow) {
+        (true, true) => &[(1.5, 0.9)],
+        (false, true) => &[(22.0, 0.06), (12.0, 0.12), (6.0, 0.25), (2.0, 1.0)],
+        (_, false) => &[(2.0, 0.95)],
     }
 }
 

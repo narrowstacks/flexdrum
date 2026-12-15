@@ -33,6 +33,7 @@ impl AppSettings {
     pub fn look(&self) -> Look {
         Look {
             brightness: self.brightness,
+            follow_system: self.follow_system,
             user_theme: self.user_theme.clone(),
             accent: self.accent,
             text_size: self.text_size,
@@ -66,6 +67,8 @@ fn theme_id(name: &str) -> String {
 /// What a theme menu item stands for.
 #[derive(Clone, Debug, PartialEq)]
 enum ThemePick {
+    /// Dark or Light as the OS is.
+    System,
     BuiltIn(Brightness),
     /// An included theme or a user file, by name.
     Named(String),
@@ -74,8 +77,13 @@ enum ThemePick {
 impl ThemePick {
     fn set(&self, s: &mut AppSettings) {
         match self {
+            ThemePick::System => {
+                s.follow_system = true;
+                s.user_theme = None;
+            }
             ThemePick::BuiltIn(b) => {
                 s.brightness = *b;
+                s.follow_system = false;
                 s.user_theme = None;
             }
             ThemePick::Named(n) => s.user_theme = Some(n.clone()),
@@ -137,30 +145,42 @@ impl Workspace {
     /// The menu does not tell which item its arrow keys light, so `theme_menu_lit` follows it:
     /// the pointer sets it as it does the menu's highlight, and Up and Down step it the same way
     /// (`step_highlight`) before the menu takes the key.
-    fn theme_dropdown(&self, themes: &UserThemes, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn theme_dropdown(&self, themes: &UserThemes, cx: &mut Context<Self>) -> AnyElement {
         let s = &self.settings;
         let current = match s.user_theme.as_deref().and_then(|n| themes.find(n)) {
             Some(t) => ThemePick::Named(t.spec.name.clone()),
+            None if s.follow_system => ThemePick::System,
             None => ThemePick::BuiltIn(s.brightness),
         };
         let label = match &current {
+            ThemePick::System => t!("appearance-system"),
             ThemePick::BuiltIn(b) => b.name(),
             ThemePick::Named(n) => n.clone(),
         };
         // (pick, test id, name, spec) for every item, in menu order, with a group heading
         // before each group.
         type Item = (ThemePick, String, String, theme::ThemeSpec);
-        let builtin: Vec<Item> = Brightness::ALL
-            .into_iter()
-            .map(|b| {
-                (
-                    ThemePick::BuiltIn(b),
-                    format!("pref-bright-{}", b.label()),
-                    b.name(),
-                    b.spec(),
-                )
-            })
-            .collect();
+        // System first, drawn as the built-in theme it shows now.
+        let system = if theme::system_dark(cx) {
+            Brightness::Dark
+        } else {
+            Brightness::Light
+        };
+        let builtin: Vec<Item> = std::iter::once((
+            ThemePick::System,
+            "pref-bright-system".to_string(),
+            t!("appearance-system"),
+            system.spec(),
+        ))
+        .chain(Brightness::ALL.into_iter().map(|b| {
+            (
+                ThemePick::BuiltIn(b),
+                format!("pref-bright-{}", b.label()),
+                b.name(),
+                b.spec(),
+            )
+        }))
+        .collect();
         let named = |list: &[theme::user_themes::UserTheme]| -> Vec<Item> {
             list.iter()
                 .map(|t| {
@@ -299,6 +319,37 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// The theme's name as the Theme menu shows it.
+    pub(super) fn theme_name(&self, cx: &App) -> String {
+        let s = &self.settings;
+        let themes = cx.try_global::<UserThemes>();
+        match s.user_theme.as_deref().and_then(|n| themes?.find(n)) {
+            Some(t) => t.spec.name.clone(),
+            None if s.follow_system => t!("appearance-system"),
+            None => s.brightness.name(),
+        }
+    }
+
+    /// Flat or Rich: in Settings > Application and in the welcome guide.
+    pub(super) fn style_control(&self, cx: &mut Context<Self>) -> Div {
+        // Flat first: it is the default.
+        let mut style = segmented(cx);
+        for v in [Style::Flat, Style::Rich] {
+            style = style.child(
+                segment(
+                    SharedString::from(format!("pref-style-{}", v.id())),
+                    &v.name(),
+                    None,
+                    self.settings.style == v,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.change_look(|s| s.style = v, cx))),
+            );
+        }
+        style
+    }
+
     fn reload_themes(&mut self, cx: &mut Context<Self>) {
         theme::load_user_themes(themes_dir(), cx);
         apply_look(&self.settings, cx);
@@ -326,6 +377,7 @@ impl Workspace {
         let user = s.user_theme.as_deref().and_then(|n| themes.find(n));
 
         let theme_menu = self.theme_dropdown(&themes, cx);
+        let style = self.style_control(cx);
 
         // User themes, then what went wrong with the files that did not load.
         let caption = |text: String, color: Hsla| {
@@ -370,7 +422,7 @@ impl Workspace {
                 t!(
                     "appearance-theme-missing",
                     name = name,
-                    theme = s.brightness.name()
+                    theme = s.look().built_in(cx).name()
                 ),
                 p.warn,
             ));
@@ -457,21 +509,6 @@ impl Workspace {
         }
         let surround_note = caption(t!("appearance-surround-note"), p.muted);
 
-        // Flat first: it is the default.
-        let mut style = segmented(cx);
-        for v in [Style::Flat, Style::Rich] {
-            style = style.child(
-                segment(
-                    SharedString::from(format!("pref-style-{}", v.id())),
-                    &v.name(),
-                    None,
-                    s.style == v,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.change_look(|s| s.style = v, cx))),
-            );
-        }
         let own_style = user.is_some_and(|u| u.spec.style.is_some());
         let style_note = if own_style {
             caption(t!("appearance-own-style"), p.muted)

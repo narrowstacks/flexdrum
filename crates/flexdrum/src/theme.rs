@@ -150,6 +150,9 @@ impl Palette {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub brightness: Brightness,
+    /// System: Dark or Light as the OS appearance is ([`SystemAppearance`]), in place of
+    /// `brightness`.
+    pub follow_system: bool,
     /// A user or included theme by name; the built-in `brightness` is used when it is None or
     /// not found.
     pub user_theme: Option<String>,
@@ -160,13 +163,49 @@ pub struct Look {
     pub style: Style,
 }
 
+/// Whether the OS shows dark windows, as the main window last told it. Dark until a window or
+/// the app sets it ([`set_system_dark`]).
+#[derive(Clone, Copy, Debug)]
+pub struct SystemAppearance {
+    pub dark: bool,
+}
+
+impl Global for SystemAppearance {}
+
+/// Keeps the OS appearance for the System theme. Returns whether it changed.
+pub fn set_system_dark(appearance: WindowAppearance, cx: &mut App) -> bool {
+    let dark = matches!(
+        appearance,
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    );
+    let changed = system_dark(cx) != dark;
+    cx.set_global(SystemAppearance { dark });
+    changed
+}
+
+/// Whether the OS shows dark windows (dark when not known).
+pub fn system_dark(cx: &App) -> bool {
+    cx.try_global::<SystemAppearance>().is_none_or(|s| s.dark)
+}
+
+impl Look {
+    /// The built-in theme this look uses when it names no user theme: System follows the OS.
+    pub fn built_in(&self, cx: &App) -> Brightness {
+        match (self.follow_system, system_dark(cx)) {
+            (false, _) => self.brightness,
+            (true, true) => Brightness::Dark,
+            (true, false) => Brightness::Light,
+        }
+    }
+}
+
 /// The theme `look` names: its user theme when that loaded, else the built-in one.
 pub fn spec_for(look: &Look, cx: &App) -> ThemeSpec {
     look.user_theme
         .as_deref()
         .and_then(|name| cx.try_global::<UserThemes>()?.find(name))
         .map(|t| t.spec.clone())
-        .unwrap_or_else(|| look.brightness.spec())
+        .unwrap_or_else(|| look.built_in(cx).spec())
 }
 
 /// Applies a look to the component theme and stores the palette for the app's own drawing.

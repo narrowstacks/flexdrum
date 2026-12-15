@@ -27,6 +27,31 @@ expect-visible setup-files-yes
 expect-visible setup-files-no
 shot welcome-guide-files.png
 click-id setup-files-no
+# Appearance: the theme, Flat or Rich, the unscanned-area effect and the scan line glow, over
+# a preview that runs a made-up scan with them.
+expect-visible setup-look-preview
+expect-visible pref-theme
+expect-visible pref-style-rich
+expect-visible pref-live-shimmer
+expect-visible pref-glow
+shot welcome-guide-appearance.png
+click-id pref-live-shimmer
+shot welcome-guide-appearance-shimmer.png
+click-id pref-live-aurora
+shot welcome-guide-appearance-aurora.png
+click-id pref-live-embers
+shot welcome-guide-appearance-embers.png
+click-id pref-live-blur
+click-id pref-style-rich
+shot welcome-guide-appearance-rich.png
+# The window shows a theme while the menu lights it.
+click-id pref-theme
+hover-id pref-bright-light
+shot welcome-guide-appearance-light.png
+keys escape
+click-id pref-glow
+shot welcome-guide-appearance-no-glow.png
+click-id setup-continue
 expect-visible setup-notify
 expect-visible setup-open
 shot welcome-guide-done.png

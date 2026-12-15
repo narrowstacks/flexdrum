@@ -34,6 +34,7 @@ pub use model::{
 pub(super) use model::{CACHE_GB, config_dir, load_input_profile};
 pub(super) use profiles::CreditInputs;
 pub(super) use rows::SearchHit;
+pub(super) use viewer::live_effect_name;
 
 /// The search field at the top of the Settings sidebar, and each pane's scroll (a search result
 /// scrolls its pane to the row).
@@ -305,7 +306,7 @@ impl Workspace {
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .when(sheet == Sheet::Export, |d| d.h(px(560.)))
-            .when(sheet == Sheet::Setup, |d| d.h(px(520.)))
+            .when(sheet == Sheet::Setup, |d| d.h(px(580.)))
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
