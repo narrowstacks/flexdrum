@@ -33,11 +33,13 @@ before uploading sensitive screenshots.
    then the working directory. Attached files the body does not reference are appended
    (for `gh pr edit`, appended to the existing body).
 6. Confirm the upload. Read the posted body back and look for the asset URLs:
-   `gh pr view <n> --json body --jq .body` (or `gh issue view <n> --comments`). Each image
-   should be a `https://github.com/user-attachments/assets/...` link. A `./file` path that is
-   still in the text means gh did not match it to an `--attach` file: fix the path and run
-   `gh pr edit <n> --body-file body.md --attach ...` again. Then give the user the PR or
-   issue link.
+
+   ```bash
+   gh pr view <n> --json body --jq .body | grep -o 'https://github.com/user-attachments/assets/[^) ]*'
+   ```
+
+   Use `gh issue view` for issues, or `gh pr view <n> --json comments --jq '.comments[-1].body'`
+   for a comment. If no URL shows, the upload failed.
 
 ## Cloud sessions
 
