@@ -240,13 +240,40 @@ impl Workspace {
         }
     }
 
-    /// The label, in tabular figures so the percent keeps its width as it counts up.
+    /// The label, in tabular figures. Its width is fixed by the widest text it can show (the
+    /// idle label and "Scanning 100%"), so the button keeps one width for the whole scan and
+    /// never cuts the label off.
     pub(super) fn scan_button_content(&self, cx: &App) -> AnyElement {
+        let widest = t!(
+            "progress-scanning",
+            percent = crate::i18n::decimal(100.0, 0)
+        );
+        // Takes width, no height: sets the label's width without being seen.
+        let sizer = |text: String| {
+            div()
+                .h_0()
+                .flex_shrink_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(text)
+        };
         div()
-            .min_w_0()
-            .truncate()
+            .relative()
+            .flex()
+            .flex_col()
             .numeric()
-            .child(self.scan_button_text(cx))
+            .child(sizer(self.footer_scan_label()))
+            .child(sizer(widest))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .whitespace_nowrap()
+                    .child(self.scan_button_text(cx)),
+            )
             .into_any_element()
     }
 

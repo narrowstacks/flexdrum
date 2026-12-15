@@ -21,8 +21,8 @@ impl Workspace {
     pub(in crate::workspace) fn scan_footer(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let can_scan = self.can_scan();
-        // Both halves start from zero width (min_w_0), so a longer label, such as the percent
-        // going from 9% to 10%, never takes width from the other button.
+        // Preview and Cancel may shrink below their text (min_w_0) so they never push Scan;
+        // Scan's own width is fixed by its widest label (see `scan_button_content`).
         let big = |b: Button| b.flex_1().min_w_0();
         let left = if self.busy {
             tid(
@@ -85,12 +85,7 @@ impl Workspace {
             g.update(cx, |g, cx| g.set(glow, cycles, cx));
             g.cached(ScanGlow::layout())
         });
-        let scan = div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .children(glow_view)
-            .child(scan);
+        let scan = div().relative().flex_1().children(glow_view).child(scan);
         div()
             .v_flex()
             .gap_1p5()
