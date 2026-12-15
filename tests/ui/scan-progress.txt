@@ -52,3 +52,22 @@ shot scan-progress-whole-frame.png
 sim-release
 idle 300
 expect job phase 5: Done
+# The Scan and Cancel buttons keep their width while the percent grows from one digit to two,
+# also with the inspector made narrow (where the label fills its half).
+drag 1130 400 1250 400
+idle 30
+sim-hold 0.05
+keys secondary-r
+wait-for live: Job(6) partial
+wait-for scan button: Scanning 
+expect-not scan button: Scanning 1
+save-bounds scan cancel
+shot scan-progress-width-low.png
+sim-step 0.3
+wait-for scan button: Scanning 1
+expect-not scan button: Scanning 1%
+expect-sizes-same scan cancel
+shot scan-progress-width-high.png
+sim-release
+idle 300
+expect job phase 6: Done
