@@ -2,7 +2,9 @@
 //! viewer surround, and applying them at startup.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
+use gpui_kit::base::actions::{SelectDown, SelectUp};
 use gpui_kit::component::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -96,6 +98,20 @@ fn theme_dot(spec: &theme::ThemeSpec, accent: theme::Color) -> Div {
         .child(div().size(px(6.)).rounded_full().bg(accent.hsla()))
 }
 
+/// The item an arrow key moves the theme menu's highlight to, as the menu itself moves it: with
+/// no item lit, Down goes to the first item and Up to the last, and both wrap at the ends.
+fn step_highlight(at: Option<usize>, len: usize, down: bool) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    Some(match (at, down) {
+        (None, true) => 0,
+        (None, false) => len - 1,
+        (Some(i), true) => (i + 1) % len,
+        (Some(i), false) => (i + len - 1) % len,
+    })
+}
+
 impl Workspace {
     fn change_look(&mut self, f: impl FnOnce(&mut AppSettings), cx: &mut Context<Self>) {
         f(&mut self.settings);
@@ -103,8 +119,8 @@ impl Workspace {
         self.save_settings(cx);
     }
 
-    /// Shows `pick` without saving it while the pointer is on its menu item; None goes back to
-    /// the saved theme (the menu closed).
+    /// Shows `pick` without saving it while its menu item is lit (pointer or arrow keys); None
+    /// goes back to the saved theme (the menu closed).
     fn preview_theme(&mut self, pick: Option<&ThemePick>, cx: &mut Context<Self>) {
         let mut s = self.settings.clone();
         if let Some(pick) = pick {
@@ -115,8 +131,12 @@ impl Workspace {
     }
 
     /// The Theme dropdown: the built-in themes, the included themes, then the user's files. The
-    /// window takes a theme's look while the pointer is on its item, and goes back to the saved
-    /// theme when the menu closes without a click.
+    /// window takes a theme's look while its item is lit, by the pointer or by Up and Down, and
+    /// goes back to the saved theme when the menu closes without a click or Return.
+    ///
+    /// The menu does not tell which item its arrow keys light, so `theme_menu_lit` follows it:
+    /// the pointer sets it as it does the menu's highlight, and Up and Down step it the same way
+    /// (`step_highlight`) before the menu takes the key.
     fn theme_dropdown(&self, themes: &UserThemes, cx: &mut Context<Self>) -> AnyElement {
         let s = &self.settings;
         let current = match s.user_theme.as_deref().and_then(|n| themes.find(n)) {
@@ -161,9 +181,19 @@ impl Workspace {
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
         .collect();
+        // Every item in menu order: the menu's arrow keys skip the group headings.
+        let picks: Rc<Vec<ThemePick>> = Rc::new(
+            groups
+                .iter()
+                .flat_map(|(_, items)| items.iter().map(|i| i.0.clone()))
+                .collect(),
+        );
+        let lit = self.theme_menu_lit.clone();
         let accent = s.accent;
         let ws = cx.entity().downgrade();
         let ws_close = ws.clone();
+        let ws_key = ws.clone();
+        let (lit_menu, lit_close) = (lit.clone(), lit.clone());
         let trigger = select_chrome(
             button("pref-theme", ButtonKind::Ghost, ButtonSize::Small, cx),
             false,
@@ -172,6 +202,7 @@ impl Workspace {
         .child(select_content(IconName::Palette, false, label, cx))
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
             menu = menu.min_w(px(240.)).max_h(px(420.)).scrollable(true);
+            let mut ix = 0;
             for (gi, (heading, items)) in groups.iter().enumerate() {
                 if gi > 0 {
                     menu = menu.separator();
@@ -185,28 +216,40 @@ impl Workspace {
                     let (hover_ws, click_ws) = (ws.clone(), ws.clone());
                     let (hover_pick, click_pick) = (pick.clone(), pick.clone());
                     let (id, name) = (id.clone(), name.clone());
+                    let (item_ix, item_lit) = (ix, lit_menu.clone());
+                    ix += 1;
                     menu = menu.item(
                         PopupMenuItem::element(move |_, cx| {
                             let p = palette(cx);
                             let hover_ws = hover_ws.clone();
                             let hover_pick = hover_pick.clone();
+                            let item_lit = item_lit.clone();
                             tid(
                                 id.clone(),
                                 div()
                                     .id(SharedString::from(format!("{id}-row")))
                                     .w_full()
+                                    // The full item height, so the pointer lights this item
+                                    // here when it does in the menu.
+                                    .self_stretch()
                                     .h_flex()
                                     .gap_2()
                                     .text_role_with(TextRole::Body, &p)
                                     .child(theme_dot(&spec, dot_accent))
                                     .child(name.clone())
-                                    .on_hover(move |over: &bool, _, cx| {
+                                    .on_hover(move |over: &bool, window, cx| {
                                         if *over {
+                                            item_lit.set(Some(item_ix));
                                             hover_ws
                                                 .update(cx, |this, cx| {
                                                     this.preview_theme(Some(&hover_pick), cx)
                                                 })
                                                 .ok();
+                                        } else if item_lit.get() == Some(item_ix)
+                                            && !window.last_input_was_keyboard()
+                                        {
+                                            // The menu also drops its highlight here.
+                                            item_lit.set(None);
                                         }
                                     }),
                             )
@@ -224,13 +267,36 @@ impl Workspace {
             menu
         })
         .on_open_change(move |open, _, cx| {
+            // The menu opens and closes with no item lit.
+            lit_close.set(None);
             if !*open {
                 ws_close
                     .update(cx, |this, cx| this.preview_theme(None, cx))
                     .ok();
             }
         });
-        tid("pref-theme", div().w(px(260.)).child(trigger)).into_any_element()
+        // Up and Down reach the open menu through this element; step the lit item and show its
+        // theme, then let the menu move its highlight the same way.
+        let step = move |down: bool, cx: &mut App| {
+            let next = step_highlight(lit.get(), picks.len(), down);
+            lit.set(next);
+            if let Some(pick) = next.and_then(|i| picks.get(i)) {
+                ws_key
+                    .update(cx, |this, cx| this.preview_theme(Some(pick), cx))
+                    .ok();
+            }
+        };
+        let step_up = Rc::new(step);
+        let step_down = step_up.clone();
+        tid(
+            "pref-theme",
+            div()
+                .w(px(260.))
+                .capture_action(move |_: &SelectUp, _, cx| step_up(false, cx))
+                .capture_action(move |_: &SelectDown, _, cx| step_down(true, cx))
+                .child(trigger),
+        )
+        .into_any_element()
     }
 
     fn reload_themes(&mut self, cx: &mut Context<Self>) {
@@ -455,5 +521,20 @@ impl Workspace {
     #[cfg(feature = "ui-test")]
     pub fn test_set_style(&mut self, style: theme::Style, cx: &mut Context<Self>) {
         self.change_look(|s| s.style = style, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_highlight;
+
+    #[test]
+    fn arrow_keys_step_like_the_menu() {
+        assert_eq!(step_highlight(None, 4, true), Some(0));
+        assert_eq!(step_highlight(None, 4, false), Some(3));
+        assert_eq!(step_highlight(Some(1), 4, true), Some(2));
+        assert_eq!(step_highlight(Some(3), 4, true), Some(0));
+        assert_eq!(step_highlight(Some(0), 4, false), Some(3));
+        assert_eq!(step_highlight(None, 0, true), None);
     }
 }

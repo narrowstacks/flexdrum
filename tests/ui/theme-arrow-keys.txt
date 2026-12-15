@@ -1,0 +1,34 @@
+# Settings > Application > Theme: Up and Down in the open menu show each theme without saving
+# it, the same as the pointer does. The keys go on from the item the pointer lit and wrap at the
+# ends. Escape goes back to the saved theme; Return keeps the lit theme.
+# env: FLEXDRUM_THEMES_DIR=tests/ui/fixtures/themes
+sim
+idle 60
+keys secondary-,
+click-id pref-pane-application
+expect look: Dark Amber Normal theme=None
+click-id pref-theme
+# Black, Dark, Medium, Light.
+keys down down down down
+expect colors: accent=#9a5608
+expect look: Dark Amber Normal theme=None
+shot theme-keys-light.png
+# From the item the pointer lit: Dracula, then Gruvbox Dark, then back.
+hover-id pref-theme-dracula
+expect colors: accent=#bd93f9
+keys down
+expect colors: accent=#fabd2f
+keys up
+expect colors: accent=#bd93f9
+keys escape
+expect colors: accent=#f2a93b
+expect look: Dark Amber Normal theme=None
+# Up with nothing lit goes to the last item, the custom theme; Down wraps to Black.
+click-id pref-theme
+keys up
+expect colors: accent=#da5444
+keys up up up up up up up up up up up up
+expect colors: accent=#8839ef
+keys enter
+expect theme=Some("Catppuccin Latte")
+expect colors: accent=#8839ef
