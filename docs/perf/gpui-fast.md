@@ -74,3 +74,49 @@ build back to back on a machine busy with other builds:
 | --- | --- | --- | --- | --- | --- |
 | Full-size renders | 21.2 / 19.8 / 21.4 | 31.4 / 31.3 / 31.9 | 48.6 / 37.7 / 41.6 | 214-226% | 9.2-10.5 |
 | Half-size draft | 7.4 / 9.2 / 8.8 | 10.6 / 11.3 / 11.2 | 13.0 / 18.0 / 17.3 | 137-149% | 5.0-5.1 |
+
+## Checked again before making GPUI Fast the default (2026-12-15)
+
+gpui-kit 1.0, gpui-pre 0.3.x against gpui-fast 0.1.23. `tools/bench/viewer.txt`, release
+builds, `FLEXDRUM_BENCH_NATURAL=1 --scale 2`, 2 alternating runs of each build in one cloud
+container (lavapipe). Median main-thread ms per frame (p95), process CPU:
+
+| Scenario | Upstream | GPUI Fast |
+| --- | --- | --- |
+| Wheel zoom | 1.28-1.39 (1.94-2.05), 14% | 1.59-1.68 (2.08-2.67), 14-16% |
+| Split drag | 1.40-1.51 (2.06-2.12), 12% | 3.49-3.64 (4.18-5.32), 24-26% |
+| Densitometer hover | 1.47-1.50 (2.00-2.05), 12% | 3.51-3.67 (4.51-5.48), 25-26% |
+| Densitometer area drag | 1.30-1.53 (1.62-2.04), 11-12% | 3.43-3.61 (4.15-4.25), 24-25% |
+| Settings scroll | 2.29-2.36 (2.67-3.01), 17% | 3.05-3.08 (3.73-4.24), 22-23% |
+
+On a Mac mini (M4, 16 GB, macOS 27.3), same script, 3 alternating runs each, median ms (p95)
+ranges and process CPU:
+
+| Scenario | Upstream | GPUI Fast |
+| --- | --- | --- |
+| Wheel zoom | 3.31-3.45 (4.08-4.18), 27-28% | 3.66-3.96 (4.55-4.81), 29-31% |
+| Split drag | 3.40-3.69 (4.20-4.43), 25-27% | 4.04-4.77 (5.23-5.99), 27-31% |
+| Densitometer hover | 3.69-3.75 (4.44-4.57), 26-28% | 4.28-4.93 (5.72-6.25), 30-32% |
+| Densitometer area drag | 3.55-3.68 (4.35-4.48), 25-27% | 4.21-4.59 (5.73-5.97), 28-30% |
+| Settings scroll | 4.66-5.25 (5.91-6.51), 32-37% | 4.15-4.56 (5.38-5.88), 28-29% |
+
+GPUI Fast is 13% to 25% slower there, except Settings scroll (11% faster). In the three
+scenarios it loses most, it logs `region_renders=1.00` a frame where upstream logs 0.00: a
+region that upstream keeps cached is built again every frame on GPUI Fast.
+
+The gain measured on 2026-12-06 is gone: since then the viewer, live view and sheets redraw on
+their own (`notify_viewer`, cached regions, `LiveView`), so upstream already skips what GPUI
+Fast's retention skipped, and GPUI Fast's own bookkeeping now costs more than it saves (2 to
+2.5 times upstream for viewer gestures). Upstream stays the default.
+
+GPUI Fast also failed 20 UI scripts (and on the Mac, all three checked: histogram, library,
+tone-tools) under `FLEXDRUM_UITEST_CHECK_STALE=1` that upstream passes:
+after a click moves the selection from one tab or segment to its neighbor, the one that was
+selected keeps its hover color until the pointer moves again. Neither `GPUI_VIEW_RETENTION=0`
+nor `GPUI_SCROLL_LAYERS=0` changes that.
+
+Both backends ask for the same GPU (Metal; Direct3D 11 at feature level 10.1 or WARP; wgpu with
+downlevel limits), so older machines are no reason either way. gpui-kit picks the backend at
+compile time, so one build cannot fall back to the other at run time; GPUI Fast's newer paths
+can be turned off with `GPUI_VIEW_RETENTION=0`, `GPUI_SCROLL_LAYERS=0` and
+`GPUI_DISABLE_DIRECT_COMPOSITION=1`.
