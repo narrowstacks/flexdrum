@@ -69,7 +69,7 @@ libc = "0.2"
 # Same version and features as GPUI's Linux backend, and futures-lite to wait on it; both are
 # already in the lockfile, so nothing new is built.
 [target.'cfg(target_os = "linux")'.dependencies]
-oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }
+oo7 = { version = "0.7", default-features = false, features = ["async-std", "native_crypto"] }
 futures-lite = "2"
 
 # Physical memory and CPU clocks (src/platform/windows.rs) and free disk space
