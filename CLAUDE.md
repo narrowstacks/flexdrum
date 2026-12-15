@@ -18,6 +18,10 @@ A PR that changes what a person sees or does adds an entry under `## [Unreleased
 
 The help topics in `docs/help/` are the user docs for both the app's help panel and the website's `/docs`. A PR that changes what a person sees or does updates its topic. See `docs/agents/help.md`.
 
+## Screenshots
+
+A PR that changes what the app looks like shows it in the PR body: before and after for a change, after for something new. An issue that reports a visual bug or proposes a visual change has a screenshot of how it looks now (and a mockup or prototype shot for a proposal where one is possible). If you cannot make one, say why in the PR or issue. Upload them with `gh --attach` (the `github-attach` skill in `.claude/skills/`); how to make them, and the fallback for cloud sessions: `docs/agents/screenshots.md`.
+
 ## UI text (ASD-STE100)
 
 All user-facing English (labels, tooltips, info cards, notes, status lines, errors, notifications, help pages) follows ASD-STE100 Simplified Technical English and `docs/style/ui-text.md`: the STE sentence rules, the Flexdrum word list, and the placement rules (label, inline note, tooltip, info card, help). New or changed strings that do not follow it are not merged. Write new strings straight into `en-US` Fluent messages and keep the `cargo test` UI text checks green; an exception needs a `# ste-ignore: <reason>` comment.
