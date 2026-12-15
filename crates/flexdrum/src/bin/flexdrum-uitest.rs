@@ -2024,6 +2024,11 @@ fn main() {
         };
         let mut s = flexdrum_app::workspace::AppSettings::load();
         pick(&mut s, profile, &flexdrum_app::platform::machine());
+        // Dark, as before the System theme, so shots do not depend on the test window's
+        // appearance. A script that wants System selects it.
+        if !flexdrum_library::ConfigDir::resolve().settings().exists() {
+            s.follow_system = false;
+        }
         s.save();
     }
     // Scripts start on the bare window, not the first-run firmware sheet, unless they ask.

@@ -394,7 +394,7 @@ impl Workspace {
 
     /// The glow around the live scan line: in Viewer > Live scan, and under the performance
     /// profile, which sets it.
-    pub(super) fn glow_line_switch(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::workspace) fn glow_line_switch(&self, cx: &mut Context<Self>) -> AnyElement {
         Self::pref_check(
             "pref-glow",
             t!("prefs-viewer-glow"),

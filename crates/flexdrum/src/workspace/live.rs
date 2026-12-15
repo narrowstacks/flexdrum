@@ -1111,13 +1111,7 @@ impl Workspace {
                     (x, y - t / 2.0, w, t)
                 }
             };
-            let mut layers = vec![(2.0, 0.95)];
-            if full && self.settings.glow_line {
-                layers = vec![(1.5, 0.9)];
-            } else if self.settings.glow_line {
-                layers = vec![(22.0, 0.06), (12.0, 0.12), (6.0, 0.25), (2.0, 1.0)];
-            }
-            for (t, a) in layers {
+            for &(t, a) in scan_line_layers(full, self.settings.glow_line) {
                 let (x, y, w, h) = thick(line, t);
                 out.push(
                     div()
@@ -1133,6 +1127,17 @@ impl Workspace {
             }
         }
         out
+    }
+}
+
+/// The scan line's layers, (thickness in px, accent opacity), widest first: a soft glow when
+/// `glow` is on, drawn by the line segments instead in full effects. The welcome guide's
+/// preview draws the same line.
+pub(super) fn scan_line_layers(full: bool, glow: bool) -> &'static [(f32, f32)] {
+    match (full, glow) {
+        (true, true) => &[(1.5, 0.9)],
+        (false, true) => &[(22.0, 0.06), (12.0, 0.12), (6.0, 0.25), (2.0, 1.0)],
+        (_, false) => &[(2.0, 0.95)],
     }
 }
 

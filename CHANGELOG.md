@@ -4,6 +4,11 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- The Welcome Guide has a new last step, **Appearance**: select the theme, **Flat** or **Rich**, and the glow around the scan line, with a live preview of each choice ([#PR](https://github.com/narrowstacks/flexdrum/pull/PR)).
+- A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#PR](https://github.com/narrowstacks/flexdrum/pull/PR)).
+
 ## [0.1.2] - 2026-12-14
 
 ### Added

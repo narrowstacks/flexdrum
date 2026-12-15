@@ -8,8 +8,8 @@ keys secondary-,
 click-id pref-pane-application
 expect look: Dark Amber Normal theme=None
 click-id pref-theme
-# Black, Dark, Medium, Light.
-keys down down down down
+# System, Black, Dark, Medium, Light.
+keys down down down down down
 expect colors: accent=#9a5608
 expect look: Dark Amber Normal theme=None
 shot theme-keys-light.png

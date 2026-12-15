@@ -1,12 +1,13 @@
 //! The welcome guide sheet: one question at a time, with what is running under the question and
 //! a Status panel beside it. It opens on the first launch without firmware and from Help and
 //! Settings. Which question shows is `onboarding.rs`; the work behind each answer reuses the
-//! firmware import, network pairing, output folder and 3F default code.
+//! firmware import, network pairing, output folder, 3F default and appearance code.
 
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::appearance_preview::AppearancePreview;
 use super::network::{HostAction, found_label, host_action};
 use super::onboarding::{Link, Question, Segment, SetupFlow};
 use super::testid::tid;
@@ -15,7 +16,7 @@ use crate::icons::IconName;
 use crate::platform;
 use crate::session::{Command, Source};
 use crate::t;
-use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::theme::{TextRole, TextRoleExt, UserThemes, icon, palette};
 use crate::widgets::{BusySpinner, ButtonKind, ButtonSize, Unavailable, button, switch};
 use flexdrum_session::remote::discovery::FoundHost;
 
@@ -29,8 +30,12 @@ pub(super) struct SetupUi {
     folder_set: bool,
     /// The user selected Not Now on the Files question.
     files_declined: bool,
+    /// The user went on from the Appearance question.
+    look_set: bool,
     /// The busy note's spinner, a view of its own so its frames draw only it.
     spinner: Option<Entity<BusySpinner>>,
+    /// The Appearance question's preview, a view of its own for the same reason.
+    preview: Option<Entity<AppearancePreview>>,
 }
 
 /// One row of the Status panel.
@@ -138,7 +143,7 @@ impl Workspace {
         }
     }
 
-    fn setup_facts(&self) -> [Fact; 4] {
+    fn setup_facts(&self, cx: &App) -> [Fact; 5] {
         let link = self.setup.flow.link();
         let firmware = match (&self.fw.installed, link) {
             (Some(i), _) => Fact {
@@ -190,7 +195,16 @@ impl Workspace {
             },
             ok: opens,
         };
-        [firmware, scanner, output, files]
+        let look = Fact {
+            label: t!("setup-fact-look"),
+            note: t!(
+                "setup-fact-look-ok",
+                theme = self.theme_name(cx),
+                style = self.settings.style.name()
+            ),
+            ok: self.setup.look_set,
+        };
+        [firmware, scanner, output, files, look]
     }
 
     /// The welcome guide sheet's body.
@@ -245,6 +259,7 @@ impl Workspace {
             Question::Pairing => self.setup_pairing(cx),
             Question::Output => self.setup_output(cx),
             Question::Files => self.setup_files(cx),
+            Question::Appearance => self.setup_appearance(cx),
             Question::Done => self.setup_done(cx),
         };
         // Continue shows once the question has its answer; the other questions go on by their
@@ -255,6 +270,8 @@ impl Workspace {
             }
             Question::Firmware => self.fw.ready() && self.fw.importing.is_none(),
             Question::Files => self.scan_default.opens_here() == Some(true),
+            // Each control has a value from the start.
+            Question::Appearance => true,
             _ => false,
         };
         let footer = div()
@@ -328,7 +345,7 @@ impl Workspace {
     /// The Status panel: one row for each thing the guide sets.
     fn setup_status(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
-        let rows = self.setup_facts().into_iter().map(|f| {
+        let rows = self.setup_facts(cx).into_iter().map(|f| {
             div()
                 .h_flex()
                 .items_start()
@@ -645,8 +662,94 @@ impl Workspace {
             "setup-continue",
             button("setup-continue", ButtonKind::Primary, ButtonSize::Small, cx)
                 .label(t!("setup-continue"))
-                .on_click(cx.listener(|this, _, _, cx| this.setup_flow(|f| f.next(), cx))),
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.setup.flow.question() == Question::Appearance {
+                        this.setup.look_set = true;
+                    }
+                    this.setup_flow(|f| f.next(), cx)
+                })),
         )
+    }
+
+    /// Theme, style and the scan line glow, over a preview that shows them. The window takes a
+    /// theme as the Theme menu lights it, so the preview and the sheet show it too.
+    fn setup_appearance(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let glow = self.settings.glow_line;
+        let preview = self
+            .setup
+            .preview
+            .get_or_insert_with(|| cx.new(|_| AppearancePreview::default()))
+            .clone();
+        preview.update(cx, |v, cx| v.set(glow, cx));
+        let themes = cx.try_global::<UserThemes>().cloned().unwrap_or_default();
+        // A label at the left, the control and a note under it at the right.
+        let row = |label: String, control: AnyElement, note: Option<String>, cx: &App| {
+            div()
+                .h_flex()
+                .items_start()
+                .gap_3()
+                .child(
+                    div()
+                        .w(px(84.))
+                        .h(px(28.))
+                        .flex_shrink_0()
+                        .h_flex()
+                        .justify_end()
+                        .text_role(TextRole::Label, cx)
+                        .text_color(p.muted)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .v_flex()
+                        .gap_1()
+                        .child(div().min_h(px(28.)).h_flex().child(control))
+                        .when_some(note, |d, note| {
+                            d.child(
+                                div()
+                                    .text_role(TextRole::Caption, cx)
+                                    .text_color(p.muted)
+                                    .child(note),
+                            )
+                        }),
+                )
+        };
+        let theme = row(
+            t!("appearance-theme"),
+            self.theme_dropdown(&themes, cx),
+            Some(t!("setup-look-theme-note")),
+            cx,
+        );
+        let style = row(
+            t!("appearance-style"),
+            self.style_control(cx).into_any_element(),
+            None,
+            cx,
+        );
+        let line = row(
+            t!("prefs-viewer-scan-line"),
+            self.glow_line_switch(cx),
+            None,
+            cx,
+        );
+        div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-look-title"),
+                Some(t!("setup-look-body")),
+                cx,
+            ))
+            .child(tid(
+                "setup-look-preview",
+                div()
+                    .w_full()
+                    .child(preview.cached(AppearancePreview::layout())),
+            ))
+            .child(div().v_flex().gap_2().child(theme).child(style).child(line))
     }
 
     fn setup_pairing(&mut self, cx: &mut Context<Self>) -> Div {

@@ -8,6 +8,7 @@
 
 mod adjust;
 mod appearance;
+mod appearance_preview;
 mod batch_export;
 mod batch_roll;
 mod batch_start;
@@ -749,6 +750,7 @@ impl Workspace {
         }
         let (display, display_origin) =
             crate::display::resolve(window, settings.display_profile.as_deref());
+        crate::theme::set_system_dark(window.appearance(), cx);
         apply_look(&settings, cx);
         if !settings.info_section_seen {
             settings.info_section_seen = true;
@@ -800,6 +802,14 @@ impl Workspace {
         subs.push(
             cx.observe_window_bounds(window, |this, window, cx| this.refresh_display(window, cx)),
         );
+        // The System theme follows the OS from dark to light and back.
+        subs.push(cx.observe_window_appearance(window, |this, window, cx| {
+            if crate::theme::set_system_dark(window.appearance(), cx) && this.settings.follow_system
+            {
+                apply_look(&this.settings, cx);
+                cx.notify();
+            }
+        }));
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             this.refresh_display(window, cx);
             this.follow_system_accent(cx);

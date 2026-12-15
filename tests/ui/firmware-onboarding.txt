@@ -6,10 +6,12 @@
 expect sheet: Some(Setup)
 expect firmware: none
 expect real scanner: needs firmware
-# No scanner now: the guide goes to the output folder, then ends with the simulator.
+# No scanner now: the guide goes to the output folder and the appearance, then ends with the
+# simulator.
 click-id setup-choice-none
 click-id setup-folder-use
 click-id setup-files-no
+click-id setup-continue
 expect-visible setup-sim
 click-id setup-sim
 expect sheet: None
