@@ -32,7 +32,7 @@ permissions:
 jobs:
   version:
     name: Version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       version: ${{ steps.v.outputs.version }}
       build: ${{ steps.v.outputs.build }}
@@ -65,7 +65,7 @@ jobs:
   macos-slice:
     name: macOS ${{ matrix.target }}
     needs: version
-    runs-on: macos-15
+    runs-on: macos-26
     strategy:
       matrix:
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
@@ -83,7 +83,7 @@ jobs:
   macos:
     name: macOS universal
     needs: [version, macos-slice]
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       # Step conditions cannot read secrets; these say which are set.
       HAS_CERT: ${{ secrets.APPLE_DEVELOPER_ID_P12_B64 != '' }}
@@ -259,7 +259,7 @@ jobs:
     name: Appcasts and draft release
     needs: [version, macos, windows, linux]
     if: always() && needs.macos.result == 'success'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: write
       # Build provenance attestations (gh attestation verify <file> --repo narrowstacks/flexdrum).
@@ -323,7 +323,7 @@ jobs:
       # Free for public repositories only (private ones need GitHub Enterprise Cloud).
       - name: Attest build provenance
         if: github.event_name == 'push' && !github.event.repository.private
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/Flexdrum-*

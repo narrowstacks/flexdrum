@@ -72,10 +72,10 @@ jobs:
             target: x64
             test: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
       - name: Build wheel
         uses: PyO3/maturin-action@v1
         with:
@@ -93,19 +93,19 @@ jobs:
           # scanner host tests (test_remote.py) skip here: they need a flexctl build.
           cd "$RUNNER_TEMP"
           python -m pytest -q "$GITHUB_WORKSPACE/crates/flextight-py/tests"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}
           path: crates/flextight-py/dist/*.whl
 
   sdist:
     name: sdist
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
       - name: Build sdist
         uses: PyO3/maturin-action@v1
         with:
@@ -119,7 +119,7 @@ jobs:
           python -m pip install crates/flextight-py/dist/*.tar.gz pytest
           cd "$RUNNER_TEMP"
           python -m pytest -q "$GITHUB_WORKSPACE/crates/flextight-py/tests"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sdist
           path: crates/flextight-py/dist/*.tar.gz
@@ -128,7 +128,7 @@ jobs:
     name: Upload to PyPI
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     needs: [wheels, sdist]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment:
       name: pypi
       url: https://pypi.org/p/flextight

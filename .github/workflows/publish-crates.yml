@@ -32,13 +32,13 @@ permissions:
 jobs:
   publish:
     name: ${{ inputs.publish && 'Publish' || 'Dry run' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       # For the crates.io trusted publishing token.
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain
         # rust-toolchain.toml pins the version; this installs it.
         run: rustup show active-toolchain || rustup toolchain install

@@ -28,7 +28,7 @@ env:
 jobs:
   changes:
     name: Changes
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       lint: ${{ steps.f.outputs.lint }}
       linux: ${{ steps.f.outputs.linux }}
@@ -96,7 +96,7 @@ jobs:
     name: Icons
     needs: changes
     if: needs.changes.outputs.icons == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -108,7 +108,7 @@ jobs:
     name: Homebrew casks
     needs: changes
     if: needs.changes.outputs.homebrew == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -124,7 +124,7 @@ jobs:
     name: Lint
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -135,6 +135,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          # ImageOS (ubuntu26, macos26, ...) keys the cache by runner image, so a runner upgrade
+          # never restores build-script output (such as PyO3's libpython link) from the old image.
+          env-vars: ImageOS
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # The app's platform/ and imaging's host/ type-checked for Windows and Linux on their own.
@@ -147,7 +150,7 @@ jobs:
     name: Test Linux
     needs: [changes, lint]
     if: needs.changes.outputs.linux == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -156,6 +159,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          # ImageOS (ubuntu26, macos26, ...) keys the cache by runner image, so a runner upgrade
+          # never restores build-script output (such as PyO3's libpython link) from the old image.
+          env-vars: ImageOS
       - name: Test
         run: cargo test --locked --workspace
 
@@ -183,6 +189,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          # ImageOS (ubuntu26, macos26, ...) keys the cache by runner image, so a runner upgrade
+          # never restores build-script output (such as PyO3's libpython link) from the old image.
+          env-vars: ImageOS
       # Windows-only code is linted nowhere else (Lint runs on Linux; macOS x86_64 covers macOS).
       - name: Clippy
         if: runner.os == 'Windows'
@@ -202,13 +211,16 @@ jobs:
     name: macOS x86_64
     needs: [changes, lint]
     if: needs.changes.outputs.x86_64 == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          # ImageOS (ubuntu26, macos26, ...) keys the cache by runner image, so a runner upgrade
+          # never restores build-script output (such as PyO3's libpython link) from the old image.
+          env-vars: ImageOS
       - name: Clippy
         run: cargo clippy --locked --workspace --exclude flextight-py --all-targets --target x86_64-apple-darwin -- -D warnings
       - name: flexctl minimum macOS (x86_64)
@@ -223,13 +235,16 @@ jobs:
     name: macOS UI suite
     needs: [changes, lint]
     if: needs.changes.outputs.ui == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          # ImageOS (ubuntu26, macos26, ...) keys the cache by runner image, so a runner upgrade
+          # never restores build-script output (such as PyO3's libpython link) from the old image.
+          env-vars: ImageOS
       # The runner's screen is 1024x768, and macOS shrinks the harness's 1440x900 window to fit,
       # which moves everything the scripts click. 1920x1080 is one of its modes.
       - name: Screen large enough for the test window
