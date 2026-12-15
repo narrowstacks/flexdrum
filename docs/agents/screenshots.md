@@ -38,8 +38,13 @@ the place on screen matters.
 ## Putting them in the PR or issue
 
 - **In the browser**: drag the image into the GitHub text box.
-- **From an agent** (`gh api` cannot upload attachments): push the images to the `screenshots`
-  branch and link the raw file. That branch holds only images and never merges.
+- **From the command line or a local agent**: `gh --attach` (gh 2.99 or later) uploads the images
+  and rewrites `![alt](./after.png)` in the body to the uploaded URL. The `github-attach` skill
+  (`.claude/skills/github-attach/SKILL.md`) has the commands. Uploads cannot be deleted, so check
+  first before you upload anything sensitive.
+- **From a Claude Code cloud session**: `gh pr` and `gh issue` don't work there (GitHub's GraphQL
+  API is blocked), so `--attach` is not available. Push the images to the `screenshots` branch and
+  link the raw file instead. That branch holds only images and never merges.
 
 ```sh
 git worktree add --detach /tmp/shots && cd /tmp/shots

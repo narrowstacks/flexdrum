@@ -20,7 +20,7 @@ The help topics in `docs/help/` are the user docs for both the app's help panel 
 
 ## Screenshots
 
-A PR that changes what the app looks like shows it in the PR body: before and after for a change, after for something new. An issue that reports a visual bug or proposes a visual change has a screenshot of how it looks now (and a mockup or prototype shot for a proposal where one is possible). If you cannot make one, say why in the PR or issue. How to make and attach them, from an agent too: `docs/agents/screenshots.md`.
+A PR that changes what the app looks like shows it in the PR body: before and after for a change, after for something new. An issue that reports a visual bug or proposes a visual change has a screenshot of how it looks now (and a mockup or prototype shot for a proposal where one is possible). If you cannot make one, say why in the PR or issue. Upload them with `gh --attach` (the `github-attach` skill in `.claude/skills/`); how to make them, and the fallback for cloud sessions: `docs/agents/screenshots.md`.
 
 ## UI text (ASD-STE100)
 
