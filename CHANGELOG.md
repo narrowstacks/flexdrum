@@ -8,7 +8,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 - Info cards in the inspector and in Settings now end with **More in Help**, which opens the help topic that tells more ([#653](https://github.com/narrowstacks/flexdrum/pull/653)).
 - New help topics: **Develop a scan**, **Color and color management**, one topic for each Settings pane, and a full list of keyboard shortcuts for macOS, Windows and Linux ([#653](https://github.com/narrowstacks/flexdrum/pull/653)).
-- Settings > Application has a **Style** choice again. **Rich** has a new, quieter look: soft shadows only on cards that float, thin light edges, a tinted selection and a ring on **Scan** while it scans. **Flat** stays the default ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- Settings > Application has a **Style** choice again. **Rich** has a new, quieter look: soft shadows only on cards that float, thin light edges, a tinted selection and a ring on **Scan** while it scans. **Flat** stays the default ([#660](https://github.com/narrowstacks/flexdrum/pull/660)).
 
 ### Changed
 
