@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "flexctl"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "clap",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "flexdrum"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-channel",
  "block2 0.6.2",
@@ -2306,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "flexdrum-acquisition"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "flexdrum-imaging",
@@ -2317,7 +2317,7 @@ dependencies = [
 
 [[package]]
 name = "flexdrum-imaging"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "bytemuck",
@@ -2351,7 +2351,7 @@ dependencies = [
 
 [[package]]
 name = "flexdrum-library"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "dirs 7.0.0",
@@ -2375,7 +2375,7 @@ version = "0.1.0"
 
 [[package]]
 name = "flexdrum-quicklook"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "fff-format",
  "flexdrum-imaging",
@@ -2384,7 +2384,7 @@ dependencies = [
 
 [[package]]
 name = "flexdrum-session"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-channel",
  "flexdrum-imaging",
@@ -2396,7 +2396,7 @@ dependencies = [
 
 [[package]]
 name = "flexdrum-update"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",

@@ -4,6 +4,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-14
+
 ### Added
 
 - Info cards in the inspector and in Settings now end with **More in Help**, which opens the help topic that tells more ([#653](https://github.com/narrowstacks/flexdrum/pull/653)).
