@@ -1,5 +1,5 @@
-# The Rich style draws a translucent inspector and a glowing Scan button that pulses while a
-# batch scans; Flat draws opaque solid fills and no glow. Both take the same room: switching
+# The Rich style draws a translucent inspector and a ring on the Scan button only while a batch
+# scans; Flat draws opaque solid fills and no ring. Both take the same room: switching
 # the style never moves or resizes an element.
 style rich
 sim
@@ -8,7 +8,7 @@ expect style: setting=Rich drawn=Rich
 expect inspector: panel=0.80 cards=0.45
 expect-left-of viewer-card inspector
 expect-left-of viewer-image inspector
-expect scan glow: Still pulse=true
+expect scan glow: Off pulse=true
 drag 450 150 650 400
 sim-hold 0.3
 keys secondary-r
@@ -16,7 +16,7 @@ wait-for live: Job(1) partial
 expect scan glow: Pulse pulse=true
 sim-release
 idle 120
-expect scan glow: Still
+expect scan glow: Off
 # The inspector sits over the window ground, so the viewer surround does not change it.
 keys secondary-,
 click-id pref-pane-application
@@ -26,4 +26,4 @@ expect inspector: panel=0.80 cards=0.45
 style flat
 expect style: setting=Flat drawn=Flat
 expect inspector: panel=1.00 cards=1.00
-expect scan glow: Still pulse=false
+expect scan glow: Off pulse=false

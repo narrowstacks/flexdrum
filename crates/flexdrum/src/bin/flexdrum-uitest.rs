@@ -176,7 +176,7 @@
 //!   expect-whole ID        fail unless ID is drawn and no part of it is cut off by its clipping panel
 //!   expect-hidden ID       fail when ID is drawn
 //!   expect-same-size A B   fail unless A and B are drawn at the same width and height
-//!   style rich|flat        switch the style (Settings no longer offers Rich; this turns it on)
+//!   style rich|flat        switch the style, as Settings does
 //!   save-bounds ID...      remember where these ids are drawn
 //!   expect-bounds-same ID...
 //!                          fail unless each id is drawn exactly where `save-bounds` saw it

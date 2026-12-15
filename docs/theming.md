@@ -122,56 +122,46 @@ The accent marks selected options, checked checkboxes, primary buttons and toggl
 with the icon in `on_accent`). Crop rectangles on the image are a two-tone line, near-white on the
 crop's edge with near-black just outside it, so they read on any picture in every theme; their
 labels are light text on a dark chip. Focus and selection use the neutral `text.fg`. Slider tracks use the neutral `surfaces.control`; checked checkboxes are filled with the accent and draw their check in `on_accent`.
-Selected and hovered rows and cards take `surfaces.hover`; muted text on them is lightened (dark
+Hovered rows and cards take `surfaces.hover`, and in Flat so do selected ones (Rich tints them with the accent, see Style); muted text on them is lightened (dark
 themes) or darkened until it reads at 4.5:1 there, which a unit test checks in every built-in theme.
 
 ## Style
 
-Rich is hidden for now: the app always draws Flat (Settings has no Style choice, a saved or theme-file Rich is drawn as Flat, and `theme::enable_rich` is how tests and the UI harness turn it back on). The rest of this section describes Rich as built.
-
-The Style setting picks Rich or Flat, whatever the theme and accent. A theme file's `style` key overrides it. Shapes are the same in both styles. Every effect comes from
+Settings > Application > Style picks Flat (the default) or Rich, whatever the theme and accent. A theme file's `style` key overrides it. Shapes are the same in both styles. Every effect comes from
 one module, `crates/flexdrum/src/theme/effects.rs`, which returns nothing in Flat, so no widget
 checks the style itself.
 
 Flat draws solid fills from the palette, 1 px `surfaces.border` lines and an opaque inspector: no
-shadows, glows, gradients, grain, translucency or pulsing. Both styles take exactly the same room:
-Rich only adds paint (shadows, gradients, grain, outlines drawn over the edge), never padding,
+shadows, rings, translucency or pulsing. Both styles take exactly the same room:
+Rich only adds paint (shadows, rings, outlines drawn over the edge), never padding,
 insets or borders that take space, so switching the style moves and resizes nothing
 (`tests/ui/style-geometry.txt`).
 
-Rich adds depth, all derived from the theme's own colors:
+Rich is quiet depth: solid fills everywhere, see-through hairline edges, and shadows only under
+what floats. Cards stand out from the window ground by their tone, not by a shadow. There are no
+gradients, no grain and no glow at rest.
 
 | Where | Rich |
 | --- | --- |
-| Window ground | Gradient from `app` 3% lighter at the top to 14% darker at the bottom, with grain. |
-| Cards on the ground (viewer, filmstrip, library, the holder editor) | Shadows (0,1) blur 2 at 35% and (0,6) blur 18 at 30%, a 1 px top highlight of white at 7%, and a fill from `panel` 4% lighter at the top to `panel`. |
-| Inspector | Docked beside the viewer like Flat's. Its two cards are `panel` at 80% with `raised` at 45% over it, translucent over the window ground, with the card shadow, a 1 px edge of white at 7% and grain. |
-| Primary buttons | Gradient from the accent 18% lighter to 8% darker, a top highlight of white at 30% and a (0,2) blur 8 shadow at 30%. Scan alone also glows: the accent at 35%, blur 16, with grain at twice the ground's. |
-| Other buttons | Gradient from `raised` 5% lighter to `raised`, a top highlight at 6% and a (0,1) blur 2 shadow at 30%. Danger buttons get the control shadow, (0,1) blur 2 at 40% and (0,2) blur 5 at 20%. |
-| Popovers and sheets | Shadows (0,10) blur 30 at 45% and (0,2) blur 6 at 30%. Sheets (Settings) take the card fill too. |
-| Selected segment | A 1 px top highlight. |
-| Scan progress | The ring on a filmstrip card glows (the accent, blur 3, and the accent at 45%, blur 12, over a dark disc). While a batch scans, the Scan button's glow breathes between blur 6 at 30% and blur 20 at 65% over 2.4 s, unless macOS's Reduce motion is on. The pulse is a view of its own, so it redraws nothing else. |
+| Window ground | `app`, solid. |
+| Cards on the ground (viewer, filmstrip, library, the holder editor) | `panel`, solid, with a 1 px edge of white at 7.5% (black at 9% in Light) in place of `surfaces.border`. No shadow. |
+| Inspector | Docked beside the viewer like Flat's. Its two cards are `panel` at 80% with `raised` at 45% over it, translucent over the window ground, with the same edge and a floating shadow, (0,12) blur 32 at 28% and (0,1) blur 2 at 20%. |
+| Popovers and sheets | The same edge and shadows (0,16) blur 40 at 35% and (0,2) blur 6 at 20%. |
+| Primary buttons | The solid accent with a 1 px top highlight of white at 14%. |
+| Other buttons | Solid, as in Flat. |
+| Selected rows and cards | The accent at 14% over `panel`, with no ring (Flat: `surfaces.hover` with a ring in the text color at 55%). |
+| Scan progress | The ring on a filmstrip card glows (the accent, blur 3, and the accent at 45%, blur 12, over a dark disc). While a batch scans, a ring around the Scan button breathes from 1.5 px of the accent at 18% to 4 px at 32% over 2.4 s, unless Reduce motion is on (then it holds at 1.5 px). The ring is a view of its own, so it redraws nothing else. The Scan button has no glow when no batch runs. |
 
 Shadow strengths are for dark themes; in Light they are 0.38 of these.
 
-Rich never puts a glow, gradient, tint or grain on pictures: not in the viewer around an image,
-on thumbnails, the histogram or color readouts. The empty viewer (no picture yet) and the empty
-library do get grain.
+Rich never puts a glow, ring or tint on pictures: not in the viewer around an image, on
+thumbnails, the histogram or color readouts.
 
 The inspector's 80% and 45% are where they start: over a ground that would pull its
 text (text, muted, disabled, status and accent colors) below 4.5:1, the panel is made more opaque
 and the cards fainter until it all reads; the accent text is taken further from the ground if it
 still needs to. A unit test checks every built-in theme, accent and surround.
 
-The grain is a tileable grayscale white-noise tile around mean gray with its 3.5% opacity baked
-in: one independent grey value per device pixel, so each grain is 1 pixel and crisp.
-`crates/flexdrum/assets/textures/grain.png` (256 px, for 1x displays) and `grain@2x.png` (512 px,
-for 2x), each generated at its own resolution (never scaled from the other) by
-`tools/gen-grain.py` with a fixed seed. GPUI cannot tile images, so the tile is repeated into a
-1024 point sheet when first drawn and painted at natural size, so one image pixel is one device
-pixel at the window's scale factor.
-
-GPUI has no backdrop blur and no blend modes, so the translucent inspector has no
-blur, and the grain is laid over with normal alpha. GPUI also draws a drop shadow under the
-whole element, so the inspector's shadow darkens its own fill a little; the contrast check counts
-it.
+GPUI has no backdrop blur, so the translucent inspector has no blur. GPUI also draws a drop shadow
+under the whole element, so the inspector's shadow darkens its own fill a little; the contrast
+check counts it.

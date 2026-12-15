@@ -1,20 +1,24 @@
-//! Every depth effect the interface draws: shadows, glows, gradient fills, grain, the translucent
-//! inspector and the scan pulse. Widgets ask here and draw what comes back; none of them checks
-//! the style itself. Flat returns nothing (solid palette fills, 1 px lines, opaque panels).
+//! Every depth effect the interface draws: shadows, rings, the translucent inspector and the scan
+//! pulse. Widgets ask here and draw what comes back; none of them checks the style itself. Flat
+//! returns nothing (solid palette fills, 1 px lines, opaque panels).
 //!
-//! Rich: soft two-layer shadows with a 1 px inset highlight on cards and buttons, top-lit
-//! gradients, the accent glow on Scan only, grain on the ground and cards, and a floating
-//! translucent inspector. Shadow alphas are for dark themes; light themes draw them at 0.38 of
-//! that. GPUI has no backdrop blur and no blend modes, so the inspector is translucent without
-//! blur and the grain is laid over with normal alpha.
+//! Rich is quiet depth: solid fills, see-through hairline edges, and shadows only under what
+//! floats (the inspector, popovers, sheets). Cards on the ground stand out by their tone, not by
+//! a shadow. The primary button has a faint top highlight; Scan gets a soft accent ring only while
+//! a batch runs, and selected rows take a light accent tint. No gradients, grain or glows at rest.
+//! Shadow alphas are for dark themes; light themes draw them at 0.38 of that. GPUI has no backdrop
+//! blur, so the inspector is translucent without blur.
 
-use gpui_kit::{Background, BoxShadow, Hsla, black, linear_gradient, point, px, white};
+use gpui_kit::{BoxShadow, Hsla, black, point, px, white};
 
 use super::Palette;
 use super::model::{SELECTED_TINT, Style};
 
 /// Shadow alphas below are for dark themes; light themes multiply them by this.
 const LIGHT_SHADOW: f32 = 0.38;
+
+/// The accent's opacity in a selected row or card's fill (Rich).
+const SELECTION_TINT: f32 = 0.14;
 
 /// A drop shadow: offset `y` down, blurred `blur`, black at `alpha` (scaled for light themes).
 fn drop(p: &Palette, y: f32, blur: f32, alpha: f32) -> BoxShadow {
@@ -39,15 +43,20 @@ fn highlight(alpha: f32) -> BoxShadow {
     }
 }
 
-/// A glow in `color` all around, blurred `blur`.
-fn glow(color: Hsla, blur: f32) -> BoxShadow {
+/// A ring in `color` around the element, `spread` wide and softened by `blur`.
+fn ring(color: Hsla, spread: f32, blur: f32) -> BoxShadow {
     BoxShadow {
         color,
         offset: point(px(0.), px(0.)),
         blur_radius: px(blur),
-        spread_radius: px(0.),
+        spread_radius: px(spread),
         inset: false,
     }
+}
+
+/// A glow in `color` all around, blurred `blur`.
+fn glow(color: Hsla, blur: f32) -> BoxShadow {
+    ring(color, 0., blur)
 }
 
 /// `c` with `t` of white (t > 0) or black (t < 0) laid over it.
@@ -59,101 +68,43 @@ fn tint(c: Hsla, t: f32) -> Hsla {
     }
 }
 
-/// A top-to-bottom gradient.
-fn vertical(top: Hsla, bottom: Hsla) -> Background {
-    linear_gradient(
-        180.,
-        gpui_kit::linear_color_stop(top, 0.),
-        gpui_kit::linear_color_stop(bottom, 1.),
-    )
-}
-
-/// The ground's color `t` (0 top, 1 bottom) of the way down the window: what [`ground_fill`]
-/// paints there, for masks that must match it. The solid `app` color when the ground is flat.
-pub fn ground_at(p: &Palette, t: f32) -> Hsla {
+/// The 1 px edge of cards, sheets and popovers. Rich: a hairline of white at 7.5% (black at 9% in
+/// light themes) that lets the surface's own tone show through; Flat: the theme's border.
+pub fn edge(p: &Palette) -> Hsla {
     match p.style {
-        Style::Rich => {
-            let (a, b) = ground_stops(p);
-            let t = t.clamp(0., 1.);
-            let (a, b) = (a.to_rgb(), b.to_rgb());
-            gpui_kit::Rgba {
-                r: a.r + (b.r - a.r) * t,
-                g: a.g + (b.g - a.g) * t,
-                b: a.b + (b.b - a.b) * t,
-                a: 1.,
-            }
-            .into()
-        }
-        Style::Flat => p.app,
+        Style::Rich if p.dark => white().opacity(0.075),
+        Style::Rich => black().opacity(0.09),
+        Style::Flat => p.border,
     }
 }
 
-/// The window ground's top and bottom: `app` 3% lighter and 14% darker.
-fn ground_stops(p: &Palette) -> (Hsla, Hsla) {
-    (tint(p.app, 0.03), tint(p.app, -0.14))
-}
-
-/// Cards in the window and Settings: two soft shadows and a faint top highlight.
-pub fn card_shadow(p: &Palette) -> Vec<BoxShadow> {
+/// Under what floats over the window: the translucent inspector. A soft wide shadow and a tight
+/// one under the edge.
+pub fn float_shadow(p: &Palette) -> Vec<BoxShadow> {
     match p.style {
-        Style::Rich => vec![
-            drop(p, 1., 2., 0.35),
-            drop(p, 6., 18., 0.30),
-            highlight(0.07),
-        ],
+        Style::Rich => vec![drop(p, 12., 32., 0.28), drop(p, 1., 2., 0.20)],
         Style::Flat => Vec::new(),
     }
 }
 
-/// Solid controls that are not buttons of their own kind (Danger buttons).
-pub fn control_shadow(p: &Palette) -> Vec<BoxShadow> {
-    match p.style {
-        Style::Rich => vec![drop(p, 1., 2., 0.40), drop(p, 2., 5., 0.20)],
-        Style::Flat => Vec::new(),
-    }
-}
-
-/// Popovers, menus, sheets and the floating inspector.
+/// Popovers, menus and sheets.
 pub fn popover_shadow(p: &Palette) -> Vec<BoxShadow> {
     match p.style {
-        Style::Rich => vec![drop(p, 10., 30., 0.45), drop(p, 2., 6., 0.30)],
+        Style::Rich => vec![drop(p, 16., 40., 0.35), drop(p, 2., 6., 0.20)],
         Style::Flat => Vec::new(),
     }
 }
 
-/// The primary button's lift: a top highlight and a drop shadow (its glow is [`primary_glow`]).
+/// The primary button's faint top highlight over its solid accent fill.
 pub fn primary_shadow(p: &Palette) -> Vec<BoxShadow> {
     match p.style {
-        Style::Rich => vec![highlight(0.30), drop(p, 2., 8., 0.30)],
+        Style::Rich => vec![highlight(0.14)],
         Style::Flat => Vec::new(),
     }
 }
 
-/// An ordinary (secondary) button's lift: a faint top highlight and a small drop shadow.
-pub fn secondary_shadow(p: &Palette) -> Vec<BoxShadow> {
-    match p.style {
-        Style::Rich => vec![highlight(0.06), drop(p, 1., 2., 0.30)],
-        Style::Flat => Vec::new(),
-    }
-}
-
-/// A selected segment chip: the top highlight only (a shadow would show through its tint).
-pub fn chip_highlight(p: &Palette) -> Vec<BoxShadow> {
-    match p.style {
-        Style::Rich => vec![highlight(0.06)],
-        Style::Flat => Vec::new(),
-    }
-}
-
-/// The accent glow around the Scan button while it waits (no other button glows).
-pub fn primary_glow(p: &Palette) -> Vec<BoxShadow> {
-    match p.style {
-        Style::Rich => vec![glow(p.accent.opacity(0.35), 16.)],
-        Style::Flat => Vec::new(),
-    }
-}
-
-/// The glow on a scan progress ring: tight on the stroke, wide and soft around the disc.
+/// The glow on a scan progress ring: tight on the stroke, wide and soft around the disc. It shows
+/// only while a scan runs.
 pub fn progress_glow(p: &Palette) -> Vec<BoxShadow> {
     match p.style {
         Style::Rich => vec![glow(p.accent, 3.), glow(p.accent.opacity(0.45), 12.)],
@@ -161,7 +112,7 @@ pub fn progress_glow(p: &Palette) -> Vec<BoxShadow> {
     }
 }
 
-/// How long one pulse of the Scan button's glow takes, there and back.
+/// How long one pulse of the Scan button's ring takes, there and back.
 pub const PULSE_SECONDS: f32 = 2.4;
 
 /// Whether the Scan button pulses while scanning (reduced motion turns it off as well).
@@ -172,59 +123,29 @@ pub fn scan_pulse(p: &Palette) -> bool {
     }
 }
 
-/// The Scan button's glow `t` (0..1, already eased) of the way through a pulse: blur 6 at 30%
-/// to blur 20 at 65%.
+/// The Scan button's ring `t` (0..1, already eased) of the way through a pulse, while a batch
+/// scans: the accent at 18%, 1.5 px wide at rest, to the accent at 32%, 4 px wide.
 pub fn pulse_glow(p: &Palette, t: f32) -> Vec<BoxShadow> {
     if !scan_pulse(p) {
         return Vec::new();
     }
     let t = t.clamp(0., 1.);
-    vec![glow(p.accent.opacity(0.30 + 0.35 * t), 6. + 14. * t)]
+    vec![ring(p.accent.opacity(0.18 + 0.14 * t), 1.5 + 2.5 * t, 1.)]
 }
 
-/// The window's ground behind the panels; None: the solid `app` color.
-pub fn ground_fill(p: &Palette) -> Option<Background> {
+/// The fill of a selected row or card. Rich: the accent at 14% over the panel; None: the
+/// neutral hover fill (and its ring, see [`selection_ring`]).
+pub fn selection_fill(p: &Palette) -> Option<Hsla> {
     match p.style {
-        Style::Rich => {
-            let (top, bottom) = ground_stops(p);
-            Some(vertical(top, bottom))
-        }
+        Style::Rich => Some(p.panel.blend(p.accent.opacity(SELECTION_TINT))),
         Style::Flat => None,
     }
 }
 
-/// A card's fill: the panel lit 4% from the top; None: the solid `panel` color.
-pub fn card_fill(p: &Palette) -> Option<Background> {
-    match p.style {
-        Style::Rich => Some(vertical(tint(p.panel, 0.04), p.panel)),
-        Style::Flat => None,
-    }
-}
-
-/// The primary button's fill: the accent 18% lighter at the top to 8% darker at the bottom;
-/// None: the solid accent.
-pub fn primary_fill(p: &Palette) -> Option<Background> {
-    match p.style {
-        Style::Rich => Some(vertical(tint(p.accent, 0.18), tint(p.accent, -0.08))),
-        Style::Flat => None,
-    }
-}
-
-/// An ordinary button's fill: `raised` 5% lighter at the top; None: the solid `raised` color.
-pub fn secondary_fill(p: &Palette) -> Option<Background> {
-    match p.style {
-        Style::Rich => Some(vertical(tint(p.raised, 0.05), p.raised)),
-        Style::Flat => None,
-    }
-}
-
-/// How many times the grain (its 3.5% opacity baked in) is laid over the ground, cards and
-/// empty states; the Scan button gets twice this. None: no grain.
-pub fn grain(p: &Palette) -> Option<u8> {
-    match p.style {
-        Style::Rich => Some(1),
-        Style::Flat => None,
-    }
+/// Whether a selected row or card draws the 1 px ring around its fill (Flat only: Rich's tint is
+/// enough).
+pub fn selection_ring(p: &Palette) -> bool {
+    p.style == Style::Flat
 }
 
 /// The translucent inspector's fill opacity (the panel color) and its cards' (the raised color);
@@ -236,22 +157,16 @@ pub fn inspector_opacity(p: &Palette) -> (f32, f32) {
     }
 }
 
-/// The opaque colors the inspector's cards come out as over the window ground, at its top and at
-/// its bottom (the ground is a gradient in Rich).
-pub fn inspector_grounds(p: &Palette) -> [Hsla; 2] {
+/// The opaque color the inspector's cards come out as over the window ground.
+pub fn inspector_ground(p: &Palette) -> Hsla {
     let (panel, card) = inspector_opacity(p);
-    let (top, bottom) = ground_stops(p);
-    match p.style {
-        Style::Rich => [top, bottom],
-        Style::Flat => [p.app, p.app],
-    }
-    .map(|base| composite(p, base, panel, card))
+    composite(p, p.app, panel, card)
 }
 
-/// `base` (the ground) under the card's own shadow (GPUI draws a drop shadow under the whole
+/// `base` (the ground) under the inspector's own shadow (GPUI draws a drop shadow under the whole
 /// element, so a translucent one shows it), then the panel and a card at these opacities.
 fn composite(p: &Palette, base: Hsla, panel: f32, card: f32) -> Hsla {
-    let shade = card_shadow(p)
+    let shade = float_shadow(p)
         .iter()
         .filter(|s| !s.inset)
         .fold(1., |clear, s| clear * (1. - s.color.a));
@@ -277,20 +192,14 @@ pub(super) fn settle(p: &mut Palette) {
         .into_iter()
         .flat_map(|panel| cards.map(|card| (panel, card)))
         .find(|&(panel, card)| {
-            let (top, bottom) = ground_stops(p);
-            [top, bottom].into_iter().all(|base| {
-                let ground = composite(p, base, panel, card);
-                plain_texts(p).iter().all(|&t| contrast(t, ground) >= 4.5)
-            })
+            let ground = composite(p, p.app, panel, card);
+            plain_texts(p).iter().all(|&t| contrast(t, ground) >= 4.5)
         })
         // Opaque, as docked, with the cards in the panel color.
         .unwrap_or((1., 0.));
-    let grounds = inspector_grounds(p);
-    let chip = |bg: Hsla| bg.blend(p.accent.opacity(SELECTED_TINT));
-    let mut texts: Vec<Hsla> = grounds.to_vec();
-    texts.push(p.panel);
+    let texts = [inspector_ground(p), p.panel];
     p.accent_text = readable(p.accent_text, &texts, p.dark);
-    let chips: Vec<Hsla> = texts.iter().map(|&g| chip(g)).collect();
+    let chips = texts.map(|g| g.blend(p.accent.opacity(SELECTED_TINT)));
     p.accent_selected_text = readable(p.accent_selected_text, &chips, p.dark);
 }
 
@@ -351,48 +260,35 @@ mod tests {
         let p = palette(Style::Flat);
         assert_eq!(p.style, Style::Flat);
         for shadows in [
-            card_shadow(&p),
-            control_shadow(&p),
+            float_shadow(&p),
             popover_shadow(&p),
             primary_shadow(&p),
-            secondary_shadow(&p),
-            chip_highlight(&p),
-            primary_glow(&p),
             progress_glow(&p),
             pulse_glow(&p, 0.5),
         ] {
             assert!(shadows.is_empty());
         }
-        for fill in [
-            ground_fill(&p),
-            card_fill(&p),
-            primary_fill(&p),
-            secondary_fill(&p),
-        ] {
-            assert!(fill.is_none());
-        }
-        assert!(grain(&p).is_none());
+        assert_eq!(edge(&p), p.border);
+        assert!(selection_fill(&p).is_none() && selection_ring(&p));
         assert_eq!(inspector_opacity(&p), (1.0, 1.0));
         assert!(!scan_pulse(&p));
-        assert_eq!(ground_at(&p, 0.7), p.app);
     }
 
     #[test]
-    fn rich_draws_the_picked_effects() {
+    fn rich_draws_quiet_depth() {
         let p = palette(Style::Rich);
-        assert_eq!(card_shadow(&p).len(), 3);
-        assert!(card_shadow(&p)[2].inset);
-        assert_eq!(popover_shadow(&p)[0].blur_radius, px(30.));
-        assert_eq!(primary_glow(&p)[0].blur_radius, px(16.));
-        assert!(ground_fill(&p).is_some() && primary_fill(&p).is_some());
-        assert_eq!(grain(&p), Some(1));
+        // Only what floats casts a shadow; the primary button keeps a faint top line.
+        assert_eq!(float_shadow(&p)[0].blur_radius, px(32.));
+        assert_eq!(popover_shadow(&p)[0].blur_radius, px(40.));
+        assert!(primary_shadow(&p).iter().all(|s| s.inset));
+        // A see-through hairline, not the opaque border.
+        assert!(edge(&p).a < 0.1);
+        assert!(selection_fill(&p).is_some() && !selection_ring(&p));
         assert!(scan_pulse(&p));
-        // The pulse runs from blur 6 at 30% to blur 20 at 65%.
+        // The ring runs from 1.5 px at 18% at rest to 4 px at 32%.
         let (lo, hi) = (pulse_glow(&p, 0.)[0].clone(), pulse_glow(&p, 1.)[0].clone());
-        assert_eq!((lo.blur_radius, hi.blur_radius), (px(6.), px(20.)));
-        assert!((lo.color.a - 0.30).abs() < 1e-4 && (hi.color.a - 0.65).abs() < 1e-4);
-        // The ground runs from 3% lighter than `app` to 14% darker.
-        assert!(ground_at(&p, 0.).l > p.app.l && ground_at(&p, 1.).l < p.app.l);
+        assert_eq!((lo.spread_radius, hi.spread_radius), (px(1.5), px(4.)));
+        assert!((lo.color.a - 0.18).abs() < 1e-4 && (hi.color.a - 0.32).abs() < 1e-4);
     }
 
     #[test]
@@ -402,8 +298,8 @@ mod tests {
         let light = Palette::new(&Brightness::Light.spec(), &l);
         let dark = palette(Style::Rich);
         let (a, b) = (
-            card_shadow(&light)[1].color.a,
-            card_shadow(&dark)[1].color.a,
+            popover_shadow(&light)[0].color.a,
+            popover_shadow(&dark)[0].color.a,
         );
         assert!((a - b * LIGHT_SHADOW).abs() < 1e-4);
     }
@@ -425,7 +321,8 @@ mod tests {
                     let p = Palette::new(&b.spec(), &l);
                     let chip = |bg: Hsla| bg.blend(p.accent.opacity(SELECTED_TINT));
                     let what = format!("{b:?} {surround:?} {accent:?}");
-                    for ground in inspector_grounds(&p) {
+                    {
+                        let ground = inspector_ground(&p);
                         for (t, bg) in plain_texts(&p)
                             .into_iter()
                             .chain([p.accent_text])
@@ -448,7 +345,7 @@ mod tests {
     }
 
     /// Muted text on cards reads at 4.5:1 in every built-in theme and style: on `raised`, on the
-    /// lit top of the card fill, on the floating inspector's cards, and (as `row_muted`) on the
+    /// floating inspector's cards, and (as `row_muted`) on the
     /// hover and selection fill of rows and cards.
     #[test]
     fn muted_text_reads_on_cards_in_every_builtin_theme() {
@@ -462,9 +359,7 @@ mod tests {
                 let p = Palette::new(&b.spec(), &l);
                 for (bg, on) in [
                     (p.raised, "raised"),
-                    (tint(p.panel, 0.04), "the card fill's top"),
-                    (inspector_grounds(&p)[0], "an inspector card at the top"),
-                    (inspector_grounds(&p)[1], "an inspector card at the bottom"),
+                    (inspector_ground(&p), "an inspector card"),
                 ] {
                     let r = contrast(p.muted, bg);
                     assert!(r >= 4.5, "{b:?} {style:?}: muted on {on} is {r:.2}:1");

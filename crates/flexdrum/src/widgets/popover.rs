@@ -10,7 +10,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, effects, icon, palette};
 
-/// The floating surface: a rounded panel with a 1 px border and the style's popover shadow. Size
+/// The floating surface: a rounded panel edged by the style's 1 px line, with its popover shadow. Size
 /// it and add the content.
 pub fn popover_surface(cx: &App) -> Div {
     let p = palette(cx);
@@ -20,7 +20,7 @@ pub fn popover_surface(cx: &App) -> Div {
         .shadow(effects::popover_shadow(&p))
         .bg(p.panel)
         .border_1()
-        .border_color(p.border)
+        .border_color(effects::edge(&p))
 }
 
 /// Draws `placed`, an absolutely positioned wrapper around a popover, above the window's other

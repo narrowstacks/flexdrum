@@ -608,7 +608,6 @@ impl Default for AppSettings {
             text_size: TextSize::Normal,
             user_theme: None,
             viewer_surround: ViewerSurround::default(),
-            // Rich is hidden for now (`theme::enable_rich`).
             style: Style::Flat,
             output_dir: None,
             name_template: "{frame} {n}".into(),
