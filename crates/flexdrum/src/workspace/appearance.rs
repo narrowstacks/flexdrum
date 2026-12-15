@@ -13,8 +13,8 @@ use super::testid::tid;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{
-    self, Accent, Brightness, Look, TextRole, TextRoleExt, TextSize, UserThemes, ViewerSurround,
-    palette,
+    self, Accent, Brightness, Look, Style, TextRole, TextRoleExt, TextSize, UserThemes,
+    ViewerSurround, palette,
 };
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 
@@ -317,8 +317,6 @@ impl Workspace {
             notes = notes.child(caption(format!("{file}: {}", e.message), p.warn));
         }
 
-        // The Style choice (Rich or Flat) is hidden for now: see `theme::enable_rich`.
-
         // Swatches show each accent as the current theme draws it.
         let spec = theme::spec_for(&s.look(), cx);
         let own_accent = user.is_some_and(|u| u.spec.accent.is_some());
@@ -393,6 +391,28 @@ impl Workspace {
         }
         let surround_note = caption(t!("appearance-surround-note"), p.muted);
 
+        // Flat first: it is the default.
+        let mut style = segmented(cx);
+        for v in [Style::Flat, Style::Rich] {
+            style = style.child(
+                segment(
+                    SharedString::from(format!("pref-style-{}", v.id())),
+                    &v.name(),
+                    None,
+                    s.style == v,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.change_look(|s| s.style = v, cx))),
+            );
+        }
+        let own_style = user.is_some_and(|u| u.spec.style.is_some());
+        let style_note = if own_style {
+            caption(t!("appearance-own-style"), p.muted)
+        } else {
+            caption(t!("appearance-style-note"), p.muted)
+        };
+
         div()
             .v_flex()
             .pt_2()
@@ -414,6 +434,12 @@ impl Workspace {
                 accent_note,
                 cx,
             ))
+            .child(Self::pref_row(
+                &t!("appearance-style"),
+                style,
+                Some(style_note.into_any_element()),
+                cx,
+            ))
             .child(Self::pref_row(&t!("appearance-text-size"), text, None, cx))
             .child(Self::pref_row(
                 &t!("appearance-surround"),
@@ -425,10 +451,9 @@ impl Workspace {
 }
 
 impl Workspace {
-    /// The UI harness's way to pick a style now that Settings no longer offers one.
+    /// The UI harness's way to pick a style.
     #[cfg(feature = "ui-test")]
     pub fn test_set_style(&mut self, style: theme::Style, cx: &mut Context<Self>) {
-        theme::enable_rich(true);
         self.change_look(|s| s.style = style, cx);
     }
 }

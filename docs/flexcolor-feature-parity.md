@@ -390,8 +390,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Filmstrip multi-select** with copy, paste (all, or chosen groups) and apply adjustments,
   filmstrip badges, one unsaved-changes prompt for a closed selection; per-crop rotation.
 - **Custom keyboard shortcuts**, themes (JSON files, plus twelve included palette themes), accent color with dark and light values,
-  Rich (shadows, gradients, grain, a translucent inspector, a glowing scan progress; hidden for now) or
-  Flat style, text size.
+  Rich (soft shadows on floating things, thin light edges, a tinted selection, a ring on Scan
+  while it scans) or Flat style (the default), text size.
 - **Firmware import** from the official installer (Mac or Windows), verified.
 - **Import FlexColor custom holders** (`ft/profiles.rs:300`).
 - **Accepts the "Hasselbl" INQUIRY vendor** for the 848, which FlexColor refused.

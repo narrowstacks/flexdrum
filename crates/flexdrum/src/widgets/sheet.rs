@@ -8,16 +8,15 @@ use gpui_kit::*;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, effects, icon, palette};
 
-/// The sheet's card: a rounded panel with a 1 px border, the style's card fill and the popover
-/// shadow. Size it and add the header and body.
+/// The sheet's card: a rounded panel edged by the style's 1 px line, with the popover shadow. Size it and add the header and body.
 pub fn sheet_surface(cx: &App) -> Div {
     let p = palette(cx);
     div()
         .rounded(px(p.radius.card))
         .shadow(effects::popover_shadow(&p))
-        .bg(effects::card_fill(&p).unwrap_or(p.panel.into()))
+        .bg(p.panel)
         .border_1()
-        .border_color(p.border)
+        .border_color(effects::edge(&p))
         .overflow_hidden()
 }
 

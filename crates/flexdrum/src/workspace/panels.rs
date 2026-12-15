@@ -7,8 +7,8 @@ use gpui_kit::*;
 use super::Workspace;
 use super::help_panel::help_id;
 use super::testid::tid;
-use crate::theme::{effects, palette, texture};
-use crate::widgets::{card, inspector_card, picture_card};
+use crate::theme::{effects, palette};
+use crate::widgets::{card, inspector_card};
 
 /// Space between the cards and around them.
 pub(super) const GAP: Pixels = px(8.);
@@ -23,7 +23,6 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::count(crate::perf::Work::WorkspaceRender);
         crate::render::free_unused_images(window, cx);
-        texture::set_scale(window.scale_factor());
         self.ensure_clip_overlays(cx);
         self.ensure_pixels(cx);
         self.ensure_focus(cx);
@@ -96,11 +95,11 @@ impl Render for Workspace {
             tid("inspector", help_id("inspector", col.id("inspector-help")))
         });
         let center = if self.library.open {
-            picture_card(r.library(), &p)
+            card(r.library())
         } else {
             match &self.editor {
                 Some((e, _)) => card(e.clone().into_any_element()),
-                None => picture_card(tid("viewer-card", r.viewer()).into_any_element(), &p),
+                None => card(tid("viewer-card", r.viewer()).into_any_element()),
             }
         };
         let viewer_showing = !self.library.open && self.editor.is_none();
@@ -128,9 +127,8 @@ impl Render for Workspace {
             .relative()
             .v_flex()
             .size_full()
-            .bg(effects::ground_fill(&p).unwrap_or(p.app.into()))
+            .bg(p.app)
             .text_color(p.fg)
-            .children(texture::grain(&p, 1, px(0.)))
             .child(r.toolbar(self.menu_bar.is_some()))
             .child(
                 div()
@@ -142,7 +140,7 @@ impl Render for Workspace {
                     .pb(GAP)
                     .child(main)
                     .when(self.settings.show_filmstrip && !in_library, |d| {
-                        d.child(picture_card(r.filmstrip(), &p).w_full().flex_shrink_0())
+                        d.child(card(r.filmstrip()).w_full().flex_shrink_0())
                     }),
             )
             .children(self.cleaning_notice(cx))

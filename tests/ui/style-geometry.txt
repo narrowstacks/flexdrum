@@ -1,5 +1,4 @@
-# Rich is hidden in the app for now; the harness turns it on with `style rich`. Rich only adds
-# depth and texture: switching Style between Rich and Flat moves and resizes
+# Rich only adds depth: switching Style between Rich and Flat moves and resizes
 # nothing. Checked in the default and a large text size, with the inspector open.
 style rich
 sim

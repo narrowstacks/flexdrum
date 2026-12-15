@@ -1,8 +1,8 @@
-//! The Scan button's glow, a view of its own: when a batch starts it pulses a few times
-//! (`Performance::pulse_cycles`, none under Reduced), drawing only this view again each frame,
-//! then holds still at the pulse's rest (`pulse_glow` at 0) for the rest of the batch, so a long
-//! batch draws no frames for it. The pulse holds still with reduced motion on; Flat has no glow
-//! at all.
+//! The Scan button's ring while a batch scans, a view of its own: when a batch starts it breathes
+//! a few times (`Performance::pulse_cycles`, none under Reduced), drawing only this view again
+//! each frame, then holds still at the pulse's rest (`pulse_glow` at 0) for the rest of the batch,
+//! so a long batch draws no frames for it. The ring holds still with reduced motion on; Flat has
+//! no ring at all, and no style glows at rest.
 
 use std::time::Duration;
 
@@ -13,11 +13,9 @@ use crate::theme::{Style, effects, palette};
 /// How the Scan button glows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Glow {
-    /// No glow (Scan cannot be used now).
+    /// No ring (no batch is scanning).
     #[default]
     Off,
-    /// The steady accent glow of the primary action.
-    Still,
     /// Breathing when a batch starts, then held at the pulse's rest while it runs.
     Pulse,
 }
@@ -80,10 +78,10 @@ impl Render for ScanGlow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let base = div().size_full().rounded(px(p.radius.control));
-        let pulse = self.glow == Glow::Pulse && effects::scan_pulse(&p) && !cx.reduce_motion();
+        let moving = effects::scan_pulse(&p) && !cx.reduce_motion();
         match self.glow {
             Glow::Off => base.into_any_element(),
-            _ if pulse && self.breathing => base
+            Glow::Pulse if moving && self.breathing => base
                 .with_animation(
                     "scan-pulse",
                     Animation::new(Duration::from_secs_f32(effects::PULSE_SECONDS))
@@ -92,9 +90,9 @@ impl Render for ScanGlow {
                     move |d, t| d.shadow(effects::pulse_glow(&p, t)),
                 )
                 .into_any_element(),
-            // Held where a cycle ends, so the last one runs into it without a jump.
-            _ if pulse => base.shadow(effects::pulse_glow(&p, 0.)).into_any_element(),
-            _ => base.shadow(effects::primary_glow(&p)).into_any_element(),
+            // Held where a cycle ends, so the last one runs into it without a jump (and still
+            // with reduced motion; Flat draws no ring).
+            Glow::Pulse => base.shadow(effects::pulse_glow(&p, 0.)).into_any_element(),
         }
     }
 }

@@ -7,7 +7,7 @@ use gpui_kit::*;
 use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
-use crate::theme::{TextRole, TextRoleExt, icon, palette, texture};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
 impl Workspace {
@@ -35,7 +35,6 @@ impl Workspace {
             .justify_center()
             .relative()
             .bg(p.app)
-            .children(texture::grain(&p, 1, px(0.)))
             .child(
                 div()
                     .v_flex()

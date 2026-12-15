@@ -1488,14 +1488,12 @@ impl Workspace {
                 .label(t!("viewer-open"))
                 .on_click(cx.listener(|this, _, _, cx| this.open_files(cx))),
         ));
-        // Nothing to judge here yet, so the empty viewer gets the style's grain.
         div()
             .absolute()
             .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .children(crate::theme::texture::grain(&p, 1, px(0.)))
             .child(
                 div()
                     .v_flex()

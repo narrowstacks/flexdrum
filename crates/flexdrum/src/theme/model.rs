@@ -147,8 +147,8 @@ pub struct Radii {
 }
 
 /// How much depth the interface draws, independent of the palette and accent. Rich adds
-/// shadows, gradients, glows, grain and a translucent inspector; Flat draws solid fills and
-/// 1 px lines. Widgets never check it: they ask `theme::effects`, which returns nothing in Flat.
+/// hairline edges, shadows under what floats, a translucent inspector and the Scan ring while a
+/// batch scans; Flat draws solid fills and 1 px lines. Widgets never check it: they ask `theme::effects`, which returns nothing in Flat.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Style {
@@ -164,6 +164,22 @@ impl Style {
         match self {
             Style::Rich => "Rich",
             Style::Flat => "Flat",
+        }
+    }
+
+    /// A stable id for test ids.
+    pub fn id(self) -> &'static str {
+        match self {
+            Style::Rich => "rich",
+            Style::Flat => "flat",
+        }
+    }
+
+    /// The style's name as shown; [`Style::label`] stays the English id.
+    pub fn name(self) -> String {
+        match self {
+            Style::Rich => crate::t!("appearance-style-rich"),
+            Style::Flat => crate::t!("appearance-style-flat"),
         }
     }
 }

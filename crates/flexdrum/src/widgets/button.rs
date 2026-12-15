@@ -35,18 +35,16 @@ pub enum ButtonSize {
     Large,
 }
 
-/// A button of `kind` and `size`, with the style's fill and shadow for its kind; add the label,
-/// icon, tooltip and handler. Disable it with [`Unavailable::unavailable`], not `disabled`: the
+/// A button of `kind` and `size`, solid in both styles; Rich adds a faint top highlight to the
+/// primary kind. Add the label, icon, tooltip and handler. Disable it with [`Unavailable::unavailable`], not `disabled`: the
 /// component replays the caller's style in every state, so a disabled button would keep them.
 pub fn button(id: impl Into<ElementId>, kind: ButtonKind, size: ButtonSize, cx: &App) -> Button {
     let p = palette(cx);
-    let (fill, shadow) = match kind {
-        ButtonKind::Primary => (effects::primary_fill(&p), effects::primary_shadow(&p)),
-        ButtonKind::Secondary => (effects::secondary_fill(&p), effects::secondary_shadow(&p)),
-        ButtonKind::Danger => (None, effects::control_shadow(&p)),
-        ButtonKind::Ghost => (None, Vec::new()),
+    let shadow = match kind {
+        ButtonKind::Primary => effects::primary_shadow(&p),
+        _ => Vec::new(),
     };
-    let b = plain(id, kind, size).when_some(fill, |b, fill| b.bg(fill));
+    let b = plain(id, kind, size);
     if shadow.is_empty() {
         b
     } else {
@@ -122,8 +120,7 @@ impl ToggleOn for Button {
 }
 
 /// The buttons' colors in the component theme: solid fills, hover 6% lighter (darker for the
-/// raised surface in light themes). The secondary kind draws its 1 px border in `input`. Rich
-/// fills are gradients, which the component's hover color replaces with its solid one.
+/// raised surface in light themes). The secondary kind draws its 1 px border in `input`.
 pub fn button_colors(k: &mut ThemeColor, p: &Palette) {
     k.button = p.raised;
     k.button_hover = hover_of(p.raised, p.dark);

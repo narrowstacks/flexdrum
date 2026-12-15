@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use crate::batch;
 use crate::icons::IconName;
-use crate::theme::{TextRole, TextRoleExt, icon, palette, texture};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
     ButtonKind, ButtonSize, Glow, ScanGlow, ScanSpinner, Unavailable, button, density,
 };
@@ -75,22 +75,15 @@ impl Workspace {
                 .unavailable(!usable)
                 .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
         );
-        // The glow under the button (a view of its own, so its pulse draws only itself) and
-        // grain over it at twice the ground's.
+        // The ring under the button while a batch scans (a view of its own, so its pulse draws
+        // only itself).
         let glow = self.scan_glow_kind(cx);
         let cycles = self.settings.performance.pulse_cycles();
         let glow_view = self.scan_glow.clone().map(|g| {
             g.update(cx, |g, cx| g.set(glow, cycles, cx));
             g.cached(ScanGlow::layout())
         });
-        let scan = div()
-            .relative()
-            .flex_1()
-            .children(glow_view)
-            .child(scan)
-            .when(usable, |d| {
-                d.children(texture::grain(&p, 2, px(p.radius.control)))
-            });
+        let scan = div().relative().flex_1().children(glow_view).child(scan);
         div()
             .v_flex()
             .gap_1p5()
@@ -113,12 +106,12 @@ impl Workspace {
             ))
     }
 
-    /// How the Scan button glows: not while it cannot be used, breathing while a batch scans.
+    /// How the Scan button glows: a ring that breathes while a batch scans, else none.
     pub(in crate::workspace) fn scan_glow_kind(&self, cx: &App) -> Glow {
-        match (self.can_scan(), self.scan_running(cx)) {
-            (_, true) => Glow::Pulse,
-            (true, false) => Glow::Still,
-            (false, false) => Glow::Off,
+        if self.scan_running(cx) {
+            Glow::Pulse
+        } else {
+            Glow::Off
         }
     }
 
