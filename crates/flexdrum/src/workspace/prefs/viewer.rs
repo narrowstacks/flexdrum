@@ -65,24 +65,7 @@ impl Workspace {
     pub(super) fn viewer_pane(&mut self, cx: &mut Context<Self>) -> (Div, Div) {
         let s = self.settings.clone();
 
-        let mut live_effect = segmented(cx);
-        for e in LiveEffect::ALL {
-            live_effect = live_effect.child(
-                segment(
-                    SharedString::from(format!("pref-live-{}", e.label())),
-                    &live_effect_name(e),
-                    None,
-                    s.live_effect == e,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.live_effect = e;
-                    this.save_settings(cx);
-                    this.ensure_live_ticker(cx);
-                })),
-            );
-        }
+        let live_effect = self.live_effect_control(cx);
         let quality = self.effects_quality_control(cx);
         let mut rate = segmented(cx);
         for r in EffectsRate::ALL {
@@ -365,6 +348,31 @@ impl Workspace {
         (view, color)
     }
 
+    /// The live scan's effect on the unscanned area: in Viewer > Live scan, and in the welcome
+    /// guide.
+    pub(in crate::workspace) fn live_effect_control(&self, cx: &mut Context<Self>) -> Div {
+        let mut live_effect = segmented(cx);
+        for e in LiveEffect::ALL {
+            live_effect = live_effect.child(
+                segment(
+                    SharedString::from(format!("pref-live-{}", e.label())),
+                    &live_effect_name(e),
+                    None,
+                    self.settings.live_effect == e,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.live_effect = e;
+                    this.save_settings(cx);
+                    this.ensure_live_ticker(cx);
+                    cx.notify();
+                })),
+            );
+        }
+        live_effect
+    }
+
     /// Effects quality (Auto, Light, Full): in Viewer > Live scan, and under the performance
     /// profile, which sets it.
     pub(super) fn effects_quality_control(&self, cx: &mut Context<Self>) -> Div {
@@ -439,7 +447,7 @@ fn origin_note(o: &crate::display::DisplayOrigin) -> String {
     }
 }
 
-fn live_effect_name(e: LiveEffect) -> String {
+pub(in crate::workspace) fn live_effect_name(e: LiveEffect) -> String {
     match e {
         LiveEffect::None => t!("prefs-viewer-live-none"),
         LiveEffect::Blur => t!("prefs-viewer-live-blur"),

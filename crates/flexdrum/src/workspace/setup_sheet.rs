@@ -7,9 +7,10 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::appearance_preview::AppearancePreview;
+use super::appearance_preview::{AppearancePreview, ScanLook};
 use super::network::{HostAction, found_label, host_action};
 use super::onboarding::{Link, Question, Segment, SetupFlow};
+use super::prefs::live_effect_name;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
@@ -671,17 +672,31 @@ impl Workspace {
         )
     }
 
-    /// Theme, style and the scan line glow, over a preview that shows them. The window takes a
+    /// Theme, style, the unscanned-area effect and the scan line glow, over a preview that shows
+    /// them. The window takes a
     /// theme as the Theme menu lights it, so the preview and the sheet show it too.
     fn setup_appearance(&mut self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let glow = self.settings.glow_line;
+        let look = ScanLook {
+            effect: self.shown_effect(cx),
+            full: self.full_effects(cx),
+            glow: self.settings.glow_line,
+        };
         let preview = self
             .setup
             .preview
-            .get_or_insert_with(|| cx.new(|_| AppearancePreview::default()))
+            .get_or_insert_with(|| cx.new(|_| AppearancePreview::new()))
             .clone();
-        preview.update(cx, |v, cx| v.set(glow, cx));
+        preview.update(cx, |v, cx| v.set(look, cx));
+        // Aurora and Embers need full effects; say what shows in their place.
+        let chosen = self.settings.live_effect;
+        let effect_note = (chosen != look.effect).then(|| {
+            t!(
+                "setup-look-effect-light",
+                effect = live_effect_name(chosen),
+                light = live_effect_name(look.effect)
+            )
+        });
         let themes = cx.try_global::<UserThemes>().cloned().unwrap_or_default();
         // A label at the left, the control and a note under it at the right.
         let row = |label: String, control: AnyElement, note: Option<String>, cx: &App| {
@@ -691,7 +706,7 @@ impl Workspace {
                 .gap_3()
                 .child(
                     div()
-                        .w(px(84.))
+                        .w(px(112.))
                         .h(px(28.))
                         .flex_shrink_0()
                         .h_flex()
@@ -729,6 +744,12 @@ impl Workspace {
             None,
             cx,
         );
+        let unscanned = row(
+            t!("prefs-viewer-unscanned-area"),
+            self.live_effect_control(cx).into_any_element(),
+            effect_note,
+            cx,
+        );
         let line = row(
             t!("prefs-viewer-scan-line"),
             self.glow_line_switch(cx),
@@ -749,7 +770,15 @@ impl Workspace {
                     .w_full()
                     .child(preview.cached(AppearancePreview::layout())),
             ))
-            .child(div().v_flex().gap_2().child(theme).child(style).child(line))
+            .child(
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .child(theme)
+                    .child(style)
+                    .child(unscanned)
+                    .child(line),
+            )
     }
 
     fn setup_pairing(&mut self, cx: &mut Context<Self>) -> Div {

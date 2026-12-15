@@ -17,7 +17,7 @@ pub(super) enum Question {
     Output,
     /// Open .fff and .3f files here.
     Files,
-    /// Theme, style and the scan line glow, with a preview.
+    /// Theme, style, the live-scan effect and the scan line glow, with a preview.
     Appearance,
     /// The last page.
     Done,

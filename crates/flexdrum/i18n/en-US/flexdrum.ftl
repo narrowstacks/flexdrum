@@ -1500,6 +1500,8 @@ setup-files-no = Not Now
 setup-look-title = How do you want { -app-name } to look?
 setup-look-body = The preview and the window show each change. You can change these later in Settings > Application.
 setup-look-theme-note = System uses Dark or Light, as your computer does.
+# $effect: the selected effect (Aurora or Embers); $light: the effect shown in its place.
+setup-look-effect-light = { $effect } needs full effects. This computer shows { $light } in its place.
 setup-done-title = Ready to scan.
 setup-done-scanner = Put a holder in the scanner and make a preview.
 setup-done-no-scanner = Open a 3F or TIFF file. You can connect a scanner from the toolbar at any time.
