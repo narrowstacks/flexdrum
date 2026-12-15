@@ -66,7 +66,9 @@ panel.
 - **Libraries:** other programs can drive a scanner through the `flextight` crate's stable
   `flextight::api` module (Rust), or its Python bindings, which return scans as numpy arrays,
   locally or through a scanner host. See [crates/flextight-py](crates/flextight-py/README.md).
-  These are not on crates.io or PyPI yet; use them from this repository for now.
+  The crates are on crates.io (`flextight`, `flextight-remote`, `flextight-transport`,
+  `flexdrum-pool`, `fff-format`), and the Python wheel is on PyPI as a pre-release
+  (`pip install --pre flextight`).
 
 [docs/flexcolor-feature-parity.md](docs/flexcolor-feature-parity.md) compares every FlexColor
 feature with Flexdrum's, and [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md) lists what is
