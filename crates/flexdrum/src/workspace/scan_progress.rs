@@ -240,8 +240,14 @@ impl Workspace {
         }
     }
 
+    /// The label, in tabular figures so the percent keeps its width as it counts up.
     pub(super) fn scan_button_content(&self, cx: &App) -> AnyElement {
-        div().child(self.scan_button_text(cx)).into_any_element()
+        div()
+            .min_w_0()
+            .truncate()
+            .numeric()
+            .child(self.scan_button_text(cx))
+            .into_any_element()
     }
 
     /// One job's own progress (0..1) while it scans, from the run's.
