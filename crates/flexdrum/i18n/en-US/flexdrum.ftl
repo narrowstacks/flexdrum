@@ -1161,6 +1161,19 @@ library-scan-count =
 library-no-match = No scans match.
 library-badge-missing = MISSING
 library-badge-copy = COPY
+library-badge-stack =
+    { $count ->
+        [one] 1 COPY
+       *[other] { $count } COPIES
+    }
+library-stack-count =
+    { $count ->
+        [one] The scan and 1 virtual copy
+       *[other] The scan and { $count } virtual copies
+    }
+library-stack-unstack = Show in grid
+library-stack-unstack-tip = Show the copies of this scan as separate scans in the grid.
+library-stack-close = Close
 library-detail-hint = Click a scan to see its details. Double-click to open it.
 library-scan = Scan
 library-field-roll = Roll

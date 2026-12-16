@@ -8,7 +8,7 @@ use crate::import::Thumb;
 use crate::{Library, Result, now};
 
 /// One scan as the library lists it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScanRow {
     pub id: i64,
     pub file_id: i64,

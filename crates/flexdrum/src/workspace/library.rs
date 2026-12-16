@@ -46,6 +46,7 @@ use crate::widgets::{
 use flexdrum_imaging::ScanDocumentExt;
 
 mod roll_report;
+mod stack;
 
 /// Scans the grid shows at most; the count above it says how many matched.
 const SHOWN: usize = 500;
@@ -88,6 +89,8 @@ pub(super) struct LibraryUi {
     /// The Contact sheet section's choices.
     pub(super) sheet: super::contact_sheet::SheetUi,
     report: roll_report::RollReportUi,
+    /// The open stack and the unstacked scans.
+    pub(super) stack: stack::StackUi,
 }
 
 impl LibraryUi {
@@ -154,6 +157,7 @@ impl LibraryUi {
             check_cancel: None,
             sheet: Default::default(),
             report: Default::default(),
+            stack: Default::default(),
         }
     }
 
@@ -1740,89 +1744,14 @@ impl Workspace {
         }
         let shown = ui.results.len();
         let mut grid = div().h_flex().flex_wrap().gap_3().p_3();
-        for (k, r) in ui.results.iter().enumerate() {
-            let selected = ui.selected == Some(r.id);
-            let scan = r.id;
-            let pic = match ui.thumbs.get(&r.id) {
-                Some(t) => div().size_full().child(
-                    img(ImageSource::Render(t.clone()))
-                        .size_full()
-                        .object_fit(ObjectFit::Contain),
-                ),
-                None => div().size_full().bg(p.raised),
+        for c in stack::cells(&ui.results, &ui.stack.unstacked) {
+            let (k, copies) = match &c {
+                stack::Cell::Scan(k) => (*k, 0),
+                stack::Cell::Stack { master, copies } => (*master, copies.len()),
             };
-            let sub = [r.stock.clone(), Some(film_label(&r.film))]
-                .into_iter()
-                .flatten()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let stars = r.rating.filter(|n| *n > 0).map(|n| "★".repeat(n as usize));
             grid = grid.child(tid(
                 format_args!("lib-scan-{k}"),
-                div()
-                    .id(("lib-scan", k))
-                    .v_flex()
-                    .w(px(168.))
-                    .p_1p5()
-                    .gap_1()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(if selected {
-                        selection_ring(&p)
-                    } else {
-                        p.border
-                    })
-                    .when(selected, |d| d.bg(selection_fill(&p)))
-                    .cursor_pointer()
-                    .hover(|d| d.bg(p.hover))
-                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-                        this.select_library_scan(scan, ev.click_count() >= 2, cx)
-                    }))
-                    .child(
-                        div()
-                            .relative()
-                            .h(px(110.))
-                            .rounded(px(4.))
-                            .overflow_hidden()
-                            .bg(p.viewer)
-                            .child(pic)
-                            .when(r.missing, |d| {
-                                d.child(div().absolute().left(px(4.)).top(px(4.)).child(badge(
-                                    t!("library-badge-missing"),
-                                    p.danger,
-                                    gpui_kit::white(),
-                                    cx,
-                                )))
-                            })
-                            .when(r.copy_of.is_some(), |d| {
-                                d.child(div().absolute().right(px(4.)).top(px(4.)).child(badge(
-                                    t!("library-badge-copy"),
-                                    gpui_kit::black().opacity(0.7),
-                                    gpui_kit::white(),
-                                    cx,
-                                )))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_role(TextRole::Caption, cx)
-                            .font_semibold()
-                            .truncate()
-                            .child(r.title()),
-                    )
-                    .child(
-                        div()
-                            .h_flex()
-                            .gap_1()
-                            .text_role(TextRole::Caption, cx)
-                            .numeric()
-                            .text_color(row_muted(&p))
-                            .child(div().flex_1().min_w_0().truncate().child(sub))
-                            .children(
-                                stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s)),
-                            ),
-                    ),
+                self.scan_cell(&ui.results[k], ("lib-scan", k).into(), copies, cx),
             ));
         }
         let head = div()
@@ -1846,17 +1775,152 @@ impl Workspace {
                 .text_color(p.muted)
                 .child(t!("library-no-match"))
         });
-        div()
+        let scroll = div()
             .id("lib-grid")
-            .flex_1()
-            .min_w_0()
-            .h_full()
+            .size_full()
             .v_flex()
             .overflow_y_scroll()
             .bg(p.app)
             .child(head)
             .children(empty)
-            .child(grid)
+            .child(grid);
+        div()
+            .id("lib-grid-area")
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(scroll)
+            .children(self.stack_panel(cx))
+    }
+
+    /// One scan's cell in the grid or in an open stack; `copies` > 0 draws it as a stack whose
+    /// click opens it.
+    fn scan_cell(
+        &self,
+        r: &ScanRow,
+        id: ElementId,
+        copies: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = palette(cx);
+        let ui = &self.library;
+        let selected = ui.selected == Some(r.id);
+        let scan = r.id;
+        let pic = match ui.thumbs.get(&r.id) {
+            Some(t) => div().size_full().child(
+                img(ImageSource::Render(t.clone()))
+                    .size_full()
+                    .object_fit(ObjectFit::Contain),
+            ),
+            None => div().size_full().bg(p.raised),
+        };
+        let sub = [r.stock.clone(), Some(film_label(&r.film))]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let stars = r.rating.filter(|n| *n > 0).map(|n| "★".repeat(n as usize));
+        let cell = div()
+            .id(id)
+            .v_flex()
+            .w(px(168.))
+            .p_1p5()
+            .gap_1()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(if selected {
+                selection_ring(&p)
+            } else {
+                p.border
+            })
+            .when(copies > 0, |d| d.bg(p.app))
+            .when(selected, |d| d.bg(selection_fill(&p)))
+            .cursor_pointer()
+            .hover(|d| d.bg(p.hover))
+            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                let open = ev.click_count() >= 2;
+                if copies > 0 && !open {
+                    this.open_stack(scan, cx)
+                } else {
+                    this.select_library_scan(scan, open, cx)
+                }
+            }))
+            .child(
+                div()
+                    .relative()
+                    .h(px(110.))
+                    .rounded(px(4.))
+                    .overflow_hidden()
+                    .bg(p.viewer)
+                    .child(pic)
+                    .when(r.missing, |d| {
+                        d.child(div().absolute().left(px(4.)).top(px(4.)).child(badge(
+                            t!("library-badge-missing"),
+                            p.danger,
+                            gpui_kit::white(),
+                            cx,
+                        )))
+                    })
+                    .when(copies > 0, |d| {
+                        d.child(div().absolute().right(px(4.)).top(px(4.)).child(badge(
+                            t!("library-badge-stack", count = copies),
+                            p.accent,
+                            p.accent_fg,
+                            cx,
+                        )))
+                    })
+                    .when(copies == 0 && r.copy_of.is_some(), |d| {
+                        d.child(div().absolute().right(px(4.)).top(px(4.)).child(badge(
+                            t!("library-badge-copy"),
+                            gpui_kit::black().opacity(0.7),
+                            gpui_kit::white(),
+                            cx,
+                        )))
+                    }),
+            )
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .font_semibold()
+                    .truncate()
+                    .child(r.title()),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .gap_1()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
+                    .text_color(row_muted(&p))
+                    .child(div().flex_1().min_w_0().truncate().child(sub))
+                    .children(stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s))),
+            );
+        if copies == 0 {
+            return cell.into_any_element();
+        }
+        // Paper edges: two cards under the cell, a little lower and to the right.
+        let edge = |n: f32| {
+            div()
+                .absolute()
+                .left(px(4. * n))
+                .top(px(4. * n))
+                .w(px(168.))
+                .h_full()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(p.muted.opacity(0.5))
+                .bg(p.raised)
+        };
+        div()
+            .relative()
+            .mr(px(8.))
+            .mb(px(8.))
+            .child(edge(2.))
+            .child(edge(1.))
+            .child(cell)
+            .into_any_element()
     }
 
     fn library_detail(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -2107,6 +2171,7 @@ impl Workspace {
             );
         }
         out += &self.roll_report_state();
+        out += &self.stack_state();
         let mut linked: Vec<_> = ui.linked.iter().collect();
         linked.sort_by_key(|(d, _)| **d);
         for (doc, l) in linked {

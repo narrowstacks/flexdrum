@@ -6,10 +6,14 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- The film type shortcuts moved to Ctrl+Cmd+1 to 5 on a Mac and Ctrl+Shift+1 to 5 on Windows and Linux, because Cmd+1, 2 and 3 now select the modes ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).
 - The Develop tab now shows one group of tools at a time (Basic, Tone, Color, Detail), puts each slider on one row, keeps Setups, History and Copy / Paste in a bar at the bottom, and shows History in its own panel ([#686](https://github.com/narrowstacks/flexdrum/pull/686)).
 
 ### Added
 
+- The toolbar has three modes: **Scan** for the holder, the preview and the scan settings, **Library** for all your scans, and **Edit** for the Develop and Info tabs and History (Cmd+1, 2 and 3 on a Mac, Ctrl+1, 2 and 3 elsewhere). A preview or a scan continues while you are in Library or Edit, and a small indicator in the toolbar shows its progress. In Edit, the filmstrip also shows the scans of the Library ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).
+- In the Library, the virtual copies of a scan stay under it as a stack. Click the stack to see the scan and its copies, or click **Show in grid** to show them as separate scans ([#685](https://github.com/narrowstacks/flexdrum/issues/685)).
+- **Settings > Application > Animations** turns off all animations in Flexdrum ([#685](https://github.com/narrowstacks/flexdrum/issues/685)).
 - Previews stay at the left end of the filmstrip, so you can select a preview when the scans are scrolled ([#678](https://github.com/narrowstacks/flexdrum/pull/678)).
 - The Welcome Guide has a new last step, **Appearance**: select the theme, **Flat** or **Rich**, the effect on the unscanned area during a scan, and the glow around the scan line, with a live preview that runs a sample scan ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 - In **Print** and **Flat**, the Develop tab has **Temperature** and **Tint** sliders to set the white balance in kelvin, and a **Saturation** slider. The **Cyan / Red**, **Magenta / Green** and **Yellow / Blue** sliders move with Temperature and Tint, and reach further ([#680](https://github.com/narrowstacks/flexdrum/pull/680)).

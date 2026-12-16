@@ -367,8 +367,14 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Auto dust and scratch detector** with a mask overlay, a brush to edit the mask and
   click-to-reject for false detections, saved in the Flexdrum flavor (`img/dust.rs`, `img/dust_edits.rs`).
 - **Densitometer** with film base, Dmin, Dmax, range and gray balance (`img/density.rs`).
-- **Library**: SQLite catalog, search, filters, ratings, snapshots, virtual copies, relinking by
-  content hash (`lib/`, [library-management](roadmap/library-management.md)).
+- **Library**: SQLite catalog, search, filters, ratings, snapshots, virtual copies (stacked under
+  their scan in the grid), relinking by content hash (`lib/`,
+  [library-management](roadmap/library-management.md)).
+- **Scan, Library and Edit modes** in the toolbar (Cmd+1, 2, 3): scanning tools, the catalog and
+  developing each get the window, and a preview or batch keeps running in the background with a
+  progress pill in the toolbar (`app/workspace/mode.rs`, `app/workspace/job_pill.rs`, #684).
+- **Animations switch** (Settings > Application > Appearance) that stops all motion, as the
+  system's reduce-motion setting does (`app/workspace/motion.rs`, #685).
 - **Roll cataloging**: roll and frame metadata, film stock database, EXIF/XMP/IPTC, optional GPS
   ([roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md)).
 - **File name presets** with variables, padded counters, subfolders and conflict policies.

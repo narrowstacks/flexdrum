@@ -270,6 +270,7 @@ impl Workspace {
             self.settings.name_template,
             self.output_dir().display(),
         );
+        out += &format!("motion: animations={}\n", self.settings.animations);
         out += &format!(
             "view_percent: {}\ntiles: {}\nnavigator: {}\npreview hint: {}\n",
             self.zoom_percent()

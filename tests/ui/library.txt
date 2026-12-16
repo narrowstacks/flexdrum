@@ -111,3 +111,18 @@ expect scans=7
 expect (Copy 1) | stock=Portra 400 film=Positive
 expect lib 2: 2026-041 #1 | stock=Portra 400 film=BwNegative
 shot library-copy.png
+# Stacks: the copy sits under its scan, which opens as a stack over the grid.
+expect-hidden lib-scan-3
+shot library-stacked.png
+expect open=none
+click-id lib-scan-2
+expect-visible stack-close
+expect-visible stack-scan-1
+shot library-stack.png
+keys escape
+expect open=none
+expect-hidden stack-close
+click-id lib-scan-2
+click-id stack-unstack
+expect-visible lib-scan-3
+expect stacks: cells=7 [] open=none
