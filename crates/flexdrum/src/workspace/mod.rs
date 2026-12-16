@@ -605,6 +605,8 @@ pub struct Workspace {
     selected: Option<usize>,
     /// Documents picked in the filmstrip (ids), including the selected one.
     marked: BTreeSet<u64>,
+    /// The filmstrip's sideways scroll: it shows the selected document and follows new scans.
+    filmstrip_scroll: ScrollHandle,
     /// Copied adjustments, for Paste Settings, and the name of the document they came from.
     clipboard: Option<(String, Clip)>,
     /// The groups the Paste Selected sheet pastes, and whether crops may land on a frame of
@@ -913,6 +915,7 @@ impl Workspace {
             docs: Vec::new(),
             selected: None,
             marked: BTreeSet::new(),
+            filmstrip_scroll: ScrollHandle::new(),
             clipboard: None,
             paste_groups: PasteGroups::look(),
             paste_any_frame: false,

@@ -72,22 +72,27 @@ impl Workspace {
         let mut strip = div()
             .id("filmstrip")
             .h_flex()
+            // The region's width, not its cells': wider content scrolls sideways.
+            .w_full()
             .h(px(128.))
             .flex_shrink_0()
-            .px_2()
             .gap_2()
             .items_center()
             .overflow_x_scroll()
+            .track_scroll(&self.filmstrip_scroll)
             .bg(p.panel);
         if self.docs.is_empty() {
             return strip.child(
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .px_2()
+                    .px_4()
                     .child(t!("strip-empty", os = crate::i18n::os())),
             );
         }
+        // Empty edges, a gap wide, stand in for padding: scrolled to, they keep the first and
+        // last cells off the strip's edge. See `strip_child`.
+        strip = strip.child(div().flex_shrink_0());
         for (i, d) in self.docs.iter().enumerate() {
             let selected = self.selected == Some(i);
             let marked = self.marked.contains(&d.id);
@@ -228,8 +233,10 @@ impl Workspace {
                 None
             });
             // Where the previews end and the output files begin.
+            // It shares the first file's strip child, so each document stays one child.
+            let mut divider = None;
             if !is_preview && i > 0 && self.docs[i - 1].is_preview() {
-                strip = strip.child(
+                divider = Some(
                     div()
                         .flex_shrink_0()
                         .v_flex()
@@ -258,6 +265,8 @@ impl Workspace {
                 .relative()
                 .v_flex()
                 .gap_0p5()
+                // Full width when the strip overflows: it scrolls, the cells do not shrink.
+                .flex_shrink_0()
                 .w(px(148.))
                 .p(px(5.))
                 .rounded(px(7.))
@@ -319,6 +328,18 @@ impl Workspace {
                         })),
                 ));
             let cell = tid(format_args!("doc-{i}"), cell);
+            if let Some(divider) = divider {
+                strip = strip.child(
+                    div()
+                        .h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_2()
+                        .child(divider)
+                        .child(cell),
+                );
+                continue;
+            }
             if d.crops().is_empty() {
                 strip = strip.child(cell);
                 continue;
@@ -341,7 +362,7 @@ impl Workspace {
             }
             strip = strip.child(tid(format_args!("doc-group-{i}"), tray));
         }
-        strip
+        strip.child(div().flex_shrink_0())
     }
 
     /// A filmstrip cell for crop `n` of preview `i`: the crop as it will scan, before it is
@@ -471,5 +492,55 @@ impl Workspace {
                     })),
             ));
         tid(format_args!("crop-cell-{i}-{n}"), cell)
+    }
+}
+
+/// The strip child to scroll to so that document `i` of `len` shows whole: each document is one
+/// child (a preview's crops share its tray), after the empty left edge. The first and last
+/// documents scroll to the edge instead, so they keep a gap from the strip's border.
+pub(super) fn strip_child(i: usize, len: usize) -> usize {
+    match i {
+        0 => 0,
+        i if i + 1 >= len => len + 1,
+        i => i + 1,
+    }
+}
+
+/// Whether the filmstrip shows its last cell: scrolled to the right end, or too short to scroll.
+pub(super) fn strip_at_end(scroll: &ScrollHandle) -> bool {
+    at_end(scroll.offset().x.into(), scroll.max_offset().x.into())
+}
+
+/// `offset` is GPUI's scroll offset (0 or less); `max` is how far the content can scroll.
+fn at_end(offset: f32, max: f32) -> bool {
+    -offset >= max - 1.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{at_end, strip_child};
+
+    #[test]
+    fn child_for_document() {
+        assert_eq!(strip_child(0, 1), 0);
+        assert_eq!(strip_child(0, 5), 0);
+        assert_eq!(strip_child(2, 5), 3);
+        assert_eq!(
+            strip_child(4, 5),
+            6,
+            "the last one scrolls to the right edge"
+        );
+    }
+
+    #[test]
+    fn end_of_strip() {
+        assert!(
+            at_end(0.0, 0.0),
+            "a strip that does not scroll shows its end"
+        );
+        assert!(at_end(-300.0, 300.0));
+        assert!(at_end(-299.5, 300.0), "a part pixel from the end counts");
+        assert!(!at_end(0.0, 300.0));
+        assert!(!at_end(-120.0, 300.0));
     }
 }
