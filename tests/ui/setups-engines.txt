@@ -1,5 +1,5 @@
 # Setups on the Print and Flat engines: a tool setup's FlexColor sharpening and contrast become
-# the engine's own, the box says what the engine does not use, and a wheel over the long list
+# the engine's own, as does its saturation, the box says what the engine does not use, and a wheel over the long list
 # scrolls the list, not the Develop tab around it.
 # env: FLEXDRUM_FLEXCOLOR_SETTINGS=tests/ui/fixtures/flexcolor-settings/Flextight
 open tests/ui/fixtures/imported.tif
@@ -20,16 +20,28 @@ click-id setup-apply
 idle 30
 expect modern_sharpen: amount=140
 expect Applied the setup "Medium" to 1 document
-# Muted color only sets saturation, which the Print engine does not have.
+# Saturation becomes the engine's saturation; brightness has no equivalent, and the box says so.
 click-id setup-search
 keys secondary-a
 type muted
 click-id setup-flexdrum-muted
+expect-hidden setup-ignored
+click-id setup-search
+keys secondary-a
+type soft
+click-id setup-flexdrum-soft
 expect-visible setup-ignored
 shot setups-engines-ignored.png
+# B&W punch only sets contrast, which the Flat engine does not have: the apply says so.
+click-id eng-flat
+idle 30
+click-id setup-search
+keys secondary-a
+type punch
+click-id setup-flexdrum-bw-punch
 click-id setup-apply
 idle 30
-expect "Muted color" changes nothing here.
+expect "B&W punch" changes nothing here.
 # A long list: the FlexColor setups as well. A wheel over the list scrolls the list only.
 click-id setup-search
 keys secondary-a

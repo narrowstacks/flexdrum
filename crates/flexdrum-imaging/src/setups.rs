@@ -125,6 +125,7 @@ impl Setup {
                 // A slider set to 0 resets it: nothing to do where the slider does not exist.
                 SummaryPart::Slider(_, 0) => false,
                 SummaryPart::Slider(Slider::Contrast, _) => engine != EngineKind::Print,
+                SummaryPart::Slider(Slider::Saturation, _) => false,
                 SummaryPart::Slider(..)
                 | SummaryPart::Levels
                 | SummaryPart::ColorCorrection
@@ -671,8 +672,8 @@ fn read_file(path: &Path, folder: &str) -> Result<Option<Setup>, String> {
 /// A tool setup applied to a picture on the Print or Flat engine (`s` is `onto` with the
 /// setup's keys overlaid). Those engines do not read FlexColor's sliders, levels, color
 /// correction or unsharp mask, so they keep `onto`'s values, and what has an equivalent
-/// becomes it: contrast is the Print engine's contrast, and the unsharp mask is the modern
-/// sharpening. Saturation and brightness have no equivalent.
+/// becomes it: contrast is the Print engine's contrast, saturation the engines' saturation,
+/// and the unsharp mask the modern sharpening. Brightness has no equivalent.
 fn for_modern(tool: &ImageCorrection, onto: &ImageSetting, s: &mut ImageSetting) {
     let o = &onto.correction;
     let c = &mut s.correction;
@@ -714,6 +715,12 @@ fn for_modern(tool: &ImageCorrection, onto: &ImageSetting, s: &mut ImageSetting)
                 print_contrast: Some(contrast),
             },
         );
+    }
+
+    // Saturation -50..50 is a factor of 0.5..1.5 on the engines' saturation (1 keeps the film's
+    // colors).
+    if let Some(v) = tool.saturation {
+        develop::set_saturation(s, 1.0 + v as f32 / 100.0);
     }
 
     if let Some(m) = develop::modern_sharpening(s).and_then(|m| modern_from_usm(tool, m)) {
@@ -1089,15 +1096,19 @@ mod tests {
                 } => assert!((c - 1.12).abs() < 1e-4, "{c}"),
                 a => panic!("{a:?}"),
             }
+            // Saturation becomes the engine's saturation.
+            assert!((develop::saturation(&v).unwrap() - 1.25).abs() < 1e-4);
             assert_eq!(v.correction.saturation, onto.correction.saturation);
             assert_eq!(v.correction.contrast, onto.correction.contrast);
+            assert!(built_in("vivid").ignored_parts(&onto).is_empty());
+            let m = built_in("muted").apply(&onto);
+            assert!((develop::saturation(&m).unwrap() - 0.75).abs() < 1e-4);
+            // Brightness has no equivalent: a setup that sets it says so.
+            let soft = built_in("soft");
             assert_eq!(
-                built_in("vivid").ignored_parts(&onto),
-                [SummaryPart::Slider(Slider::Saturation, 25)]
+                soft.ignored_parts(&onto),
+                [SummaryPart::Slider(Slider::Brightness, 4)]
             );
-            // Muted color only sets saturation: it changes nothing here, and says so.
-            assert_eq!(built_in("muted").apply(&onto), onto);
-            assert_eq!(built_in("muted").ignored_parts(&onto).len(), 1);
             // Curves work on every engine.
             let c = built_in("curve-s").apply(&onto);
             assert!(crate::tone::has_curves(&c.correction));
@@ -1108,8 +1119,10 @@ mod tests {
     #[test]
     fn the_flat_engine_has_no_contrast_and_classic_reads_every_key() {
         let flat = on_engine(Film::ColorNegative, EngineKind::Flat);
-        assert_eq!(built_in("vivid").apply(&flat), flat);
-        assert_eq!(built_in("vivid").ignored_parts(&flat).len(), 2);
+        assert_eq!(
+            built_in("vivid").ignored_parts(&flat),
+            [SummaryPart::Slider(Slider::Contrast, 12)]
+        );
         let classic = default_setting(Film::Positive);
         let v = built_in("vivid").apply(&classic);
         assert_eq!(
