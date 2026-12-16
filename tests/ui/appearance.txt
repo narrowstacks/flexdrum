@@ -19,6 +19,7 @@ expect motion: animations=true
 scroll-to pref-animations
 click-id pref-animations
 expect motion: animations=false
+shot appearance-animations.png
 # Dark amber with near-black on it; crops are two-tone white and black in every theme, not the accent.
 expect colors: accent=#f2a93b on_accent=#17171a accent_text=#f2a93b crop=#ffffff/#000000
 click-id pref-theme
