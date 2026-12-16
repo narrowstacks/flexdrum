@@ -11,6 +11,7 @@ use flexdrum_imaging::naming::Conflict;
 use flexdrum_imaging::orient::Orient;
 use flexdrum_imaging::paste::{PasteGroup, PasteGroups};
 use flexdrum_imaging::reference::Registration;
+use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::setups::{Setup, Slider, SummaryPart};
 use flexdrum_imaging::stocks::StockType;
 use flexdrum_library::FixityStatus;
@@ -318,6 +319,26 @@ pub fn setup_summary(s: &Setup) -> String {
         line = first.to_uppercase().collect::<String>() + &line[first.len_utf8()..];
     }
     line
+}
+
+/// What a setup sets that `onto`'s engine does not use, as a note for the setup's box; None
+/// when all of it applies.
+pub fn setup_ignored(s: &Setup, onto: &ImageSetting) -> Option<String> {
+    let ignored = s.ignored_parts(onto);
+    if ignored.is_empty() {
+        return None;
+    }
+    let e = engine(flexdrum_imaging::develop::engine(onto));
+    Some(if ignored.len() == s.summary_parts().len() {
+        t!(
+            "setups-ignored-all",
+            engine = e,
+            classic = engine(EngineKind::Classic)
+        )
+    } else {
+        let parts: Vec<String> = ignored.iter().map(setup_part).collect();
+        t!("setups-ignored", engine = e, parts = parts.join(", "))
+    })
 }
 
 fn setup_part(p: &SummaryPart) -> String {

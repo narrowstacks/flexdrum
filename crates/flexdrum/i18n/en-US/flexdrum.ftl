@@ -1794,7 +1794,7 @@ setups-items = { $count ->
 }
 setups-exported = Exported to { $path }
 setups-export-failed = Cannot export to { $path }: { $error }
-setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked +. New negative previews start from the setup marked -. { -flexcolor } setups develop with the { -flexcolor } engine.
+setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked +. New negative previews start from the setup marked -. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, sharpening and curves.
 setups-save-tip = Save the selected picture's adjustments as a setup
 setups-mine = My setups
 setups-more = { $count } more. Search to make the list shorter.
@@ -1821,6 +1821,10 @@ setups-default-negative-on-tip = New negative previews start from this setup. Cl
 setups-default-negative-tip = Start new negative previews from this setup
 setups-rename = Rename
 setups-export-tip = Save as a { -flexcolor } setup file
+# $engine: the engine of the selected picture; $parts: what the setup sets that the engine does not use.
+setups-ignored = The { $engine } engine does not use these parts of the setup: { $parts }.
+# $engine: the engine of the selected picture; $classic: the name of the FlexColor engine.
+setups-ignored-all = This setup changes nothing on the { $engine } engine. To use the setup, select the { $classic } engine in Conversion.
 
 ## Roll
 
