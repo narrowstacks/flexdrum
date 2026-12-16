@@ -524,10 +524,11 @@ impl Sharpening {
 
 pub use crate::sharpen::modern::ModernSharpening;
 
-/// The modern sharpening of a Print or Flat setting (off when it has none stored); None for the
-/// classic engine, which sharpens with FlexColor's unsharp mask ([`Sharpening`]) only.
+/// The modern sharpening of a Print or Flat setting, negative or slide (off when it has none
+/// stored); None for the classic engine, which sharpens with FlexColor's unsharp mask
+/// ([`Sharpening`]) only.
 pub fn modern_sharpening(s: &ImageSetting) -> Option<ModernSharpening> {
-    matches!(choice(s), EngineChoice::Modern(_)).then(|| {
+    matches!(choice(s), EngineChoice::Modern(_) | EngineChoice::Slide(_)).then(|| {
         s.extra
             .get(SHARPEN_KEY)
             .and_then(|v| plist::from_value(v).ok())

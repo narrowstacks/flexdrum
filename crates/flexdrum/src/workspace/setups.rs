@@ -37,6 +37,8 @@ pub(super) struct SetupsUi {
     renaming: Option<String>,
     /// The outcome of the last save, import, export or rename.
     notice: Option<String>,
+    /// The list's scroll, so a wheel over the list scrolls only the list.
+    scroll: ScrollHandle,
 }
 
 impl SetupsUi {
@@ -51,6 +53,7 @@ impl SetupsUi {
             name: None,
             renaming: None,
             notice: err.map(|e| t!("setups-read-failed", error = e.to_string())),
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -136,7 +139,11 @@ impl Workspace {
             }
         }
         self.pending_slider_sync = true;
-        self.status = t!("status-setup-applied", name = setup.name.clone(), count = n);
+        self.status = if n == 0 {
+            t!("status-preset-no-change", name = setup.name.clone())
+        } else {
+            t!("status-setup-applied", name = setup.name.clone(), count = n)
+        };
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -384,14 +391,22 @@ impl Workspace {
                     .child(t!("setups-no-match")),
             );
         }
-        panel = panel.child(
+        let scroll = ui.scroll.clone();
+        panel = panel.child(tid(
+            "setup-list",
             div()
                 .id("setup-list")
                 .flex_shrink_0()
                 .max_h(px(260.))
                 .overflow_y_scroll()
+                .track_scroll(&ui.scroll)
+                .on_scroll(move |e, window, cx| {
+                    if keeps_wheel(&scroll, e, window) {
+                        cx.stop_propagation();
+                    }
+                })
                 .child(list),
-        );
+        ));
         if let Some(sel) = ui.selected.as_deref().and_then(|id| ui.store.get(id)) {
             panel = panel.child(self.setup_actions(sel, cx));
         }
@@ -525,6 +540,18 @@ impl Workspace {
                         summary = crate::labels::setup_summary(s)
                     )),
             ));
+        if let Some(note) = self
+            .selected
+            .and_then(|i| crate::labels::setup_ignored(s, &self.docs[i].setting()))
+        {
+            box_ = box_.child(tid(
+                "setup-ignored",
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.warn)
+                    .child(note),
+            ));
+        }
         if ui.renaming.as_deref() == Some(s.id.as_str())
             && let Some(input) = &ui.name
         {
@@ -673,7 +700,7 @@ impl Workspace {
             .collect();
         format!(
             "setups: stored={} selected={} renaming={} default+={} default-={} query={:?} \
-             shown_stored=[{}]\nsetup notice: {}\nsetup look: {}\n",
+             shown_stored=[{}] list_scroll={}\nsetup notice: {}\nsetup look: {}\n",
             ui.store.setups.len(),
             ui.selected.as_deref().unwrap_or("-"),
             ui.renaming.as_deref().unwrap_or("-"),
@@ -681,6 +708,7 @@ impl Workspace {
             ui.store.default_negative.as_deref().unwrap_or("-"),
             ui.query,
             shown.join(", "),
+            f32::from(-ui.scroll.offset().y).round() as i32,
             ui.notice.as_deref().unwrap_or("-"),
             self.selected.map_or("-".into(), |i| {
                 let c = self.docs[i].setting().correction;
@@ -713,4 +741,19 @@ fn row_id(id: &str) -> String {
         })
         .collect();
     format!("setup-{slug}")
+}
+
+/// Whether a wheel event over the setups list stays in the list: while the list can still
+/// move that way, the Develop panel around it does not scroll too. At the top or the bottom of
+/// the list, the wheel scrolls the panel. GPUI has already added the event to the list's offset
+/// (unclamped) when the element's own wheel listeners run, so the offset before it is `y - dy`.
+fn keeps_wheel(scroll: &ScrollHandle, e: &ScrollEvent, window: &Window) -> bool {
+    let max = scroll.max_offset().y;
+    if max <= px(0.) {
+        return false;
+    }
+    let dy = e.delta.pixel_delta(window.line_height()).y;
+    // The offset runs from 0 (top) to -max (bottom); a positive delta scrolls up.
+    let before = (scroll.offset().y - dy).clamp(-max, px(0.));
+    (dy > px(0.) && before < px(0.)) || (dy < px(0.) && before > -max)
 }

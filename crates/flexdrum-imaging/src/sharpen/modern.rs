@@ -14,7 +14,7 @@ use crate::image::Image;
 use crate::pipeline::Engine;
 
 /// Resolution read for a render whose scan resolution is unknown (0).
-const ASSUMED_DPI: f64 = 3200.0;
+pub(crate) const ASSUMED_DPI: f64 = 3200.0;
 
 /// Linear light added under luminance before taking ratios, so near-black pixels take the
 /// change partly as an offset rather than a huge gain on their noise.

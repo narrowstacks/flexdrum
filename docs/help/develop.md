@@ -58,3 +58,7 @@ The FlexColor detector finds specks that are different from the area around them
 ## Setups
 
 A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked **+**, and new negative previews start from the setup marked **-**. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
+
+A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use saturation, brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
+
+When the list of setups is longer than its box, the wheel scrolls the list. At the top or the bottom of the list, the wheel scrolls the Develop tab.

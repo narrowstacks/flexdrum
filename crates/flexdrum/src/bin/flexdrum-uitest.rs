@@ -28,6 +28,8 @@
 //!   move X Y               mouse move
 //!   scroll X Y DY          scroll the area under X Y down by DY points (negative: up), as a
 //!                          trackpad does (pixel deltas)
+//!   scroll-id ID DY        scroll the area under the middle of the visible part of ID down by
+//!                          DY points (ID is not scrolled into view first)
 //!   wheel X Y LINES        a mouse wheel over X Y, LINES line steps as the platform reports
 //!                          them (in the viewer, positive zooms in)
 //!   pinch X Y DELTA        trackpad pinch about X Y (0.1: zoom in 10 %, negative: out)
@@ -180,6 +182,7 @@
 //!   save-bounds ID...      remember where these ids are drawn
 //!   expect-bounds-same ID...
 //!                          fail unless each id is drawn exactly where `save-bounds` saw it
+//!   expect-moved ID...     fail if an id is drawn exactly where `save-bounds` saw it
 //!   expect-sizes-same ID...
 //!                          fail unless each id is drawn at the size `save-bounds` saw (it
 //!                          may have moved)
@@ -795,7 +798,10 @@ impl Harness {
     /// Scrolls the element's clipping ancestor until it is in view and returns its placement.
     fn reveal(&mut self, id: &str) -> Result<Placed, String> {
         let mut placed = self.placed_soon(id)?;
-        for _ in 0..10 {
+        // A wheel over a nested list (the Setups list) moves the list until it reaches its end,
+        // and only then the panel: give it a second try before deciding the panel is stuck.
+        let mut stuck = 0;
+        for _ in 0..12 {
             if Self::fully_in_view(&placed) {
                 return Ok(placed);
             }
@@ -824,9 +830,13 @@ impl Harness {
             );
             self.pump(50);
             placed = self.placed(id)?;
-            if placed.bounds.origin == from {
+            if placed.bounds.origin != from {
+                stuck = 0;
+            } else if stuck == 1 {
                 // The panel cannot scroll further.
                 break;
+            } else {
+                stuck += 1;
             }
         }
         if Self::centered_in_view(&placed) {
@@ -1048,6 +1058,17 @@ impl Harness {
                     }
                 }
             }
+            "expect-moved" => {
+                for id in rest.split_whitespace() {
+                    let was = *self
+                        .saved
+                        .get(id)
+                        .ok_or(format!("{id} was not saved with save-bounds"))?;
+                    if self.placed(id)?.bounds == was {
+                        return Err(format!("{id} did not move from {was:?}"));
+                    }
+                }
+            }
             "expect-hidden" => {
                 let id = rest.trim();
                 if self.placed(id).is_ok() {
@@ -1213,6 +1234,24 @@ impl Harness {
                     ScrollEvent {
                         position: pos,
                         delta: ScrollDelta::Pixels(point(px(0.0), px(-n[2]))),
+                        ..Default::default()
+                    },
+                );
+                self.pump(50);
+            }
+            "scroll-id" => {
+                // A wheel over the middle of an element's visible part (not scrolled into view).
+                let (id, dy) = rest.trim().rsplit_once(' ').ok_or("scroll-id: ID PIXELS")?;
+                let dy: f32 = dy.parse().map_err(|e| format!("scroll-id: {e}"))?;
+                let placed = self.placed(id.trim())?;
+                let pos = placed.bounds.intersect(&placed.clip).center();
+                self.cx
+                    .simulate_mouse_move(w, pos, None, Modifiers::default());
+                self.cx.simulate_event(
+                    w,
+                    ScrollEvent {
+                        position: pos,
+                        delta: ScrollDelta::Pixels(point(px(0.0), px(-dy))),
                         ..Default::default()
                     },
                 );
