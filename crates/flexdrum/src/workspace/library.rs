@@ -49,6 +49,8 @@ mod roll_report;
 
 /// Scans the grid shows at most; the count above it says how many matched.
 const SHOWN: usize = 500;
+/// Scans of the Library's set the Edit mode's filmstrip shows at most.
+const STRIP_SHOWN: usize = 200;
 /// History steps listed in the History section (newest first).
 const STEPS_SHOWN: usize = 30;
 
@@ -256,7 +258,8 @@ impl Workspace {
             return;
         }
         self.settings.mode = mode;
-        if mode == super::Mode::Library {
+        // The Library grid, and the Edit filmstrip's scans of the Library's set.
+        if mode != super::Mode::Scan {
             self.refresh_library(cx);
         }
         self.save_settings(cx);
@@ -1630,6 +1633,103 @@ impl Workspace {
                 .disabled(ui.busy.is_some())
                 .on_click(cx.listener(|this, _, _, cx| this.choose_backup_folder(cx))),
         ))
+    }
+
+    /// The Edit mode's filmstrip after the open documents (issue 684): the scans of the
+    /// Library's set (its roll, search and filters) that are not open, at most
+    /// [`STRIP_SHOWN`]. A click opens one in Edit.
+    pub(super) fn library_strip(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let p = palette(cx);
+        let ui = &self.library;
+        let open: HashSet<i64> = self.docs.iter().filter_map(|d| ui.scan_of(d.id)).collect();
+        let rows: Vec<&ScanRow> = ui
+            .results
+            .iter()
+            .filter(|r| !open.contains(&r.id) && !r.missing)
+            .take(STRIP_SHOWN)
+            .collect();
+        if rows.is_empty() {
+            return Vec::new();
+        }
+        let set = match &ui.filter.roll {
+            Some(roll) => ui
+                .rolls
+                .iter()
+                .find(|(id, _, _)| id == roll)
+                .map_or_else(|| roll.clone(), |(_, label, _)| label.clone()),
+            None => t!("strip-library-all"),
+        };
+        let mut out = Vec::with_capacity(rows.len() + 1);
+        // Where the open documents end and the library's set begins.
+        out.push(
+            tid(
+                "strip-library",
+                div()
+                    .flex_shrink_0()
+                    .v_flex()
+                    .items_center()
+                    .gap_1()
+                    .h(px(104.))
+                    .max_w(px(96.))
+                    .px_1()
+                    .child(div().w(px(1.)).flex_1().bg(p.border))
+                    .child(icon(IconName::LibraryBig).small().text_color(p.muted))
+                    .child(
+                        div()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .text_center()
+                            .child(set),
+                    )
+                    .child(div().w(px(1.)).flex_1().bg(p.border)),
+            )
+            .into_any_element(),
+        );
+        for (k, r) in rows.into_iter().enumerate() {
+            let scan = r.id;
+            let pic = match ui.thumbs.get(&r.id) {
+                Some(t) => div().size_full().child(
+                    img(ImageSource::Render(t.clone()))
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                ),
+                None => div().size_full().bg(p.raised),
+            };
+            out.push(
+                tid(
+                    format_args!("strip-lib-{k}"),
+                    div()
+                        .id(("strip-lib", k))
+                        .flex_shrink_0()
+                        .v_flex()
+                        .w(px(112.))
+                        .p_1()
+                        .gap_1()
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(p.hover))
+                        .on_click(cx.listener(move |this, _, _, cx| this.library_open(scan, cx)))
+                        .child(
+                            div()
+                                .h(px(78.))
+                                .rounded(px(4.))
+                                .overflow_hidden()
+                                .bg(p.viewer)
+                                .opacity(0.85)
+                                .child(pic),
+                        )
+                        .child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(row_muted(&p))
+                                .truncate()
+                                .child(r.title()),
+                        ),
+                )
+                .into_any_element(),
+            );
+        }
+        out
     }
 
     fn library_grid(&self, cx: &mut Context<Self>) -> Stateful<Div> {

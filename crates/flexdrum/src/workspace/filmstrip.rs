@@ -78,6 +78,28 @@ impl Workspace {
             .flex_shrink_0()
             .items_center()
             .bg(p.panel);
+        // Edit: the Library's set follows the open documents.
+        let library = if self.mode() == super::Mode::Edit {
+            self.library_strip(cx)
+        } else {
+            Vec::new()
+        };
+        if self.docs.is_empty() && !library.is_empty() {
+            return row.child(
+                div()
+                    .id("filmstrip-files")
+                    .h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .gap_2()
+                    .px_2()
+                    .items_center()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.filmstrip_scroll)
+                    .children(library),
+            );
+        }
         if self.docs.is_empty() {
             return row.child(
                 div()
@@ -334,6 +356,7 @@ impl Workspace {
             .track_scroll(&self.filmstrip_scroll)
             .child(div().flex_shrink_0())
             .children(files)
+            .children(library)
             .child(div().flex_shrink_0());
         if pinned.is_empty() {
             return row.child(strip);

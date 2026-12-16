@@ -2239,6 +2239,8 @@ strip-empty = Your previews and scans show here. To select more than one, hold {
    *[other] Ctrl
 } or Shift and click.
 strip-no-crops = no crops
+# The Edit mode filmstrip: the scans of the Library's set (no roll picked there) that are not open.
+strip-library-all = Library
 strip-crops =
     { $count ->
         [one] { $count } crop

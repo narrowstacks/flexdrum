@@ -1,0 +1,54 @@
+# Scan, Library and Edit modes (#684): the toolbar's three tabs and Cmd/Ctrl+1 to 3. Scan shows the
+# scan controls and the film type only; Edit shows Develop and Info and, on its filmstrip, the
+# Library's set. A scan keeps running in Edit, and the job pill shows it in every mode.
+library-fixture scans
+sim
+idle 60
+expect layout: tab=Scan holder=closed drawer=closed mode=Scan
+expect-visible mode-scan
+expect-visible library
+expect-visible mode-edit
+expect-visible section-scan
+expect-visible film-neg
+expect-visible preview
+expect-visible scan
+shot modes-scan.png
+# Edit: Develop and Info, no Preview and Scan under them.
+keys secondary-3
+expect layout: tab=Develop holder=closed drawer=closed mode=Edit
+expect-visible tab-develop
+expect-visible tab-info
+expect-visible devgroup-basic
+expect-hidden scan
+shot modes-edit.png
+keys secondary-2
+expect library: ok open=true
+library-import scans
+wait-for Library: 6 added
+keys secondary-1
+expect layout: tab=Scan holder=closed drawer=closed mode=Scan
+# The Edit filmstrip lists the Library's scans after the open documents; a click opens one in Edit.
+click-id mode-edit
+wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
+expect-visible strip-library
+expect-visible strip-lib-0
+shot modes-edit-library-strip.png
+click-id strip-lib-0
+idle 60
+expect layout: tab=Develop holder=closed drawer=closed mode=Edit
+expect-visible doc-1
+# A batch started in Scan keeps running in Edit; the job pill shows it and leads back to Scan.
+click-id mode-scan
+click-id doc-0
+drag 400 120 650 370
+sim-hold
+click-id scan
+wait-for live: Job
+click-id mode-edit
+expect mode=Edit
+expect-visible job-pill
+shot modes-edit-scanning.png
+sim-release
+idle 300
+click-id library
+expect library: ok open=true
