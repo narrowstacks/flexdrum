@@ -32,8 +32,10 @@ impl Workspace {
         self.view_zoom = 1.0;
         self.pan = (0.0, 0.0);
         if let Some(i) = self.selected {
-            self.filmstrip_scroll
-                .scroll_to_item(super::filmstrip::strip_child(i, self.docs.len()));
+            let previews = self.docs.iter().map(|d| d.is_preview());
+            if let Some(child) = super::filmstrip::strip_child(previews, i) {
+                self.filmstrip_scroll.scroll_to_item(child);
+            }
             self.docs[i].seen = std::time::Instant::now();
             self.trim_pixels();
             self.marked.insert(self.docs[i].id);

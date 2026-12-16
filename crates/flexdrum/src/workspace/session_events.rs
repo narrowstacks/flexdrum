@@ -465,8 +465,10 @@ impl Workspace {
                     i == w.docs.len() && super::filmstrip::strip_at_end(&w.filmstrip_scroll);
                 w.docs.insert(i, d);
                 if follow {
-                    let child = super::filmstrip::strip_child(i, w.docs.len());
-                    w.filmstrip_scroll.scroll_to_item(child);
+                    let previews = w.docs.iter().map(|d| d.is_preview());
+                    if let Some(child) = super::filmstrip::strip_child(previews, i) {
+                        w.filmstrip_scroll.scroll_to_item(child);
+                    }
                 }
                 if let Some(s) = w.selected.as_mut().filter(|s| **s >= i) {
                     *s += 1;
