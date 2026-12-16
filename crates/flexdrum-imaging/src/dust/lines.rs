@@ -13,7 +13,9 @@
 //! whole length, with no other picture structure running beside it (picture lines rarely come
 //! alone; a scratch crosses the picture regardless of it). One that passes on plain film is
 //! followed on into texture too dense for the search. Then its ends: a line of the picture ends
-//! where something holds it, a scratch anywhere ([`End`]). The search runs again on the density
+//! where something holds it, or goes on past what stopped the search (an insulator, a roof it
+//! passes in front of), a scratch ends anywhere ([`End`], [`continues`]). A line that lies along
+//! a picture's line is the same line, found twice or in pieces, and is not marked either. The search runs again on the density
 //! turned over for lines less dense than the film.
 
 use super::{Dens, FRAME_STEP, Film, cropped, noise, px_density, straight_edge};
@@ -34,6 +36,9 @@ const OUTER_UM: f64 = 300.0;
 const FOLLOW_MM: f32 = 0.5;
 /// How far past a line's end [`ends`] looks at the film, mm: the widest gap linked within a line.
 const BEYOND_MM: f32 = 0.3;
+/// How far past a line's end [`continues`] looks for the same line again, mm: past an insulator,
+/// a crossing wire or a picture edge the line passes in front of.
+const CONTINUE_MM: f32 = 3.0;
 /// A line ending this near the scan's border ends at it, mm (the search cannot follow a line to
 /// the border).
 const BORDER_MM: f32 = 0.5;
@@ -246,16 +251,22 @@ pub(super) fn search(
         }
     }
     resolve_ends(&mut seen);
-    for s in seen {
+    // A picture's line is held at both ends; a light one needs a free end seen, since dark wires
+    // on a negative are common and emulsion scratches end anywhere.
+    let held: Vec<bool> = seen
+        .iter()
+        .map(|s| {
+            if s.line.light {
+                !s.line.ends.contains(&End::Free)
+            } else {
+                s.line.ends == [End::Held; 2]
+            }
+        })
+        .collect();
+    let along = along_picture_lines(&seen, &held);
+    for ((s, held), along) in seen.into_iter().zip(held).zip(along) {
         let mut line = s.line;
-        // A picture's line is held at both ends; a light one needs a free end seen, since dark
-        // wires on a negative are common and emulsion scratches end anywhere.
-        let held = if line.light {
-            !line.ends.contains(&End::Free)
-        } else {
-            line.ends == [End::Held; 2]
-        };
-        line.kept &= !held;
+        line.kept &= !held && !along;
         if line.kept {
             mark(scratch, (w, h), &line, s.rows, film);
         }
@@ -264,6 +275,40 @@ pub(super) fn search(
         }
     }
     (out, dropped)
+}
+
+/// Which lines lie mostly along a line of the picture: one that passes the line tests and is
+/// held at its ends (`held`), of the same sign. The search can find a wire twice, or in a piece
+/// that ends where the wire crosses a roof; the piece is the same wire.
+fn along_picture_lines(seen: &[Seen], held: &[bool]) -> Vec<bool> {
+    const CELL: f32 = 4.0;
+    let cell = |(x, y): (f32, f32)| ((x / CELL).floor() as i64, (y / CELL).floor() as i64);
+    let picture: [std::collections::HashSet<(i64, i64)>; 2] = [false, true].map(|light| {
+        seen.iter()
+            .zip(held)
+            .filter(|(s, held)| **held && s.line.kept && s.line.light == light)
+            .flat_map(|(s, _)| s.line.points.iter().map(|&p| cell(p)))
+            .collect()
+    });
+    seen.iter()
+        .zip(held)
+        .map(|(s, &held)| {
+            let cells = &picture[usize::from(s.line.light)];
+            if held || !s.line.kept || cells.is_empty() {
+                return false;
+            }
+            let near = s
+                .line
+                .points
+                .iter()
+                .filter(|&&p| {
+                    let (cx, cy) = cell(p);
+                    (cx - 1..=cx + 1).any(|x| (cy - 1..=cy + 1).any(|y| cells.contains(&(x, y))))
+                })
+                .count();
+            2 * near >= s.line.points.len()
+        })
+        .collect()
 }
 
 /// A line as a band saw it, in scan coordinates.
@@ -529,7 +574,7 @@ fn signed(
         if line.length_mm < MIN_LEN_MM as f32 {
             continue;
         }
-        line.ends = ends(d, (w, h), c0, linear.height, g, &line, film);
+        line.ends = ends(d, (w, h), (c0, linear.height), g, &line, film, t);
         // Whether it is held at its ends is judged once every band is searched.
         line.kept = like;
         lines.push(line);
@@ -927,6 +972,91 @@ fn between(d: Dens, w: usize, h: usize, x: f32, y: f32) -> f32 {
         + (d.at(i + w) * (1.0 - fx) + d.at(i + w + 1) * fx) * fy
 }
 
+/// Whether `line` (band coordinates, `w` x `h`) shows again on the straight path past its end
+/// `order[0]` (`order` runs from that end back along the line): between [`BEYOND_MM`] and
+/// [`CONTINUE_MM`] past it, the mean profile across the path over [`FOLLOW_MM`] at a time has a
+/// peak of the line's sign, at least half its contrast, near the path and with the same film on
+/// both sides. The path's direction comes from the line's last two millimetres, and the peak may
+/// lie further off it the further out it is.
+fn continues(
+    d: Dens,
+    (w, h): (usize, usize),
+    g: &Geometry,
+    line: &Line,
+    order: &[(f32, f32)],
+    t: f32,
+) -> End {
+    let px_mm = (g.px_per_um * 1000.0) as f32;
+    let sign = if line.light { -1.0 } else { 1.0 };
+    let tip = order[0];
+    let back = order
+        .iter()
+        .copied()
+        .find(|p| (p.0 - tip.0).hypot(p.1 - tip.1) >= 2.0 * px_mm)
+        .unwrap_or(order[order.len() - 1]);
+    let len = (tip.0 - back.0).hypot(tip.1 - back.1);
+    if len < 0.5 * px_mm {
+        return End::Free;
+    }
+    let (ux, uy) = ((tip.0 - back.0) / len, (tip.1 - back.1) / len);
+    let (nx, ny) = (-uy, ux);
+    let reach = (g.max_width / 2.0).ceil() as i32 + 1;
+    let side = (g.r * g.f) as i32 + 2;
+    let window = ((FOLLOW_MM * px_mm).round() as i32).max(4);
+    let inside =
+        |x: f32, y: f32| x >= 0.0 && y >= 0.0 && x <= (w - 2) as f32 && y <= (h - 2) as f32;
+    let mut a0 = (BEYOND_MM * px_mm).round() as i32;
+    let last = (CONTINUE_MM * px_mm).round() as i32;
+    while a0 + window <= last {
+        // About a pixel of drift per two millimetres of direction, each way, beyond two pixels.
+        let tol = 2 + ((a0 + window) as f32 / len).ceil() as i32;
+        let q = tol + reach + side;
+        let ends_in = |a: i32| {
+            [-1.0, 1.0].iter().all(|s| {
+                let o = s * q as f32;
+                let a = a as f32;
+                inside(tip.0 + ux * a + nx * o, tip.1 + uy * a + ny * o)
+            })
+        };
+        if !ends_in(a0) || !ends_in(a0 + window) {
+            return End::Unknown;
+        }
+        let prof: Vec<f32> = (-q..=q)
+            .map(|o| {
+                (a0..a0 + window)
+                    .map(|a| {
+                        let (a, o) = (a as f32, o as f32);
+                        between(d, w, h, tip.0 + ux * a + nx * o, tip.1 + uy * a + ny * o)
+                    })
+                    .sum::<f32>()
+                    * sign
+                    / window as f32
+            })
+            .collect();
+        let at = |o: i32| prof[(o + q) as usize];
+        let best = (-tol..=tol)
+            .max_by(|&a, &b| {
+                let s = |o: i32| at(o - 1) + at(o) + at(o + 1);
+                s(a).total_cmp(&s(b))
+            })
+            .unwrap_or(0);
+        let mean = |r: std::ops::RangeInclusive<i32>| {
+            let n = r.clone().count().max(1) as f32;
+            r.map(at).sum::<f32>() / n
+        };
+        let (l, r) = (
+            mean((best - reach - side + 2).max(-q)..=best - reach),
+            mean(best + reach..=(best + reach + side - 2).min(q)),
+        );
+        let c = at(best) - (l + r) / 2.0;
+        if c >= (0.3 * line.contrast).max(super::min_excess(t)) && (l - r).abs() <= c {
+            return End::Held;
+        }
+        a0 += window / 2;
+    }
+    End::Free
+}
+
 /// How each end of `line` (its points from [`profile`], in band rows from scan row `c0`; the
 /// band `w` x `h`, the scan `scan_h` rows) meets the film beyond it ([`End`]): the film within
 /// [`BEYOND_MM`] past it, across the width of the line's profile, against the film beside its
@@ -934,11 +1064,11 @@ fn between(d: Dens, w: usize, h: usize, x: f32, y: f32) -> f32 {
 fn ends(
     d: Dens,
     (w, h): (usize, usize),
-    c0: usize,
-    scan_h: usize,
+    (c0, scan_h): (usize, usize),
     g: &Geometry,
     line: &Line,
     film: &Film,
+    t: f32,
 ) -> [End; 2] {
     let px_mm = (g.px_per_um * 1000.0) as f32;
     let reach = (g.max_width / 2.0).ceil() + 1.0;
@@ -1019,10 +1149,12 @@ fn ends(
                 (sum / n.max(1) as f32 - base).abs()
             })
             .fold(0f32, f32::max);
+        // A wire goes on past what stopped the search (an insulator, a crossing wire, the edge of
+        // a roof it passes in front of); a scratch that ends is gone.
         if change > line.contrast {
             End::Held
         } else {
-            End::Free
+            continues(d, (w, h), g, line, &order, t)
         }
     };
     if pts.len() < 2 {
@@ -1728,5 +1860,71 @@ mod tests {
         );
         assert_eq!((cable, pole, wire), (0, 0, 0));
         assert_eq!(texture, 0);
+    }
+
+    /// Dark wires on a negative (lighter than the film), as a photo of overhead power lines
+    /// shows them: one that goes on past a small insulator as a thinner, fainter wire, and one
+    /// that passes in front of a roof (much denser film) and on into the sky. The search loses
+    /// the first at the insulator, where the wire grows too faint for it, so that piece looks
+    /// like a line that ends in plain sky. Neither is marked. A light scratch that ends in the
+    /// sky beside them still is.
+    #[test]
+    fn wires_through_insulators_and_across_roofs_are_not_marked() {
+        let (w, h) = (1800usize, 1500usize);
+        let mut rng = Rng::new(41);
+        let gauss = |d: f64, s: f64| (-d * d / (2.0 * s * s)).exp();
+        let insulated = ((0.0, 250.0), (1799.0, 330.0));
+        let insulator = (900.0, 290.0, 6.0, 4.0);
+        let roof = (700.0, 1250.0, 760.0, 1500.0);
+        let crossing = ((0.0, 820.0), (1799.0, 1060.0));
+        let scratch = ((300.0, 520.0), (1150.0, 620.0));
+        let mut dd = vec![0f64; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let p = (x as f64, y as f64);
+                let mut v = 0.0;
+                if (roof.0..roof.1).contains(&p.0) && (roof.2..roof.3).contains(&p.1) {
+                    v += 0.5;
+                }
+                // Each wire hides what is behind it. Past the insulator the wire is thinner.
+                for (a, b) in [insulated, crossing] {
+                    let thin = a == insulated.0 && p.0 > insulator.0;
+                    let k = gauss(to_segment(p, a, b), 1.0) * if thin { 0.45 } else { 1.0 };
+                    v = v * (1.0 - k) - 0.12 * k;
+                }
+                // The insulator, a dense bead on the wire, over it.
+                let (ix, iy, half_len, half_w) = insulator;
+                if (p.0 - ix).abs() < half_len && (p.1 - iy).abs() < half_w {
+                    v = 0.25;
+                }
+                v -= 0.08 * gauss(to_segment(p, scratch.0, scratch.1), 1.3);
+                dd[y * w + x] = v;
+            }
+        }
+        let img = render(&dd, w, h, &mut rng);
+        let m = detect(&img, 3200.0, 0.5);
+        for l in super::super::lines(&img, 3200.0, 0.5) {
+            let (a, b) = (l.points[0], l.points[l.points.len() - 1]);
+            println!(
+                "({:.0}, {:.0}) to ({:.0}, {:.0}) light {} {:.1} mm c {:.3} ends {:?} kept {}",
+                a.0, a.1, b.0, b.1, l.light, l.length_mm, l.contrast, l.ends, l.kept
+            );
+        }
+        let marked = |x: usize, y: usize, r: usize| {
+            (y.saturating_sub(r)..(y + r + 1).min(h)).any(|yy| {
+                (x.saturating_sub(r)..(x + r + 1).min(w)).any(|xx| m.get(xx, yy) == state::SCRATCH)
+            })
+        };
+        let near = |pts: &[(usize, usize)]| pts.iter().filter(|&&(x, y)| marked(x, y, 6)).count();
+        let ours = along(scratch.0, scratch.1);
+        let cover =
+            ours.iter().filter(|&&(x, y)| marked(x, y, 1)).count() as f64 / ours.len() as f64;
+        let (a, b) = (
+            near(&along(insulated.0, insulated.1)),
+            near(&along(crossing.0, crossing.1)),
+        );
+        println!("insulated wire {a} px, wire across the roof {b} px, scratch {cover:.2}");
+        assert_eq!((a, b), (0, 0));
+        assert!(cover >= 0.85, "light scratch {cover:.2} marked");
     }
 }

@@ -53,7 +53,7 @@ The FlexColor sharpening works as in FlexColor 4.8: **Grain limit** protects fin
 
 ## Dust
 
-The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. **Texture** repairs from the film nearby, with its grain.
+The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. It does not remove the wires and cables in the picture. This is also true where a wire goes through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
 
 ## Setups
 

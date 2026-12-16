@@ -432,13 +432,38 @@ marked, before and after:
 - The fourth 35 mm frame is the open-side case: water as clear as the base hides half the
   picture, so it stays below 0.5 and its edge dust is still left to scoring (#292).
 
+## Done (power lines on a negative)
+
+Auto marked the overhead wires on a 24 x 36 colour negative at 8000 dpi (a church tower under
+power lines) as light scratches, and the fill erased them. The search lost each wire where
+something crossed it (an insulator where the wire goes on thinner, the edge of a roof the wire
+passes in front of), and the piece up to there had a free end in the sky.
+
+- **The line goes on.** An end that the film beyond would call free is now held when the same
+  line shows again on the straight path past it: between 0.3 and 3 mm out, the mean profile
+  across the path over half a millimetre at a time has a peak of the line's sign, at least 0.3
+  of its contrast (and at least the speck threshold's least density), near the path (2 px plus
+  about 1 px for each 2 mm out, for the direction's error) and with the same film each side.
+  A wire's contrast falls from roof to sky by about this much. A path that leaves the band's
+  rows first gives an unknown end, taken from the next band as before.
+- **Pieces of a picture's line.** A line kept by its ends that lies, for half its points or
+  more, within a few pixels of a line of the same sign dropped as held is the same line (found
+  twice, or in a piece along a roof) and is dropped too.
+- On the owner's scan: at the view's size (1559 x 2400) the kept lines went from 5 (all wires)
+  to 0, the marked pixels from 22,106 to 7,826; on a full-resolution 5200 x 5200 crop of the
+  wires, from 2 lines and 61,214 px to no lines and 1,043 px (specks).
+- New fixture `dust::lines::tests::wires_through_insulators_and_across_roofs_are_not_marked`:
+  a wire that goes on thinner past a small insulator (902 px marked before, 0 now), a wire
+  across a roof (0 before and after), and a light scratch ending in the sky (100 % marked).
+
 ## Follow-ups
 
 - A scratch wholly inside dense texture, with no stretch on plain film to start from, is still
   not found; one that reaches plain film is followed into it.
-- A cable or wire with a free end (one that ends in plain sky, or fades out) is still marked,
-  and a dense scratch at an angle held at both ends (across a frame cropped at its edges) is
-  dropped like a cable.
+- A wire that truly ends in plain sky (a loose end) is still marked, and a dense scratch at an
+  angle held at both ends (across a frame cropped at its edges) is dropped like a cable.
+  A scratch broken in collinear pieces whose outer ends are both held (by the frame's edges) is
+  now dropped like a wire.
 - Ideas 2, 3, 5 and 6: lighter colored scratches, learning from brush edits, the optional LaMa
   fill, and the downsampled pyramid if detection becomes the bottleneck.
 - The viewer at fit first repairs its working copy at the copy's dpi, which finds more than
