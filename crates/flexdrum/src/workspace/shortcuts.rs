@@ -107,11 +107,9 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("alt-secondary-d", "ToggleAutoDetect"),
     ("alt-secondary-up", "ResolutionUp"),
     ("alt-secondary-down", "ResolutionDown"),
-    ("secondary-1", "FilmPositive"),
-    ("secondary-2", "FilmColorNeg"),
-    ("secondary-3", "FilmBw"),
-    ("secondary-4", "FilmBwPositive"),
-    ("secondary-5", "FilmAuto"),
+    ("secondary-1", "ModeScan"),
+    ("secondary-2", "ModeLibrary"),
+    ("secondary-3", "ModeEdit"),
     ("alt-secondary-1", "EngineClassic"),
     ("alt-secondary-2", "EnginePrint"),
     ("alt-secondary-3", "EngineFlat"),
@@ -165,6 +163,21 @@ pub fn defaults() -> Vec<Bind> {
 pub fn defaults_for(mac: bool) -> Vec<Bind> {
     let bind = |k: &str, a: &str| Bind::new_for(k, a, mac);
     let mut out: Vec<Bind> = DEFAULTS.iter().map(|(k, a)| bind(k, a)).collect();
+    // Film types: Ctrl+Cmd on macOS, Ctrl+Shift elsewhere (Cmd/Ctrl+1 to 3 switch modes).
+    let film = if mac {
+        "ctrl-secondary-"
+    } else {
+        "shift-secondary-"
+    };
+    for (n, a) in [
+        ("1", "FilmPositive"),
+        ("2", "FilmColorNeg"),
+        ("3", "FilmBw"),
+        ("4", "FilmBwPositive"),
+        ("5", "FilmAuto"),
+    ] {
+        out.push(bind(&format!("{film}{n}"), a));
+    }
     if mac {
         out.push(bind("secondary-h", "HideApp"));
         out.push(bind("ctrl-alt-secondary-h", "HideOthers"));

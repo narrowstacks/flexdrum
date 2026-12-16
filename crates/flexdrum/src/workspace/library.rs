@@ -46,9 +46,12 @@ use crate::widgets::{
 use flexdrum_imaging::ScanDocumentExt;
 
 mod roll_report;
+mod stack;
 
 /// Scans the grid shows at most; the count above it says how many matched.
 const SHOWN: usize = 500;
+/// Scans of the Library's set the Edit mode's filmstrip shows at most.
+const STRIP_SHOWN: usize = 200;
 /// History steps listed in the History section (newest first).
 const STEPS_SHOWN: usize = 30;
 
@@ -58,8 +61,6 @@ pub(super) struct LibraryUi {
     pub(super) cache: Arc<flexdrum_library::Cache>,
     /// Why the library could not be opened (rolls then stay in JSON files).
     error: Option<String>,
-    /// The Library view is shown instead of the scanning workspace.
-    pub open: bool,
     pub(super) filter: Filter,
     results: Vec<ScanRow>,
     pub(super) total: usize,
@@ -88,6 +89,8 @@ pub(super) struct LibraryUi {
     /// The Contact sheet section's choices.
     pub(super) sheet: super::contact_sheet::SheetUi,
     report: roll_report::RollReportUi,
+    /// The open stack and the unstacked scans.
+    pub(super) stack: stack::StackUi,
 }
 
 impl LibraryUi {
@@ -133,7 +136,6 @@ impl LibraryUi {
             lib,
             cache: Arc::new(flexdrum_library::Cache::new(config.cache(), cache_cap)),
             error,
-            open: false,
             filter: Filter::default(),
             results: Vec::new(),
             total: 0,
@@ -155,6 +157,7 @@ impl LibraryUi {
             check_cancel: None,
             sheet: Default::default(),
             report: Default::default(),
+            stack: Default::default(),
         }
     }
 
@@ -252,16 +255,41 @@ fn when(secs: i64, now: Now) -> String {
 impl Workspace {
     // ---- the library itself ---------------------------------------------------------------
 
-    /// Switches between the Library and the scan workspace (the toolbar's Scan and Library tabs).
-    pub(super) fn set_library_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        if self.library.open == open {
+    /// Switches the window's mode (the toolbar's Scan, Library and Edit tabs, Cmd/Ctrl+1 to 3).
+    /// A scan that runs keeps running.
+    pub(super) fn set_mode(&mut self, mode: super::Mode, cx: &mut Context<Self>) {
+        if self.settings.mode == mode {
             return;
         }
-        self.library.open = open;
-        if open {
+        self.settings.mode = mode;
+        // Scan shows only this session's previews and scans: off an opened file, select the
+        // last of them.
+        if mode == super::Mode::Scan && self.selected.is_some_and(|i| !self.in_strip(i)) {
+            let last = (0..self.docs.len()).rev().find(|&i| self.in_strip(i));
+            self.select(last, cx);
+        }
+        // The Library grid, and the Edit filmstrip's scans of the Library's set.
+        if mode != super::Mode::Scan {
             self.refresh_library(cx);
         }
+        self.save_settings(cx);
         cx.notify();
+    }
+
+    /// Document `i` has a cell in the filmstrip of the mode shown: Scan leaves out the files
+    /// opened from disk or the Library.
+    pub(super) fn in_strip(&self, i: usize) -> bool {
+        self.settings.mode != super::Mode::Scan || self.docs.get(i).is_some_and(|d| !d.opened)
+    }
+
+    /// The mode shown now.
+    pub(super) fn mode(&self) -> super::Mode {
+        self.settings.mode
+    }
+
+    /// The Library grid is shown instead of the viewer.
+    pub(super) fn in_library(&self) -> bool {
+        self.settings.mode == super::Mode::Library
     }
 
     /// At launch: finds files that moved since the last run near where they were.
@@ -687,7 +715,7 @@ impl Workspace {
                 .get(&d.id)
                 .is_some_and(|l| l.scan() == scan)
         }) {
-            self.library.open = false;
+            self.set_mode(super::mode::OPENED, cx);
             self.select(Some(i), cx);
             if let Some(l) = link {
                 self.attach_export(self.docs[i].id, l, cx);
@@ -723,11 +751,12 @@ impl Workspace {
             move |w, loaded, cx| match loaded {
                 Ok((shown, history)) => {
                     let id = w.alloc_doc();
-                    w.docs
-                        .push(Doc::scan(id, row.title(), row.path.clone(), shown));
+                    let mut d = Doc::scan(id, row.title(), row.path.clone(), shown);
+                    d.opened = true;
+                    w.docs.push(d);
                     let i = w.docs.len() - 1;
                     w.link_doc(i, scan, history, &row);
-                    w.library.open = false;
+                    w.set_mode(super::mode::OPENED, cx);
                     w.select(Some(i), cx);
                     w.status = t!("status-library-opened", name = row.title());
                     if let Some(l) = link {
@@ -797,7 +826,7 @@ impl Workspace {
                         }
                     }
                     w.library.forget_thumb(scan);
-                    if w.library.open {
+                    if w.in_library() {
                         w.refresh_library(cx);
                     }
                     cx.notify();
@@ -1623,17 +1652,73 @@ impl Workspace {
         ))
     }
 
-    fn library_grid(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The Edit mode's filmstrip after the open documents (issue 684): the scans of the
+    /// Library's set (its roll, search and filters) that are not open, at most
+    /// [`STRIP_SHOWN`]. A click opens one in Edit.
+    /// The Library scans the Edit filmstrip shows, in the Library's order.
+    pub(super) fn strip_scans(&self) -> Vec<&ScanRow> {
+        self.library
+            .results
+            .iter()
+            .filter(|r| !r.missing)
+            .take(STRIP_SHOWN)
+            .collect()
+    }
+
+    /// The Edit filmstrip's Library part: a divider, then the set in the Library's order, as
+    /// Lightroom's filmstrip does. A scan that is open shows its document's cell from `open`
+    /// (by scan id) in its place, so opening a scan does not move it.
+    pub(super) fn library_strip(
+        &self,
+        open: &mut HashMap<i64, AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let p = palette(cx);
         let ui = &self.library;
-        if ui.counts.1 == 0 {
-            return self.library_empty(cx);
+        let rows = self.strip_scans();
+        if rows.is_empty() {
+            return Vec::new();
         }
-        let shown = ui.results.len();
-        let mut grid = div().h_flex().flex_wrap().gap_3().p_3();
-        for (k, r) in ui.results.iter().enumerate() {
-            let selected = ui.selected == Some(r.id);
+        let set = match &ui.filter.roll {
+            Some(roll) => ui
+                .rolls
+                .iter()
+                .find(|(id, _, _)| id == roll)
+                .map_or_else(|| roll.clone(), |(_, label, _)| label.clone()),
+            None => t!("strip-library-all"),
+        };
+        let mut out = Vec::with_capacity(rows.len() + 1);
+        // Where the open documents end and the library's set begins.
+        out.push(
+            tid(
+                "strip-library",
+                div()
+                    .flex_shrink_0()
+                    .v_flex()
+                    .items_center()
+                    .gap_1()
+                    .h(px(104.))
+                    .max_w(px(96.))
+                    .px_1()
+                    .child(div().w(px(1.)).flex_1().bg(p.border))
+                    .child(icon(IconName::LibraryBig).small().text_color(p.muted))
+                    .child(
+                        div()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .text_center()
+                            .child(set),
+                    )
+                    .child(div().w(px(1.)).flex_1().bg(p.border)),
+            )
+            .into_any_element(),
+        );
+        for (k, r) in rows.into_iter().enumerate() {
             let scan = r.id;
+            if let Some(cell) = open.remove(&scan) {
+                out.push(cell);
+                continue;
+            }
             let pic = match ui.thumbs.get(&r.id) {
                 Some(t) => div().size_full().child(
                     img(ImageSource::Render(t.clone()))
@@ -1642,78 +1727,59 @@ impl Workspace {
                 ),
                 None => div().size_full().bg(p.raised),
             };
-            let sub = [r.stock.clone(), Some(film_label(&r.film))]
-                .into_iter()
-                .flatten()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let stars = r.rating.filter(|n| *n > 0).map(|n| "★".repeat(n as usize));
+            out.push(
+                tid(
+                    format_args!("strip-lib-{k}"),
+                    div()
+                        .id(("strip-lib", k))
+                        .flex_shrink_0()
+                        .v_flex()
+                        .w(px(112.))
+                        .p_1()
+                        .gap_1()
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(p.hover))
+                        .on_click(cx.listener(move |this, _, _, cx| this.library_open(scan, cx)))
+                        .child(
+                            div()
+                                .h(px(78.))
+                                .rounded(px(4.))
+                                .overflow_hidden()
+                                .bg(p.viewer)
+                                .opacity(0.85)
+                                .child(pic),
+                        )
+                        .child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(row_muted(&p))
+                                .truncate()
+                                .child(r.title()),
+                        ),
+                )
+                .into_any_element(),
+            );
+        }
+        out
+    }
+
+    fn library_grid(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette(cx);
+        let ui = &self.library;
+        if ui.counts.1 == 0 {
+            return self.library_empty(cx);
+        }
+        let shown = ui.results.len();
+        let mut grid = div().h_flex().flex_wrap().gap_3().p_3();
+        for c in stack::cells(&ui.results, &ui.stack.unstacked) {
+            let (k, copies) = match &c {
+                stack::Cell::Scan(k) => (*k, 0),
+                stack::Cell::Stack { master, copies } => (*master, copies.len()),
+            };
             grid = grid.child(tid(
                 format_args!("lib-scan-{k}"),
-                div()
-                    .id(("lib-scan", k))
-                    .v_flex()
-                    .w(px(168.))
-                    .p_1p5()
-                    .gap_1()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(if selected {
-                        selection_ring(&p)
-                    } else {
-                        p.border
-                    })
-                    .when(selected, |d| d.bg(selection_fill(&p)))
-                    .cursor_pointer()
-                    .hover(|d| d.bg(p.hover))
-                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-                        this.select_library_scan(scan, ev.click_count() >= 2, cx)
-                    }))
-                    .child(
-                        div()
-                            .relative()
-                            .h(px(110.))
-                            .rounded(px(4.))
-                            .overflow_hidden()
-                            .bg(p.viewer)
-                            .child(pic)
-                            .when(r.missing, |d| {
-                                d.child(div().absolute().left(px(4.)).top(px(4.)).child(badge(
-                                    t!("library-badge-missing"),
-                                    p.danger,
-                                    gpui_kit::white(),
-                                    cx,
-                                )))
-                            })
-                            .when(r.copy_of.is_some(), |d| {
-                                d.child(div().absolute().right(px(4.)).top(px(4.)).child(badge(
-                                    t!("library-badge-copy"),
-                                    gpui_kit::black().opacity(0.7),
-                                    gpui_kit::white(),
-                                    cx,
-                                )))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_role(TextRole::Caption, cx)
-                            .font_semibold()
-                            .truncate()
-                            .child(r.title()),
-                    )
-                    .child(
-                        div()
-                            .h_flex()
-                            .gap_1()
-                            .text_role(TextRole::Caption, cx)
-                            .numeric()
-                            .text_color(row_muted(&p))
-                            .child(div().flex_1().min_w_0().truncate().child(sub))
-                            .children(
-                                stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s)),
-                            ),
-                    ),
+                self.scan_cell(&ui.results[k], ("lib-scan", k).into(), copies, cx),
             ));
         }
         let head = div()
@@ -1737,17 +1803,152 @@ impl Workspace {
                 .text_color(p.muted)
                 .child(t!("library-no-match"))
         });
-        div()
+        let scroll = div()
             .id("lib-grid")
-            .flex_1()
-            .min_w_0()
-            .h_full()
+            .size_full()
             .v_flex()
             .overflow_y_scroll()
             .bg(p.app)
             .child(head)
             .children(empty)
-            .child(grid)
+            .child(grid);
+        div()
+            .id("lib-grid-area")
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(scroll)
+            .children(self.stack_panel(cx))
+    }
+
+    /// One scan's cell in the grid or in an open stack; `copies` > 0 draws it as a stack whose
+    /// click opens it.
+    fn scan_cell(
+        &self,
+        r: &ScanRow,
+        id: ElementId,
+        copies: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = palette(cx);
+        let ui = &self.library;
+        let selected = ui.selected == Some(r.id);
+        let scan = r.id;
+        let pic = match ui.thumbs.get(&r.id) {
+            Some(t) => div().size_full().child(
+                img(ImageSource::Render(t.clone()))
+                    .size_full()
+                    .object_fit(ObjectFit::Contain),
+            ),
+            None => div().size_full().bg(p.raised),
+        };
+        let sub = [r.stock.clone(), Some(film_label(&r.film))]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let stars = r.rating.filter(|n| *n > 0).map(|n| "★".repeat(n as usize));
+        let cell = div()
+            .id(id)
+            .v_flex()
+            .w(px(168.))
+            .p_1p5()
+            .gap_1()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(if selected {
+                selection_ring(&p)
+            } else {
+                p.border
+            })
+            .when(copies > 0, |d| d.bg(p.app))
+            .when(selected, |d| d.bg(selection_fill(&p)))
+            .cursor_pointer()
+            .hover(|d| d.bg(p.hover))
+            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                let open = ev.click_count() >= 2;
+                if copies > 0 && !open {
+                    this.open_stack(scan, cx)
+                } else {
+                    this.select_library_scan(scan, open, cx)
+                }
+            }))
+            .child(
+                div()
+                    .relative()
+                    .h(px(110.))
+                    .rounded(px(4.))
+                    .overflow_hidden()
+                    .bg(p.viewer)
+                    .child(pic)
+                    .when(r.missing, |d| {
+                        d.child(div().absolute().left(px(4.)).top(px(4.)).child(badge(
+                            t!("library-badge-missing"),
+                            p.danger,
+                            gpui_kit::white(),
+                            cx,
+                        )))
+                    })
+                    .when(copies > 0, |d| {
+                        d.child(div().absolute().right(px(4.)).top(px(4.)).child(badge(
+                            t!("library-badge-stack", count = copies),
+                            p.accent,
+                            p.accent_fg,
+                            cx,
+                        )))
+                    })
+                    .when(copies == 0 && r.copy_of.is_some(), |d| {
+                        d.child(div().absolute().right(px(4.)).top(px(4.)).child(badge(
+                            t!("library-badge-copy"),
+                            gpui_kit::black().opacity(0.7),
+                            gpui_kit::white(),
+                            cx,
+                        )))
+                    }),
+            )
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .font_semibold()
+                    .truncate()
+                    .child(r.title()),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .gap_1()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
+                    .text_color(row_muted(&p))
+                    .child(div().flex_1().min_w_0().truncate().child(sub))
+                    .children(stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s))),
+            );
+        if copies == 0 {
+            return cell.into_any_element();
+        }
+        // Paper edges: two cards under the cell, a little lower and to the right.
+        let edge = |n: f32| {
+            div()
+                .absolute()
+                .left(px(4. * n))
+                .top(px(4. * n))
+                .w(px(168.))
+                .h_full()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(p.muted.opacity(0.5))
+                .bg(p.raised)
+        };
+        div()
+            .relative()
+            .mr(px(8.))
+            .mb(px(8.))
+            .child(edge(2.))
+            .child(edge(1.))
+            .child(cell)
+            .into_any_element()
     }
 
     fn library_detail(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1946,7 +2147,7 @@ impl Workspace {
             } else {
                 "unavailable"
             },
-            ui.open,
+            self.in_library(),
             ui.counts.1,
             ui.counts.0,
             ui.counts.2,
@@ -1998,6 +2199,7 @@ impl Workspace {
             );
         }
         out += &self.roll_report_state();
+        out += &self.stack_state();
         let mut linked: Vec<_> = ui.linked.iter().collect();
         linked.sort_by_key(|(d, _)| **d);
         for (doc, l) in linked {

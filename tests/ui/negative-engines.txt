@@ -10,6 +10,7 @@ expect engine: Print
 expect negative: crosstalk=0.70 base=rebate roll=R
 expect x6 picking=false
 # The picker: the next click in the picture balances on it, as one undo step.
+click-id mode-edit
 click-id tab-develop
 click-id wb-pick
 expect picking=true
@@ -47,15 +48,16 @@ click-id reset-crosstalk
 idle 30
 expect negative: crosstalk=0.70
 # Roll fit over crops: detect the frames, fit, every crop counts.
-click-id tab-scan
+click-id mode-scan
 click-id detect-frames
 expect Found 6 frames
+click-id mode-edit
 click-id tab-develop
 click-id roll-fit
 wait-for share one fit
 expect x6 picking
 # Scan two frames: both carry the preview's roll; one opts out and back in.
-click-id tab-scan
+click-id mode-scan
 click-id crop-row-0
 keys secondary-r
 idle 600
@@ -63,6 +65,7 @@ click-id doc-1
 idle 30
 expect selected: Some(1)
 expect negative: crosstalk=0.70 base=rebate roll=R
+click-id mode-edit
 click-id tab-develop
 scroll-to roll-follow
 click-id roll-follow

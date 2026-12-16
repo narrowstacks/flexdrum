@@ -9,7 +9,7 @@ expect preview 60x60
 expect disk: free=Some(1100000000) prompt=None
 drag 400 120 650 370
 drag 700 418 980 708
-click-id tab-scan
+click-id mode-scan
 expect hint=Not enough disk space: 1.1 GB free on the output disk
 keys secondary-r
 expect sheet: Some(DiskSpace)

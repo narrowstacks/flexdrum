@@ -261,6 +261,7 @@ impl Workspace {
         // An open sheet goes first: Esc in Settings during a scan must not cancel the scan.
         if self.gesture.take().is_some()
             || self.sheet.take().is_some()
+            || (self.in_library() && self.close_stack(cx))
             || (!self.busy && self.focus_check.take().is_some())
             || (!self.busy && self.detail.take().is_some())
         {

@@ -4,6 +4,7 @@
 # env: FLEXDRUM_FLEXCOLOR_SETTINGS=tests/ui/fixtures/flexcolor-settings/Flextight
 open tests/ui/fixtures/imported.tif
 idle 30
+click-id mode-edit
 click-id tab-develop
 click-id film-neg
 idle 30

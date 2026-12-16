@@ -184,7 +184,7 @@ impl Workspace {
     }
 
     /// A switch that flips one setting and saves.
-    pub(super) fn pref_check(
+    pub(in crate::workspace) fn pref_check(
         id: &'static str,
         label: impl Into<SharedString>,
         on: bool,

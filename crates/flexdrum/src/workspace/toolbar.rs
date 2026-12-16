@@ -89,35 +89,45 @@ impl Workspace {
             .pr_2()
             .when(!crate::platform::MAC, |bar| bar.pl_2())
             .items_center();
-        let in_library = self.library.open;
+        let in_library = self.in_library();
+        let mode = self.mode();
+        let mut modes = compact_tabs(cx).occlude();
+        for m in super::Mode::ALL {
+            // "library" keeps the id the UI tests had before Edit existed.
+            let id = match m {
+                super::Mode::Library => "library",
+                super::Mode::Scan => "mode-scan",
+                super::Mode::Edit => "mode-edit",
+            };
+            let glyph = match m {
+                super::Mode::Scan => IconName::ScanLine,
+                super::Mode::Library => IconName::LibraryBig,
+                super::Mode::Edit => IconName::SlidersHorizontal,
+            };
+            modes = modes.child(
+                tab(id, &m.label(), Some(glyph), mode == m, cx)
+                    .px_3()
+                    .tooltip({
+                        let tip = shortcuts::with_hint(
+                            &m.label(),
+                            match m {
+                                super::Mode::Scan => "ModeScan",
+                                super::Mode::Library => "ModeLibrary",
+                                super::Mode::Edit => "ModeEdit",
+                            },
+                            cx,
+                        );
+                        move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        }
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_mode(m, cx))),
+            );
+        }
         bar = bar
             .when(crate::platform::MAC, |bar| bar.child(Self::wordmark(cx)))
-            .child(
-                compact_tabs(cx)
-                    .occlude()
-                    .child(
-                        tab(
-                            "mode-scan",
-                            &t!("toolbar-mode-scan"),
-                            Some(IconName::ScanLine),
-                            !in_library,
-                            cx,
-                        )
-                        .px_3()
-                        .on_click(cx.listener(|this, _, _, cx| this.set_library_open(false, cx))),
-                    )
-                    .child(
-                        tab(
-                            "library",
-                            &t!("toolbar-mode-library"),
-                            Some(IconName::LibraryBig),
-                            in_library,
-                            cx,
-                        )
-                        .px_3()
-                        .on_click(cx.listener(|this, _, _, cx| this.set_library_open(true, cx))),
-                    ),
-            )
+            .child(modes)
             .child(Self::divider(cx));
         match &self.connected {
             Some((name, serial)) => {
@@ -220,6 +230,7 @@ impl Workspace {
         }
         bar = bar
             .child(div().flex_1())
+            .children(self.regions.as_ref().map(|r| r.job_pill()))
             .child(self.save_split(doc, cx))
             .child(control(
                 "export",

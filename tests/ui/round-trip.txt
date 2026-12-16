@@ -35,17 +35,20 @@ expect-file-has photo.jpg flexdrum:RoundTrip
 expect-file-has photo.jpg flexdrum:SourceHash
 expect-file-has photo.jpg flexdrum:Setting
 expect linked export: photo.jpg format=Jpeg hashed=true
-click-id tab-scan
+click-id mode-edit
+click-id tab-info
 scroll-to update-export
 shot round-trip-linked.png
 # Another program adds a keyword and a rating to the file's XMP.
 plant-keyword photo.jpg tram28
 expect-file-has photo.jpg tram28
 # Change the look, then update: the file takes the new setting and keeps the keyword.
+click-id mode-edit
 click-id tab-develop
 click-id film-bw
 expect film: BwNegative
-click-id tab-scan
+click-id mode-edit
+click-id tab-info
 click-id update-export
 wait-for status: Updated photo.jpg
 expect sheet: None
@@ -63,6 +66,7 @@ wait-for Exported
 expect-file-lacks plain2.jpg flexdrum:RoundTrip
 # Edit in Flexdrum: opening the export (after a relaunch, from the file alone) brings the scan
 # back with the setting the export was made with, not the one the library holds now.
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 expect film: Positive
@@ -77,7 +81,8 @@ wait-for step="From export photo.jpg"
 expect linked export: photo.jpg format=Jpeg hashed=true
 # The picture is retouched elsewhere: an update asks before replacing it.
 flip-byte photo.jpg -30
-click-id tab-scan
+click-id mode-edit
+click-id tab-info
 click-id update-export
 wait-for sheet: Some(UpdateExport)
 shot round-trip-edited-elsewhere.png

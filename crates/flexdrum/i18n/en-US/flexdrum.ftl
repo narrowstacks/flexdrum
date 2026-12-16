@@ -154,6 +154,9 @@ action-toggle-left-panel = Holder List
 action-toggle-right-panel = Adjustments Panel
 action-toggle-filmstrip = Filmstrip
 action-toggle-history = History
+action-mode-scan = Scan
+action-mode-library = Library
+action-mode-edit = Edit
 action-next-document = Next Document
 action-previous-document = Previous Document
 
@@ -399,6 +402,15 @@ output-show-folder = Show output folder
 app-wordmark = { -app-name }
 toolbar-mode-scan = Scan
 toolbar-mode-library = Library
+toolbar-mode-edit = Edit
+# The job pill at the right of the toolbar, shown while the scanner works, in every mode.
+job-pill-previewing = Preview
+job-pill-scanning = Scanning { $index } of { $total }
+job-pill-failed = { $count ->
+    [one] 1 scan failed
+   *[other] { $count } scans failed
+}
+job-pill-tooltip = Show Scan
 toolbar-save = Save 3F
 toolbar-open-and-save = Open and save
 toolbar-open-file = Open 3F or TIFF...
@@ -1149,6 +1161,19 @@ library-scan-count =
 library-no-match = No scans match.
 library-badge-missing = MISSING
 library-badge-copy = COPY
+library-badge-stack =
+    { $count ->
+        [one] 1 COPY
+       *[other] { $count } COPIES
+    }
+library-stack-count =
+    { $count ->
+        [one] The scan and 1 virtual copy
+       *[other] The scan and { $count } virtual copies
+    }
+library-stack-unstack = Show in grid
+library-stack-unstack-tip = Show the copies of this scan as separate scans in the grid.
+library-stack-close = Close
 library-detail-hint = Click a scan to see its details. Double-click to open it.
 library-scan = Scan
 library-field-roll = Roll
@@ -2227,6 +2252,8 @@ strip-empty = Your previews and scans show here. To select more than one, hold {
    *[other] Ctrl
 } or Shift and click.
 strip-no-crops = no crops
+# The Edit mode filmstrip: the scans of the Library's set (no roll picked there) that are not open.
+strip-library-all = Library
 strip-crops =
     { $count ->
         [one] { $count } crop
@@ -2311,6 +2338,9 @@ appearance-group-custom = Custom
 appearance-accent = Accent color
 appearance-text-size = Text size
 appearance-surround = Viewer surround
+appearance-animations = Animations
+appearance-animations-switch = Show animations
+appearance-animations-note = Off: the app does not move things on the screen, as when the system reduces motion. Stacks in the Library open at once.
 appearance-style = Style
 appearance-style-flat = Flat
 appearance-style-rich = Rich

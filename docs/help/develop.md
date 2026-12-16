@@ -5,7 +5,7 @@ section: film
 order: 10
 elements: inspector, section-film, section-conversion, section-levels, section-curves, section-sharpening, section-dust, section-setups, develop-shelf, history
 ---
-The **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
+In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
 The tools are in four groups. Click a group above the tools to show it:
 

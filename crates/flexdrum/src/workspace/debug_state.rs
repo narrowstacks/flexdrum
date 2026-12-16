@@ -244,10 +244,11 @@ impl Workspace {
             );
         }
         out += &format!(
-            "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?} portrait={}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={} histogram={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
-            self.settings.inspector_tab,
+            "layout: tab={:?} holder={} drawer={} mode={:?}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?} portrait={}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={} histogram={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
+            self.mode().inspector_tab(self.settings.inspector_tab),
             if self.holder_open { "open" } else { "closed" },
             if self.drawer_open { "open" } else { "closed" },
+            self.mode(),
             self.settings.clip_shadows,
             self.settings.clip_highlights,
             self.crop_sel,
@@ -269,6 +270,7 @@ impl Workspace {
             self.settings.name_template,
             self.output_dir().display(),
         );
+        out += &format!("motion: animations={}\n", self.settings.animations);
         out += &format!(
             "view_percent: {}\ntiles: {}\nnavigator: {}\npreview hint: {}\n",
             self.zoom_percent()

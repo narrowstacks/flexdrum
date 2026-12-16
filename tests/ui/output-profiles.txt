@@ -59,6 +59,7 @@ expect-file-has credited.jpg D. Default
 expect-file-has credited.jpg (c) 2026 D. Default
 expect-file-has credited.jpg <rdf:li>film</rdf:li>
 # Roll and frame keywords are edited on the Info tab and add to the credit's.
+click-id mode-edit
 click-id tab-info
 click-id section-roll
 click-id roll-new

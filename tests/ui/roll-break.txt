@@ -3,6 +3,7 @@
 sim
 idle 60
 drag 400 120 650 370
+click-id mode-edit
 click-id tab-info
 click-id section-roll
 click-id roll-new
@@ -10,9 +11,11 @@ click-id roll-label
 type 2026-041
 click-id roll-stock
 type Kodak Ektachrome E100
-keys secondary-1
+click-id mode-scan
+click-id film-pos
 idle 30
 expect film=Positive
+click-id mode-scan
 click-id scan
 idle 300
 expect roll: 2026-041
@@ -27,13 +30,16 @@ expect next_frame=3
 # Color negative: a new roll, without the slide stock.
 click-id doc-0
 idle 30
-keys secondary-2
+click-id film-neg
 idle 30
 expect film=ColorNegative
 sim-hold
 click-id scan
 wait-for live: Job(3) partial
 expect status: Scanning 1 frame(s)... New roll: film type changed from Positive to Color negative (2026-042).
+# The scan keeps running while the Edit mode shows the roll.
+click-id mode-edit
+click-id tab-info
 scroll-to roll-stock
 shot roll-break.png
 sim-release

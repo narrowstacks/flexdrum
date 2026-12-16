@@ -14,6 +14,12 @@ expect style: setting=Rich drawn=Rich
 shot appearance-rich.png
 click-id pref-style-flat
 expect style: setting=Flat drawn=Flat
+# Animations: on by default; off, the app moves nothing (and it is kept after a restart).
+expect motion: animations=true
+scroll-to pref-animations
+click-id pref-animations
+expect motion: animations=false
+shot appearance-animations.png
 # Dark amber with near-black on it; crops are two-tone white and black in every theme, not the accent.
 expect colors: accent=#f2a93b on_accent=#17171a accent_text=#f2a93b crop=#ffffff/#000000
 click-id pref-theme
@@ -57,3 +63,4 @@ restart
 [mac] expect look: Dark System Normal theme=Some("Darkroom Red") surround=Black
 [not-mac] expect look: Dark Graphite Normal theme=Some("Darkroom Red") surround=Black
 expect style: setting=Flat
+expect motion: animations=false

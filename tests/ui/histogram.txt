@@ -7,17 +7,20 @@ expect histogram=true
 expect-visible toggle-histogram
 expect-visible histogram-pinned
 expect-hidden histogram-float
+click-id mode-edit
 click-id tab-develop
 expect-visible histogram-pinned
+click-id mode-edit
 click-id tab-info
 expect-visible histogram-pinned
-click-id tab-scan
+click-id mode-scan
 expect-visible histogram-pinned
 # The toolbar toggle hides it on every tab and brings it back.
 click-id toggle-histogram
 expect histogram=false
 expect-hidden histogram-pinned
 expect-hidden section-histogram
+click-id mode-edit
 click-id tab-develop
 expect-hidden histogram-pinned
 click-id toggle-histogram

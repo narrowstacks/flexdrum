@@ -45,12 +45,15 @@ mod info;
 mod inspector;
 mod job_failure;
 mod job_log;
+mod job_pill;
 mod job_plan;
 mod library;
 mod live;
 mod live_view;
 mod main_window;
 mod menus;
+mod mode;
+mod motion;
 mod names;
 mod nav_shortcuts;
 mod negative;
@@ -86,6 +89,7 @@ mod stats;
 mod tasks;
 pub mod testid;
 mod tile_view;
+pub use mode::Mode;
 mod tone;
 mod toolbar;
 mod updates;
@@ -183,6 +187,9 @@ struct Doc {
     before_setting: Option<(u64, ImageSetting, (usize, usize))>,
     /// `rendered` box-filtered down for the navigator.
     nav_thumb: Option<Arc<RenderImage>>,
+    /// Opened from a file or the Library, not made by this session's scans: the Scan mode's
+    /// filmstrip leaves it out.
+    opened: bool,
 }
 
 /// What a cached histogram of a crop or of raw data was counted from.
@@ -258,6 +265,7 @@ impl Doc {
             before_tiles: crate::tiles::Tiles::bare(),
             before_setting: None,
             nav_thumb: None,
+            opened: false,
         }
     }
 
@@ -985,6 +993,7 @@ impl Workspace {
         Self::install_quit_guard(window, cx);
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);
+        motion::apply(ws.settings.animations, cx);
         ws.start_updates(cx);
         // Look for scanner hosts on the network from the start, for the toolbar.
         ws.ensure_network_inputs(window, cx);
@@ -1001,6 +1010,7 @@ impl Workspace {
         self.refresh_menus(cx);
         self.view_color_changed(cx);
         self.apply_dev_settings(cx);
+        motion::apply(self.settings.animations, cx);
         self.refresh_cleaning(crate::clock::now());
         cx.notify();
     }

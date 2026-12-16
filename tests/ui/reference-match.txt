@@ -8,6 +8,7 @@ idle 60
 expect engine: Print
 expect negative: crosstalk=0.70
 expect exposure=+0.00
+click-id mode-edit
 click-id tab-develop
 drag-id slider-exp 30 0
 idle 30

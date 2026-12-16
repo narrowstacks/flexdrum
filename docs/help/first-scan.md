@@ -24,7 +24,7 @@ Drag on the preview to add a crop. If there are no crops, Flexdrum scans the ful
 ## Settings for the scan
 
 - **Resolution** shows the optical steps of the scanner. The line under it shows the size of the file and the time for the scan.
-- The **Develop** tab sets the film type, the color and the tone. You can change these settings after the scan.
+- The **Film** section sets the film type. In [Edit](help:modes), the **Develop** tab sets the color and the tone. You can change these settings after the scan.
 
 ## Scan
 

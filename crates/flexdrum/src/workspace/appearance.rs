@@ -378,6 +378,17 @@ impl Workspace {
 
         let theme_menu = self.theme_dropdown(&themes, cx);
         let style = self.style_control(cx);
+        let animations = Self::pref_check(
+            "pref-animations",
+            t!("appearance-animations-switch"),
+            self.settings.animations,
+            |s| s.animations = !s.animations,
+            cx,
+        );
+        let animations_note = div()
+            .text_role(TextRole::Caption, cx)
+            .text_color(p.muted)
+            .child(t!("appearance-animations-note"));
 
         // User themes, then what went wrong with the files that did not load.
         let caption = |text: String, color: Hsla| {
@@ -541,6 +552,12 @@ impl Workspace {
                 &t!("appearance-style"),
                 style,
                 Some(style_note.into_any_element()),
+                cx,
+            ))
+            .child(Self::pref_row(
+                &t!("appearance-animations"),
+                animations,
+                Some(animations_note.into_any_element()),
                 cx,
             ))
             .child(Self::pref_row(&t!("appearance-text-size"), text, None, cx))

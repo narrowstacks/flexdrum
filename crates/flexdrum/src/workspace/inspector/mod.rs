@@ -239,9 +239,11 @@ impl Workspace {
 
     pub(in crate::workspace) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
-        let tab = self.settings.inspector_tab;
+        // Scan mode shows the scan controls alone; Edit mode tabs Develop and Info.
+        let mode = self.mode();
+        let tab = mode.inspector_tab(self.settings.inspector_tab);
         let mut row = tabs(cx);
-        for t in InspectorTab::ALL {
+        for &t in mode.inspector_tabs() {
             row = row.child(
                 widgets::tab(
                     SharedString::from(format!("tab-{}", t.id())),
@@ -318,8 +320,9 @@ impl Workspace {
         panel = match tab {
             InspectorTab::Scan => {
                 let panel = self.scan_section(panel, cx);
+                // The film type, so a preview shows as a positive; the rest of the look is Edit's.
+                let panel = self.film_section(panel, cx);
                 let panel = self.crops_section(panel, cx);
-                let panel = self.linked_export_section(panel, cx);
                 self.output_section(panel, cx)
             }
             InspectorTab::Develop if self.setups_shelf_open() => self.setups_shelf_list(panel, cx),
@@ -343,6 +346,8 @@ impl Workspace {
                 }
             },
             InspectorTab::Info => {
+                // An opened export's round trip: a file of Edit's, not of a scan.
+                let panel = self.linked_export_section(panel, cx);
                 let panel = self.densitometer_section(panel, cx);
                 let panel = self.info_section(panel, cx);
                 self.roll_section(panel, cx)
@@ -355,7 +360,9 @@ impl Workspace {
             .flex_shrink_0()
             .h_full()
             .children(self.histogram_section(cx))
-            .child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
+            .when(!mode.inspector_tabs().is_empty(), |d| {
+                d.child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
+            })
             .when(develop, |d| d.child(self.develop_groups(cx)))
             .child(panel)
             .when(develop, |d| {

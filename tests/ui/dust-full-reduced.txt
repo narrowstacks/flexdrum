@@ -4,6 +4,7 @@
 dusty-fixture dusty-large.fff
 open out:dusty-large.fff
 idle 60
+click-id mode-edit
 click-id tab-develop
 click-id devgroup-detail
 click-id dust-on
