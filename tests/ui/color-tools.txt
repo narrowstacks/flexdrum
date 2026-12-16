@@ -3,6 +3,7 @@
 # Info's output values in the densitometer.
 sim
 idle 60
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30
@@ -75,6 +76,7 @@ expect pins=1
 expect dens pin 1:
 move 640 330
 shot color-info-loupe.png
+click-id mode-edit
 click-id tab-info
 click-id dens-size-3x3
 expect size=3x3

@@ -7,6 +7,7 @@ keys secondary-r
 idle 300
 click-id doc-1
 idle 60
+click-id mode-edit
 click-id tab-develop
 click-id devgroup-detail
 click-id dust-on

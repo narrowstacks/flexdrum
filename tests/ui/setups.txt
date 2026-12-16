@@ -5,6 +5,7 @@
 # env: FLEXDRUM_FLEXCOLOR_SETTINGS=tests/ui/fixtures/flexcolor-settings/Flextight
 sim
 idle 60
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30
@@ -78,9 +79,11 @@ expect default-=flexcolor/Film Specific/ACME/Acme Color 200
 click-id devgroup-basic
 scroll-to film-neg
 click-id film-neg
+click-id mode-scan
 click-id preview
 idle 60
 expect setup look: saturation=18 contrast=6
+click-id mode-edit
 click-id setups-toggle
 scroll-to setup-search
 shot setups-3-default.png

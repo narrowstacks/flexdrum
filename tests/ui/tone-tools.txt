@@ -6,6 +6,7 @@
 # env: FLEXDRUM_UITEST_PROFILE=full
 sim
 idle 60
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30

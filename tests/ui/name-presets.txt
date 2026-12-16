@@ -5,6 +5,7 @@
 sim
 idle 60
 drag 400 120 650 370
+click-id mode-edit
 click-id tab-info
 # Roll starts collapsed.
 click-id section-roll
@@ -57,6 +58,7 @@ expect editing=Roll stock
 expect status: Deleted the name preset "Roll stock copy"
 keys escape
 # Batch scan: frame 1 of the roll gets the preset's name.
+click-id mode-scan
 click-id scan
 idle 300
 expect 2026-050_01_P400 Done

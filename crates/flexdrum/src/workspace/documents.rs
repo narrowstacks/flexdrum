@@ -283,6 +283,7 @@ impl Workspace {
                             let id = w.alloc_doc();
                             w.docs.push(Doc::scan(id, name, path.clone(), shown));
                             let i = w.docs.len() - 1;
+                            w.set_mode(super::mode::OPENED, cx);
                             w.select(Some(i), cx);
                             w.library_attach(id, path.clone(), crate::clock::now(), None, cx);
                         }

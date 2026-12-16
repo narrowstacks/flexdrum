@@ -3,6 +3,7 @@
 # so the run does not depend on the machine's screen; a positive takes the classic engine, which
 # converts the output space to the display (a joined transform).
 # env: FLEXDRUM_DISPLAY_PROFILE=srgb
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 sim

@@ -5,7 +5,7 @@ sim
 idle 60
 expect preview 60x60
 expect focus check: none
-click-id tab-scan
+click-id mode-scan
 drag 400 120 650 370
 idle 30
 click-id check-focus

@@ -508,7 +508,7 @@ impl Workspace {
             };
         let right = if self.editor.is_none() {
             // Clear of the History panel too, when it is open beside the inspector.
-            let history = if self.settings.show_history && !self.library.open {
+            let history = if self.settings.show_history && self.mode().shows_history() {
                 HISTORY_W + GAP
             } else {
                 px(0.)

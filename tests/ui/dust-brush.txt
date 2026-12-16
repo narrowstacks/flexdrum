@@ -2,6 +2,7 @@
 # finds, one undo step each, saved with the scan in the Flexdrum flavor.
 open tests/ui/fixtures/dusty.tif
 idle 30
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30

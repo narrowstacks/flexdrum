@@ -154,6 +154,9 @@ action-toggle-left-panel = Holder List
 action-toggle-right-panel = Adjustments Panel
 action-toggle-filmstrip = Filmstrip
 action-toggle-history = History
+action-mode-scan = Scan
+action-mode-library = Library
+action-mode-edit = Edit
 action-next-document = Next Document
 action-previous-document = Previous Document
 
@@ -399,6 +402,15 @@ output-show-folder = Show output folder
 app-wordmark = { -app-name }
 toolbar-mode-scan = Scan
 toolbar-mode-library = Library
+toolbar-mode-edit = Edit
+# The job pill at the right of the toolbar, shown while the scanner works, in every mode.
+job-pill-previewing = Preview
+job-pill-scanning = Scanning { $index } of { $total }
+job-pill-failed = { $count ->
+    [one] 1 scan failed
+   *[other] { $count } scans failed
+}
+job-pill-tooltip = Show Scan
 toolbar-save = Save 3F
 toolbar-open-and-save = Open and save
 toolbar-open-file = Open 3F or TIFF...

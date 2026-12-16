@@ -58,8 +58,6 @@ pub(super) struct LibraryUi {
     pub(super) cache: Arc<flexdrum_library::Cache>,
     /// Why the library could not be opened (rolls then stay in JSON files).
     error: Option<String>,
-    /// The Library view is shown instead of the scanning workspace.
-    pub open: bool,
     pub(super) filter: Filter,
     results: Vec<ScanRow>,
     pub(super) total: usize,
@@ -133,7 +131,6 @@ impl LibraryUi {
             lib,
             cache: Arc::new(flexdrum_library::Cache::new(config.cache(), cache_cap)),
             error,
-            open: false,
             filter: Filter::default(),
             results: Vec::new(),
             total: 0,
@@ -252,16 +249,28 @@ fn when(secs: i64, now: Now) -> String {
 impl Workspace {
     // ---- the library itself ---------------------------------------------------------------
 
-    /// Switches between the Library and the scan workspace (the toolbar's Scan and Library tabs).
-    pub(super) fn set_library_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        if self.library.open == open {
+    /// Switches the window's mode (the toolbar's Scan, Library and Edit tabs, Cmd/Ctrl+1 to 3).
+    /// A scan that runs keeps running.
+    pub(super) fn set_mode(&mut self, mode: super::Mode, cx: &mut Context<Self>) {
+        if self.settings.mode == mode {
             return;
         }
-        self.library.open = open;
-        if open {
+        self.settings.mode = mode;
+        if mode == super::Mode::Library {
             self.refresh_library(cx);
         }
+        self.save_settings(cx);
         cx.notify();
+    }
+
+    /// The mode shown now.
+    pub(super) fn mode(&self) -> super::Mode {
+        self.settings.mode
+    }
+
+    /// The Library grid is shown instead of the viewer.
+    pub(super) fn in_library(&self) -> bool {
+        self.settings.mode == super::Mode::Library
     }
 
     /// At launch: finds files that moved since the last run near where they were.
@@ -687,7 +696,7 @@ impl Workspace {
                 .get(&d.id)
                 .is_some_and(|l| l.scan() == scan)
         }) {
-            self.library.open = false;
+            self.set_mode(super::mode::OPENED, cx);
             self.select(Some(i), cx);
             if let Some(l) = link {
                 self.attach_export(self.docs[i].id, l, cx);
@@ -727,7 +736,7 @@ impl Workspace {
                         .push(Doc::scan(id, row.title(), row.path.clone(), shown));
                     let i = w.docs.len() - 1;
                     w.link_doc(i, scan, history, &row);
-                    w.library.open = false;
+                    w.set_mode(super::mode::OPENED, cx);
                     w.select(Some(i), cx);
                     w.status = t!("status-library-opened", name = row.title());
                     if let Some(l) = link {
@@ -797,7 +806,7 @@ impl Workspace {
                         }
                     }
                     w.library.forget_thumb(scan);
-                    if w.library.open {
+                    if w.in_library() {
                         w.refresh_library(cx);
                     }
                     cx.notify();
@@ -1946,7 +1955,7 @@ impl Workspace {
             } else {
                 "unavailable"
             },
-            ui.open,
+            self.in_library(),
             ui.counts.1,
             ui.counts.0,
             ui.counts.2,

@@ -6,6 +6,7 @@ idle 60
 expect roll: none
 drag 400 120 650 370
 drag 700 418 980 708
+click-id mode-edit
 click-id tab-info
 # Roll starts collapsed.
 click-id section-roll
@@ -29,6 +30,7 @@ type 2026-04-12
 scroll-to roll-notes
 shot roll-more-details.png
 # Scan both crops: frames 1 and 2, and the roll counts on to 3.
+click-id mode-scan
 click-id scan
 idle 300
 expect roll=2026-041 frame=1
@@ -38,6 +40,8 @@ expect next_frame=3
 click-id doc-1
 idle 30
 expect selected: Some(1)
+click-id mode-edit
+click-id tab-info
 scroll-to frame-caption
 click-id frame-caption
 type Tram 28

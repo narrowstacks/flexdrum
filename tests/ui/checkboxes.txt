@@ -4,6 +4,7 @@
 sim
 idle 60
 click-id densitometer
+click-id mode-edit
 click-id tab-info
 click-id dens-relative
 expect relative=true

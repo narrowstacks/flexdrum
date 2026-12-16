@@ -43,6 +43,7 @@ expect orient=r1
 # Only the engine, from the sheet's button in the Develop tab.
 click-id doc-1
 click-id doc-2 secondary
+click-id mode-edit
 click-id tab-develop
 click-id paste-some
 expect sheet: Some(PasteSelected)

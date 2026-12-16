@@ -41,12 +41,17 @@ enum Part {
     Sheet,
     /// The toolbar (the window's title bar).
     Toolbar,
+    /// The job pill in the toolbar: what the scanner does, in every mode.
+    JobPill,
 }
 
 impl Part {
     /// A progress readout rather than a region: not cached, and not counted as a region render.
     fn readout(self) -> bool {
-        matches!(self, Part::StatusBar | Part::ScanFooter | Part::Drawer)
+        matches!(
+            self,
+            Part::StatusBar | Part::ScanFooter | Part::Drawer | Part::JobPill
+        )
     }
 
     /// Counted as a region render (the toolbar is chrome, drawn with `Workspace`, like a readout).
@@ -59,7 +64,7 @@ impl Part {
     /// batch's also on the Scan button and the filmstrip's rings.
     fn shows_progress(self, batch: bool) -> bool {
         match self {
-            Part::StatusBar | Part::Drawer => true,
+            Part::StatusBar | Part::Drawer | Part::JobPill => true,
             Part::ScanFooter | Part::Filmstrip => batch,
             Part::Left
             | Part::Right
@@ -108,6 +113,7 @@ impl Render for Region {
                     Part::StatusBar => full_width(ws.status_bar(cx).into_any_element()),
                     Part::Toolbar => full_width(ws.toolbar(cx)),
                     Part::ScanFooter => ws.scan_footer(cx).into_any_element(),
+                    Part::JobPill => ws.job_pill(cx),
                     Part::Drawer => ws.drawer(window, cx),
                     Part::Sheet => ws
                         .sheet_layer(window, cx)
@@ -166,6 +172,7 @@ pub(super) struct Regions {
     drawer: Entity<Region>,
     sheet: Entity<Region>,
     toolbar: Entity<Region>,
+    job_pill: Entity<Region>,
 }
 
 impl Regions {
@@ -208,6 +215,7 @@ impl Regions {
             drawer: region(Part::Drawer),
             sheet: region(Part::Sheet),
             toolbar: region(Part::Toolbar),
+            job_pill: region(Part::JobPill),
         }
     }
 
@@ -304,6 +312,11 @@ impl Regions {
 
     pub(super) fn scan_footer(&self) -> AnyElement {
         self.scan_footer.clone().into_any_element()
+    }
+
+    /// Not cached: its width follows what it says.
+    pub(super) fn job_pill(&self) -> AnyElement {
+        self.job_pill.clone().into_any_element()
     }
 
     pub(super) fn drawer(&self) -> AnyElement {

@@ -7,6 +7,7 @@ idle 60
 expect preview 60x170
 expect product=95-7 confident=true
 expect DX 95-7: Kodak UltraMax 400.
+click-id mode-edit
 click-id tab-info
 click-id section-roll
 click-id roll-new
@@ -17,15 +18,16 @@ click-id roll-dx-use
 expect stock=Kodak UltraMax 400
 expect Color negative with the Print engine
 expect-hidden roll-dx-use
-click-id tab-scan
+click-id mode-scan
 click-id detect-frames
 expect Found 4 frames
 idle 30
 expect frames=[7 8 9 10]
+click-id mode-edit
 click-id tab-info
 expect-visible roll-stock
 shot dx-frames.png
-click-id tab-scan
+click-id mode-scan
 # Scan the last two pictures: frames 9 and 10, and the roll counts on from the edge number.
 click-id crop-del-0
 click-id crop-del-0

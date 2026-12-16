@@ -1,6 +1,7 @@
 # An info card links to the help topic that tells more: "More in Help" in the Conversion card
 # closes the card and opens the Develop topic in the help panel.
 sim
+click-id mode-edit
 click-id tab-develop
 click-id help-conversion
 wait 100

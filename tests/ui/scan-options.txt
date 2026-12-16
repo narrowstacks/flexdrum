@@ -6,6 +6,7 @@ sim
 idle 60
 expect preview 24x36x6
 # Film type Auto: start from Positive, Auto picks the color negative by its orange base.
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 expect film: Positive
@@ -25,7 +26,7 @@ click-id film-auto
 expect film auto: false guess=None
 expect film: ColorNegative
 # Resolution as a share of native: 50 % is take 2.
-click-id tab-scan
+click-id mode-scan
 click-id res-dropdown
 click-id res-pct-50
 expect resolution: Percent(50) zoom=false readout=3150 dpi
