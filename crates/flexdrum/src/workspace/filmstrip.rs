@@ -1,5 +1,7 @@
 //! The filmstrip: previews and their crops, then the output files.
 
+use std::collections::{HashMap, HashSet};
+
 use flexdrum_imaging::develop::{self, EngineKind};
 use flexdrum_imaging::document::Flavor;
 use gpui_kit::component::{Sizable, StyledExt};
@@ -78,13 +80,26 @@ impl Workspace {
             .flex_shrink_0()
             .items_center()
             .bg(p.panel);
-        // Edit: the Library's set follows the open documents.
-        let library = if self.mode() == super::Mode::Edit {
-            self.library_strip(cx)
+        // Edit: the Library's set follows the other open documents; an open scan of the set
+        // keeps its place in it.
+        let edit = self.mode() == super::Mode::Edit;
+        let in_set: HashSet<i64> = if edit {
+            self.strip_scans().iter().map(|r| r.id).collect()
         } else {
-            Vec::new()
+            HashSet::new()
         };
-        if self.docs.is_empty() && !library.is_empty() {
+        let mut placed: HashMap<i64, AnyElement> = HashMap::new();
+        if self.docs.is_empty() && edit {
+            let library = self.library_strip(&mut placed, cx);
+            if library.is_empty() {
+                return row.child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .px_4()
+                        .child(t!("strip-empty", os = crate::i18n::os())),
+                );
+            }
             return row.child(
                 div()
                     .id("filmstrip-files")
@@ -318,6 +333,14 @@ impl Workspace {
                         })),
                 ));
             let cell = tid(format_args!("doc-{i}"), cell);
+            if let Some(scan) = self
+                .library
+                .scan_of(d.id)
+                .filter(|s| !is_preview && d.crops().is_empty() && in_set.contains(s))
+            {
+                placed.insert(scan, cell.into_any_element());
+                continue;
+            }
             let side = if is_preview { &mut pinned } else { &mut files };
             if d.crops().is_empty() {
                 side.push(cell.into_any_element());
@@ -341,6 +364,11 @@ impl Workspace {
             }
             side.push(tid(format_args!("doc-group-{i}"), tray).into_any_element());
         }
+        let library = if edit {
+            self.library_strip(&mut placed, cx)
+        } else {
+            Vec::new()
+        };
         let has_files = !files.is_empty();
         // Empty edges, a gap wide, stand in for padding: scrolled to, they keep the first and
         // last files off the strip's edge. See `strip_child`.

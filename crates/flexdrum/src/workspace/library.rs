@@ -1642,16 +1642,27 @@ impl Workspace {
     /// The Edit mode's filmstrip after the open documents (issue 684): the scans of the
     /// Library's set (its roll, search and filters) that are not open, at most
     /// [`STRIP_SHOWN`]. A click opens one in Edit.
-    pub(super) fn library_strip(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let p = palette(cx);
-        let ui = &self.library;
-        let open: HashSet<i64> = self.docs.iter().filter_map(|d| ui.scan_of(d.id)).collect();
-        let rows: Vec<&ScanRow> = ui
+    /// The Library scans the Edit filmstrip shows, in the Library's order.
+    pub(super) fn strip_scans(&self) -> Vec<&ScanRow> {
+        self.library
             .results
             .iter()
-            .filter(|r| !open.contains(&r.id) && !r.missing)
+            .filter(|r| !r.missing)
             .take(STRIP_SHOWN)
-            .collect();
+            .collect()
+    }
+
+    /// The Edit filmstrip's Library part: a divider, then the set in the Library's order, as
+    /// Lightroom's filmstrip does. A scan that is open shows its document's cell from `open`
+    /// (by scan id) in its place, so opening a scan does not move it.
+    pub(super) fn library_strip(
+        &self,
+        open: &mut HashMap<i64, AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let p = palette(cx);
+        let ui = &self.library;
+        let rows = self.strip_scans();
         if rows.is_empty() {
             return Vec::new();
         }
@@ -1691,6 +1702,10 @@ impl Workspace {
         );
         for (k, r) in rows.into_iter().enumerate() {
             let scan = r.id;
+            if let Some(cell) = open.remove(&scan) {
+                out.push(cell);
+                continue;
+            }
             let pic = match ui.thumbs.get(&r.id) {
                 Some(t) => div().size_full().child(
                     img(ImageSource::Render(t.clone()))
