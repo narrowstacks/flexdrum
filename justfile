@@ -17,12 +17,12 @@ default:
 # Run the app. `just run --simulator` connects the built-in 848 simulator.
 [group('develop')]
 run *args:
-    cargo run -p flexdrum -- "$@"
+    cargo run -p flexdrum --bin flexdrum -- "$@"
 
 # Run the app connected to the built-in 848 simulator.
 [group('develop')]
 sim *args:
-    cargo run -p flexdrum -- --simulator "$@"
+    cargo run -p flexdrum --bin flexdrum -- --simulator "$@"
 
 # Run flexctl, the command line tool (docs/cli.md). `just flexctl scan --sim -o scan.fff`
 [group('develop')]
@@ -148,6 +148,18 @@ notes *version:
     set -eu
     v=${1:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}
     tools/release/notes.sh "$v"
+
+# Build the release for this OS: release-macos, release-linux or release-windows (x64).
+[group('release')]
+release:
+    #!/bin/sh
+    set -eu
+    case "{{os()}}" in
+        macos) exec tools/release/macos.sh ;;
+        linux) exec tools/release/linux.sh ;;
+        windows) exec pwsh -NoProfile -File tools/release/windows.ps1 -Arch x64 ;;
+        *) echo "no release build for {{os()}}" >&2; exit 1 ;;
+    esac
 
 # Build the macOS release: universal app, signed and notarised when set up, in dist/.
 [group('release')]
