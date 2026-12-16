@@ -59,13 +59,13 @@ idle 30
 sim-hold 0.05
 keys secondary-r
 wait-for live: Job(6) partial
-wait-for scan button: Scanning 
-expect-not scan button: Scanning 1
+# The hold ends a band on the row that reaches it, so the scan waits at exactly 5% and 30%.
+# Wait for those values: an earlier band can show 1% or 2% first.
+wait-for scan button: Scanning 5%
 save-bounds scan cancel
 shot scan-progress-width-low.png
 sim-step 0.3
-wait-for scan button: Scanning 1
-expect-not scan button: Scanning 1%
+wait-for scan button: Scanning 30%
 expect-sizes-same scan cancel
 shot scan-progress-width-high.png
 sim-release
