@@ -8,6 +8,7 @@ idle 60
 click-id tab-develop
 expect dust: on=false
 expect fit=off
+click-id devgroup-detail
 click-id dust-on
 idle 60
 expect dust: on=true

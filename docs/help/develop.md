@@ -3,11 +3,24 @@ title: Develop a scan
 description: The sections of the Develop tab, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, section-film, section-conversion, section-levels, section-curves, section-sharpening, section-dust, section-setups
+elements: inspector, section-film, section-conversion, section-levels, section-curves, section-sharpening, section-dust, section-setups, develop-shelf, history
 ---
 The **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
-To copy the adjustments of one picture to other pictures, use **Edit > Copy Adjustments** and **Edit > Paste Adjustments**. **Paste Some Adjustments** lets you select the groups to paste.
+The tools are in four groups. Click a group above the tools to show it:
+
+- **Basic**: Film, Conversion and Adjust.
+- **Tone**: Levels and Curves.
+- **Color**: Color and, for negatives, Negative.
+- **Detail**: Sharpening and Dust.
+
+Under the tools, a shelf stays in view when you scroll:
+
+- **Setups** opens the list of setups above the shelf. Click it again to close the list.
+- **History** opens the History panel beside the inspector.
+- **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
+
+Each slider shows its label, its value and a reset button on one row. Click the reset button to set the slider back to its start value.
 
 ## Film
 
@@ -64,10 +77,16 @@ The FlexColor sharpening works as in FlexColor 4.8: **Grain limit** protects fin
 
 The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. It does not remove the wires and cables in the picture. This is also true where a wire goes through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
 
+## History
+
+The History panel shows the steps of the selected picture, with the newest step at the top. Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
+
+The panel is closed when you start Flexdrum. To open or close it, click **History** in the shelf, click the clock button in the toolbar, or select **View > History**.
+
 ## Setups
 
 A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked **+**, and new negative previews start from the setup marked **-**. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
 
 A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, the saturation becomes the saturation of the engine, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
 
-When the list of setups is longer than its box, the wheel scrolls the list. At the top or the bottom of the list, the wheel scrolls the Develop tab.
+When the list of setups is longer than its box, the wheel scrolls the list.

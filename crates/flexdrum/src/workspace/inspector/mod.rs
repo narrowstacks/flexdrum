@@ -56,6 +56,49 @@ impl InspectorTab {
     }
 }
 
+/// The Develop tab's groups of tools: one shows at a time, under a row of chips, so each fits
+/// without a long scroll.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DevelopGroup {
+    /// Film, conversion and the Adjust sliders.
+    #[default]
+    Basic,
+    /// Levels and Curves.
+    Tone,
+    /// Selective color and the negative's film base.
+    Color,
+    /// Sharpening and dust.
+    Detail,
+}
+
+impl DevelopGroup {
+    pub const ALL: [DevelopGroup; 4] = [
+        DevelopGroup::Basic,
+        DevelopGroup::Tone,
+        DevelopGroup::Color,
+        DevelopGroup::Detail,
+    ];
+
+    /// Stable id for test ids; never shown.
+    pub fn id(self) -> &'static str {
+        match self {
+            DevelopGroup::Basic => "basic",
+            DevelopGroup::Tone => "tone",
+            DevelopGroup::Color => "color",
+            DevelopGroup::Detail => "detail",
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            DevelopGroup::Basic => crate::t!("develop-group-basic"),
+            DevelopGroup::Tone => crate::t!("develop-group-tone"),
+            DevelopGroup::Color => crate::t!("develop-group-color"),
+            DevelopGroup::Detail => crate::t!("develop-group-detail"),
+        }
+    }
+}
+
 /// A collapsible section's title from its id ("Film"). Ids are English and never shown: they
 /// key the collapsed list in settings and the test ids.
 pub(in crate::workspace) fn section_title(id: &str) -> String {
@@ -90,6 +133,22 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.settings.inspector_tab = t;
+        self.save_settings(cx);
+    }
+
+    pub(in crate::workspace) fn set_develop_group(
+        &mut self,
+        g: DevelopGroup,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.develop_group = g;
+        self.close_setups_shelf();
+        self.save_settings(cx);
+    }
+
+    /// Opens or closes the History panel beside the inspector.
+    pub(in crate::workspace) fn toggle_history_panel(&mut self, cx: &mut Context<Self>) {
+        self.settings.show_history = !self.settings.show_history;
         self.save_settings(cx);
     }
 
@@ -263,25 +322,33 @@ impl Workspace {
                 let panel = self.linked_export_section(panel, cx);
                 self.output_section(panel, cx)
             }
-            InspectorTab::Develop => {
-                let panel = self.film_section(panel, cx);
-                let panel = self.conversion_section(panel, cx);
-                let panel = self.adjust_section(panel, cx);
-                let panel = self.levels_section(panel, cx);
-                let panel = self.curves_section(panel, cx);
-                let panel = self.color_section(panel, cx);
-                let panel = self.negative_section(panel, cx);
-                let panel = self.sharpening_section(panel, cx);
-                let panel = self.dust_section(panel, cx);
-                let panel = self.history_section(panel, cx);
-                self.setups_section(panel, cx)
-            }
+            InspectorTab::Develop if self.setups_shelf_open() => self.setups_shelf_list(panel, cx),
+            InspectorTab::Develop => match self.settings.develop_group {
+                DevelopGroup::Basic => {
+                    let panel = self.film_section(panel, cx);
+                    let panel = self.conversion_section(panel, cx);
+                    self.adjust_section(panel, cx)
+                }
+                DevelopGroup::Tone => {
+                    let panel = self.levels_section(panel, cx);
+                    self.curves_section(panel, cx)
+                }
+                DevelopGroup::Color => {
+                    let panel = self.color_section(panel, cx);
+                    self.negative_section(panel, cx)
+                }
+                DevelopGroup::Detail => {
+                    let panel = self.sharpening_section(panel, cx);
+                    self.dust_section(panel, cx)
+                }
+            },
             InspectorTab::Info => {
                 let panel = self.densitometer_section(panel, cx);
                 let panel = self.info_section(panel, cx);
                 self.roll_section(panel, cx)
             }
         };
+        let develop = tab == InspectorTab::Develop;
         div()
             .v_flex()
             .w(px(300.))
@@ -289,7 +356,11 @@ impl Workspace {
             .h_full()
             .children(self.histogram_section(cx))
             .child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
+            .when(develop, |d| d.child(self.develop_groups(cx)))
             .child(panel)
+            .when(develop, |d| {
+                d.child(tid("develop-shelf", self.develop_shelf(cx)))
+            })
     }
 
     /// The selected document's histogram, pinned above the tabs so every tab shows it.

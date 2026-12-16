@@ -21,6 +21,7 @@ keys secondary-z secondary-z
 idle 30
 expect exposure=+0.00
 expect balance=[+0.000, +0.000, +0.000]
+click-id devgroup-color
 scroll-to ref-match
 expect-visible ref-match
 expect-visible ref-match-roll

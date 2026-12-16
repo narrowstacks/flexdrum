@@ -41,7 +41,7 @@ use crate::widgets::ToggleOn;
 use crate::widgets::tone::{row_muted, selection_fill, selection_ring};
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, section_header, segment,
-    segmented,
+    segmented, tool_button,
 };
 use flexdrum_imaging::ScanDocumentExt;
 
@@ -984,24 +984,51 @@ impl Workspace {
 
     // ---- drawing ---------------------------------------------------------------------------
 
-    /// The History section of the adjustments panel, for a document in the library.
-    pub(super) fn history_section(
-        &self,
-        mut panel: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let Some(i) = self.selected else {
-            return panel;
-        };
-        let Some(link) = self.library.linked.get(&self.docs[i].id) else {
-            return panel;
-        };
+    /// The History panel beside the inspector: the selected library picture's steps, its
+    /// snapshots and Virtual copy. A picture that is not in the library has no history.
+    pub(super) fn history_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = palette(cx);
-        let (head, open) = self.header("History", IconName::Clock, None, cx);
-        panel = panel.child(head);
-        if !open {
-            return panel;
-        }
+        let mut panel = div()
+            .id("history-panel")
+            .v_flex()
+            .w(super::panels::HISTORY_W)
+            .flex_shrink_0()
+            .h_full()
+            .gap_1()
+            .p_3()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_1p5()
+                    .pb_1()
+                    .child(icon(IconName::Clock).small().text_color(p.muted))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_role(TextRole::Header, cx)
+                            .child(t!("section-history")),
+                    )
+                    .child(tid(
+                        "history-close",
+                        tool_button("history-close", IconName::X, t!("history-close-tip"))
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_history_panel(cx))),
+                    )),
+            );
+        let linked = self
+            .selected
+            .and_then(|i| self.library.linked.get(&self.docs[i].id).map(|l| (i, l)));
+        let Some((i, link)) = linked else {
+            return panel.child(tid(
+                "history-none",
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(t!("history-not-in-library")),
+            ));
+        };
         let mut list = div().v_flex().gap(px(1.));
         let h = link.history();
         let n = h.steps.len();

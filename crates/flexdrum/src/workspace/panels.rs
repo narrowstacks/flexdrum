@@ -14,6 +14,8 @@ use crate::widgets::{card, inspector_card};
 pub(super) const GAP: Pixels = px(8.);
 /// The inspector's width (its cards').
 pub(super) const RIGHT_W: Pixels = px(300.);
+/// The History panel's width.
+pub(super) const HISTORY_W: Pixels = px(240.);
 /// From the window's right edge to the inspector's left edge, the window margin included.
 pub(super) fn inspector_reach() -> Pixels {
     GAP * 2. + RIGHT_W
@@ -94,6 +96,13 @@ impl Render for Workspace {
             let col = col.w(RIGHT_W).flex_shrink_0().h_full();
             tid("inspector", help_id("inspector", col.id("inspector-help")))
         });
+        // The History panel, left of the inspector; closed until the user opens it.
+        let history = (inspector && self.settings.show_history).then(|| {
+            tid(
+                "history",
+                side_card(r.history()).w(HISTORY_W).flex_shrink_0().h_full(),
+            )
+        });
         let center = if self.library.open {
             card(r.library())
         } else {
@@ -118,6 +127,7 @@ impl Render for Workspace {
             .gap(GAP)
             .child(center.flex_1().min_w_0().h_full())
             .children(help)
+            .children(history)
             .children(column);
         let in_library = self.library.open;
         let holder = (self.holder_open && !in_library).then(|| self.holder_scrim(cx));

@@ -318,6 +318,12 @@ pub struct AppSettings {
     /// The inspector tab shown last.
     #[serde(default)]
     pub inspector_tab: crate::workspace::inspector::InspectorTab,
+    /// The Develop tab's group of tools shown last (Basic, Tone, Color, Detail).
+    #[serde(default)]
+    pub develop_group: crate::workspace::inspector::DevelopGroup,
+    /// The History panel beside the inspector. Closed until the user opens it.
+    #[serde(default)]
+    pub show_history: bool,
     /// Sections were set once to the tabbed inspector's defaults: Adjust, Negative and
     /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
     #[serde(default)]
@@ -678,6 +684,8 @@ impl Default for AppSettings {
             current_roll: None,
             roll_batch: None,
             inspector_tab: Default::default(),
+            develop_group: Default::default(),
+            show_history: false,
             section_defaults_v2: false,
             notify: NotifySettings::default(),
             dev: DevSettings::default(),
