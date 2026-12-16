@@ -540,7 +540,7 @@ impl Workspace {
         };
         format!(
             "negative: crosstalk={:.2} base={} roll={} picking={} balance={:+.3?} \
-             exposure={:+.2} match_roll={} matching={}\n",
+             exposure={:+.2} match_roll={} matching={} saturation={:.2}\n",
             p.crosstalk,
             if p.rebate_base { "rebate" } else { "estimate" },
             p.roll.as_ref().map_or("none".into(), |r| format!(
@@ -554,6 +554,7 @@ impl Workspace {
             p.exposure,
             self.neg_ui.match_roll,
             self.neg_ui.matching,
+            p.saturation,
         )
     }
 }

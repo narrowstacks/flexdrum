@@ -29,6 +29,15 @@ For negatives, **Sample neutral** sets the color balance from a gray or white in
 
 **Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. On negatives, it fits the film base and the ranges.
 
+With **Print** and **Flat**, these sliders also change the color:
+
+- **Saturation** makes the colors stronger or weaker. At 100 % you get the colors of the film. At 0 % the picture is gray. Grays and whites do not change.
+- **Temperature** is the color of the light, in kelvin. The fit starts at 5500 K, the daylight that color film is made for. If the light was warm, for example a tungsten lamp at about 3200 K, set a lower value to make the picture cooler. Set a higher value to make the picture warmer.
+- **Tint** corrects a green or magenta cast. If the light was green, for example from fluorescent tubes, set a positive value to add magenta. Set a negative value to add green.
+- **Cyan / Red**, **Magenta / Green** and **Yellow / Blue** set the balance of each color. They change the same balance as Temperature and Tint, so all five sliders move together. Use them for a cast that Temperature and Tint do not correct.
+
+The fit already balances the colors of each frame, so a fitted picture shows 5500 K, whatever the light was. Temperature and Tint are corrections from the fit, not measurements of the light. **Sample neutral** also moves Temperature and Tint.
+
 ## Levels
 
 **Shadow** and **Highlight** are the input levels that become black and white, on the FlexColor scale of 0 to 255. **Auto** sets them from the histogram of the selected crop.

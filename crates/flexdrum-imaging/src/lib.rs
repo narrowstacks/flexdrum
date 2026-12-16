@@ -50,6 +50,7 @@ pub mod straighten;
 pub mod tile;
 pub mod tone;
 pub mod verify;
+pub mod white_balance;
 pub mod workflow;
 
 pub use document::ScanDocumentExt;

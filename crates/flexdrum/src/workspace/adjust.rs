@@ -92,7 +92,17 @@ impl Workspace {
             return self.apply_auto_knob(id, step, cx);
         }
         let v = self.sliders[&id].read(cx).value().start();
-        self.edit_selected(step, cx, |s| knob(id).set(s, v));
+        let changed = self.edit_selected(step, cx, |s| knob(id).set(s, v));
+        // Temperature and tint are another view of the Red, Green and Blue balance: moving one
+        // moves the others' sliders.
+        if changed
+            && matches!(
+                id,
+                KnobId::Temperature | KnobId::Tint | KnobId::Red | KnobId::Green | KnobId::Blue
+            )
+        {
+            self.pending_slider_sync = true;
+        }
     }
 
     /// Sets one knob back to its neutral value.

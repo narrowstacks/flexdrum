@@ -6,10 +6,11 @@
 //! in EV, balance as density offsets, crosstalk in percent.
 
 use crate::develop::{self, Adjustments, Sharpening};
-use crate::negative::{DEFAULT_CROSSTALK, MAX_CROSSTALK};
+use crate::negative::{DEFAULT_CROSSTALK, MAX_CROSSTALK, MAX_SATURATION};
 use crate::pipeline::EngineChoice;
 use crate::settings::{ImageCorrection, ImageSetting};
 use crate::tone::{self, End, LEVEL_MAX, MIDTONE_RANGE};
+use crate::white_balance::{KELVIN_RANGE, REFERENCE_KELVIN, TINT_RANGE, TempTint};
 
 /// One knob of [`KNOBS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -44,6 +45,11 @@ pub enum KnobId {
     Green,
     Blue,
     PrintContrast,
+    /// The Print and Flat engines' saturation, percent.
+    PrintSaturation,
+    /// White balance as temperature (kelvin) and tint, another view of Red, Green and Blue.
+    Temperature,
+    Tint,
     Crosstalk,
     /// The slide engine's faded-dye restoration, percent; setting it refits the white balance.
     FadeRestore,
@@ -83,6 +89,10 @@ pub enum Format {
     Microns,
     /// A percentage with one decimal.
     Fixed1Pct,
+    /// A color temperature in kelvin.
+    Kelvin,
+    /// A whole number with its sign.
+    SignedInt,
 }
 
 impl Format {
@@ -102,6 +112,11 @@ impl Format {
             },
             Format::Microns => format!("{v:.0} \u{b5}m"),
             Format::Fixed1Pct => format!("{v:.1}%"),
+            Format::Kelvin => format!("{v:.0} K"),
+            Format::SignedInt => match v.round() {
+                0.0 => "0".into(),
+                n => format!("{n:+.0}"),
+            },
         }
     }
 }
@@ -300,6 +315,22 @@ macro_rules! negative {
         (
             |s| negative_get(s, |$n| $field),
             |s, v| negative_set(s, v, |$n| $field),
+        )
+    };
+}
+
+/// The get and set of the temperature or tint of a Print or Flat setting's white balance.
+macro_rules! temp_tint {
+    ($field:ident) => {
+        (
+            |s| develop::temp_tint(s).map(|w| w.$field),
+            |s, v| {
+                let Some(mut w) = develop::temp_tint(s) else {
+                    return false;
+                };
+                w.$field = v;
+                develop::set_temp_tint(s, w)
+            },
         )
     };
 }
@@ -567,12 +598,42 @@ pub const KNOBS: &[Knob] = &[
         Format::Fixed2,
         negative!(|n| n.print_contrast.as_mut()),
     ),
+    color(row(
+        KnobId::PrintSaturation,
+        "nsat",
+        "Saturation",
+        Section::Adjust,
+        (0.0, MAX_SATURATION * 100.0, 1.0, 100.0),
+        Format::Percent,
+        (
+            |s| develop::saturation(s).map(|v| v * 100.0),
+            |s, v| develop::set_saturation(s, v / 100.0),
+        ),
+    )),
+    color(centered(row(
+        KnobId::Temperature,
+        "temp",
+        "Temperature",
+        Section::Adjust,
+        (KELVIN_RANGE.0, KELVIN_RANGE.1, 50.0, REFERENCE_KELVIN),
+        Format::Kelvin,
+        temp_tint!(kelvin),
+    ))),
+    color(centered(row(
+        KnobId::Tint,
+        "tint",
+        "Tint",
+        Section::Adjust,
+        (TINT_RANGE.0, TINT_RANGE.1, 1.0, TempTint::NEUTRAL.tint),
+        Format::SignedInt,
+        temp_tint!(tint),
+    ))),
     color(centered(row(
         KnobId::Red,
         "red",
         "Cyan / Red",
         Section::Adjust,
-        (-0.3, 0.3, 0.005, 0.0),
+        (-0.5, 0.5, 0.005, 0.0),
         Format::Signed3,
         negative!(|n| Some(&mut n.balance[0])),
     ))),
@@ -581,7 +642,7 @@ pub const KNOBS: &[Knob] = &[
         "green",
         "Magenta / Green",
         Section::Adjust,
-        (-0.3, 0.3, 0.005, 0.0),
+        (-0.5, 0.5, 0.005, 0.0),
         Format::Signed3,
         negative!(|n| Some(&mut n.balance[1])),
     ))),
@@ -590,7 +651,7 @@ pub const KNOBS: &[Knob] = &[
         "blue",
         "Yellow / Blue",
         Section::Adjust,
-        (-0.3, 0.3, 0.005, 0.0),
+        (-0.5, 0.5, 0.005, 0.0),
         Format::Signed3,
         negative!(|n| Some(&mut n.balance[2])),
     ))),
@@ -923,6 +984,9 @@ mod tests {
             [
                 "exp",
                 "pcon",
+                "nsat",
+                "temp",
+                "tint",
                 "red",
                 "green",
                 "blue",
@@ -937,6 +1001,9 @@ mod tests {
             flat,
             [
                 "exp",
+                "nsat",
+                "temp",
+                "tint",
                 "red",
                 "green",
                 "blue",
@@ -958,6 +1025,55 @@ mod tests {
                 "dust-level"
             ]
         );
+    }
+
+    #[test]
+    fn temperature_and_tint_move_the_balance_the_right_way() {
+        let balance = |s: &ImageSetting| match develop::adjustments(s) {
+            Adjustments::Negative { balance, .. } => balance,
+            Adjustments::Classic { .. } => unreachable!(),
+        };
+        // Color negative Print and Flat, and a color slide.
+        for i in [1, 2, 4] {
+            let s = settings().remove(i).1;
+            let before = balance(&s);
+            let temp = knob(KnobId::Temperature);
+            assert_eq!(temp.get(&s), Some(REFERENCE_KELVIN), "a fit reads daylight");
+            // Tungsten light: the picture is made cooler (less red, more blue).
+            let mut t = s.clone();
+            assert!(temp.set(&mut t, 3200.0));
+            let b = balance(&t);
+            assert!(b[0] > before[0] && b[2] < before[2], "{i}: {b:?}");
+            assert_eq!(b[1], before[1], "green keeps its offset");
+            assert_eq!(knob(KnobId::Tint).get(&t), Some(0.0));
+            // A positive tint adds magenta: more red and blue against green.
+            let mut t = s.clone();
+            assert!(knob(KnobId::Tint).set(&mut t, 40.0));
+            let b = balance(&t);
+            assert!(b[0] < before[0] && b[2] < before[2], "{i}: {b:?}");
+            // The R, G, B sliders and temperature and tint read the same balance.
+            let mut t = s.clone();
+            knob(KnobId::Blue).set(&mut t, before[2] + 0.05);
+            assert!(
+                temp.get(&t).unwrap() > REFERENCE_KELVIN,
+                "less blue reads warmer"
+            );
+        }
+    }
+
+    #[test]
+    fn saturation_is_a_print_and_flat_color_knob() {
+        let k = knob(KnobId::PrintSaturation);
+        let all = settings();
+        assert!(k.get(&all[0].1).is_none(), "not classic");
+        assert!(!k.shows(&all[3].1), "not gray");
+        for i in [1, 2, 4] {
+            let mut s = all[i].1.clone();
+            assert_eq!(k.get(&s), Some(100.0));
+            assert!(k.set(&mut s, 140.0));
+            assert!((develop::saturation(&s).unwrap() - 1.4).abs() < 1e-6);
+            assert!(!k.set(&mut s, 140.0), "already 140 %");
+        }
     }
 
     #[test]

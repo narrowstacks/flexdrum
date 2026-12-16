@@ -245,6 +245,7 @@ mod tests {
             exposure: 0.0,
             balance: [0.0; 3],
             crosstalk: 0.7,
+            saturation: 1.0,
             rebate_base: true,
             roll: None,
         };

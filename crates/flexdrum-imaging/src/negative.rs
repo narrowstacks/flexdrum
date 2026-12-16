@@ -65,6 +65,10 @@ pub struct NegativeParams {
     /// up to [`MAX_CROSSTALK`].
     #[serde(rename = "Crosstalk", default)]
     pub crosstalk: f32,
+    /// Color saturation, applied with the crosstalk correction on the normalized densities: 1
+    /// keeps the film's colors, 0 is gray, up to [`MAX_SATURATION`]. Neutrals stay neutral.
+    #[serde(rename = "Saturation", default = "one", skip_serializing_if = "is_one")]
+    pub saturation: f32,
     /// The film base was sampled from the rebate (clear film between or around the frames),
     /// not estimated from the clearest pixels.
     #[serde(rename = "BaseFromRebate", default)]
@@ -105,6 +109,36 @@ pub struct Roll {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub explicit: bool,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
+
+/// Strongest saturation the setting accepts.
+pub const MAX_SATURATION: f32 = 2.0;
+
+/// Weights of the gray that saturation moves colors toward or away from, per channel (as the
+/// slide engine's): a rough luminance that leans on green.
+const SATURATION_GRAY: [f32; 3] = [0.25, 0.5, 0.25];
+
+/// The saturation matrix for `s` on normalized densities: each channel moved `s` times its
+/// distance from the weighted gray. Rows sum to 1, so neutrals stay neutral.
+pub fn saturation_matrix(s: f32) -> [[f32; 3]; 3] {
+    std::array::from_fn(|r| {
+        std::array::from_fn(|c| {
+            let id = if r == c { 1.0 } else { 0.0 };
+            (1.0 - s) * SATURATION_GRAY[c] + s * id
+        })
+    })
+}
+
+fn mul3(a: [[f32; 3]; 3], b: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
+    std::array::from_fn(|r| std::array::from_fn(|c| (0..3).map(|k| a[r][k] * b[k][c]).sum()))
 }
 
 /// Strongest crosstalk correction the setting accepts.
@@ -257,6 +291,7 @@ impl NegativeParams {
             exposure: 0.0,
             balance: [0.0; 3],
             crosstalk: 0.0,
+            saturation: 1.0,
             rebate_base: false,
             roll: None,
         }
@@ -362,6 +397,32 @@ impl NegativeParams {
         (stops * (self.place(v, c) - 1.0)).exp2()
     }
 
+    /// The balance as a gain per channel on the scene-linear positive ([`Self::linear_positive`]),
+    /// in stops: what white balance as temperature and tint works in.
+    pub fn balance_log_gains(&self) -> [f32; 3] {
+        let stops = self.scene_stops();
+        std::array::from_fn(|c| -self.balance[c] * stops / (self.d_max[c] - self.d_min[c]))
+    }
+
+    /// The balance that gives the gains of [`Self::balance_log_gains`].
+    pub fn balance_for_log_gains(&self, gains: [f32; 3]) -> [f32; 3] {
+        let stops = self.scene_stops();
+        std::array::from_fn(|c| -gains[c] * (self.d_max[c] - self.d_min[c]) / stops)
+    }
+
+    /// The matrix on normalized densities: the crosstalk correction, then saturation. None when
+    /// both are off, so the plain per-channel lookup can render.
+    pub fn color_matrix(&self) -> Option<[[f32; 3]; 3]> {
+        let crosstalk = (self.crosstalk.abs() >= 1e-3)
+            .then(|| crosstalk_matrix(self.crosstalk.clamp(0.0, MAX_CROSSTALK)));
+        let saturation = ((self.saturation - 1.0).abs() >= 1e-3)
+            .then(|| saturation_matrix(self.saturation.clamp(0.0, MAX_SATURATION)));
+        match (crosstalk, saturation) {
+            (Some(x), Some(s)) => Some(mul3(s, x)),
+            (x, s) => x.or(s),
+        }
+    }
+
     /// Positive value 0..1 for a linear sample of channel c, without crosstalk correction.
     fn positive(&self, v: u16, c: usize) -> f32 {
         self.curve(self.place(v, c))
@@ -377,14 +438,12 @@ impl NegativeParams {
                 - self.balance[c];
             (d - self.d_min[c]) / (self.d_max[c] - self.d_min[c])
         });
-        let out: [f32; 3] = if self.crosstalk.abs() < 1e-3 {
-            n.map(|v| self.curve(v))
-        } else {
-            let m = crosstalk_matrix(self.crosstalk.clamp(0.0, MAX_CROSSTALK));
-            std::array::from_fn(|c| {
+        let out: [f32; 3] = match self.color_matrix() {
+            None => n.map(|v| self.curve(v)),
+            Some(m) => std::array::from_fn(|c| {
                 let v = m[c][0] * n[0] + m[c][1] * n[1] + m[c][2] * n[2];
                 self.curve(v.clamp(CURVE_LO, CURVE_HI))
-            })
+            }),
         };
         match gray {
             Some(mix) => {
@@ -479,8 +538,7 @@ impl NegativeParams {
         };
         let place: [Vec<f32>; 3] =
             std::array::from_fn(|c| (0..16384u16).map(|v| p.place(v, c)).collect());
-        let m = (p.crosstalk.abs() >= 1e-3)
-            .then(|| crosstalk_matrix(p.crosstalk.clamp(0.0, MAX_CROSSTALK)));
+        let m = p.color_matrix();
         let bins = ((FLAT_HI - FLAT_LO) * FLAT_BINS_PER_PLACE) as usize + 1;
         let bin = |v: f32| {
             (((v - FLAT_LO) * FLAT_BINS_PER_PLACE).round().max(0.0) as usize).min(bins - 1)
@@ -564,8 +622,8 @@ pub struct Modern {
     curves: Option<Arc<[Vec<u16>; 3]>>,
 }
 
-/// How [`Modern`] renders: a lookup per channel, or, with crosstalk correction, places per
-/// channel, the matrix, then the output curve.
+/// How [`Modern`] renders: a lookup per channel, or, with crosstalk correction or saturation,
+/// places per channel, the matrix ([`NegativeParams::color_matrix`]), then the output curve.
 enum Path {
     Lut([Vec<u16>; 3]),
     Matrix {
@@ -582,8 +640,8 @@ const CURVE_STEPS: f32 = 2048.0;
 
 impl Path {
     fn build(params: &NegativeParams) -> Path {
-        if params.crosstalk.abs() < 1e-3 {
-            Path::Lut(std::array::from_fn(|c| {
+        let Some(m) = params.color_matrix() else {
+            return Path::Lut(std::array::from_fn(|c| {
                 (0..16384u16)
                     .map(|v| {
                         (params.positive(v, c) * 16383.0)
@@ -591,16 +649,15 @@ impl Path {
                             .clamp(0.0, 16383.0) as u16
                     })
                     .collect()
-            }))
-        } else {
-            let n = ((CURVE_HI - CURVE_LO) * CURVE_STEPS) as usize + 1;
-            Path::Matrix {
-                place: std::array::from_fn(|c| (0..16384u16).map(|v| params.place(v, c)).collect()),
-                m: crosstalk_matrix(params.crosstalk.clamp(0.0, MAX_CROSSTALK)),
-                curve: (0..n)
-                    .map(|i| params.curve(CURVE_LO + i as f32 / CURVE_STEPS) * 16383.0)
-                    .collect(),
-            }
+            }));
+        };
+        let n = ((CURVE_HI - CURVE_LO) * CURVE_STEPS) as usize + 1;
+        Path::Matrix {
+            place: std::array::from_fn(|c| (0..16384u16).map(|v| params.place(v, c)).collect()),
+            m,
+            curve: (0..n)
+                .map(|i| params.curve(CURVE_LO + i as f32 / CURVE_STEPS) * 16383.0)
+                .collect(),
         }
     }
 
@@ -640,7 +697,7 @@ const CACHED_PATHS: usize = 16;
 
 /// Every parameter the tables depend on, as exact bits.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct PathKey([u32; 16]);
+struct PathKey([u32; 17]);
 
 impl PathKey {
     fn of(p: &NegativeParams) -> PathKey {
@@ -648,10 +705,10 @@ impl PathKey {
             NegOutput::Flat => (0, 0.0),
             NegOutput::Print { contrast } => (1, contrast),
         };
-        let mut k = [print; 16];
+        let mut k = [print; 17];
         let values = [p.base, p.d_min, p.d_max, p.balance];
         let values = values.iter().flatten();
-        let values = values.chain([&p.exposure, &contrast, &p.crosstalk]);
+        let values = values.chain([&p.exposure, &contrast, &p.crosstalk, &p.saturation]);
         for (k, v) in k.iter_mut().zip(values) {
             *k = v.to_bits();
         }
@@ -977,6 +1034,70 @@ mod tests {
             }
         }
         assert_eq!(crosstalk_matrix(0.0)[0], [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn saturation_keeps_neutrals_and_scales_colors() {
+        for s in [0.0, 0.5, 1.0, MAX_SATURATION] {
+            for row in saturation_matrix(s) {
+                assert!((row.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+            }
+        }
+        let neg = negative();
+        let mut p = NegativeParams::analyze(
+            &neg,
+            Some([0.80, 0.55, 0.30]),
+            NegOutput::Print { contrast: 1.0 },
+            0.0,
+        );
+        assert!(p.color_matrix().is_none(), "plain lookup at saturation 1");
+        let plain = Modern::new(p.clone(), None).render(&neg);
+        p.saturation = 1.6;
+        let rich = Modern::new(p.clone(), None).render(&neg);
+        for x in 5..95 {
+            let (a, b) = (plain.pixel(x, 0), rich.pixel(x, 0));
+            for c in 0..3 {
+                assert!((i32::from(a[c]) - i32::from(b[c])).abs() < 60, "x {x}");
+            }
+        }
+        // A colored patch moves further from gray with more saturation and to gray at 0.
+        let mid = neg.pixel(50, 0);
+        let mut img = Image::new(1, 1);
+        img.data.copy_from_slice(&[mid[0] / 2, mid[1], mid[2]]);
+        let spread = |s: f32| {
+            let q = NegativeParams {
+                saturation: s,
+                ..p.clone()
+            };
+            let px = Modern::new(q, None).render(&img).pixel(0, 0);
+            i32::from(px[0]) - i32::from(px[1])
+        };
+        assert!(
+            spread(1.6) > spread(1.0) + 200,
+            "{} {}",
+            spread(1.6),
+            spread(1.0)
+        );
+        assert!(spread(0.0).abs() < 40, "{}", spread(0.0));
+        // The direct pixel path agrees with the tables.
+        let direct = p.develop_pixel(img.pixel(0, 0).map(f32::from), None);
+        let table = Modern::new(p.clone(), None).render(&img).pixel(0, 0);
+        for c in 0..3 {
+            assert!((direct[c] * 16383.0 - f32::from(table[c])).abs() < 20.0);
+        }
+    }
+
+    #[test]
+    fn balance_gains_turn_back_into_the_balance() {
+        let neg = negative();
+        let mut p = NegativeParams::analyze(&neg, None, NegOutput::Flat, 0.1);
+        p.balance = [0.05, -0.02, 0.11];
+        let back = p.balance_for_log_gains(p.balance_log_gains());
+        for c in 0..3 {
+            assert!((back[c] - p.balance[c]).abs() < 1e-6);
+        }
+        // A positive balance is less of the channel: a gain under one.
+        assert!(p.balance_log_gains()[2] < 0.0);
     }
 
     #[test]

@@ -143,6 +143,48 @@ impl std::fmt::Display for DeltaEStats {
     }
 }
 
+/// CIE 1960 uv of a blackbody (the Planckian locus) at `kelvin`, by Krystek's rational
+/// approximation (1985), good to about 1e-5 in uv from 1000 K to 15000 K.
+pub fn planck_uv(kelvin: f64) -> [f64; 2] {
+    let t = kelvin.clamp(1000.0, 15000.0);
+    let u = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * t * t)
+        / (1.0 + 8.42420235e-4 * t + 7.08145163e-7 * t * t);
+    let v = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * t * t)
+        / (1.0 - 2.89741816e-5 * t + 1.61456053e-7 * t * t);
+    [u, v]
+}
+
+/// CIE 1960 uv of a light `duv` from the Planckian locus at `kelvin`, along the locus's normal:
+/// positive `duv` lies above the locus (toward green), negative below (toward magenta).
+pub fn light_uv(kelvin: f64, duv: f64) -> [f64; 2] {
+    let [u, v] = planck_uv(kelvin);
+    let [u1, v1] = planck_uv(kelvin + 1.0);
+    let [du, dv] = [u1 - u, v1 - v];
+    let len = du.hypot(dv).max(1e-12);
+    // The tangent turned a quarter, with the side chosen so that +v (green) is positive.
+    let mut n = [-dv / len, du / len];
+    if n[1] < 0.0 {
+        n = [-n[0], -n[1]];
+    }
+    [u + duv * n[0], v + duv * n[1]]
+}
+
+/// XYZ (Y = 1) of CIE 1960 uv.
+pub fn uv_to_xyz([u, v]: [f64; 2]) -> [f64; 3] {
+    let d = 2.0 * u - 8.0 * v + 4.0;
+    let (x, y) = (3.0 * u / d, 2.0 * v / d);
+    [x / y, 1.0, (1.0 - x - y) / y]
+}
+
+/// Linear sRGB (D65 white) of XYZ (IEC 61966-2-1 matrix).
+pub fn xyz_to_linear_srgb([x, y, z]: [f64; 3]) -> [f64; 3] {
+    [
+        3.2406 * x - 1.5372 * y - 0.4986 * z,
+        -0.9689 * x + 1.8758 * y + 0.0415 * z,
+        0.0557 * x - 0.2040 * y + 1.0570 * z,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
