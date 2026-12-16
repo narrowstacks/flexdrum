@@ -323,7 +323,6 @@ impl Workspace {
                 // The film type, so a preview shows as a positive; the rest of the look is Edit's.
                 let panel = self.film_section(panel, cx);
                 let panel = self.crops_section(panel, cx);
-                let panel = self.linked_export_section(panel, cx);
                 self.output_section(panel, cx)
             }
             InspectorTab::Develop if self.setups_shelf_open() => self.setups_shelf_list(panel, cx),
@@ -347,6 +346,8 @@ impl Workspace {
                 }
             },
             InspectorTab::Info => {
+                // An opened export's round trip: a file of Edit's, not of a scan.
+                let panel = self.linked_export_section(panel, cx);
                 let panel = self.densitometer_section(panel, cx);
                 let panel = self.info_section(panel, cx);
                 self.roll_section(panel, cx)

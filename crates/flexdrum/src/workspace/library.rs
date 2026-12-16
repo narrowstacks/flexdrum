@@ -262,12 +262,24 @@ impl Workspace {
             return;
         }
         self.settings.mode = mode;
+        // Scan shows only this session's previews and scans: off an opened file, select the
+        // last of them.
+        if mode == super::Mode::Scan && self.selected.is_some_and(|i| !self.in_strip(i)) {
+            let last = (0..self.docs.len()).rev().find(|&i| self.in_strip(i));
+            self.select(last, cx);
+        }
         // The Library grid, and the Edit filmstrip's scans of the Library's set.
         if mode != super::Mode::Scan {
             self.refresh_library(cx);
         }
         self.save_settings(cx);
         cx.notify();
+    }
+
+    /// Document `i` has a cell in the filmstrip of the mode shown: Scan leaves out the files
+    /// opened from disk or the Library.
+    pub(super) fn in_strip(&self, i: usize) -> bool {
+        self.settings.mode != super::Mode::Scan || self.docs.get(i).is_some_and(|d| !d.opened)
     }
 
     /// The mode shown now.
@@ -739,8 +751,9 @@ impl Workspace {
             move |w, loaded, cx| match loaded {
                 Ok((shown, history)) => {
                     let id = w.alloc_doc();
-                    w.docs
-                        .push(Doc::scan(id, row.title(), row.path.clone(), shown));
+                    let mut d = Doc::scan(id, row.title(), row.path.clone(), shown);
+                    d.opened = true;
+                    w.docs.push(d);
                     let i = w.docs.len() - 1;
                     w.link_doc(i, scan, history, &row);
                     w.set_mode(super::mode::OPENED, cx);

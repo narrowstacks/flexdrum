@@ -7,9 +7,9 @@ elements: mode-scan, library, mode-edit, job-pill, stack-unstack
 ---
 The tabs at the left of the toolbar change the mode of the window. Each mode shows only the tools for its work.
 
-- **Scan** (Cmd+1 on a Mac, Ctrl+1 on Windows and Linux): the holder, the preview, the crops and the scan settings. The **Film** section sets the film type before the scan.
+- **Scan** (Cmd+1 on a Mac, Ctrl+1 on Windows and Linux): the holder, the preview, the crops and the scan settings. The **Film** section sets the film type before the scan. The filmstrip shows only the previews and scans that you made since you started Flexdrum. Files that you open from the disk or the Library show only in **Edit**.
 - **Library** (Cmd+2 or Ctrl+2): all the scans in your library. Search, filter, rate and open them.
-- **Edit** (Cmd+3 or Ctrl+3): the viewer with the **Develop** and **Info** tabs and the History panel. The filmstrip shows the open files first, then the scans of the Library. Click a Library scan in the filmstrip to open it.
+- **Edit** (Cmd+3 or Ctrl+3): the viewer with the **Develop** and **Info** tabs and the History panel. The filmstrip shows the previews and the other open files first, then the scans of the Library in the Library order. Click a Library scan in the filmstrip to open it. The scan stays in its position in the filmstrip. When you open an export that has a link to its scan, the **Info** tab shows the link and **Update Export**.
 
 You can also select a mode in the **View** menu. When you open a file or a Library scan, Flexdrum goes to **Edit**.
 

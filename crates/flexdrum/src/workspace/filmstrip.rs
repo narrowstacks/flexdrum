@@ -115,7 +115,7 @@ impl Workspace {
                     .children(library),
             );
         }
-        if self.docs.is_empty() {
+        if !(0..self.docs.len()).any(|i| self.in_strip(i)) {
             return row.child(
                 div()
                     .text_role(TextRole::Caption, cx)
@@ -127,6 +127,9 @@ impl Workspace {
         let mut pinned: Vec<AnyElement> = Vec::new();
         let mut files: Vec<AnyElement> = Vec::new();
         for (i, d) in self.docs.iter().enumerate() {
+            if !self.in_strip(i) {
+                continue;
+            }
             let selected = self.selected == Some(i);
             let marked = self.marked.contains(&d.id);
             let id = d.id;

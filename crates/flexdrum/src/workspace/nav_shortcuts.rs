@@ -71,15 +71,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.docs.is_empty() {
+        // The documents the filmstrip shows (Scan leaves out opened files).
+        let shown: Vec<usize> = (0..self.docs.len()).filter(|&i| self.in_strip(i)).collect();
+        let (Some(&first), Some(&last)) = (shown.first(), shown.last()) else {
             return;
-        }
-        let last = self.docs.len() - 1;
+        };
         let next = match (self.selected, forward) {
-            (None, true) => 0,
+            (None, true) => first,
             (None, false) => last,
-            (Some(i), true) => (i + 1).min(last),
-            (Some(i), false) => i.saturating_sub(1),
+            (Some(i), true) => shown.iter().copied().find(|&k| k > i).unwrap_or(last),
+            (Some(i), false) => shown
+                .iter()
+                .rev()
+                .copied()
+                .find(|&k| k < i)
+                .unwrap_or(first),
         };
         if self.selected != Some(next) {
             self.select(Some(next), cx);
