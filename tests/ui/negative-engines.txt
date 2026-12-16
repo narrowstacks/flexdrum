@@ -21,6 +21,20 @@ expect undo=1 redo=0
 expect-not balance=[+0.000, +0.000, +0.000]
 keys secondary-z
 expect balance=[+0.000, +0.000, +0.000]
+# Temperature and tint are another view of the balance: a lower temperature (warmer light) cools
+# the picture, so blue gains and red loses; reset puts the balance back. Saturation is its own.
+drag-id slider-temp -60 0
+idle 30
+expect-not balance=[+0.000, +0.000, +0.000]
+click-id reset-temp
+idle 30
+expect balance=[+0.000, +0.000, +0.000]
+drag-id slider-nsat 60 0
+idle 30
+expect-not saturation=1.00
+click-id reset-nsat
+idle 30
+expect saturation=1.00
 # The Negative section (open by default): crosstalk off and back as single steps.
 scroll-to roll-fit
 shot negative-section.png

@@ -33,6 +33,20 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
   averages 1 % of the image's shorter side on the full-resolution linear data and solves the
   red and blue offsets with the densitometer's neutral-gray solver
   (`NegativeParams::neutral_balance`, shared through `Workspace::neutralize`), one undo step.
+- Temperature and tint (2026-12-16): `white_balance.rs` reads and sets the balance as a light's
+  color temperature in kelvin and its tint (Duv from the blackbody locus, Krystek's
+  approximation in `cie.rs`, 100 tint units = Duv 0.033). The correction is the reference
+  light (5500 K, daylight film) over the given light in linear sRGB, one gain per channel,
+  turned into each engine's balance units (`NegativeParams::balance_log_gains`, the slide
+  engine's `10^-balance`). Green keeps its offset, so brightness stays. No new stored value:
+  Temperature, Tint and the Red, Green and Blue sliders are views of the same balance and move
+  together (the balance sliders now reach plus or minus 0.5 so that 2500 K fits). A fit reads
+  5500 K whatever the light was, because each channel's range is fitted: the numbers are a
+  correction from the fit.
+- Saturation for Print and Flat negatives (2026-12-16): a matrix on the normalized densities,
+  each channel moved about a gray weighted 1:2:1, composed after the crosstalk matrix in the
+  same render path (rows sum to 1, neutrals stay neutral). Stored as `Saturation` only when it
+  is not 1. The same slider drives the slide engine's existing saturation.
 - Crosstalk correction: a 3x3 matrix on the normalized densities (each channel's place in its
   range, after balance), from an assumed dye overlap table (`DYE_MIX`, inferred from typical dye
   curves, not measured), inverted and scaled so every row sums to 1: balanced neutrals stay
