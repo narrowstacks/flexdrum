@@ -11,6 +11,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- **Auto** dust removal no longer removes power lines and other wires that cross the sky on a negative, also where they go through an insulator or in front of a roof ([#676](https://github.com/narrowstacks/flexdrum/pull/676)).
 - The **Scan** button no longer changes width while the scan percent counts up ([#669](https://github.com/narrowstacks/flexdrum/pull/669)).
 
 ## [0.1.2] - 2026-12-14
