@@ -460,7 +460,14 @@ impl Workspace {
                 // Scans develop in parallel and can finish out of order; keep them in
                 // the order they were scanned (ids rise with each scan).
                 let i = w.docs.iter().rposition(|d| d.id < id).map_or(0, |p| p + 1);
+                // A strip scrolled to its end follows the new scan; one scrolled back stays.
+                let follow =
+                    i == w.docs.len() && super::filmstrip::strip_at_end(&w.filmstrip_scroll);
                 w.docs.insert(i, d);
+                if follow {
+                    let child = super::filmstrip::strip_child(i, w.docs.len());
+                    w.filmstrip_scroll.scroll_to_item(child);
+                }
                 if let Some(s) = w.selected.as_mut().filter(|s| **s >= i) {
                     *s += 1;
                 }

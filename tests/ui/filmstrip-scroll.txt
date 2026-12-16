@@ -1,0 +1,26 @@
+# More documents than the filmstrip can show: the strip scrolls sideways (a mouse wheel too),
+# and it shows the selected document. A preview comes first, so the FILES divider is there too.
+# env: FLEXDRUM_SIM_SPEED=16
+sim
+wait-for sim: simulated=true speed=16x
+idle 60
+expect preview 60x60
+exposure-fixture roll
+library-fixture scans
+file-drag 600 400 roll/2026-050
+file-drop 600 400
+wait-for doc 8: 2026-050 08
+file-drag 600 400 scans/2026-041
+file-drop 600 400
+wait-for doc 11: 2026-041 03
+# The last file opened is selected, so the strip scrolls to show it.
+expect-visible doc-11
+shot filmstrip-scroll-end.png
+# A plain mouse wheel scrolls the strip back to the start.
+wheel 700 830 30
+idle 30
+expect-visible doc-0
+shot filmstrip-scroll-start.png
+# Selecting a document off screen (the one before the last) brings it back into view.
+keys secondary-left
+expect-visible doc-10

@@ -7,6 +7,8 @@ elements: viewer-card
 ---
 The viewer shows the preview or the scan that you select in the filmstrip. Flexdrum shows the picture with color management, in the colors of your display profile.
 
+When there are more previews and scans than the filmstrip can show, scroll the filmstrip to the left or to the right. Use a trackpad or a mouse wheel. The filmstrip moves to show the document that you select. When the filmstrip shows its last document, it moves to show each new scan.
+
 - Scroll or pinch to zoom. At 100%, each pixel of the scan is one pixel on the screen.
 - Drag to move the picture when you zoom in.
 - Drag on a preview to add a crop.
