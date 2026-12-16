@@ -8,7 +8,7 @@ use gpui_kit::*;
 
 use super::batch_export::ExportState;
 use super::job_log::{DragGhost, DragJob};
-use super::panels::{GAP, inspector_reach};
+use super::panels::{GAP, HISTORY_W, inspector_reach};
 use super::scan_progress::JobPhase;
 use super::testid::tid;
 use super::{JobState, QueueItem, Workspace};
@@ -507,7 +507,13 @@ impl Workspace {
                 px(0.)
             };
         let right = if self.editor.is_none() {
-            inspector_reach() + GAP
+            // Clear of the History panel too, when it is open beside the inspector.
+            let history = if self.settings.show_history && !self.library.open {
+                HISTORY_W + GAP
+            } else {
+                px(0.)
+            };
+            inspector_reach() + GAP + history
         } else {
             GAP * 2.
         };

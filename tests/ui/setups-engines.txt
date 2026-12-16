@@ -11,6 +11,7 @@ click-id eng-print
 idle 30
 expect engine: Print
 # Sharpening becomes the modern sharpener.
+click-id setups-toggle
 scroll-to setup-search
 click-id setup-search
 type sharp medium
@@ -33,8 +34,10 @@ click-id setup-flexdrum-soft
 expect-visible setup-ignored
 shot setups-engines-ignored.png
 # B&W punch only sets contrast, which the Flat engine does not have: the apply says so.
+click-id devgroup-basic
 click-id eng-flat
 idle 30
+click-id setups-toggle
 click-id setup-search
 keys secondary-a
 type punch
@@ -47,6 +50,7 @@ click-id setup-search
 keys secondary-a
 keys backspace
 click-id setup-import-flexcolor
+scroll-id setup-list -1000
 scroll-to setup-search
 save-bounds setup-search
 expect list_scroll=0
@@ -54,10 +58,11 @@ scroll-id setup-list 120
 expect list_scroll=120
 expect-bounds-same setup-search
 shot setups-engines-scrolled.png
-# At the top of the list, the wheel scrolls the Develop tab again.
+# At the top of the list, the wheel goes to the Develop tab, which has no more to scroll
+# while the setups show in place of the tools.
 scroll-id setup-list -120
 expect list_scroll=0
 expect-bounds-same setup-search
 scroll-id setup-list -120
 expect list_scroll=0
-expect-moved setup-search
+expect-bounds-same setup-search

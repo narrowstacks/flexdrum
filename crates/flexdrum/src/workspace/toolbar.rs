@@ -261,6 +261,16 @@ impl Workspace {
                         })),
                     ))
                     .child(control(
+                        "toggle-history",
+                        tool_button(
+                            "toggle-history",
+                            IconName::Clock,
+                            shortcuts::with_hint(&t!("toolbar-history"), "ToggleHistory", cx),
+                        )
+                        .toggle_on(self.settings.show_history, IconName::Clock, cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_history_panel(cx))),
+                    ))
+                    .child(control(
                         "toggle-right",
                         tool_button(
                             "toggle-right",

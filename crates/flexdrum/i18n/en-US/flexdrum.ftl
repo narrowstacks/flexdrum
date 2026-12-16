@@ -153,6 +153,7 @@ action-toggle-grid = Grid
 action-toggle-left-panel = Holder List
 action-toggle-right-panel = Adjustments Panel
 action-toggle-filmstrip = Filmstrip
+action-toggle-history = History
 action-next-document = Next Document
 action-previous-document = Previous Document
 
@@ -204,6 +205,14 @@ section-setups = Setups
 section-densitometer = Densitometer
 section-info = Info
 section-roll = Roll
+develop-group-basic = Basic
+develop-group-tone = Tone
+develop-group-color = Color
+develop-group-detail = Detail
+develop-setups-tip = Show or hide the list of setups
+develop-history-tip = Show or hide the History panel
+history-close-tip = Close the History panel
+history-not-in-library = Only pictures in the library have a history.
 
 ## Preview and Scan buttons under the inspector
 
@@ -410,6 +419,7 @@ toolbar-export = Export
 toolbar-export-tooltip = Export...
 toolbar-histogram = Histogram
 toolbar-filmstrip = Filmstrip
+toolbar-history = History
 toolbar-adjustments-panel = Adjustments panel
 toolbar-settings = Settings
 # A scanner whose connection was lost. $scanner: its name (Flextight 848); $serial: its serial.

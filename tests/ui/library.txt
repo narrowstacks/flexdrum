@@ -65,6 +65,7 @@ wait-for steps=3 current=2 step="Film: Color negative"
 keys secondary-z
 expect film: BwNegative
 wait-for current=1 step="Film: B&W negative"
+click-id toggle-history
 click-id snap-name
 type Print version
 click-id snap-add

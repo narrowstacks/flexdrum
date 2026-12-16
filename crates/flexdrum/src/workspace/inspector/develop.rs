@@ -6,9 +6,10 @@ use flexdrum_imaging::workflow::{EngineKind, Film};
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
+use super::DevelopGroup;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button, checkbox, segment, segmented};
+use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, checkbox, segment, segmented};
 use crate::workspace::Workspace;
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
@@ -216,56 +217,119 @@ impl Workspace {
                     }
                 }
                 panel = panel.children(self.auto_on_crop_row(cx));
-                let copy = self.selected.is_some();
-                panel = panel.child(
-                    div()
-                        .h_flex()
-                        .gap_1()
-                        .pt_1()
-                        .child(tid(
-                            "copy-adj",
-                            button("copy-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                                .icon(icon(IconName::Clipboard))
-                                .label(crate::t!("adjust-copy"))
-                                .tooltip(shortcuts::with_hint(
-                                    &crate::t!("adjust-copy-tooltip"),
-                                    "CopySettings",
-                                    cx,
-                                ))
-                                .disabled(!copy)
-                                .on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx))),
-                        ))
-                        .child(tid(
-                            "paste-adj",
-                            button("paste-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                                .icon(icon(IconName::ClipboardPaste))
-                                .label(crate::t!("adjust-paste"))
-                                .tooltip(shortcuts::with_hint(
-                                    &crate::t!("adjust-paste-tooltip"),
-                                    "PasteSettings",
-                                    cx,
-                                ))
-                                .disabled(self.clipboard.is_none())
-                                .on_click(cx.listener(|this, _, _, cx| this.paste_settings(cx))),
-                        ))
-                        .child(tid(
-                            "paste-some",
-                            button("paste-some", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                                .label(crate::t!("adjust-paste-some"))
-                                .tooltip(shortcuts::with_hint(
-                                    &crate::t!("adjust-paste-some-tooltip"),
-                                    "PasteSettingsSelectively",
-                                    cx,
-                                ))
-                                .disabled(self.clipboard.is_none())
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_paste_sheet(window, cx)
-                                })),
-                        )),
-                );
             }
         }
         panel
+    }
+    /// The chips that pick the Develop tab's group of tools, over the tools' scroll.
+    pub(in crate::workspace) fn develop_groups(&self, cx: &mut Context<Self>) -> Div {
+        // While the setups show, no group is selected: a click on one shows its tools again.
+        let current = (!self.setups_shelf_open()).then_some(self.settings.develop_group);
+        let mut seg = segmented(cx);
+        for g in DevelopGroup::ALL {
+            seg = seg.child(
+                segment(
+                    SharedString::from(format!("devgroup-{}", g.id())),
+                    &g.label(),
+                    None,
+                    current == Some(g),
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.set_develop_group(g, cx))),
+            );
+        }
+        div().flex_shrink_0().px_3().pt_2().pb_1().child(seg)
+    }
+
+    /// The shelf under the Develop tab's tools, which does not scroll away: Setups (which shows
+    /// the setups in place of the tools), the History panel's switch, and copy and paste of
+    /// adjustments.
+    pub(in crate::workspace) fn develop_shelf(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette(cx);
+        let setups_open = self.setups_shelf_open();
+        let shelf = div()
+            .id("develop-shelf")
+            .flex_shrink_0()
+            .v_flex()
+            .gap_1()
+            .mx_3()
+            .mb_2()
+            .pt_2()
+            .border_t_1()
+            .border_color(p.border);
+        let toggles = div()
+            .h_flex()
+            .gap_1()
+            .child(tid(
+                "setups-toggle",
+                button("setups-toggle", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .icon(icon(IconName::Bookmark))
+                    .label(crate::t!("section-setups"))
+                    .tooltip(crate::t!("develop-setups-tip"))
+                    .toggle_on(setups_open, IconName::Bookmark, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_setups_shelf(cx))),
+            ))
+            .child(tid(
+                "history-toggle",
+                button("history-toggle", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .icon(icon(IconName::Clock))
+                    .label(crate::t!("section-history"))
+                    .tooltip(shortcuts::with_hint(
+                        &crate::t!("develop-history-tip"),
+                        "ToggleHistory",
+                        cx,
+                    ))
+                    .toggle_on(self.settings.show_history, IconName::Clock, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_history_panel(cx))),
+            ));
+        shelf.child(toggles).child(self.copy_paste_row(cx))
+    }
+
+    /// Copy, Paste and Paste some of the selected document's adjustments.
+    fn copy_paste_row(&self, cx: &mut Context<Self>) -> Div {
+        let copy = self.selected.is_some();
+        div()
+            .h_flex()
+            .gap_1()
+            .child(tid(
+                "copy-adj",
+                button("copy-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .icon(icon(IconName::Clipboard))
+                    .label(crate::t!("adjust-copy"))
+                    .tooltip(shortcuts::with_hint(
+                        &crate::t!("adjust-copy-tooltip"),
+                        "CopySettings",
+                        cx,
+                    ))
+                    .disabled(!copy)
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx))),
+            ))
+            .child(tid(
+                "paste-adj",
+                button("paste-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .icon(icon(IconName::ClipboardPaste))
+                    .label(crate::t!("adjust-paste"))
+                    .tooltip(shortcuts::with_hint(
+                        &crate::t!("adjust-paste-tooltip"),
+                        "PasteSettings",
+                        cx,
+                    ))
+                    .disabled(self.clipboard.is_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.paste_settings(cx))),
+            ))
+            .child(tid(
+                "paste-some",
+                button("paste-some", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .label(crate::t!("adjust-paste-some"))
+                    .tooltip(shortcuts::with_hint(
+                        &crate::t!("adjust-paste-some-tooltip"),
+                        "PasteSettingsSelectively",
+                        cx,
+                    ))
+                    .disabled(self.clipboard.is_none())
+                    .on_click(cx.listener(|this, _, window, cx| this.open_paste_sheet(window, cx))),
+            ))
     }
 }
 

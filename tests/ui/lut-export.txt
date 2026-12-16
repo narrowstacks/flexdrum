@@ -8,6 +8,7 @@ expect engine: Print
 expect x3 picking=false
 expect negative: crosstalk=0.70
 click-id tab-develop
+click-id devgroup-color
 scroll-to lut-export
 expect-visible lut-export
 shot lut-export-section.png

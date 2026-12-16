@@ -36,8 +36,10 @@ click-id reset-nsat
 idle 30
 expect saturation=1.00
 # The Negative section (open by default): crosstalk off and back as single steps.
+click-id devgroup-color
 scroll-to roll-fit
 shot negative-section.png
+click-id devgroup-color
 drag-id slider-crosstalk -300 0
 idle 30
 expect negative: crosstalk=0.00

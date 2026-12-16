@@ -11,6 +11,7 @@ expect fill=FlexColor
 scroll 1290 400 3000
 shot dust-off.png
 # Turning it on repairs on screen and is one undo step.
+click-id devgroup-detail
 click-id dust-on
 idle 30
 expect dust: on=true level=50
