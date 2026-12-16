@@ -1,6 +1,5 @@
 # Panning benchmark (docs/perf/panning.md). Run on a release build:
-#   cargo build --release -p flexdrum --features ui-test --bin flexdrum-uitest
-#   FLEXDRUM_BENCH_NATURAL=1 target/release/flexdrum-uitest [--scale 2] tools/bench/pan.txt
+#   just bench pan [--scale 2]   (builds it and sets FLEXDRUM_BENCH_NATURAL=1)
 # A simulator scan (4771 x 5384) zoomed in. `drag-id` holds the viewer's middle and sweeps the
 # pointer 400 points either way (sub-point steps, the same parts again and again); `sweep-id`
 # pans one way into parts not seen yet, about 10 points a frame.

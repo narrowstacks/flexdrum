@@ -8,7 +8,7 @@ Rust + GPUI rebuild of Hasselblad FlexColor for Flextight scanners. See `README.
 
 ## Checks
 
-`cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` must both be clean before any commit. Fix warnings, or use a targeted `#[allow(...)]` with a one-line reason. The UI text checks (`cargo test -p flexdrum --lib i18n`) must also pass.
+`just check` must pass before any commit: it runs `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and the UI text checks (`cargo test -p flexdrum --lib i18n`). Fix warnings, or use a targeted `#[allow(...)]` with a one-line reason. Run `just` to list the other recipes (tests, UI suite, bench, icons, release builds); each one wraps a `cargo` command or a script in `tools/`, and a new script gets a recipe.
 
 ## Changelog
 
@@ -31,13 +31,13 @@ All user-facing English (labels, tooltips, info cards, notes, status lines, erro
 - One path per job: before writing an export, naming, develop or render helper, search for the existing one (app, `flexctl` and batch share it). Exports go through one path that links, records and verifies.
 - Compute once and pass it down: the time, ICC transforms, LUTs and developed tiles. Cache by key; never redo work just to get a by-product.
 - Keep `impl Workspace` thin: put rules in plain functions or modules that test without GPUI.
-- Platform code lives behind `platform/` with the same functions on every OS; no `target_os` checks elsewhere. The app crate cannot be checked for Windows from macOS, so keep Windows-only code small and self-contained; `tools/check-platform.sh` type-checks `platform/` for Windows and Linux. Labels and key choices read `platform::MAC`.
+- Platform code lives behind `platform/` with the same functions on every OS; no `target_os` checks elsewhere. The app crate cannot be checked for Windows from macOS, so keep Windows-only code small and self-contained; `just check-platform` (`tools/check-platform.sh`) type-checks `platform/` for Windows and Linux. Labels and key choices read `platform::MAC`.
 - UI text goes in `crates/flexdrum/i18n/en-US/flexdrum.ftl` and is read with `t!`; never persist, compare or match on display text. See `docs/agents/i18n.md`.
 - Shared imaging helpers (percentile, median, luma, 8-bit conversion, blur) live in one module.
 
 ## Frame budget
 
-- UI work gets at most 6 ms of main-thread time per frame (165 Hz displays), and less where it can. Optimize and test every UI change against it: `flexdrum-uitest bench` on a release build with `FLEXDRUM_BENCH_NATURAL=1` (see `docs/perf/`), median and p95.
+- UI work gets at most 6 ms of main-thread time per frame (165 Hz displays), and less where it can. Optimize and test every UI change against it: `just bench <script>` (`flexdrum-uitest bench` on a release build with `FLEXDRUM_BENCH_NATURAL=1`, see `docs/perf/`), median and p95.
 - A slow image never slows the UI: develop, render, histogram, thumbnail and texture work runs off the main thread or is cached by key, and the UI keeps its frame rate while it runs.
 - Notify only what changed: a change that only the viewer shows uses `notify_viewer`, not `cx.notify()` on `Workspace`. Animations go in small cached views of their own, never inside `Workspace` or a region.
 

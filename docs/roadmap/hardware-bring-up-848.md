@@ -96,6 +96,6 @@ every "inferred" protocol detail into "confirmed" or fix it.
   saves each step as it ends rather than stopping between them.
 - The kit never loads firmware. It compares the scanner's FPGA and OS versions with the firmware
   files (no commands) and skips holder reads and previews when the files are newer, pointing at
-  FlexColor (traced with `tools/scsiscan-trace`) to load them.
+  FlexColor (traced with `tools/re/scsiscan-trace`) to load them.
 - The write guard sits in the kit's recorder (`trace::changes_scanner_state`), not in the
   `Scanner` API, so the existing firmware commands stay usable outside the kit.

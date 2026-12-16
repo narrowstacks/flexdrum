@@ -10,7 +10,7 @@ DerivedData/
 /flexcolor-windows/
 /target/
 /out/
-/tools/scsiscan-trace/target/
+/tools/re/scsiscan-trace/target/
 
 # Python bytecode (tools/release/*.py import each other)
 __pycache__/

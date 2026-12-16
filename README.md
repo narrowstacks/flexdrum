@@ -134,14 +134,19 @@ irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps
 Requirements: Rust (the version is pinned in `rust-toolchain.toml` and installed by `rustup`
 automatically), on macOS the Xcode command line tools, and on Windows the Visual Studio Build
 Tools with the "Desktop development with C++" workload (MSVC and the Windows SDK).
-On Linux, the packages in `tools/release/linux-deps.sh` (Debian and Ubuntu names). A build
-from source has no desktop entry, so the desktop shows a generic icon for its window until you
-run `tools/linux-desktop-entry.sh` once.
+On Linux, the packages in `tools/release/linux-deps.sh` (Debian and Ubuntu names; `just
+linux-deps` installs them). A build from source has no desktop entry, so the desktop shows a
+generic icon for its window until you run `just desktop-entry` once.
+
+The everyday commands are recipes in the `justfile`, for [just](https://github.com/casey/just)
+(`brew install just`, `cargo install just` or `winget install Casey.Just`). `just` lists them
+by group; each one runs a plain `cargo` command or a script in `tools/`, so you can also run
+those directly.
 
 ```sh
-cargo run -p flexdrum -- --simulator    # the app, connected to the built-in 848 simulator
-cargo run -p flexctl -- --help          # the command line tool, see docs/cli.md
-cargo run -p flexctl -- scan --sim -o scan.fff   # a scan from the simulator
+just sim                         # the app, connected to the built-in 848 simulator
+just flexctl --help              # the command line tool, see docs/cli.md
+just flexctl scan --sim -o scan.fff   # a scan from the simulator
 ```
 
 Flexdrum runs one copy per config folder: a second launch hands its files to the running copy
@@ -151,12 +156,12 @@ second copy.
 Universal macOS build (arm64 + x86_64), checked with `lipo`, wrapped as `dist/Flexdrum.app`:
 
 ```sh
-tools/build-universal.sh
+just universal
 ```
 
 The app needs macOS 11 or newer. The `flexctl` x86_64 slice is built for macOS 10.13, so
 `flexctl serve` (the network scanning host) runs on FireWire-era Intel Macs back to High Sierra;
-`tools/check-macos-min.sh` fails the build if that slice asks for anything newer.
+`tools/check-macos-min.sh` (`just check-macos-min`) fails the build if that slice asks for anything newer.
 
 The app bundle includes Quick Look extensions (3F thumbnails and previews in Finder); see
 [docs/quicklook.md](docs/quicklook.md), including what signing other Macs need.
@@ -164,13 +169,13 @@ The app bundle includes Quick Look extensions (3F thumbnails and previews in Fin
 ## Testing
 
 ```sh
-cargo test --workspace      # unit tests
-tools/ui-test.sh            # scripted UI tests
-cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --check
+just check      # cargo fmt --check, clippy with warnings as errors, and the UI text checks
+just test       # unit tests (cargo test --workspace); `just test -p CRATE [FILTER]` for one crate
+just ui-test    # scripted UI tests (tools/ui-test.sh)
 ```
 
-All four must pass before a change lands; clippy warnings and fmt diffs are treated as failures.
+All of them must pass before a change lands; clippy warnings and fmt diffs are treated as
+failures.
 
 The UI tests run against the real app window offscreen, so they work headless or with the screen
 locked. Scripts are in `tests/ui/`, and the commands they use are documented in
@@ -205,7 +210,7 @@ Each crate has its own README.
 | `docs/help` | The user guides: the app's Help panel and the website's `/docs` read these files |
 | `examples/scripts` | Shell and Python scripts that use `flexctl` ([guide](docs/cli-examples.md)) |
 | `tests/ui` | Scripts for the offscreen UI tests |
-| `tools` | Build, test and local analysis scripts |
+| `tools` | Build, test and release scripts (run through the `justfile`); `tools/re` holds the local reverse-engineering tools |
 
 The original FlexColor installers and anything extracted from them stay local in git-ignored
 folders (`vendor/`, `re/`). They are never committed.

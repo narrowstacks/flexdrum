@@ -16,7 +16,7 @@ say so in the PR or issue, say why, and describe what a person sees instead.
 
 ## Making screenshots
 
-Use the offscreen UI harness (`tools/ui-test.sh`, commands in
+Use the offscreen UI harness (`just ui-test`, which runs `tools/ui-test.sh`; commands in
 `crates/flexdrum/src/bin/flexdrum-uitest.rs`). It opens the real window without a display, so it
 works in a cloud container too:
 
@@ -25,7 +25,7 @@ cat > /tmp/shot.txt <<'S'
 # open the state you changed, then:
 shot my-change-after.png
 S
-tools/ui-test.sh /tmp/shot.txt --size 1440x900
+just ui-test /tmp/shot.txt --size 1440x900
 ```
 
 `shot` writes under `out/ui-shots/` (git-ignored). For a before image, run the same script on

@@ -46,7 +46,7 @@ The app reads a small Markdown subset; keep to it, so the app and the website sh
 - Link targets: `help:<topic id>` for another topic, `https://...` for a web page. A line that is
   only a link shows as a button.
 - `![alt text](img/name.webp)` on its own line for a picture from `docs/help/img/`. Always give
-  alt text. Make pictures with the UI harness (`tools/ui-test.sh`, `shot`) or from a real
+  alt text. Make pictures with the UI harness (`just ui-test`, `shot`) or from a real
   scanner session, crop them to what the topic talks about, and save them as WebP. All pictures
   together must stay under 3 MB (a test checks this).
 - No tables, no HTML, no nested lists.
