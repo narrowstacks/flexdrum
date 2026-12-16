@@ -31,7 +31,7 @@ stays disabled until a verified set is present; the simulator works without one.
   must be checked per scanner model, not assumed complete.
 - File names differ in case between installers (`oscode.bin` vs `OSCode.BIN`, `ccd.BIT`), so
   matching must be case-insensitive.
-- `tools/extract.sh` already unpacks both installers for RE work. The import should reuse that
+- `tools/re/extract.sh` already unpacks both installers for RE work. The import should reuse that
   knowledge in Rust (no shelling out to `pkgutil`/`7z` at runtime on Windows/Linux).
 
 ## What was built

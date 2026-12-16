@@ -100,7 +100,7 @@ len[23:16], len[15:8], len[7:0], 0`; 6-byte CDB otherwise). (**confirmed**)
    6. `ScanMode(0, 2, 1)` [0xF0] (light off, **inferred**). The scanner then reports busy (DF `08 01`)
       for about 0.8 s and FlexColor waits for DF `00 00` (then reads mode page 0x20) before the first
       dark READ; reading earlier returns lit lines (dark average ~4000). (**confirmed** by a
-      `tools/scsiscan-trace` capture of Windows FlexColor 4.8.9.1 on an 848, which also shows 18 READs
+      `tools/re/scsiscan-trace` capture of Windows FlexColor 4.8.9.1 on an 848, which also shows 18 READs
       of 10 lines, i.e. 180 dark lines, at take 4.) `DarkCalibration(&flag)` 0x3a23cc: 60 lines
       (`DarkCalLines` 0x39c096, default `this+0x3da` = 0x3c), lines 0..5 and the last 4 discarded, integer
       average per column-channel into `int dark[]` (`this+0x3dc`, copy in `this+0x3e0`). If min dark (past the

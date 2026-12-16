@@ -44,7 +44,7 @@ Scan with the 848 on Windows 10/11 (x86_64 and arm64), using the same driver and
   level "SCSI/FW commands") is not reachable from its menus or accelerator tables. 32-bit
   FlexColor hands commands to `HasDeviceLinkMFC64.exe` through named shared memory; that helper
   makes the actual `DeviceIoControl` calls, so hooking `DeviceIoControl` in the helper is the
-  practical way to record FlexColor's command sequence. Done with `tools/scsiscan-trace`
+  practical way to record FlexColor's command sequence. Done with `tools/re/scsiscan-trace`
   (below); its capture of one FlexColor preview showed the dark-calibration bug: after
   `scan_mode(0, 2)` the scanner is busy (DF `08 01`) for ~0.8 s and FlexColor waits for idle
   before reading, while we read at once and got lit lines. `scan_mode` now waits for idle after
@@ -182,7 +182,7 @@ the log, whether a power cycle released it).
   `IOCTL_SCSI_PASS_THROUGH_DIRECT` on the device handle; send CDBs with
   `IOCTL_SCSI_PASS_THROUGH_DIRECT` (or scsiscan's `IOCTL_SCSISCAN_CMD` if pass-through is refused).
   Check the Windows FlexColor binary in `vendor/win` to see which IOCTL it uses (decompile it
-  with the existing `tools/decompile.sh` flow) and copy the approach, not code.
+  with the existing `tools/re/decompile.sh` flow) and copy the approach, not code.
 - Use the `windows` crate (Microsoft's bindings).
 - Driver install: document using the INF from the FlexColor Windows installer (user-supplied, not
   redistributed) or Windows' generic still-image class.
@@ -210,11 +210,11 @@ the log, whether a power cycle released it).
 
 ## Tracing FlexColor on Windows
 
-`tools/scsiscan-trace` (Windows only, its own Cargo package) records every scsiscan command a
+`tools/re/scsiscan-trace` (Windows only, its own Cargo package) records every scsiscan command a
 running program sends. Start FlexColor, then:
 
 ```powershell
-cd tools/scsiscan-trace
+cd tools/re/scsiscan-trace
 cargo build --release
 .\target\release\scsiscan-trace.exe        # attaches to HasDeviceLinkMFC64.exe
 ```

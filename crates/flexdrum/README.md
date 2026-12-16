@@ -40,8 +40,8 @@ screenshots rendered on the GPU, so it works with the screen asleep or locked. S
 `src/bin/flexdrum-uitest.rs`.
 
 ```sh
-tools/ui-test.sh                  # every script
-tools/ui-test.sh tests/ui/crop-editing.txt
+just ui-test                      # every script (tools/ui-test.sh)
+just ui-test tests/ui/crop-editing.txt
 ```
 
 More: [theming](../../docs/theming.md), [developer options](../../docs/developer-options.md),

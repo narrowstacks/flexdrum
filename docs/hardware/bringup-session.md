@@ -125,7 +125,7 @@ re-record it with the scanner: `flexctl bringup run --holders 60x60x3 --no-previ
 
 ## 3. FlexColor reference trace (about 15 min)
 
-The same steps in FlexColor, recorded with `tools/scsiscan-trace`, so the two command sequences
+The same steps in FlexColor, recorded with `tools/re/scsiscan-trace`, so the two command sequences
 can be compared (connect, holder read, preview, cancel).
 
 1. Start FlexColor and wait until it shows the scanner.
