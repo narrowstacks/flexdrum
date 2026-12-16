@@ -130,6 +130,12 @@ impl ScanHold {
         *self.0.0.lock().unwrap()
     }
 
+    /// Whether a band that takes the run to `done` (0..1) would be held.
+    fn due(&self, done: f32) -> bool {
+        let s = self.0.0.lock().unwrap();
+        *s == HoldState::Armed && done >= *self.1.lock().unwrap()
+    }
+
     /// Called by the scanner thread after it sends a band that took the run to `done` (0..1):
     /// waits while armed, until released or canceled.
     fn after_band(&self, cancel: &AtomicBool, done: f32) {
@@ -1169,7 +1175,13 @@ fn acquire_live(
     let cancel = obs.cancel.clone();
     s.acquire_streaming(req, obs, |i, total, row| {
         let b = batch.get_or_insert_with(|| RowBatcher::new(target, (row.len() / 3) as u32, total));
-        if let Some(band) = b.push(i, row, Instant::now()) {
+        let reached = base + span * (i + 1) as f32 / total.max(1) as f32;
+        // A test hold ends its band on the row that reaches it, so where the scan stops does
+        // not depend on how fast the rows came in.
+        let band = b
+            .push(i, row, Instant::now())
+            .or_else(|| if hold.due(reached) { b.take() } else { None });
+        if let Some(band) = band {
             let done = (band.first + band.rows()) as f32 / total.max(1) as f32;
             let _ = events.send_blocking(Event::Progress {
                 fraction: base + span * done,
