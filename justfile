@@ -154,11 +154,11 @@ notes *version:
 release:
     #!/bin/sh
     set -eu
-    case "{{os()}}" in
+    case "{{ os() }}" in
         macos) exec tools/release/macos.sh ;;
         linux) exec tools/release/linux.sh ;;
         windows) exec pwsh -NoProfile -File tools/release/windows.ps1 -Arch x64 ;;
-        *) echo "no release build for {{os()}}" >&2; exit 1 ;;
+        *) echo "no release build for {{ os() }}" >&2; exit 1 ;;
     esac
 
 # Build the macOS release: universal app, signed and notarised when set up, in dist/.
