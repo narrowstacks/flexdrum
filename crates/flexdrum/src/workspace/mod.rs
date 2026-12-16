@@ -53,6 +53,7 @@ mod live_view;
 mod main_window;
 mod menus;
 mod mode;
+mod motion;
 mod names;
 mod nav_shortcuts;
 mod negative;
@@ -988,6 +989,7 @@ impl Workspace {
         Self::install_quit_guard(window, cx);
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);
+        motion::apply(ws.settings.animations, cx);
         ws.start_updates(cx);
         // Look for scanner hosts on the network from the start, for the toolbar.
         ws.ensure_network_inputs(window, cx);
@@ -1004,6 +1006,7 @@ impl Workspace {
         self.refresh_menus(cx);
         self.view_color_changed(cx);
         self.apply_dev_settings(cx);
+        motion::apply(self.settings.animations, cx);
         self.refresh_cleaning(crate::clock::now());
         cx.notify();
     }
