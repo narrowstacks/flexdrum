@@ -37,8 +37,17 @@ click-id strip-lib-0
 idle 60
 expect layout: tab=Develop holder=closed drawer=closed mode=Edit
 expect-visible doc-1
+# Like Lightroom's filmstrip: the opened scan keeps its place in the set (its document's cell
+# stands where strip-lib-0 was), and the next scans stay after it.
+expect-hidden strip-lib-0
+expect-visible strip-lib-1
+shot modes-edit-opened.png
 # A batch started in Scan keeps running in Edit; the job pill shows it and leads back to Scan.
+# Scan's filmstrip shows only this session's previews and scans, not the opened file.
 click-id mode-scan
+expect-hidden doc-1
+expect-visible doc-0
+shot modes-scan-session-only.png
 click-id doc-0
 drag 400 120 650 370
 sim-hold

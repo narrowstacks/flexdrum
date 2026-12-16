@@ -187,6 +187,9 @@ struct Doc {
     before_setting: Option<(u64, ImageSetting, (usize, usize))>,
     /// `rendered` box-filtered down for the navigator.
     nav_thumb: Option<Arc<RenderImage>>,
+    /// Opened from a file or the Library, not made by this session's scans: the Scan mode's
+    /// filmstrip leaves it out.
+    opened: bool,
 }
 
 /// What a cached histogram of a crop or of raw data was counted from.
@@ -262,6 +265,7 @@ impl Doc {
             before_tiles: crate::tiles::Tiles::bare(),
             before_setting: None,
             nav_thumb: None,
+            opened: false,
         }
     }
 
