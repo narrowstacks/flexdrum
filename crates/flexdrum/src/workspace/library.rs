@@ -1727,6 +1727,42 @@ impl Workspace {
                 ),
                 None => div().size_full().bg(p.raised),
             };
+            // The same card as an open document's, so opening a scan changes only its outline:
+            // the engine chip (by the filmstrip's rule) and the file type, written on disk.
+            let film = serde_json::from_value::<develop::Film>(r.film.clone().into()).ok();
+            let engine = serde_json::from_value::<develop::EngineKind>(r.engine.clone().into())
+                .ok()
+                .filter(|&e| {
+                    !film.is_some_and(|f| f.is_positive()) || e != develop::EngineKind::Classic
+                });
+            let thumb = div()
+                .relative()
+                .w_full()
+                .h(px(78.))
+                .rounded(px(4.))
+                .overflow_hidden()
+                .bg(p.viewer)
+                .child(pic)
+                .child(Self::strip_badge(
+                    IconName::Check,
+                    super::filmstrip::file_kind(Some(&r.path)),
+                    p.ok,
+                    gpui_kit::black(),
+                    cx,
+                ))
+                .children(engine.map(|e| {
+                    div()
+                        .absolute()
+                        .left(px(4.))
+                        .top(px(4.))
+                        .child(Self::strip_chip(crate::labels::engine(e), cx))
+                }));
+            let sub = [r.stock.clone(), Some(film_label(&r.film))]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
             out.push(
                 tid(
                     format_args!("strip-lib-{k}"),
@@ -1734,28 +1770,28 @@ impl Workspace {
                         .id(("strip-lib", k))
                         .flex_shrink_0()
                         .v_flex()
-                        .w(px(112.))
-                        .p_1()
-                        .gap_1()
-                        .rounded(px(6.))
+                        .gap_0p5()
+                        .w(px(148.))
+                        .p(px(5.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(gpui_kit::transparent_black())
                         .cursor_pointer()
                         .hover(|d| d.bg(p.hover))
                         .on_click(cx.listener(move |this, _, _, cx| this.library_open(scan, cx)))
+                        .child(thumb)
                         .child(
                             div()
-                                .h(px(78.))
-                                .rounded(px(4.))
-                                .overflow_hidden()
-                                .bg(p.viewer)
-                                .opacity(0.85)
-                                .child(pic),
+                                .text_role(TextRole::Caption, cx)
+                                .truncate()
+                                .child(r.title()),
                         )
                         .child(
                             div()
                                 .text_role(TextRole::Caption, cx)
                                 .text_color(row_muted(&p))
                                 .truncate()
-                                .child(r.title()),
+                                .child(sub),
                         ),
                 )
                 .into_any_element(),
