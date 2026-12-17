@@ -18,6 +18,7 @@ use super::wire::{
 use super::{ClientId, RemoteHost};
 use crate::{Command, Event, HostFirmware, JobFailure, LiveTarget, Lost, RowBand, Step, StepError};
 use flextight::firmware::import::Role;
+use flextight::scanner::ScanInfo;
 
 /// A request to the host and its payload (empty but for [`ToHost::SendFirmware`]).
 type Request = (ToHost, Vec<u8>);
@@ -49,6 +50,9 @@ struct Track {
     reconnect: bool,
     /// A job whose partial scan arrived; its failure, which follows, completes its result.
     partial: Option<u64>,
+    /// The job reading its image, its name and the info its scan will carry
+    /// ([`Event::JobScanning`]), so its rows can become a partial scan if the host is lost.
+    scanning: Option<(u64, String, ScanInfo)>,
     stream: Option<TcpStream>,
 }
 
@@ -117,6 +121,7 @@ impl Link {
                 rows: Assembly::default(),
                 reconnect,
                 partial: None,
+                scanning: None,
                 stream: None,
             }),
         });
@@ -556,7 +561,13 @@ impl Shared {
                 t.queued.retain(|j| j != job);
                 t.running = Some(*job);
             }
+            Event::JobScanning { job, name, info } => {
+                t.scanning = Some((*job, name.clone(), info.clone()));
+            }
             Event::Scanned { job, .. } | Event::JobFailed { job, .. } => {
+                if t.scanning.as_ref().is_some_and(|(j, ..)| j == job) {
+                    t.scanning = None;
+                }
                 t.rows.forget(LiveTarget::Job(*job));
                 t.queued.retain(|j| j != job);
                 if t.running == Some(*job) {
@@ -564,6 +575,7 @@ impl Shared {
                 }
             }
             Event::Idle => {
+                t.scanning = None;
                 t.rows.clear();
                 t.busy = false;
                 t.running = None;
@@ -591,7 +603,25 @@ impl Shared {
         if let Some(s) = t.stream.take() {
             let _ = s.shutdown(std::net::Shutdown::Both);
         }
+        // The rows of the scan the network cut short, for the user to keep if the host never
+        // comes back with the whole scan (#307).
+        let scanning = t.scanning.take();
+        let partial = t.running.zip(scanning).and_then(|(job, (j, name, info))| {
+            (job == j).then_some(())?;
+            let image = t.rows.take_partial(LiveTarget::Job(job))?;
+            let rows = image.height as u32;
+            Some(Event::Partial {
+                job,
+                name,
+                image,
+                info,
+                rows,
+            })
+        });
         t.rows.clear();
+        if let Some(p) = partial {
+            self.emit(p);
+        }
         if let Some(job) = t.running.take() {
             self.emit(Event::JobFailed {
                 job,

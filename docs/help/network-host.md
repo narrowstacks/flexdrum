@@ -34,3 +34,7 @@ The host checks the files before it keeps them. The host does not accept firmwar
 ## If the connection stops
 
 If the network stops during a scan, the host completes the scan and keeps it for 12 hours. When Flexdrum connects again, it gets the scan.
+
+Flexdrum also keeps the rows that it received before the network stopped. If the host does not come back, click **Save partial scan** on the failed job in the queue. Flexdrum saves the rows as a 3F that is marked partial. If the host comes back with the full scan, Flexdrum saves the full scan and discards the rows.
+
+To change how long the host keeps a scan, start it with `--hold-hours`, for example `flexctl serve --lan --hold-hours 24`.

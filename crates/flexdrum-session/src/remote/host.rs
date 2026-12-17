@@ -21,8 +21,8 @@ use flextight::firmware::import;
 use flextight::sim::SimSpeed;
 
 use super::compat::{self, HostInfo, Install};
-pub use super::held::HoldConfig;
 use super::held::{HeldScan, Kept, Store};
+pub use super::held::{HoldConfig, KEEP_FOR, MAX_CLIENTS};
 use super::pairing::{self, PAIR_WINDOW, PairingCode, PairingMode, PairingStatus};
 use super::update::{self as remote_update, Refusal};
 use super::wire::{
@@ -314,7 +314,7 @@ impl Inner {
                 return;
             }
         };
-        let id = match opener.recv::<ToHost>() {
+        let (id, features) = match opener.recv::<ToHost>() {
             Ok((
                 ToHost::Identify {
                     id,
@@ -324,7 +324,7 @@ impl Inner {
                 _,
             )) => {
                 log::info!("{peer} runs flextight-remote {version} with features {features:?}");
-                id
+                (id, features)
             }
             Ok((other, _)) => {
                 log::warn!("{peer} sent {other:?} before saying who it is");
@@ -346,7 +346,7 @@ impl Inner {
             Err(None) => return sealer.shutdown(),
         }
         log::info!("serving {peer} (client {id:?})");
-        let lost = self.serve(id, sealer, opener);
+        let lost = self.serve(id, &features, sealer, opener);
         if let Some(lost) = lost {
             self.finish(id, lost);
         }
@@ -499,7 +499,13 @@ impl Inner {
 
     /// Serves the client until either end closes the connection or it fails. The results kept
     /// for it go first.
-    fn serve(&self, id: ClientId, mut sealer: Sealer, mut opener: Opener) -> Option<Lost> {
+    fn serve(
+        &self,
+        id: ClientId,
+        features: &[String],
+        mut sealer: Sealer,
+        mut opener: Opener,
+    ) -> Option<Lost> {
         let held = self.held.lock().unwrap().for_client(id);
         let welcome = ToClient::Welcome {
             host: self.config.name.clone(),
@@ -515,9 +521,10 @@ impl Inner {
         let unconfirmed = Unconfirmed::default();
         self.route.lock().unwrap().to = Some(tx.clone());
         let un = unconfirmed.clone();
+        let says_scanning = features.iter().any(|f| f == compat::JOB_SCANNING);
         let writer = thread::Builder::new()
             .name("host-write".into())
-            .spawn(move || write(sealer, held, rx, &un));
+            .spawn(move || write(sealer, held, rx, &un, says_scanning));
         while let Ok((r, payload)) = opener.recv::<ToHost>() {
             self.apply(id, r, payload, &tx, &unconfirmed);
         }
@@ -758,12 +765,14 @@ fn take_result(kept: &mut Vec<Kept>, e: Event) -> Option<u64> {
 }
 
 /// Sends the results kept for the client, then the session's events, with a heartbeat while
-/// there are none. Gives back the channel, with what it did not send.
+/// there are none. Gives back the channel, with what it did not send. `says_scanning`: the
+/// client takes [`Event::JobScanning`] (an older one cannot read it).
 fn write(
     mut sealer: Sealer,
     held: Vec<Arc<HeldScan>>,
     rx: mpsc::Receiver<Event>,
     unconfirmed: &Mutex<Vec<Kept>>,
+    says_scanning: bool,
 ) -> mpsc::Receiver<Event> {
     // Each by value: once the client confirms one, its file goes.
     for h in held {
@@ -777,6 +786,7 @@ fn write(
     let mut sent = RowsSent::default();
     loop {
         let r = match rx.recv_timeout(HEARTBEAT) {
+            Ok(Event::JobScanning { .. }) if !says_scanning => Ok(()),
             Ok(e) => send_event(&mut sealer, &mut sent, e, unconfirmed),
             Err(RecvTimeoutError::Timeout) => sealer.send(&ToClient::Ping, &[]),
             Err(RecvTimeoutError::Disconnected) => break,

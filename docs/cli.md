@@ -402,7 +402,7 @@ The session plan for the first hardware run is
 ### serve
 
 ```sh
-flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file FILE] [--new-secret] [--name NAME] [--no-remote-update] [--no-remote-firmware]
+flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file FILE] [--new-secret] [--name NAME] [--no-remote-update] [--no-remote-firmware] [--hold-hours H] [--hold-memory MIB] [--hold-clients N]
 ```
 
 Runs a scanner host: the scanner attached to this machine (or the simulator with `--sim`) for a
@@ -414,9 +414,11 @@ secret: a random one is created on the first run, kept in `host-secret` in the c
 `--secret-file`), and printed at start; `--new-secret` replaces it. `--pair` also shows a short
 code to type in the app's Settings, so the app receives the secret without copying it; pairing ends when an app
 pairs, after a few wrong codes, or after five minutes. The link is encrypted. Scans are written on the app's machine, never
-on the host. If the network drops mid-scan, the host finishes that scan and keeps it (in a temp
-file when large) for up to 12 hours, until the app reconnects and collects it. Runs until
-stopped. See `docs/roadmap/network-scanning.md`.
+on the host. If the network drops mid-scan, the host finishes that scan and keeps it until the app
+reconnects and collects it: for `--hold-hours` (default 12), in memory up to `--hold-memory` MiB
+(default 256) and in files past that, for up to `--hold-clients` apps at once (default 4; one
+more replaces the one kept longest). Meanwhile the app keeps the rows it received, so it can
+save them as a partial scan if the host never comes back. Runs until stopped. See `docs/roadmap/network-scanning.md`.
 
 The app and the host only need the same major protocol version, not the same release. When they
 differ, the app says which one to update and how. For a standalone `flexctl` (the install script

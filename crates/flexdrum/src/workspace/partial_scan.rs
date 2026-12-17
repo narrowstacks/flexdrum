@@ -79,6 +79,11 @@ impl Partials {
         self.states.get(&job)
     }
 
+    /// Lets go of job `job`'s partial scan: the scanner host handed over the whole scan.
+    pub(super) fn forget(&mut self, job: u64) {
+        self.states.remove(&job);
+    }
+
     /// Lets go of the partial scans of jobs no longer in the queue (retried or cleared).
     pub(super) fn keep_only(&mut self, jobs: impl Fn(u64) -> bool) {
         self.states.retain(|&id, _| jobs(id));
@@ -229,7 +234,9 @@ impl Workspace {
             info,
             rows,
             look: self.scan_look(job),
-            plan: self.job_plans.take(job).unwrap_or_default(),
+            // The job's failure clears the plan, unless the network cut the scan short and the
+            // host may still hand it over whole.
+            plan: self.job_plans.get(job).unwrap_or_default(),
         };
         self.partials.hold(job, image, lost);
         self.trim_pixels();
