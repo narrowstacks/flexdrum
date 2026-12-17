@@ -19,20 +19,26 @@ use crate::spill::{HeldImage, Spill};
 pub struct HoldConfig {
     pub keep_for: Duration,
     pub spill: Spill,
+    /// Clients whose scans are kept at once; one more replaces the one kept longest.
+    pub clients: usize,
 }
 
+/// How long scans are kept by default (`flexctl serve --hold-hours`).
+pub const KEEP_FOR: Duration = Duration::from_secs(12 * 3600);
+
+/// Clients whose scans are kept at once by default (`flexctl serve --hold-clients`).
+pub const MAX_CLIENTS: usize = 4;
+
 impl HoldConfig {
-    /// Kept for 12 hours, spilled as `spill` says.
+    /// Kept for 12 hours for up to 4 clients, spilled as `spill` says.
     pub fn new(spill: Spill) -> HoldConfig {
         HoldConfig {
-            keep_for: Duration::from_secs(12 * 3600),
+            keep_for: KEEP_FOR,
             spill,
+            clients: MAX_CLIENTS,
         }
     }
 }
-
-/// Clients whose scans are kept at once; one more replaces the one kept longest.
-const MAX_CLIENTS: usize = 4;
 
 /// A job's result as the session sent it: the image, the event that carries it (Scanned or
 /// Partial, without pixels) and, after a partial scan, the job's failure.
@@ -82,7 +88,7 @@ impl Store {
             .remove(&client)
             .map_or_else(Vec::new, |b| b.scans);
         scans.retain(|s| !results.iter().any(|k| k.job == s.job));
-        if self.by_client.len() >= MAX_CLIENTS
+        if self.by_client.len() >= self.config.clients.max(1)
             && let Some(oldest) = self
                 .by_client
                 .iter()

@@ -69,6 +69,12 @@ impl JobPlans {
         );
     }
 
+    /// A copy of job `id`'s plan, which stays: a partial scan uses it, and the host may still
+    /// hand over the whole scan.
+    pub fn get(&self, id: u64) -> Option<JobPlan> {
+        self.map.get(&id).cloned()
+    }
+
     pub fn orient(&self, id: u64) -> Orient {
         self.map
             .get(&id)

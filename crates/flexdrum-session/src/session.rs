@@ -13,7 +13,7 @@ use flextight::calib_cache::CalPolicy;
 use flextight::discovery::{Candidate, ScsiSource, SimSource};
 use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
-use flextight::scanner::{Acquired, Observer, ScanFailure, ScanRequest, Scanner};
+use flextight::scanner::{Acquired, Observer, ScanFailure, ScanInfo, ScanRequest, Scanner};
 use flextight::sim::{SimConfig, SimFaults, SimImage, SimSpeed};
 
 use crate::remote::ClientId;
@@ -186,6 +186,8 @@ pub struct Session {
 struct Progress {
     events: async_channel::Sender<Event>,
     cancel: Arc<AtomicBool>,
+    /// The batch job scanning, and its name, for [`Event::JobScanning`].
+    job: Option<(u64, String)>,
     /// Maps one job's 0..1 into its share of a batch.
     base: f32,
     span: f32,
@@ -201,6 +203,16 @@ impl Observer for Progress {
 
     fn canceled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
+    }
+
+    fn started(&mut self, info: &ScanInfo) {
+        if let Some((job, name)) = &self.job {
+            let _ = self.events.send_blocking(Event::JobScanning {
+                job: *job,
+                name: name.clone(),
+                info: info.clone(),
+            });
+        }
     }
 }
 
@@ -466,6 +478,7 @@ impl Links {
         Progress {
             events: self.events.clone(),
             cancel: self.cancel.clone(),
+            job: None,
             base,
             span,
         }
@@ -523,7 +536,10 @@ impl Links {
         if self.failing.lock().unwrap().remove(&job.id) {
             return Err(JobError::Simulated);
         }
-        let mut obs = self.progress(base, span);
+        let mut obs = Progress {
+            job: Some((job.id, job.name.clone())),
+            ..self.progress(base, span)
+        };
         acquire_live(
             s,
             &job.request,
@@ -1225,6 +1241,7 @@ mod tests {
             Event::Connected { .. } => "Connected",
             Event::Disconnected { .. } => "Disconnected",
             Event::JobStarted { .. } => "JobStarted",
+            Event::JobScanning { .. } => "JobScanning",
             Event::JobFailed { .. } => "JobFailed",
             Event::Partial { .. } => "Partial",
             Event::Scanned { .. } => "Scanned",
@@ -1469,6 +1486,8 @@ mod tests {
         loop {
             let e = recv(events);
             out.push(match e {
+                // Only a network client keeps it; the tests read the job's other events.
+                Event::JobScanning { .. } => continue,
                 Event::Connected {
                     reconnected: false, ..
                 } => "connected".into(),
