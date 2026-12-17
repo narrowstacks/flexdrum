@@ -5,9 +5,11 @@
 # env: FLEXDRUM_FLEXCOLOR_SETTINGS=tests/ui/fixtures/flexcolor-settings/Flextight
 sim
 idle 60
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30
+click-id setups-toggle
 scroll-to setup-search
 expect setups: stored=0 selected=- renaming=- default+=- default-=-
 expect setup look: saturation=0 contrast=0 brightness=0
@@ -74,11 +76,15 @@ expect setups: stored=5
 # from it, with the film and engine chosen for the scan.
 click-id setup-default-neg
 expect default-=flexcolor/Film Specific/ACME/Acme Color 200
+click-id devgroup-basic
 scroll-to film-neg
 click-id film-neg
+click-id mode-scan
 click-id preview
 idle 60
 expect setup look: saturation=18 contrast=6
+click-id mode-edit
+click-id setups-toggle
 scroll-to setup-search
 shot setups-3-default.png
 # Files chosen by hand: a Windows .xml_2 setup.

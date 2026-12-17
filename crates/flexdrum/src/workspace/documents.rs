@@ -32,6 +32,10 @@ impl Workspace {
         self.view_zoom = 1.0;
         self.pan = (0.0, 0.0);
         if let Some(i) = self.selected {
+            let previews = self.docs.iter().map(|d| d.is_preview());
+            if let Some(child) = super::filmstrip::strip_child(previews, i) {
+                self.filmstrip_scroll.scroll_to_item(child);
+            }
             self.docs[i].seen = std::time::Instant::now();
             self.trim_pixels();
             self.marked.insert(self.docs[i].id);
@@ -277,8 +281,11 @@ impl Workspace {
                                 .map(|s| s.to_string_lossy().into_owned())
                                 .unwrap_or_default();
                             let id = w.alloc_doc();
-                            w.docs.push(Doc::scan(id, name, path.clone(), shown));
+                            let mut d = Doc::scan(id, name, path.clone(), shown);
+                            d.opened = true;
+                            w.docs.push(d);
                             let i = w.docs.len() - 1;
+                            w.set_mode(super::mode::OPENED, cx);
                             w.select(Some(i), cx);
                             w.library_attach(id, path.clone(), crate::clock::now(), None, cx);
                         }

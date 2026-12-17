@@ -2,7 +2,7 @@
 # Unpack the legacy bundle-format FlexColor installer into ./vendor (git-ignored).
 # Modern Installer.app refuses old bundle .mpkg files, but the payloads are plain gzip'd pax archives.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MPKG="${1:-$ROOT/FlexColor 4.8.13 Installer.mpkg}"
 OUT="$ROOT/vendor"
 rm -rf "$OUT"; mkdir -p "$OUT"

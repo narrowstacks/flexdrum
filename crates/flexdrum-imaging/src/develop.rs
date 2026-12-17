@@ -14,7 +14,9 @@ pub use crate::color::GrayMix;
 use crate::dust_edits::DustEdits;
 use crate::icc;
 use crate::image::Image;
-use crate::negative::{self, DEFAULT_CROSSTALK, MAX_CROSSTALK, NegOutput, NegativeParams};
+use crate::negative::{
+    self, DEFAULT_CROSSTALK, MAX_CROSSTALK, MAX_SATURATION, NegOutput, NegativeParams,
+};
 use crate::orient::Orient;
 use crate::pipeline::{self, EngineChoice};
 use crate::rebate::{self, FilmSample};
@@ -26,6 +28,7 @@ use crate::sharpen::modern::{ModernSharpen, Sharpened};
 pub use crate::slide::Fade;
 use crate::slide::SlideParams;
 use crate::straighten;
+use crate::white_balance::{self, TempTint};
 
 /// Settings key holding the engine choice. FlexColor ignores it; the FlexColor save flavor drops it.
 pub(crate) const ENGINE_KEY: &str = "FlexdrumEngine";
@@ -417,6 +420,7 @@ pub fn auto_correct(
             p.exposure = old.exposure;
             p.balance = old.balance;
             p.crosstalk = old.crosstalk;
+            p.saturation = old.saturation;
             let _ = set_choice(&mut out, &EngineChoice::Modern(p));
         }
         EngineChoice::Slide(old) => {
@@ -493,6 +497,90 @@ pub fn set_crosstalk(s: &mut ImageSetting, strength: f32) {
     }
 }
 
+/// The color saturation of a Print or Flat setting, 1 for the film's own colors (None for
+/// classic).
+pub fn saturation(s: &ImageSetting) -> Option<f32> {
+    match choice(s) {
+        EngineChoice::Modern(p) => Some(p.saturation),
+        EngineChoice::Slide(p) => Some(p.saturation),
+        EngineChoice::Classic => None,
+    }
+}
+
+/// Stores a Print or Flat setting's saturation, kept within 0 to [`MAX_SATURATION`]. False when
+/// nothing changed (classic, or already `v`).
+pub fn set_saturation(s: &mut ImageSetting, v: f32) -> bool {
+    let v = v.clamp(0.0, MAX_SATURATION);
+    let mut new = choice(s);
+    let old = match &mut new {
+        EngineChoice::Modern(p) => &mut p.saturation,
+        EngineChoice::Slide(p) => &mut p.saturation,
+        EngineChoice::Classic => return false,
+    };
+    if (*old - v).abs() < 1e-5 {
+        return false;
+    }
+    *old = v;
+    set_choice(s, &new).is_ok()
+}
+
+/// The balance of a Print or Flat setting as a gain per channel in stops, in the engine's linear
+/// light (None for classic): what temperature and tint are read from.
+fn balance_log_gains(c: &EngineChoice) -> Option<[f32; 3]> {
+    match c {
+        EngineChoice::Modern(p) => Some(p.balance_log_gains()),
+        // The slide engine's balance is a factor of 10^-balance on linear light.
+        EngineChoice::Slide(p) => Some(p.balance.map(|b| -b * std::f32::consts::LOG2_10)),
+        EngineChoice::Classic => None,
+    }
+}
+
+/// The white balance of a Print or Flat setting as temperature and tint (see the
+/// `white_balance` module); None for classic.
+pub fn temp_tint(s: &ImageSetting) -> Option<TempTint> {
+    balance_log_gains(&choice(s)).map(white_balance::from_log_gains)
+}
+
+/// Sets a Print or Flat setting's balance to the correction for `wb`. Green keeps its offset,
+/// so the picture's brightness stays; red and blue move. False when nothing changed.
+pub fn set_temp_tint(s: &mut ImageSetting, wb: TempTint) -> bool {
+    let c = choice(s);
+    let Some(now) = balance_log_gains(&c) else {
+        return false;
+    };
+    let want = white_balance::log_gains(wb);
+    let gains: [f32; 3] = std::array::from_fn(|i| now[1] + want[i]);
+    let balance = match &c {
+        EngineChoice::Modern(p) => p.balance_for_log_gains(gains),
+        EngineChoice::Slide(_) => gains.map(|g| -g / std::f32::consts::LOG2_10),
+        EngineChoice::Classic => return false,
+    };
+    let Adjustments::Negative {
+        exposure,
+        balance: old,
+        print_contrast,
+    } = adjustments(s)
+    else {
+        return false;
+    };
+    // Green exactly as it was, not a round trip through its gain. Reading back what is stored
+    // and setting it again must not move the balance by rounding.
+    // Adding zero turns a -0 (no correction) into 0.
+    let balance = [balance[0] + 0.0, old[1], balance[2] + 0.0];
+    if (0..3).all(|i| (balance[i] - old[i]).abs() < 1e-6) {
+        return false;
+    }
+    set_adjustments(
+        s,
+        &Adjustments::Negative {
+            exposure,
+            balance,
+            print_contrast,
+        },
+    );
+    true
+}
+
 /// The classic engine's unsharp mask and color noise filter, in FlexColor's own units (the
 /// setting's `ApplyUSM`, `USMAmount`, `USMRadius`, `USMNoiseLimit`, `ApplyColorNoise` and
 /// `ColorNoiseRadius`). The dark limit stays as the setting has it.
@@ -524,10 +612,11 @@ impl Sharpening {
 
 pub use crate::sharpen::modern::ModernSharpening;
 
-/// The modern sharpening of a Print or Flat setting (off when it has none stored); None for the
-/// classic engine, which sharpens with FlexColor's unsharp mask ([`Sharpening`]) only.
+/// The modern sharpening of a Print or Flat setting, negative or slide (off when it has none
+/// stored); None for the classic engine, which sharpens with FlexColor's unsharp mask
+/// ([`Sharpening`]) only.
 pub fn modern_sharpening(s: &ImageSetting) -> Option<ModernSharpening> {
-    matches!(choice(s), EngineChoice::Modern(_)).then(|| {
+    matches!(choice(s), EngineChoice::Modern(_) | EngineChoice::Slide(_)).then(|| {
         s.extra
             .get(SHARPEN_KEY)
             .and_then(|v| plist::from_value(v).ok())

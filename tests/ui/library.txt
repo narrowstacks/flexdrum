@@ -56,6 +56,7 @@ idle 30
 expect library: ok open=false
 expect steps=1 current=0 step="As scanned"
 # Edits become history steps; undo moves the current step back.
+click-id mode-edit
 click-id tab-develop
 click-id film-bw
 expect film: BwNegative
@@ -65,6 +66,7 @@ wait-for steps=3 current=2 step="Film: Color negative"
 keys secondary-z
 expect film: BwNegative
 wait-for current=1 step="Film: B&W negative"
+click-id toggle-history
 click-id snap-name
 type Print version
 click-id snap-add
@@ -109,3 +111,18 @@ expect scans=7
 expect (Copy 1) | stock=Portra 400 film=Positive
 expect lib 2: 2026-041 #1 | stock=Portra 400 film=BwNegative
 shot library-copy.png
+# Stacks: the copy sits under its scan, which opens as a stack over the grid.
+expect-hidden lib-scan-3
+shot library-stacked.png
+expect open=none
+click-id lib-scan-2
+expect-visible stack-close
+expect-visible stack-scan-1
+shot library-stack.png
+keys escape
+expect open=none
+expect-hidden stack-close
+click-id lib-scan-2
+click-id stack-unstack
+expect-visible lib-scan-3
+expect stacks: cells=7 [] open=none

@@ -4,6 +4,7 @@
 # env: FLEXDRUM_UITEST_PROFILE=full
 sim
 idle 60
+click-id mode-edit
 click-id tab-develop
 expect rendered=1335x2400
 hold-id slider-exp 40 0

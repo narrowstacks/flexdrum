@@ -3,9 +3,11 @@
 # step each; a shift-drag rejects every spot under the stroke. Saved with the scan.
 open tests/ui/fixtures/dusty.tif
 idle 30
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30
+click-id devgroup-detail
 click-id dust-on
 idle 30
 click-id dust-show

@@ -10,6 +10,7 @@ click-id doc-1
 idle 60
 expect selected: Some(1)
 # Push the exposure up so the scan clips: the highlight overlay below then has something to show.
+click-id mode-edit
 click-id tab-develop
 drag-id slider-exp 60 0
 idle 120

@@ -1,5 +1,7 @@
 //! The filmstrip: previews and their crops, then the output files.
 
+use std::collections::{HashMap, HashSet};
+
 use flexdrum_imaging::develop::{self, EngineKind};
 use flexdrum_imaging::document::Flavor;
 use gpui_kit::component::{Sizable, StyledExt};
@@ -67,28 +69,106 @@ impl Workspace {
         }
     }
 
+    /// The badge at the bottom left of a filmstrip picture: what it is, and in what state.
+    pub(in crate::workspace) fn strip_badge(
+        icon_name: IconName,
+        text: String,
+        bg: Hsla,
+        fg: Hsla,
+        cx: &App,
+    ) -> Div {
+        div()
+            .absolute()
+            .left(px(4.))
+            .bottom(px(4.))
+            .h_flex()
+            .gap_1()
+            .px_1p5()
+            .rounded(px(4.))
+            .bg(bg)
+            .text_color(fg)
+            .text_role(TextRole::Caption, cx)
+            .numeric()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(icon(icon_name).xsmall())
+            .child(text)
+    }
+
+    /// A chip at the top left of a filmstrip picture, such as the engine.
+    pub(in crate::workspace) fn strip_chip(text: String, cx: &App) -> Div {
+        div()
+            .h_flex()
+            .gap_1()
+            .px_1p5()
+            .rounded(px(4.))
+            .bg(gpui_kit::black().opacity(0.7))
+            .text_color(gpui_kit::white())
+            .text_role(TextRole::Caption, cx)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(text)
+    }
+
     pub(in crate::workspace) fn filmstrip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
-        let mut strip = div()
-            .id("filmstrip")
+        // The region's width, not its cells': the files scroll sideways in what is left after
+        // the previews, which stay at the left so a preview is always there to select.
+        let row = div()
             .h_flex()
+            .w_full()
             .h(px(128.))
             .flex_shrink_0()
-            .px_2()
-            .gap_2()
             .items_center()
-            .overflow_x_scroll()
             .bg(p.panel);
-        if self.docs.is_empty() {
-            return strip.child(
+        // Edit: the Library's set follows the other open documents; an open scan of the set
+        // keeps its place in it.
+        let edit = self.mode() == super::Mode::Edit;
+        let in_set: HashSet<i64> = if edit {
+            self.strip_scans().iter().map(|r| r.id).collect()
+        } else {
+            HashSet::new()
+        };
+        let mut placed: HashMap<i64, AnyElement> = HashMap::new();
+        if self.docs.is_empty() && edit {
+            let library = self.library_strip(&mut placed, cx);
+            if library.is_empty() {
+                return row.child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .px_4()
+                        .child(t!("strip-empty", os = crate::i18n::os())),
+                );
+            }
+            return row.child(
+                div()
+                    .id("filmstrip-files")
+                    .h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .gap_2()
+                    .px_2()
+                    .items_center()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.filmstrip_scroll)
+                    .children(library),
+            );
+        }
+        if !(0..self.docs.len()).any(|i| self.in_strip(i)) {
+            return row.child(
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .px_2()
+                    .px_4()
                     .child(t!("strip-empty", os = crate::i18n::os())),
             );
         }
+        let mut pinned: Vec<AnyElement> = Vec::new();
+        let mut files: Vec<AnyElement> = Vec::new();
         for (i, d) in self.docs.iter().enumerate() {
+            if !self.in_strip(i) {
+                continue;
+            }
             let selected = self.selected == Some(i);
             let marked = self.marked.contains(&d.id);
             let id = d.id;
@@ -147,16 +227,7 @@ impl Workspace {
                     gpui_kit::white(),
                 ),
                 (Kind::Scan { path }, save) => {
-                    let ext = path
-                        .as_ref()
-                        .and_then(|p| p.extension())
-                        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-                        .unwrap_or_default();
-                    let kind = match ext.as_str() {
-                        "fff" | "3f" | "" => "3F".to_string(),
-                        "tif" | "tiff" => "TIFF".to_string(),
-                        e => e.to_ascii_uppercase(),
-                    };
+                    let kind = file_kind(path.as_deref());
                     match save {
                         SaveState::Failed(_) => {
                             (IconName::TriangleAlert, kind, p.danger, gpui_kit::white())
@@ -227,37 +298,13 @@ impl Workspace {
             } else {
                 None
             });
-            // Where the previews end and the output files begin.
-            if !is_preview && i > 0 && self.docs[i - 1].is_preview() {
-                strip = strip.child(
-                    div()
-                        .flex_shrink_0()
-                        .v_flex()
-                        .items_center()
-                        .gap_1()
-                        .h(px(104.))
-                        .px_1()
-                        .child(div().w(px(1.)).flex_1().bg(p.border))
-                        .child(
-                            icon(IconName::HardDriveDownload)
-                                .small()
-                                .text_color(p.muted),
-                        )
-                        .child(
-                            div()
-                                .text_role(TextRole::Caption, cx)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.muted)
-                                .child("FILES"),
-                        )
-                        .child(div().w(px(1.)).flex_1().bg(p.border)),
-                );
-            }
             let cell = div()
                 .id(("doc", i))
                 .relative()
                 .v_flex()
                 .gap_0p5()
+                // Full width when the strip overflows: it scrolls, the cells do not shrink.
+                .flex_shrink_0()
                 .w(px(148.))
                 .p(px(5.))
                 .rounded(px(7.))
@@ -319,8 +366,17 @@ impl Workspace {
                         })),
                 ));
             let cell = tid(format_args!("doc-{i}"), cell);
+            if let Some(scan) = self
+                .library
+                .scan_of(d.id)
+                .filter(|s| !is_preview && d.crops().is_empty() && in_set.contains(s))
+            {
+                placed.insert(scan, cell.into_any_element());
+                continue;
+            }
+            let side = if is_preview { &mut pinned } else { &mut files };
             if d.crops().is_empty() {
-                strip = strip.child(cell);
+                side.push(cell.into_any_element());
                 continue;
             }
             // A preview and the crops drawn on it share a tray: the preview first, then an
@@ -339,9 +395,71 @@ impl Workspace {
             for n in 0..d.crops().len() {
                 tray = tray.child(self.crop_cell(i, n, cx));
             }
-            strip = strip.child(tid(format_args!("doc-group-{i}"), tray));
+            side.push(tid(format_args!("doc-group-{i}"), tray).into_any_element());
         }
-        strip
+        let library = if edit {
+            self.library_strip(&mut placed, cx)
+        } else {
+            Vec::new()
+        };
+        let has_files = !files.is_empty();
+        // Empty edges, a gap wide, stand in for padding: scrolled to, they keep the first and
+        // last files off the strip's edge. See `strip_child`.
+        let strip = div()
+            .id("filmstrip")
+            .h_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .gap_2()
+            .items_center()
+            .overflow_x_scroll()
+            .track_scroll(&self.filmstrip_scroll)
+            .child(div().flex_shrink_0())
+            .children(files)
+            .children(library)
+            .child(div().flex_shrink_0());
+        if pinned.is_empty() {
+            return row.child(strip);
+        }
+        row.child(
+            div()
+                .id("filmstrip-previews")
+                .h_flex()
+                .flex_shrink_0()
+                .gap_2()
+                .items_center()
+                .pl_2()
+                .children(pinned),
+        )
+        .when(has_files, |row| {
+            // Where the previews end and the output files begin.
+            row.child(
+                div()
+                    .flex_shrink_0()
+                    .v_flex()
+                    .items_center()
+                    .gap_1()
+                    .h(px(104.))
+                    .ml_2()
+                    .px_1()
+                    .child(div().w(px(1.)).flex_1().bg(p.border))
+                    .child(
+                        icon(IconName::HardDriveDownload)
+                            .small()
+                            .text_color(p.muted),
+                    )
+                    .child(
+                        div()
+                            .text_role(TextRole::Caption, cx)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.muted)
+                            .child("FILES"),
+                    )
+                    .child(div().w(px(1.)).flex_1().bg(p.border)),
+            )
+        })
+        .child(strip)
     }
 
     /// A filmstrip cell for crop `n` of preview `i`: the crop as it will scan, before it is
@@ -471,5 +589,90 @@ impl Workspace {
                     })),
             ));
         tid(format_args!("crop-cell-{i}-{n}"), cell)
+    }
+}
+
+/// The child of the scrolling strip to scroll to so that document `i` shows whole, given whether
+/// each document is a preview. Previews stay at the left and do not scroll: `None`. Each file is
+/// one child (after the empty left edge); the first and last files scroll to the edge instead,
+/// so they keep a gap from the strip's border.
+pub(super) fn strip_child(previews: impl IntoIterator<Item = bool>, i: usize) -> Option<usize> {
+    let (mut k, mut files, mut is_preview) = (0, 0, true);
+    for (j, preview) in previews.into_iter().enumerate() {
+        if j == i {
+            is_preview = preview;
+            k = files;
+        }
+        files += usize::from(!preview);
+    }
+    if is_preview {
+        return None;
+    }
+    Some(match k {
+        0 => 0,
+        k if k + 1 >= files => files + 1,
+        k => k + 1,
+    })
+}
+
+/// Whether the filmstrip shows its last cell: scrolled to the right end, or too short to scroll.
+pub(super) fn strip_at_end(scroll: &ScrollHandle) -> bool {
+    at_end(scroll.offset().x.into(), scroll.max_offset().x.into())
+}
+
+/// `offset` is GPUI's scroll offset (0 or less); `max` is how far the content can scroll.
+fn at_end(offset: f32, max: f32) -> bool {
+    -offset >= max - 1.0
+}
+
+/// The file type a filmstrip badge shows: "3F" for a scan (or a scan not written yet), "TIFF",
+/// or the extension in capitals.
+pub(in crate::workspace) fn file_kind(path: Option<&std::path::Path>) -> String {
+    let ext = path
+        .and_then(|p| p.extension())
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "fff" | "3f" | "" => "3F".to_string(),
+        "tif" | "tiff" => "TIFF".to_string(),
+        e => e.to_ascii_uppercase(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{at_end, strip_child};
+
+    #[test]
+    fn child_for_document() {
+        let files = [false; 5];
+        assert_eq!(strip_child(files, 0), Some(0));
+        assert_eq!(strip_child(files, 2), Some(3));
+        assert_eq!(
+            strip_child(files, 4),
+            Some(6),
+            "the last one scrolls to the right edge"
+        );
+        assert_eq!(strip_child([false], 0), Some(0));
+        // Previews are pinned at the left: they do not scroll, and files count from 0.
+        let mixed = [true, true, false, false, false];
+        assert_eq!(strip_child(mixed, 0), None);
+        assert_eq!(strip_child(mixed, 1), None);
+        assert_eq!(strip_child(mixed, 2), Some(0));
+        assert_eq!(strip_child(mixed, 3), Some(2));
+        assert_eq!(strip_child(mixed, 4), Some(4));
+        assert_eq!(strip_child(mixed, 9), None, "out of range");
+    }
+
+    #[test]
+    fn end_of_strip() {
+        assert!(
+            at_end(0.0, 0.0),
+            "a strip that does not scroll shows its end"
+        );
+        assert!(at_end(-300.0, 300.0));
+        assert!(at_end(-299.5, 300.0), "a part pixel from the end counts");
+        assert!(!at_end(0.0, 300.0));
+        assert!(!at_end(-120.0, 300.0));
     }
 }

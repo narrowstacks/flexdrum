@@ -280,7 +280,7 @@ impl Workspace {
     /// The overlay over the viewer's top left corner, when it is shown.
     pub(super) fn perf_overlay_layer(&self) -> Option<AnyElement> {
         if self.settings.dev.perf_overlay == PerfOverlay::Off
-            || self.library.open
+            || self.in_library()
             || self.editor.is_some()
         {
             return None;

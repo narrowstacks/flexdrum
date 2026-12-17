@@ -102,6 +102,9 @@ declare_actions! {
     "Image" RotateAllLeft crate::t!("action-rotate-all-left");
     "Image" RotateAllRight crate::t!("action-rotate-all-right");
     "Image" FlipHorizontal crate::t!("action-flip-horizontal");
+    "View" ModeScan crate::t!("action-mode-scan");
+    "View" ModeLibrary crate::t!("action-mode-library");
+    "View" ModeEdit crate::t!("action-mode-edit");
     "View" ZoomIn crate::t!("action-zoom-in");
     "View" ZoomOut crate::t!("action-zoom-out");
     "View" ZoomFit crate::t!("action-zoom-fit");
@@ -118,6 +121,7 @@ declare_actions! {
     "View" ToggleLeftPanel crate::t!("action-toggle-left-panel");
     "View" ToggleRightPanel crate::t!("action-toggle-right-panel");
     "View" ToggleFilmstrip crate::t!("action-toggle-filmstrip");
+    "View" ToggleHistory crate::t!("action-toggle-history");
     "View" NextDocument crate::t!("action-next-document");
     "View" PreviousDocument crate::t!("action-previous-document");
     "Window" Minimize crate::t!("action-minimize");
@@ -393,6 +397,10 @@ impl Workspace {
         let view = menu(
             "View",
             vec![
+                menu_item(ModeScan).checked(self.mode() == super::Mode::Scan),
+                menu_item(ModeLibrary).checked(self.mode() == super::Mode::Library),
+                menu_item(ModeEdit).checked(self.mode() == super::Mode::Edit),
+                MenuItem::separator(),
                 menu_item(ZoomIn).disabled(!doc),
                 menu_item(ZoomOut).disabled(!doc),
                 menu_item(ZoomFit).disabled(!doc),
@@ -414,6 +422,7 @@ impl Workspace {
                 menu_item(ToggleLeftPanel).checked(self.holder_open),
                 menu_item(ToggleRightPanel).checked(s.show_right),
                 menu_item(ToggleFilmstrip).checked(s.show_filmstrip),
+                menu_item(ToggleHistory).checked(s.show_history),
                 MenuItem::separator(),
                 menu_item(NextDocument).disabled(self.docs.is_empty()),
                 menu_item(PreviousDocument).disabled(self.docs.is_empty()),
@@ -605,6 +614,12 @@ impl Workspace {
             .step_document(true, window, cx));
         let d = on!(d, PreviousDocument, |this, window, cx| this
             .step_document(false, window, cx));
+        let d = on!(d, ModeScan, |this, window, cx| this
+            .set_mode(super::Mode::Scan, cx));
+        let d = on!(d, ModeLibrary, |this, window, cx| this
+            .set_mode(super::Mode::Library, cx));
+        let d = on!(d, ModeEdit, |this, window, cx| this
+            .set_mode(super::Mode::Edit, cx));
         let d = on!(d, ToggleCompare, |this, window, cx| this.toggle_compare(cx));
         let d = on!(d, ToggleHistogram, |this, window, cx| this
             .toggle_histogram(cx));
@@ -639,6 +654,8 @@ impl Workspace {
             this.settings.show_filmstrip = !this.settings.show_filmstrip;
             this.save_settings(cx)
         });
+        let d = on!(d, ToggleHistory, |this, window, cx| this
+            .toggle_history_panel(cx));
         let d = on!(d, Minimize, |this, window, cx| window.minimize_window());
         let d = on!(d, ZoomWindow, |this, window, cx| window.zoom_window());
         on!(d, ToggleFullScreen, |this, window, cx| window

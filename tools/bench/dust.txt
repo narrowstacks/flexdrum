@@ -2,9 +2,11 @@
 # stroke. Run as tools/bench/viewer.txt says.
 open tests/ui/fixtures/dusty.tif
 idle 30
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30
+click-id devgroup-detail
 click-id dust-on
 idle 30
 click-id dust-brush-add

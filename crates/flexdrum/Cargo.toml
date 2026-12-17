@@ -7,6 +7,8 @@ license.workspace = true
 repository.workspace = true
 # Part of the app, not a library for others: not published to crates.io.
 publish = false
+# `cargo run -p flexdrum` runs the app, not flexdrum-uitest.
+default-run = "flexdrum"
 
 [lib]
 name = "flexdrum_app"

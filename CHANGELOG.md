@@ -4,14 +4,26 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Changed
+
+- The film type shortcuts moved to Ctrl+Cmd+1 to 5 on a Mac and Ctrl+Shift+1 to 5 on Windows and Linux, because Cmd+1, 2 and 3 now select the modes ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).
+- The Develop tab now shows one group of tools at a time (Basic, Tone, Color, Detail), puts each slider on one row, keeps Setups, History and Copy / Paste in a bar at the bottom, and shows History in its own panel ([#686](https://github.com/narrowstacks/flexdrum/pull/686)).
+
 ### Added
 
 - When the network to a scanner host stops during a scan, Flexdrum keeps the rows that it received. If the host does not come back, you can save them as a partial scan. `flexctl serve` has new options `--hold-hours`, `--hold-memory` and `--hold-clients` for the scans that it keeps for an app ([#307](https://github.com/narrowstacks/flexdrum/issues/307)).
+- The toolbar has three modes: **Scan** for the holder, the preview and the scan settings, **Library** for all your scans, and **Edit** for the Develop and Info tabs and History (Cmd+1, 2 and 3 on a Mac, Ctrl+1, 2 and 3 elsewhere). A preview or a scan continues while you are in Library or Edit, and a small indicator in the toolbar shows its progress. In Edit, the filmstrip also shows the scans of the Library in their Library order; in Scan, it shows only the previews and scans of this session ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).
+- In the Library, the virtual copies of a scan stay under it as a stack. Click the stack to see the scan and its copies, or click **Show in grid** to show them as separate scans ([#685](https://github.com/narrowstacks/flexdrum/issues/685)).
+- **Settings > Application > Animations** turns off all animations in Flexdrum ([#685](https://github.com/narrowstacks/flexdrum/issues/685)).
+- Previews stay at the left end of the filmstrip, so you can select a preview when the scans are scrolled ([#678](https://github.com/narrowstacks/flexdrum/pull/678)).
 - The Welcome Guide has a new last step, **Appearance**: select the theme, **Flat** or **Rich**, the effect on the unscanned area during a scan, and the glow around the scan line, with a live preview that runs a sample scan ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
+- In **Print** and **Flat**, the Develop tab has **Temperature** and **Tint** sliders to set the white balance in kelvin, and a **Saturation** slider. The **Cyan / Red**, **Magenta / Green** and **Yellow / Blue** sliders move with Temperature and Tint, and reach further ([#680](https://github.com/narrowstacks/flexdrum/pull/680)).
 - A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 
 ### Fixed
 
+- Setups such as **Vivid** and the sharpening setups now change the picture on the **Print** and **Flat** engines: their contrast, saturation and sharpening become the engine's own, and the setup box shows the parts that the engine does not use. Positives on Print and Flat can now be sharpened. A mouse wheel over the setups list scrolls the list, not the whole Develop tab ([#681](https://github.com/narrowstacks/flexdrum/pull/681)).
+- The filmstrip scrolls to the left and right when it has more previews and scans than it can show, also with a mouse wheel. It shows the document that you select, and new scans come into view ([#677](https://github.com/narrowstacks/flexdrum/pull/677)).
 - **Auto** dust removal no longer removes power lines and other wires that cross the sky on a negative, also where they go through an insulator or in front of a roof ([#676](https://github.com/narrowstacks/flexdrum/pull/676)).
 - The **Scan** button no longer changes width while the scan percent counts up ([#669](https://github.com/narrowstacks/flexdrum/pull/669)).
 

@@ -124,6 +124,7 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Application, Row, "appearance-custom-themes"),
     (Application, Row, "appearance-accent"),
     (Application, Row, "appearance-style"),
+    (Application, Row, "appearance-animations"),
     (Application, Row, "appearance-text-size"),
     (Application, Row, "appearance-surround"),
     (Application, Group, "prefs-performance-group-profile"),

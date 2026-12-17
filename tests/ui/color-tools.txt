@@ -3,11 +3,13 @@
 # Info's output values in the densitometer.
 sim
 idle 60
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30
 expect engine: Classic
 # Enhanced shadow detail writes FlexColor's EnhancedShadow key, one undo step.
+click-id devgroup-tone
 scroll-to enhanced-shadow
 expect cast=false,false enhanced=false
 click-id enhanced-shadow
@@ -22,6 +24,7 @@ keys secondary-shift-z
 idle 30
 expect enhanced=true
 # Selective color: a hue, then the colors added to it.
+click-id devgroup-color
 scroll-to cc-hue-r
 expect color: hue=Red picking=false
 expect apply_cc=true cc=- | - | - | - | - | -
@@ -56,6 +59,7 @@ click-id cc-on
 idle 30
 expect apply_cc=true
 # The unsharp mask's grain limit and dark limit.
+click-id devgroup-detail
 scroll-to slider-usm-dark
 expect dark_limit=10
 drag-id slider-usm-dark 40 0
@@ -72,6 +76,7 @@ expect pins=1
 expect dens pin 1:
 move 640 330
 shot color-info-loupe.png
+click-id mode-edit
 click-id tab-info
 click-id dens-size-3x3
 expect size=3x3

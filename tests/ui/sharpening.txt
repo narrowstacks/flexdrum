@@ -4,11 +4,13 @@ idle 30
 expect engine: Classic
 # It starts open, in the Develop tab.
 expect sharpening_section: open
+click-id mode-edit
 click-id tab-develop
 scroll 1290 400 3000
 expect usm: on=true amount=0 radius=10 threshold=0 color_noise=true color_noise_radius=0
 shot sharpen-open.png
 # The toggle is one undo step each way.
+click-id devgroup-detail
 click-id usm-on
 wait 200
 expect usm: on=false
@@ -55,12 +57,14 @@ expect color_noise=true
 shot sharpen-color-noise.png
 # Print uses the modern sharpener: its own knobs, off until Amount moves; the classic values
 # are untouched.
+click-id devgroup-basic
 click-id eng-print
 idle 30
 expect engine: Print
 expect-not usm:
 expect modern_sharpen: amount=0 radius=8 grain=2
 scroll 1290 400 3000
+click-id devgroup-detail
 drag-id slider-msharp-amount 60 0
 idle 30
 expect-not modern_sharpen: amount=0 radius

@@ -11,16 +11,21 @@ expect-visible preview
 expect-visible scan
 expect-visible scan-caption
 # Tabs show their own sections and are remembered.
+click-id mode-edit
 click-id tab-develop
 expect layout: tab=Develop
 expect-visible section-adjust
+click-id devgroup-detail
 scroll-to section-sharpening
 expect-visible section-sharpening
+click-id mode-scan
 expect-visible scan
+click-id mode-edit
 click-id tab-info
 expect-visible section-info
+click-id mode-scan
 expect-visible scan
-click-id tab-scan
+click-id mode-scan
 # The holder pill opens the frame list; picking a frame closes it.
 click-id holder-pill
 expect holder=open
@@ -36,6 +41,7 @@ click-id holder-pill
 click 700 450
 expect holder=closed
 # View > Holder List (Alt Cmd/Ctrl L) from another tab goes back to the Scan tab to open it.
+click-id mode-edit
 click-id tab-develop
 keys alt-secondary-l
 expect layout: tab=Scan holder=open
@@ -51,6 +57,7 @@ click-id drawer-toggle
 expect drawer=closed
 # Hiding the inspector keeps the footer.
 click-id toggle-right
+click-id mode-scan
 expect-visible scan
 click-id toggle-right
 # While a scan runs, Cancel takes Preview's place.

@@ -8,7 +8,6 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
-use super::inspector::InspectorTab;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::t;
@@ -254,11 +253,11 @@ impl Workspace {
     /// the top of the Scan tab into view; the Library and the holder editor have no pill.
     pub(in crate::workspace) fn toggle_holder_list(&mut self, cx: &mut Context<Self>) {
         if !self.holder_open {
-            if self.library.open || self.editor.is_some() {
+            if self.in_library() || self.editor.is_some() {
                 return;
             }
             self.settings.show_right = true;
-            self.settings.inspector_tab = InspectorTab::Scan;
+            self.settings.mode = crate::workspace::Mode::Scan;
             self.collapsed.remove("Scan");
             self.save_settings(cx);
         }
@@ -291,7 +290,7 @@ impl Workspace {
                     cx,
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_holder_list(cx)))
-                .when(self.holder_open && !self.library.open, |d| {
+                .when(self.holder_open && !self.in_library(), |d| {
                     d.children(self.holder_popover(cx))
                 }),
         )

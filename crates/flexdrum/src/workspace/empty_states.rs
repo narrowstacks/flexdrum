@@ -14,7 +14,7 @@ impl Workspace {
     /// The viewer shows its start card (no document, nothing scanning), which has its own
     /// "Use simulator".
     pub(super) fn shows_start_card(&self) -> bool {
-        !self.library.open
+        !self.in_library()
             && self.editor.is_none()
             && self.live.is_none()
             && self.selected.is_none()

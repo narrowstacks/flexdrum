@@ -1,0 +1,29 @@
+---
+title: Scan, Library and Edit
+description: The three modes of the Flexdrum window, and how scans continue in the background.
+section: scanning
+order: 5
+elements: mode-scan, library, mode-edit, job-pill, stack-unstack
+---
+The tabs at the left of the toolbar change the mode of the window. Each mode shows only the tools for its work.
+
+- **Scan** (Cmd+1 on a Mac, Ctrl+1 on Windows and Linux): the holder, the preview, the crops and the scan settings. The **Film** section sets the film type before the scan. The filmstrip shows only the previews and scans that you made since you started Flexdrum. Files that you open from the disk or the Library show only in **Edit**.
+- **Library** (Cmd+2 or Ctrl+2): all the scans in your library. Search, filter, rate and open them.
+- **Edit** (Cmd+3 or Ctrl+3): the viewer with the **Develop** and **Info** tabs and the History panel. The filmstrip shows the previews and the other open files first, then the scans of the Library in the Library order. Click a Library scan in the filmstrip to open it. The scan stays in its position in the filmstrip. When you open an export that has a link to its scan, the **Info** tab shows the link and **Update Export**.
+
+You can also select a mode in the **View** menu. When you open a file or a Library scan, Flexdrum goes to **Edit**.
+
+## Scans continue in the background
+
+A preview or a scan continues when you go to **Library** or **Edit**. While it runs, a small indicator in the toolbar shows the progress, for example "Scan 2 of 6". Click it to go back to **Scan**. If a scan fails, the indicator shows the number of failed scans.
+
+## Virtual copies in stacks
+
+In **Library**, the virtual copies of a scan stay under the scan as a stack. A stack shows paper edges and the number of copies.
+
+1. Click a stack to open it. The scan and its copies show above the grid.
+2. Click a scan to show its details. Double-click a scan to open it in **Edit**.
+3. Click **Show in grid** to show the copies as separate scans in the grid until you restart Flexdrum.
+4. Push Esc, click **Close** or click outside the stack to close it.
+
+A stack opens with a short animation. To stop all animations in Flexdrum, set **Settings > Application > Animations** to off. Flexdrum also stops them when your system is set to reduce motion.

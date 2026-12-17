@@ -73,7 +73,7 @@ impl Workspace {
     /// Opens or imports the paths of a drop, and says in the status bar what it did not take.
     pub(super) fn drop_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         self.file_drag = false;
-        let plan = plan_drop(paths, self.library.open);
+        let plan = plan_drop(paths, self.in_library());
         if !plan.open.is_empty() {
             self.open_paths(plan.open, cx);
         }
@@ -112,7 +112,7 @@ impl Workspace {
             return None;
         }
         let p = palette(cx);
-        let hint = if self.library.open {
+        let hint = if self.in_library() {
             t!("drop-hint-import")
         } else {
             t!("drop-hint-open")

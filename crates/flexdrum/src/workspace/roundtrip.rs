@@ -389,7 +389,9 @@ impl Workspace {
                             .map(|s| s.to_string_lossy().into_owned())
                             .unwrap_or_default();
                         let id = w.alloc_doc();
-                        w.docs.push(super::Doc::scan(id, name, path.clone(), shown));
+                        let mut d = super::Doc::scan(id, name, path.clone(), shown);
+                        d.opened = true;
+                        w.docs.push(d);
                         let i = w.docs.len() - 1;
                         w.select(Some(i), cx);
                         w.attach_export(id, link, cx);

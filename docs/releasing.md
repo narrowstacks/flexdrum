@@ -147,6 +147,9 @@ Website, with the tag), or push an empty `chore: ship [deploy]` commit to the si
 
 ## Building locally
 
+The `just` recipes in the `release` group run these scripts (`just release-macos`,
+`just release-linux`, `just release-windows x64`, `just notes 0.2.0`, `just homebrew ...`):
+
 ```sh
 tools/release/macos.sh                       # dist/Flexdrum-<v>-macos.dmg
 tools/release/linux.sh                       # on Linux: AppImage and .deb for this architecture
@@ -214,7 +217,7 @@ and `.png`; the Windows program icon is embedded by `crates/flexdrum/build.rs`.
 On macOS 26 and later the icon comes from `packaging/icons/flexdrum.icon` (an Icon Composer
 document), compiled to the committed `Assets.car`: a dark mark on amber in light mode, an amber
 mark on black in dark mode, and a white mark the system tints in tinted and clear modes. Edit it in
-Icon Composer (in Xcode) or by hand, then run `tools/make-icons.sh` on a Mac with Xcode 26 or
+Icon Composer (in Xcode) or by hand, then run `just icons` (`tools/make-icons.sh`) on a Mac with Xcode 26 or
 later; it also writes `packaging/icons/checksums.sha256`, which CI (`tools/check-icons.sh`) compares
 with the sources and outputs, so an edit without a new run fails. Preview each look with Icon Composer's `ictool`
 (`Icon Composer.app/Contents/Executables/ictool flexdrum.icon --export-image --rendition Dark ...`).

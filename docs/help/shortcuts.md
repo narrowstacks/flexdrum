@@ -60,11 +60,11 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 
 ## Image
 
-- **Positive**: `⌘1` on macOS, `Ctrl+1` on Windows and Linux
-- **Color Negative**: `⌘2` on macOS, `Ctrl+2` on Windows and Linux
-- **B&W Negative**: `⌘3` on macOS, `Ctrl+3` on Windows and Linux
-- **B&W Positive**: `⌘4` on macOS, `Ctrl+4` on Windows and Linux
-- **Film Type Auto**: `⌘5` on macOS, `Ctrl+5` on Windows and Linux
+- **Positive**: `⌃⌘1` on macOS, `Ctrl+Shift+1` on Windows and Linux
+- **Color Negative**: `⌃⌘2` on macOS, `Ctrl+Shift+2` on Windows and Linux
+- **B&W Negative**: `⌃⌘3` on macOS, `Ctrl+Shift+3` on Windows and Linux
+- **B&W Positive**: `⌃⌘4` on macOS, `Ctrl+Shift+4` on Windows and Linux
+- **Film Type Auto**: `⌃⌘5` on macOS, `Ctrl+Shift+5` on Windows and Linux
 - **FlexColor Conversion**: `⌥⌘1` on macOS, `Ctrl+Alt+1` on Windows and Linux
 - **Print Conversion**: `⌥⌘2` on macOS, `Ctrl+Alt+2` on Windows and Linux
 - **Flat Conversion**: `⌥⌘3` on macOS, `Ctrl+Alt+3` on Windows and Linux
@@ -77,6 +77,9 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 
 ## View
 
+- **Scan**: `⌘1` on macOS, `Ctrl+1` on Windows and Linux
+- **Library**: `⌘2` on macOS, `Ctrl+2` on Windows and Linux
+- **Edit**: `⌘3` on macOS, `Ctrl+3` on Windows and Linux
 - **Zoom In**: `⌘=` or `⌘+` on macOS, `Ctrl+=` or `Ctrl++` on Windows and Linux
 - **Zoom Out**: `⌘-` on macOS, `Ctrl+-` on Windows and Linux
 - **Fit in Window**: `⌘0` on macOS, `Ctrl+0` on Windows and Linux

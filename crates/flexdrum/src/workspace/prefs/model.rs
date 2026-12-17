@@ -315,9 +315,22 @@ pub struct AppSettings {
     /// The last batch scanned onto the current roll: a batch that differs starts a new roll.
     #[serde(default)]
     pub roll_batch: Option<crate::workspace::roll_break::RollBatch>,
+    /// Animations play (Settings > Application). Off, the app draws as with the system's
+    /// reduced motion.
+    #[serde(default = "yes")]
+    pub animations: bool,
+    /// The mode shown last (Scan, Library, Edit).
+    #[serde(default)]
+    pub mode: crate::workspace::Mode,
     /// The inspector tab shown last.
     #[serde(default)]
     pub inspector_tab: crate::workspace::inspector::InspectorTab,
+    /// The Develop tab's group of tools shown last (Basic, Tone, Color, Detail).
+    #[serde(default)]
+    pub develop_group: crate::workspace::inspector::DevelopGroup,
+    /// The History panel beside the inspector. Closed until the user opens it.
+    #[serde(default)]
+    pub show_history: bool,
     /// Sections were set once to the tabbed inspector's defaults: Adjust, Negative and
     /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
     #[serde(default)]
@@ -677,7 +690,11 @@ impl Default for AppSettings {
             neutral_presets: Vec::new(),
             current_roll: None,
             roll_batch: None,
+            animations: true,
+            mode: Default::default(),
             inspector_tab: Default::default(),
+            develop_group: Default::default(),
+            show_history: false,
             section_defaults_v2: false,
             notify: NotifySettings::default(),
             dev: DevSettings::default(),
@@ -735,6 +752,11 @@ impl AppSettings {
     pub fn cache_bytes(&self) -> u64 {
         u64::from(self.cache_gb) << 30
     }
+}
+
+/// serde default for switches that start on.
+fn yes() -> bool {
+    true
 }
 
 #[cfg(test)]

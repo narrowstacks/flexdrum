@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(set.os_version(), Some(185));
     }
 
-    /// Checks the real files when the vendor bundle has been extracted locally (tools/extract.sh).
+    /// Checks the real files when the vendor bundle has been extracted locally (tools/re/extract.sh).
     #[test]
     fn shipped_firmware_matches_spec() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -41,10 +41,11 @@ No new features. Bugs and gaps found after v0.1.0 shipped:
    switch autofocus on by default.
 2. Network scanning follow-ups: saved scanners with names and locations ([#549](https://github.com/narrowstacks/flexdrum/issues/549)), partial save
    when the host goes away ([#307](https://github.com/narrowstacks/flexdrum/issues/307)), the macOS 10.13 host ([#302](https://github.com/narrowstacks/flexdrum/issues/302)).
-3. User documentation: complete the in-app help topics and the website's `/docs`, one source in
-   `docs/help` ([#228](https://github.com/narrowstacks/flexdrum/issues/228)).
-4. Publish the MIT crates to crates.io and the `flextight` wheel to PyPI with trusted publishing
-   (groundwork in #545, workflows in PR #550).
+3. User documentation: the in-app help and the website's `/docs` share one source in `docs/help`.
+   Left: remember whether the help panel is open, and an optional toolbar button
+   ([#228](https://github.com/narrowstacks/flexdrum/issues/228)).
+4. Done: the MIT crates are on crates.io and the `flextight` wheel is on PyPI, published with
+   trusted publishing ([#561](https://github.com/narrowstacks/flexdrum/issues/561)).
 5. Localization: Weblate and the first community locale ([#479](https://github.com/narrowstacks/flexdrum/issues/479), [#514](https://github.com/narrowstacks/flexdrum/issues/514)).
 6. Linux on hardware: a real scan and a Wayland check.
 
@@ -169,7 +170,7 @@ running copy (#530), Sparkle updates, the `flextight` Python package, Homebrew c
 |---|---|---|---|---|
 | [Windows backend](windows-backend.md) | `scsiscan`/SCSI pass-through transport (`flexctl` scans with the 848 on Windows 10 x86_64); Windows x64 and arm64 installers built and signed (Azure Artifact Signing) by the Release workflow; no console window, signed uninstaller and `install.ps1` (#524); shipped in 0.1.0; the dark retry read and full bring-up remain | in progress | L | bring-up |
 | [Linux support](linux-support.md) | SG_IO exists; CI tests on Linux; the Release workflow builds the AppImage and `.deb` (with the udev rule) for x86_64 and aarch64; Homebrew on Linux (#535), window icon and the UI suite on Linux (#537), Secret Service secrets (#466, #468); shipped in 0.1.0; hardware scan, Wayland check, other secret stores (#469), font warnings (#467) and the panic with no fonts remain | done-partly | M | bring-up |
-| User documentation | In-app help topics and the website's `/docs`, one source in `docs/help`; only the welcome, viewer and shortcuts topics exist (#228) | in progress | M | UI lock |
+| User documentation | In-app help (docked panel or own window, search, More in Help on info cards) and the website's `/docs`, one source in `docs/help`: 30 topics, with the shortcuts and Settings topics generated from code; follow-ups: remember the panel's open state, toolbar button (#228) | done-partly | M | UI lock |
 | Library publishing | MIT crates (`flexdrum-pool`, `flextight-transport`, `flextight`, `flextight-remote`, `fff-format`) to crates.io and the `flextight` wheel to PyPI with trusted publishing; groundwork in #545 ([../releasing.md](../releasing.md)), workflows in PR #550 | in progress | S | none |
 | Localization | Fluent strings and a Language setting are done (#479); session sentences to Fluent (#514) and Weblate for community locales remain | done-partly | M | none |
 | [Universal macOS build](universal-macos-build.md) | arm64 + x86_64 always, built in parallel; signing, notarisation and Sparkle updates (`docs/releasing.md`); shipped in 0.1.0 with light, dark and tinted icons (#541); follow-up: macOS 26 FireWire check (#520) | done | S | none |

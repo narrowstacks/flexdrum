@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::develop::{self, Film};
+use crate::develop::{self, EngineKind, Film, ModernSharpening};
 use crate::paste::{self, PasteGroup, PasteGroups};
 use crate::settings::{
     CurvePoint, Extra, FromPlist, Gradation, ImageCorrection, ImageSetting, ToPlist,
@@ -102,9 +102,37 @@ impl Setup {
                 for (k, v) in &self.setting.extra {
                     s.extra.insert(k.clone(), v.clone());
                 }
+                if develop::engine(onto) != EngineKind::Classic {
+                    for_modern(&self.setting.correction, onto, &mut s);
+                }
                 s
             }
         }
+    }
+
+    /// The parts of this setup that change nothing on `onto`'s engine. A tool setup holds
+    /// FlexColor's keys: on the Print and Flat engines its contrast and sharpening become
+    /// theirs, and the rest only the FlexColor engine reads. A full setup sets its own engine,
+    /// so all of it applies.
+    pub fn ignored_parts(&self, onto: &ImageSetting) -> Vec<SummaryPart> {
+        let engine = develop::engine(onto);
+        if self.kind == SetupKind::Full || engine == EngineKind::Classic {
+            return Vec::new();
+        }
+        self.summary_parts()
+            .into_iter()
+            .filter(|p| match p {
+                // A slider set to 0 resets it: nothing to do where the slider does not exist.
+                SummaryPart::Slider(_, 0) => false,
+                SummaryPart::Slider(Slider::Contrast, _) => engine != EngineKind::Print,
+                SummaryPart::Slider(Slider::Saturation, _) => false,
+                SummaryPart::Slider(..)
+                | SummaryPart::Levels
+                | SummaryPart::ColorCorrection
+                | SummaryPart::ColorNoise => true,
+                _ => false,
+            })
+            .collect()
     }
 
     /// The film a full setup is for; None for a tool setup, which suits any.
@@ -641,6 +669,94 @@ fn read_file(path: &Path, folder: &str) -> Result<Option<Setup>, String> {
     }))
 }
 
+/// A tool setup applied to a picture on the Print or Flat engine (`s` is `onto` with the
+/// setup's keys overlaid). Those engines do not read FlexColor's sliders, levels, color
+/// correction or unsharp mask, so they keep `onto`'s values, and what has an equivalent
+/// becomes it: contrast is the Print engine's contrast, saturation the engines' saturation,
+/// and the unsharp mask the modern sharpening. Brightness has no equivalent.
+fn for_modern(tool: &ImageCorrection, onto: &ImageSetting, s: &mut ImageSetting) {
+    let o = &onto.correction;
+    let c = &mut s.correction;
+    c.apply_sliders = o.apply_sliders;
+    c.brightness = o.brightness;
+    c.contrast = o.contrast;
+    c.saturation = o.saturation;
+    c.lightness = o.lightness;
+    c.apply_histogram = o.apply_histogram;
+    c.highlight = o.highlight.clone();
+    c.shadow = o.shadow.clone();
+    c.auto_highlight = o.auto_highlight;
+    c.auto_shadow = o.auto_shadow;
+    c.apply_cc = o.apply_cc;
+    c.color_corr = o.color_corr.clone();
+    c.apply_usm = o.apply_usm;
+    c.usm_amount = o.usm_amount;
+    c.usm_radius = o.usm_radius;
+    c.usm_noise_limit = o.usm_noise_limit;
+    c.usm_dark_limit = o.usm_dark_limit;
+    c.usm_col_factor = o.usm_col_factor.clone();
+    c.apply_color_noise = o.apply_color_noise;
+    c.color_noise_radius = o.color_noise_radius;
+
+    // Contrast -50..50 is a factor of 0.5..1.5 on the Print engine's contrast (1 keeps it).
+    if let Some(v) = tool.contrast
+        && let develop::Adjustments::Negative {
+            exposure,
+            balance,
+            print_contrast: Some(_),
+        } = develop::adjustments(s)
+    {
+        let contrast = (1.0 + v as f32 / 100.0).clamp(PRINT_CONTRAST.0, PRINT_CONTRAST.1);
+        develop::set_adjustments(
+            s,
+            &develop::Adjustments::Negative {
+                exposure,
+                balance,
+                print_contrast: Some(contrast),
+            },
+        );
+    }
+
+    // Saturation -50..50 is a factor of 0.5..1.5 on the engines' saturation (1 keeps the film's
+    // colors).
+    if let Some(v) = tool.saturation {
+        develop::set_saturation(s, 1.0 + v as f32 / 100.0);
+    }
+
+    if let Some(m) = develop::modern_sharpening(s).and_then(|m| modern_from_usm(tool, m)) {
+        develop::set_modern_sharpening(s, &m);
+    }
+}
+
+/// The Print engine's contrast range, as its slider has it.
+const PRINT_CONTRAST: (f32, f32) = (0.4, 2.5);
+
+/// The modern sharpening that matches a tool setup's unsharp mask, from `current`; None when
+/// the setup sets no sharpening. The amount is the same percent. The radius is in pixels at
+/// the resolution the modern sharpener assumes for an unknown scan, so about 8 µm on the film
+/// for each pixel. The grain limit (0..255 in 8 bits) becomes a percent of the brightness.
+fn modern_from_usm(tool: &ImageCorrection, current: ModernSharpening) -> Option<ModernSharpening> {
+    if tool.apply_usm == Some(false) || tool.usm_amount == Some(0) {
+        return Some(ModernSharpening {
+            amount: 0.0,
+            ..current
+        });
+    }
+    let amount = tool.usm_amount?;
+    let um_per_px = (25_400.0 / crate::sharpen::modern::ASSUMED_DPI) as f32;
+    let radius_um = tool
+        .usm_radius
+        .map_or(current.radius_um, |r| r as f32 / 10.0 * um_per_px);
+    let grain_limit = tool
+        .usm_noise_limit
+        .map_or(current.grain_limit, |t| t as f32 / 255.0 * 100.0);
+    Some(ModernSharpening {
+        amount: (amount as f32).clamp(0.0, 300.0),
+        radius_um: radius_um.clamp(2.0, 40.0),
+        grain_limit: grain_limit.clamp(0.0, 20.0),
+    })
+}
+
 /// What a FlexColor setup pastes: everything a FlexColor setup chooses (its film type with
 /// the FlexColor engine, tone, color and sharpening), not Flexdrum's dust and grain.
 fn flexcolor_groups() -> PasteGroups {
@@ -937,6 +1053,83 @@ mod tests {
         assert_eq!(t.correction.usm_radius, Some(12));
         assert_eq!(t.correction.saturation, Some(12));
         assert_eq!(sharp.film(), None);
+    }
+
+    /// A setting on the Print or Flat engine, fitted to a small synthetic negative.
+    fn on_engine(film: Film, e: EngineKind) -> ImageSetting {
+        let mut img = crate::image::Image::new(64, 48);
+        for (i, px) in img.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            let t = 1.0 - 0.8 * i as f32 / (64.0 * 48.0);
+            for (v, c) in px.iter_mut().zip([0.80, 0.55, 0.30]) {
+                *v = (c * t * 16383.0) as u16;
+            }
+        }
+        develop::fit(default_setting(film), e, &img, false).unwrap()
+    }
+
+    fn built_in(slug: &str) -> &'static Setup {
+        let id = format!("flexdrum/{slug}");
+        builtins().iter().find(|s| s.id == id).unwrap()
+    }
+
+    #[test]
+    fn tool_setups_change_the_print_engine_and_not_flexcolor_keys() {
+        for film in [Film::ColorNegative, Film::Positive] {
+            let onto = on_engine(film, EngineKind::Print);
+            // Sharpening becomes the modern sharpener: 140% at 1 px is 140% at about 8 µm.
+            let s = built_in("sharp-medium").apply(&onto);
+            let m = develop::modern_sharpening(&s).unwrap();
+            assert_eq!(m.amount, 140.0);
+            assert!((m.radius_um - 7.9).abs() < 0.1, "{}", m.radius_um);
+            assert!((m.grain_limit - 4.0 / 2.55).abs() < 0.01);
+            assert_eq!(s.correction.usm_amount, onto.correction.usm_amount);
+            // None turns it off again.
+            let off = built_in("sharp-off").apply(&s);
+            assert_eq!(develop::modern_sharpening(&off).unwrap().amount, 0.0);
+
+            // Contrast becomes the Print engine's contrast; saturation has no equivalent.
+            let v = built_in("vivid").apply(&onto);
+            match develop::adjustments(&v) {
+                develop::Adjustments::Negative {
+                    print_contrast: Some(c),
+                    ..
+                } => assert!((c - 1.12).abs() < 1e-4, "{c}"),
+                a => panic!("{a:?}"),
+            }
+            // Saturation becomes the engine's saturation.
+            assert!((develop::saturation(&v).unwrap() - 1.25).abs() < 1e-4);
+            assert_eq!(v.correction.saturation, onto.correction.saturation);
+            assert_eq!(v.correction.contrast, onto.correction.contrast);
+            assert!(built_in("vivid").ignored_parts(&onto).is_empty());
+            let m = built_in("muted").apply(&onto);
+            assert!((develop::saturation(&m).unwrap() - 0.75).abs() < 1e-4);
+            // Brightness has no equivalent: a setup that sets it says so.
+            let soft = built_in("soft");
+            assert_eq!(
+                soft.ignored_parts(&onto),
+                [SummaryPart::Slider(Slider::Brightness, 4)]
+            );
+            // Curves work on every engine.
+            let c = built_in("curve-s").apply(&onto);
+            assert!(crate::tone::has_curves(&c.correction));
+            assert!(built_in("curve-s").ignored_parts(&onto).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_flat_engine_has_no_contrast_and_classic_reads_every_key() {
+        let flat = on_engine(Film::ColorNegative, EngineKind::Flat);
+        assert_eq!(
+            built_in("vivid").ignored_parts(&flat),
+            [SummaryPart::Slider(Slider::Contrast, 12)]
+        );
+        let classic = default_setting(Film::Positive);
+        let v = built_in("vivid").apply(&classic);
+        assert_eq!(
+            (v.correction.contrast, v.correction.saturation),
+            (Some(12), Some(25))
+        );
+        assert!(built_in("vivid").ignored_parts(&classic).is_empty());
     }
 
     #[test]

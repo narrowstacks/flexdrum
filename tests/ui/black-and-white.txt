@@ -4,16 +4,17 @@ sim
 idle 60
 expect histogram=rgb
 # Cmd 4: B&W positive (classic only).
-keys secondary-4
+click-id film-bwpos
 idle 60
 expect film=BwPositive engine=Classic gray=true mix=Luminance histogram=gray
 # Cmd 3: B&W negative, then the Print conversion.
-keys secondary-3
+click-id film-bw
 idle 60
 keys alt-secondary-2
 idle 60
 expect film=BwNegative engine=Print gray=true mix=Luminance histogram=gray
 # Gray from Green in the Adjust panel.
+click-id mode-edit
 click-id tab-develop
 click-id mix-green
 idle 60
@@ -25,7 +26,7 @@ expect mix=Green
 keys secondary-z secondary-z
 expect mix=Luminance
 # Back to a color positive: RGB again.
-keys secondary-1
+click-id film-pos
 idle 60
 expect film=Positive engine=Classic gray=false
 expect histogram=rgb

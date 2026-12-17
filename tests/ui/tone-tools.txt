@@ -6,6 +6,7 @@
 # env: FLEXDRUM_UITEST_PROFILE=full
 sim
 idle 60
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30
@@ -27,6 +28,7 @@ click-id reset-sdepth
 idle 30
 expect midtone=100 depth=0
 # Levels: all channels move together; one channel moves alone.
+click-id devgroup-tone
 scroll-to slider-lvl-shadow
 expect levels: shadow=[41, 41, 41, 41] highlight=[243, 243, 243, 243]
 drag-id slider-lvl-shadow -20 0
@@ -72,10 +74,12 @@ click-id neutral-preset-0
 idle 30
 expect-not neutral=[128, 128, 128]
 # Auto % and cast removal fit the levels again.
+click-id devgroup-basic
 click-id auto
 idle 30
 wait-for Auto corrected on the whole image
 expect levels: shadow=[41, 41, 41, 41] highlight=[243, 243, 243, 243]
+click-id devgroup-tone
 drag-id slider-auto-shadow 60 0
 idle 30
 expect-not auto=0,0
@@ -111,6 +115,7 @@ idle 30
 expect curves: 0,0;128,
 expect-not ;255,255 | 0,0
 # Auto on the selected crop, and Auto on each new crop.
+click-id devgroup-basic
 click-id auto-on-crop
 expect auto_on_crop=true
 drag 420 400 520 520
@@ -121,6 +126,7 @@ click-id film-neg
 click-id eng-print
 idle 30
 expect engine: Print
+click-id devgroup-tone
 scroll-to curve-editor
 click-id curve-rgb
 drag-id curve-editor 0 -30

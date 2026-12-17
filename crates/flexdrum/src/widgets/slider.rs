@@ -179,8 +179,13 @@ pub enum Fill {
     Neutral,
 }
 
-/// A labelled slider: the label, the value and a reset button over the track. `neutral` is
-/// where Reset puts the value and, with [`Fill::Neutral`], where the fill starts.
+/// Width of a [`slider_row`]'s label; a longer label wraps to a second line.
+const LABEL_W: f32 = 84.;
+/// Width of a [`slider_row`]'s value, so tracks line up from row to row.
+const VALUE_W: f32 = 50.;
+
+/// A labelled slider on one row: the label, the track, the value and a reset button. `neutral`
+/// is where Reset puts the value and, with [`Fill::Neutral`], where the fill starts.
 #[allow(clippy::too_many_arguments)]
 pub fn slider_row(
     id: &str,
@@ -194,41 +199,45 @@ pub fn slider_row(
 ) -> Div {
     let p = palette(cx);
     div()
-        .v_flex()
+        .h_flex()
+        .items_center()
         .gap_1()
-        .py_1()
+        .min_h(px(TRACK_H + 4.))
         .child(
             div()
-                .h_flex()
-                .justify_between()
+                .w(px(LABEL_W))
+                .flex_shrink_0()
                 .text_role(TextRole::Body, cx)
-                .child(label.to_string())
-                .child(
-                    div()
-                        .h_flex()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_role(TextRole::Caption, cx)
-                                .numeric()
-                                .text_color(p.muted)
-                                .child(value),
-                        )
-                        .child(tid(
-                            format_args!("reset-{id}"),
-                            tool_button(
-                                SharedString::from(format!("reset-{id}")),
-                                IconName::RefreshCw,
-                                "Reset",
-                            )
-                            .xsmall()
-                            .on_click(on_reset),
-                        )),
-                ),
+                .child(label.to_string()),
         )
         .child(tid(
             format_args!("slider-{id}"),
-            slider(s, (fill == Fill::Neutral).then_some(neutral), cx),
+            div().flex_1().min_w_0().child(slider(
+                s,
+                (fill == Fill::Neutral).then_some(neutral),
+                cx,
+            )),
+        ))
+        .child(
+            div()
+                .w(px(VALUE_W))
+                .flex_shrink_0()
+                .text_right()
+                .whitespace_nowrap()
+                .text_role(TextRole::Caption, cx)
+                .numeric()
+                .text_color(p.muted)
+                .child(value),
+        )
+        .child(tid(
+            format_args!("reset-{id}"),
+            tool_button(
+                SharedString::from(format!("reset-{id}")),
+                IconName::RefreshCw,
+                "Reset",
+            )
+            .xsmall()
+            .on_click(on_reset),
         ))
 }
 

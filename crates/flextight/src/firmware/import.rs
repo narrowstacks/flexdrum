@@ -1552,7 +1552,7 @@ mod tests {
             assert!(c.manifest.verified(), "{name}: {:?}", c.manifest);
             sets.push(c.data);
         }
-        // tools/extract.sh output; FLEXDRUM_VENDOR_DIR points a worktree at the main checkout's.
+        // tools/re/extract.sh output; FLEXDRUM_VENDOR_DIR points a worktree at the main checkout's.
         let vendor = std::env::var_os("FLEXDRUM_VENDOR_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor"));

@@ -10,6 +10,7 @@ expect engine: Print
 expect negative: crosstalk=0.70 base=rebate roll=R
 expect x6 picking=false
 # The picker: the next click in the picture balances on it, as one undo step.
+click-id mode-edit
 click-id tab-develop
 click-id wb-pick
 expect picking=true
@@ -21,9 +22,25 @@ expect undo=1 redo=0
 expect-not balance=[+0.000, +0.000, +0.000]
 keys secondary-z
 expect balance=[+0.000, +0.000, +0.000]
+# Temperature and tint are another view of the balance: a lower temperature (warmer light) cools
+# the picture, so blue gains and red loses; reset puts the balance back. Saturation is its own.
+drag-id slider-temp -60 0
+idle 30
+expect-not balance=[+0.000, +0.000, +0.000]
+click-id reset-temp
+idle 30
+expect balance=[+0.000, +0.000, +0.000]
+drag-id slider-nsat 60 0
+idle 30
+expect-not saturation=1.00
+click-id reset-nsat
+idle 30
+expect saturation=1.00
 # The Negative section (open by default): crosstalk off and back as single steps.
+click-id devgroup-color
 scroll-to roll-fit
 shot negative-section.png
+click-id devgroup-color
 drag-id slider-crosstalk -300 0
 idle 30
 expect negative: crosstalk=0.00
@@ -31,15 +48,16 @@ click-id reset-crosstalk
 idle 30
 expect negative: crosstalk=0.70
 # Roll fit over crops: detect the frames, fit, every crop counts.
-click-id tab-scan
+click-id mode-scan
 click-id detect-frames
 expect Found 6 frames
+click-id mode-edit
 click-id tab-develop
 click-id roll-fit
 wait-for share one fit
 expect x6 picking
 # Scan two frames: both carry the preview's roll; one opts out and back in.
-click-id tab-scan
+click-id mode-scan
 click-id crop-row-0
 keys secondary-r
 idle 600
@@ -47,6 +65,7 @@ click-id doc-1
 idle 30
 expect selected: Some(1)
 expect negative: crosstalk=0.70 base=rebate roll=R
+click-id mode-edit
 click-id tab-develop
 scroll-to roll-follow
 click-id roll-follow

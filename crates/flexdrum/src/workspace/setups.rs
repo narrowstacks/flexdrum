@@ -21,7 +21,7 @@ use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
-use crate::widgets::{ButtonKind, ButtonSize, SelectionExt, button};
+use crate::widgets::{ButtonKind, ButtonSize, SelectionExt, button, info_button};
 
 /// At most this many setups are listed; the search narrows the rest.
 const SHOWN: usize = 60;
@@ -37,6 +37,10 @@ pub(super) struct SetupsUi {
     renaming: Option<String>,
     /// The outcome of the last save, import, export or rename.
     notice: Option<String>,
+    /// The list's scroll, so a wheel over the list scrolls only the list.
+    scroll: ScrollHandle,
+    /// The list is open above the Develop shelf. Closed at start.
+    shelf_open: bool,
 }
 
 impl SetupsUi {
@@ -51,6 +55,8 @@ impl SetupsUi {
             name: None,
             renaming: None,
             notice: err.map(|e| t!("setups-read-failed", error = e.to_string())),
+            scroll: ScrollHandle::new(),
+            shelf_open: false,
         }
     }
 
@@ -136,7 +142,11 @@ impl Workspace {
             }
         }
         self.pending_slider_sync = true;
-        self.status = t!("status-setup-applied", name = setup.name.clone(), count = n);
+        self.status = if n == 0 {
+            t!("status-preset-no-change", name = setup.name.clone())
+        } else {
+            t!("status-setup-applied", name = setup.name.clone(), count = n)
+        };
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -306,30 +316,57 @@ impl Workspace {
 
     // ---- drawing ---------------------------------------------------------------------------
 
-    /// The Setups section of the Develop tab.
-    pub(in crate::workspace) fn setups_section(
+    /// Whether the setups list is open above the Develop shelf.
+    pub(in crate::workspace) fn setups_shelf_open(&self) -> bool {
+        self.setups.shelf_open
+    }
+
+    pub(in crate::workspace) fn close_setups_shelf(&mut self) {
+        self.setups.shelf_open = false;
+    }
+
+    pub(in crate::workspace) fn toggle_setups_shelf(&mut self, cx: &mut Context<Self>) {
+        self.setups.shelf_open = !self.setups.shelf_open;
+        cx.notify();
+    }
+
+    /// The setups, shown in place of the Develop tools while Setups in the shelf is on: a title
+    /// row with Save and the info card, the search, the list, the selected setup's actions and
+    /// the imports.
+    pub(in crate::workspace) fn setups_shelf_list(
         &self,
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let help = t!("setups-help");
         let save = button("setup-save", ButtonKind::Ghost, ButtonSize::XSmall, cx)
             .icon(icon(IconName::BookmarkPlus))
             .label(t!("export-save"))
             .tooltip(t!("setups-save-tip"))
             .disabled(self.selected.is_none())
             .on_click(cx.listener(|this, _, window, cx| this.save_setup(window, cx)));
-        let (head, open) = self.header_with_help(
-            "Setups",
-            IconName::Bookmark,
-            Some(help.into()),
-            Some(tid("setup-save", save).into_any_element()),
-            cx,
+        panel = panel.child(
+            div()
+                .h_flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_role(TextRole::Header, cx)
+                        .child(t!("section-setups")),
+                )
+                .child(tid(
+                    "help-Setups",
+                    info_button(
+                        "help-card-Setups",
+                        &t!("section-setups"),
+                        SharedString::from(t!("setups-help")),
+                        crate::help::for_element("section-setups").map(|t| t.id),
+                        cx,
+                    ),
+                ))
+                .child(tid("setup-save", save)),
         );
-        panel = panel.child(head);
-        if !open {
-            return panel;
-        }
         let p = palette(cx);
         let ui = &self.setups;
         if let Some(search) = &ui.search {
@@ -384,14 +421,22 @@ impl Workspace {
                     .child(t!("setups-no-match")),
             );
         }
-        panel = panel.child(
+        let scroll = ui.scroll.clone();
+        panel = panel.child(tid(
+            "setup-list",
             div()
                 .id("setup-list")
                 .flex_shrink_0()
                 .max_h(px(260.))
                 .overflow_y_scroll()
+                .track_scroll(&ui.scroll)
+                .on_scroll(move |e, window, cx| {
+                    if keeps_wheel(&scroll, e, window) {
+                        cx.stop_propagation();
+                    }
+                })
                 .child(list),
-        );
+        ));
         if let Some(sel) = ui.selected.as_deref().and_then(|id| ui.store.get(id)) {
             panel = panel.child(self.setup_actions(sel, cx));
         }
@@ -525,6 +570,18 @@ impl Workspace {
                         summary = crate::labels::setup_summary(s)
                     )),
             ));
+        if let Some(note) = self
+            .selected
+            .and_then(|i| crate::labels::setup_ignored(s, &self.docs[i].setting()))
+        {
+            box_ = box_.child(tid(
+                "setup-ignored",
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.warn)
+                    .child(note),
+            ));
+        }
         if ui.renaming.as_deref() == Some(s.id.as_str())
             && let Some(input) = &ui.name
         {
@@ -673,7 +730,7 @@ impl Workspace {
             .collect();
         format!(
             "setups: stored={} selected={} renaming={} default+={} default-={} query={:?} \
-             shown_stored=[{}]\nsetup notice: {}\nsetup look: {}\n",
+             shown_stored=[{}] list_scroll={}\nsetup notice: {}\nsetup look: {}\n",
             ui.store.setups.len(),
             ui.selected.as_deref().unwrap_or("-"),
             ui.renaming.as_deref().unwrap_or("-"),
@@ -681,6 +738,7 @@ impl Workspace {
             ui.store.default_negative.as_deref().unwrap_or("-"),
             ui.query,
             shown.join(", "),
+            f32::from(-ui.scroll.offset().y).round() as i32,
             ui.notice.as_deref().unwrap_or("-"),
             self.selected.map_or("-".into(), |i| {
                 let c = self.docs[i].setting().correction;
@@ -713,4 +771,19 @@ fn row_id(id: &str) -> String {
         })
         .collect();
     format!("setup-{slug}")
+}
+
+/// Whether a wheel event over the setups list stays in the list: while the list can still
+/// move that way, the Develop panel around it does not scroll too. At the top or the bottom of
+/// the list, the wheel scrolls the panel. GPUI has already added the event to the list's offset
+/// (unclamped) when the element's own wheel listeners run, so the offset before it is `y - dy`.
+fn keeps_wheel(scroll: &ScrollHandle, e: &ScrollEvent, window: &Window) -> bool {
+    let max = scroll.max_offset().y;
+    if max <= px(0.) {
+        return false;
+    }
+    let dy = e.delta.pixel_delta(window.line_height()).y;
+    // The offset runs from 0 (top) to -max (bottom); a positive delta scrolls up.
+    let before = (scroll.offset().y - dy).clamp(-max, px(0.));
+    (dy > px(0.) && before < px(0.)) || (dy < px(0.) && before > -max)
 }

@@ -2,9 +2,11 @@
 # finds, one undo step each, saved with the scan in the Flexdrum flavor.
 open tests/ui/fixtures/dusty.tif
 idle 30
+click-id mode-edit
 click-id tab-develop
 click-id film-pos
 idle 30
+click-id devgroup-detail
 click-id dust-on
 idle 30
 expect dust: on=true level=50 grain=false detector=Classic show=false marked=209 spots=

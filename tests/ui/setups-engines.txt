@@ -1,0 +1,69 @@
+# Setups on the Print and Flat engines: a tool setup's FlexColor sharpening and contrast become
+# the engine's own, as does its saturation, the box says what the engine does not use, and a wheel over the long list
+# scrolls the list, not the Develop tab around it.
+# env: FLEXDRUM_FLEXCOLOR_SETTINGS=tests/ui/fixtures/flexcolor-settings/Flextight
+open tests/ui/fixtures/imported.tif
+idle 30
+click-id mode-edit
+click-id tab-develop
+click-id film-neg
+idle 30
+click-id eng-print
+idle 30
+expect engine: Print
+# Sharpening becomes the modern sharpener.
+click-id setups-toggle
+scroll-to setup-search
+click-id setup-search
+type sharp medium
+click-id setup-flexdrum-sharp-medium
+expect-hidden setup-ignored
+click-id setup-apply
+idle 30
+expect modern_sharpen: amount=140
+expect Applied the setup "Medium" to 1 document
+# Saturation becomes the engine's saturation; brightness has no equivalent, and the box says so.
+click-id setup-search
+keys secondary-a
+type muted
+click-id setup-flexdrum-muted
+expect-hidden setup-ignored
+click-id setup-search
+keys secondary-a
+type soft
+click-id setup-flexdrum-soft
+expect-visible setup-ignored
+shot setups-engines-ignored.png
+# B&W punch only sets contrast, which the Flat engine does not have: the apply says so.
+click-id devgroup-basic
+click-id eng-flat
+idle 30
+click-id setups-toggle
+click-id setup-search
+keys secondary-a
+type punch
+click-id setup-flexdrum-bw-punch
+click-id setup-apply
+idle 30
+expect "B&W punch" changes nothing here.
+# A long list: the FlexColor setups as well. A wheel over the list scrolls the list only.
+click-id setup-search
+keys secondary-a
+keys backspace
+click-id setup-import-flexcolor
+scroll-id setup-list -1000
+scroll-to setup-search
+save-bounds setup-search
+expect list_scroll=0
+scroll-id setup-list 120
+expect list_scroll=120
+expect-bounds-same setup-search
+shot setups-engines-scrolled.png
+# At the top of the list, the wheel goes to the Develop tab, which has no more to scroll
+# while the setups show in place of the tools.
+scroll-id setup-list -120
+expect list_scroll=0
+expect-bounds-same setup-search
+scroll-id setup-list -120
+expect list_scroll=0
+expect-bounds-same setup-search

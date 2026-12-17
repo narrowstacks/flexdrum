@@ -12,6 +12,7 @@ Go to **Settings > Application**.
 - **Custom themes**
 - **Accent color**
 - **Style**
+- **Animations**
 - **Text size**
 - **Viewer surround**
 

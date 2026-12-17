@@ -7,7 +7,7 @@ idle 60
 expect engine: Print
 expect negative: crosstalk=0.70 base=rebate roll=R
 expect roll fits: 1
-click-id tab-scan
+click-id mode-scan
 click-id detect-frames
 expect Found 6 frames
 click-id crop-row-0
@@ -23,7 +23,9 @@ expect selected: Some(1)
 expect x6 picking
 expect save=Saved dirty=false undo=1
 # The frame can opt out of the batch's roll and back in.
+click-id mode-edit
 click-id tab-develop
+click-id devgroup-color
 scroll-to roll-follow
 click-id roll-follow
 idle 30

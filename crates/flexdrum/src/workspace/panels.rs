@@ -14,6 +14,8 @@ use crate::widgets::{card, inspector_card};
 pub(super) const GAP: Pixels = px(8.);
 /// The inspector's width (its cards').
 pub(super) const RIGHT_W: Pixels = px(300.);
+/// The History panel's width.
+pub(super) const HISTORY_W: Pixels = px(240.);
 /// From the window's right edge to the inspector's left edge, the window margin included.
 pub(super) fn inspector_reach() -> Pixels {
     GAP * 2. + RIGHT_W
@@ -78,23 +80,35 @@ impl Render for Workspace {
                 card(e)
             }
         };
-        let inspector = !self.library.open && self.editor.is_none();
+        let mode = self.mode();
+        let inspector = mode.shows_viewer() && self.editor.is_none();
         let column = inspector.then(|| {
-            let footer = side_card(r.scan_footer()).flex_shrink_0();
+            // Preview and Scan sit under the inspector in Scan mode only.
+            let footer = mode
+                .shows_scan_footer()
+                .then(|| side_card(r.scan_footer()).flex_shrink_0());
             let col = if self.settings.show_right {
                 div()
                     .v_flex()
                     .gap(GAP)
                     .child(side_card(r.right()).flex_1().min_h_0())
-                    .child(footer)
+                    .children(footer)
             } else {
                 // Hiding the inspector keeps Preview and Scan.
-                div().v_flex().justify_end().child(footer)
+                div().v_flex().justify_end().children(footer)
             };
             let col = col.w(RIGHT_W).flex_shrink_0().h_full();
             tid("inspector", help_id("inspector", col.id("inspector-help")))
         });
-        let center = if self.library.open {
+        // The History panel, left of the inspector; closed until the user opens it.
+        let history =
+            (inspector && mode.shows_history() && self.settings.show_history).then(|| {
+                tid(
+                    "history",
+                    side_card(r.history()).w(HISTORY_W).flex_shrink_0().h_full(),
+                )
+            });
+        let center = if self.in_library() {
             card(r.library())
         } else {
             match &self.editor {
@@ -102,7 +116,7 @@ impl Render for Workspace {
                 None => card(tid("viewer-card", r.viewer()).into_any_element()),
             }
         };
-        let viewer_showing = !self.library.open && self.editor.is_none();
+        let viewer_showing = !self.in_library() && self.editor.is_none();
         let center = center.id("center-help");
         let center = if viewer_showing {
             help_id("viewer-card", center)
@@ -118,8 +132,9 @@ impl Render for Workspace {
             .gap(GAP)
             .child(center.flex_1().min_w_0().h_full())
             .children(help)
+            .children(history)
             .children(column);
-        let in_library = self.library.open;
+        let in_library = self.in_library();
         let holder = (self.holder_open && !in_library).then(|| self.holder_scrim(cx));
         let body = div()
             .track_focus(&self.focus)

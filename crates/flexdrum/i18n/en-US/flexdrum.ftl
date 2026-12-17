@@ -153,6 +153,10 @@ action-toggle-grid = Grid
 action-toggle-left-panel = Holder List
 action-toggle-right-panel = Adjustments Panel
 action-toggle-filmstrip = Filmstrip
+action-toggle-history = History
+action-mode-scan = Scan
+action-mode-library = Library
+action-mode-edit = Edit
 action-next-document = Next Document
 action-previous-document = Previous Document
 
@@ -204,6 +208,14 @@ section-setups = Setups
 section-densitometer = Densitometer
 section-info = Info
 section-roll = Roll
+develop-group-basic = Basic
+develop-group-tone = Tone
+develop-group-color = Color
+develop-group-detail = Detail
+develop-setups-tip = Show or hide the list of setups
+develop-history-tip = Show or hide the History panel
+history-close-tip = Close the History panel
+history-not-in-library = Only pictures in the library have a history.
 
 ## Preview and Scan buttons under the inspector
 
@@ -390,6 +402,15 @@ output-show-folder = Show output folder
 app-wordmark = { -app-name }
 toolbar-mode-scan = Scan
 toolbar-mode-library = Library
+toolbar-mode-edit = Edit
+# The job pill at the right of the toolbar, shown while the scanner works, in every mode.
+job-pill-previewing = Preview
+job-pill-scanning = Scanning { $index } of { $total }
+job-pill-failed = { $count ->
+    [one] 1 scan failed
+   *[other] { $count } scans failed
+}
+job-pill-tooltip = Show Scan
 toolbar-save = Save 3F
 toolbar-open-and-save = Open and save
 toolbar-open-file = Open 3F or TIFF...
@@ -410,6 +431,7 @@ toolbar-export = Export
 toolbar-export-tooltip = Export...
 toolbar-histogram = Histogram
 toolbar-filmstrip = Filmstrip
+toolbar-history = History
 toolbar-adjustments-panel = Adjustments panel
 toolbar-settings = Settings
 # A scanner whose connection was lost. $scanner: its name (Flextight 848); $serial: its serial.
@@ -1139,6 +1161,19 @@ library-scan-count =
 library-no-match = No scans match.
 library-badge-missing = MISSING
 library-badge-copy = COPY
+library-badge-stack =
+    { $count ->
+        [one] 1 COPY
+       *[other] { $count } COPIES
+    }
+library-stack-count =
+    { $count ->
+        [one] The scan and 1 virtual copy
+       *[other] The scan and { $count } virtual copies
+    }
+library-stack-unstack = Show in grid
+library-stack-unstack-tip = Show the copies of this scan as separate scans in the grid.
+library-stack-close = Close
 library-detail-hint = Click a scan to see its details. Double-click to open it.
 library-scan = Scan
 library-field-roll = Roll
@@ -1794,7 +1829,7 @@ setups-items = { $count ->
 }
 setups-exported = Exported to { $path }
 setups-export-failed = Cannot export to { $path }: { $error }
-setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked +. New negative previews start from the setup marked -. { -flexcolor } setups develop with the { -flexcolor } engine.
+setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked +. New negative previews start from the setup marked -. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening and curves.
 setups-save-tip = Save the selected picture's adjustments as a setup
 setups-mine = My setups
 setups-more = { $count } more. Search to make the list shorter.
@@ -1821,6 +1856,10 @@ setups-default-negative-on-tip = New negative previews start from this setup. Cl
 setups-default-negative-tip = Start new negative previews from this setup
 setups-rename = Rename
 setups-export-tip = Save as a { -flexcolor } setup file
+# $engine: the engine of the selected picture; $parts: what the setup sets that the engine does not use.
+setups-ignored = The { $engine } engine does not use these parts of the setup: { $parts }.
+# $engine: the engine of the selected picture; $classic: the name of the FlexColor engine.
+setups-ignored-all = This setup changes nothing on the { $engine } engine. To use the setup, select the { $classic } engine in Conversion.
 
 ## Roll
 
@@ -2213,6 +2252,8 @@ strip-empty = Your previews and scans show here. To select more than one, hold {
    *[other] Ctrl
 } or Shift and click.
 strip-no-crops = no crops
+# The Edit mode filmstrip: the scans of the Library's set (no roll picked there) that are not open.
+strip-library-all = Library
 strip-crops =
     { $count ->
         [one] { $count } crop
@@ -2297,6 +2338,9 @@ appearance-group-custom = Custom
 appearance-accent = Accent color
 appearance-text-size = Text size
 appearance-surround = Viewer surround
+appearance-animations = Animations
+appearance-animations-switch = Show animations
+appearance-animations-note = Off: the app does not move things on the screen, as when the system reduces motion. Stacks in the Library open at once.
 appearance-style = Style
 appearance-style-flat = Flat
 appearance-style-rich = Rich
