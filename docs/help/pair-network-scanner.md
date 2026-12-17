@@ -15,7 +15,23 @@ Pairing gives Flexdrum the secret of the scanner host. You pair one time. After 
 4. Type the code that the host shows. Then click **Pair**.
 5. Click **Connect**.
 
-You can also pair in **Settings > Connect**, at **Network scanner**. Type the address of the host if Flexdrum does not find it, for example `scanpc.local` or `192.168.1.20`.
+Pairing saves the host in **Settings > Connect**, at **Saved scanners**. The next time, click **Connect** and the name of the scanner.
+
+You can also pair in **Settings > Connect**. Click a host at **On this network**. If Flexdrum does not find the host, click **Add Scanner** and type its address, for example `scanpc.local` or `192.168.1.20`. Then type the code at **Pairing code** and click **Pair**.
+
+## More than one scanner
+
+Flexdrum keeps each scanner that you pair with. Each saved scanner has its own secret.
+
+1. Go to **Settings > Connect**.
+2. At **Saved scanners**, click **Edit** on a scanner.
+3. Type a **Name**, for example `Darkroom 848`, and a **Location**, for example `Darkroom`. The toolbar and the status line show the name. The toolbar shows the location when you hold the pointer on the button.
+
+To use a different scanner, click **Connect** on it in **Settings > Connect**. The toolbar shows a button for each scanner host on the network, and for the scanner that you used last.
+
+To forget a scanner and its secret, click **Remove**.
+
+If the address of a host changes, Flexdrum still finds its saved scanner by the name of the host.
 
 ## If pairing does not work
 
@@ -23,7 +39,7 @@ You can also pair in **Settings > Connect**, at **Network scanner**. Type the ad
 - **Not in pairing mode:** on the host, start `flexctl serve --lan --pair` again. Pairing mode stops after five minutes.
 - **Too old:** the application and the host must have versions that work together. Flexdrum tells you which one to update, and how.
 
-Without pairing, you can type the secret of the host in **Settings > Connect**. `flexctl serve` shows the secret when it starts.
+Without pairing, you can type the secret of the host at **Secret** in **Settings > Connect**. `flexctl serve` shows the secret when it starts.
 
 ## Keep the secret on Linux
 

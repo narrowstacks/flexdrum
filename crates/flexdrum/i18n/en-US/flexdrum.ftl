@@ -421,10 +421,11 @@ toolbar-reconnect-waiting = Connect again now. { -app-name } waits for the scann
 toolbar-reconnect-power-cycle = Turn the scanner off and on. When the scanner is ready, connect again.
 # $scanner: a scanner's name (Flextight 848) or a network host (192.168.1.20).
 toolbar-connect = Connect { $scanner }
-toolbar-connect-network-tooltip = The scanner host in Settings > Connect > Network scanner
+toolbar-connect-network-tooltip = The scanner that you used last, from Settings > Connect > Network scanner
 toolbar-pair = Pair With { $host }
 toolbar-pair-tooltip = { $host } is a scanner host on this network. Pair with the host to use its scanner.
 toolbar-host-tooltip = The scanner host at { $address }
+toolbar-host-location-tooltip = The scanner host in { $location }, at { $address }
 toolbar-use-simulator = Use simulator
 toolbar-find-scanners = Find scanners
 toolbar-export = Export
@@ -2516,7 +2517,7 @@ network-found =
         [pairing] { $name } ({ $address }) - pairing
        *[ready] { $name } ({ $address })
     }
-network-paired = Paired with { $host } at { $address }. Connect the host from the device list.
+network-paired = Paired with { $host } at { $address }. The host is saved in Settings > Connect. Connect the host from the toolbar.
 network-pair-failed = Cannot pair with { $address }: { $error }
 network-secret-needed = Type the secret of the scanner host in Settings > Connect. The secret has at least { $min } letters and digits. `flexctl serve` shows it.
 network-address-placeholder = scanpc.local or 192.168.1.20
@@ -2529,7 +2530,23 @@ network-pairing = Pairing...
 network-pair = Pair
 network-title = Network scanner
 network-on-lan = On this network
-    .info = These are scanner hosts that started with `flexctl serve --lan`. Click a host to use it.
+    .info = These are scanner hosts that started with `flexctl serve --lan`. Click a host to save it, or to open its saved scanner.
+network-saved = Saved scanners
+    .info = Each saved scanner keeps its name, location, address and secret. Pairing with a host saves it. Connect a saved scanner here, or from the toolbar when the network shows it.
+network-saved-none = No saved scanners. Pair with a host, or click Add Scanner.
+network-saved-add = Add Scanner
+network-saved-connect = Connect
+network-saved-connected = Connected
+network-saved-edit = Edit
+network-saved-remove = Remove
+network-saved-no-secret = Not paired. Pair, or type the secret.
+network-unnamed = New scanner
+network-name = Name
+    .info = Your name for this scanner. If you do not type a name, Flexdrum shows the name of the host.
+network-name-placeholder = Scan PC
+network-location = Location
+    .info = Where the scanner is, for example Darkroom or Lab 204. The toolbar shows it when you hold the pointer on the button.
+network-location-placeholder = Room or building
 network-host = Host
     .info = The host is a computer next to the scanner that runs `flexctl serve`. Type its name or address. If its port is not the default, add :port.
 network-secret = Secret

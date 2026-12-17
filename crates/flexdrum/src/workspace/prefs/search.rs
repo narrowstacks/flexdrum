@@ -18,6 +18,9 @@ use Kind::*;
 pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Connect, Group, "network-title"),
     (Connect, Row, "network-on-lan"),
+    (Connect, Row, "network-saved"),
+    (Connect, Row, "network-name"),
+    (Connect, Row, "network-location"),
     (Connect, Row, "network-host"),
     (Connect, Row, "network-secret"),
     (Connect, Row, "network-pairing-code"),
