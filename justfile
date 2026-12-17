@@ -41,6 +41,11 @@ fmt:
 [group('check')]
 check: fmt-check clippy ui-text
 
+# The fast checks on what this branch changed (the Stop hook in cloud sessions runs it).
+[group('check')]
+check-changed:
+    tools/check-changed.sh
+
 # Fail if any file is not formatted.
 [group('check')]
 fmt-check:
