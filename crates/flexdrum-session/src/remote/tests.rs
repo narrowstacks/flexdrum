@@ -464,17 +464,25 @@ fn hold_mid_scan(host: &Host, session: &Session, events: &async_channel::Receive
 fn drop_mid_scan(host: &Host, session: &Session, events: &async_channel::Receiver<Event>) {
     hold_mid_scan(host, session, events);
     session.sever_remote();
-    let (got, _) = until_idle(events);
+    let (got, images) = until_idle(events);
+    // The rows that arrived come back as a partial scan first, for the user to keep if the host
+    // never comes back (#307): the first rows of the scan, as a whole scan has them.
+    assert!(got[0].starts_with("partial 1: "), "{got:?}");
+    let partial = &images[0];
+    assert!(partial.height > 0, "{got:?}");
+    let whole = local(|s| s.send(Command::Scan(vec![job(1)]))).remove(0);
+    assert!(partial.height < whole.height);
+    assert_eq!(partial.data[..], whole.data[..partial.data.len()]);
     assert!(
-        got[0].starts_with(&format!("failed 1: {HOST_LOST}")),
+        got[1].starts_with(&format!("failed 1: {HOST_LOST}")),
         "{got:?}"
     );
     assert!(
-        got[1].starts_with("disconnected Some(\"Lost the connection to the scanner host"),
+        got[2].starts_with("disconnected Some(\"Lost the connection to the scanner host"),
         "{got:?}"
     );
     assert_eq!(
-        got[2..],
+        got[3..],
         [
             format!("failed 2: {NOT_SCANNED}"),
             format!("failed 3: {NOT_SCANNED}"),
@@ -670,12 +678,13 @@ fn the_host_dropping_the_client_mid_scan_is_seen_the_same_way() {
     hold_mid_scan(&host, &session, &events);
     host.drop_client();
     let (got, _) = until_idle(&events);
+    assert!(got[0].starts_with("partial 1: "), "{got:?}");
     assert!(
-        got[0].starts_with(&format!("failed 1: {HOST_LOST}")),
+        got[1].starts_with(&format!("failed 1: {HOST_LOST}")),
         "{got:?}"
     );
-    assert!(got[1].starts_with("disconnected Some("), "{got:?}");
-    assert_eq!(got.len(), 5, "{got:?}");
+    assert!(got[2].starts_with("disconnected Some("), "{got:?}");
+    assert_eq!(got.len(), 6, "{got:?}");
 }
 
 /// Forwards bytes both ways with a delay per read and a bandwidth cap, like a slow network.

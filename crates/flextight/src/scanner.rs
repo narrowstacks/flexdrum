@@ -39,6 +39,10 @@ const LAMP_WARM_UP: Duration = Duration::from_secs(90);
 /// Progress and cancellation hooks for long operations.
 pub trait Observer {
     fn progress(&mut self, _fraction: f32, _message: &str) {}
+    /// The image read is about to begin, with what the finished scan's info will say. A caller
+    /// that streams the scan elsewhere can keep it, so the rows that arrive can still be
+    /// described if the scan never finishes.
+    fn started(&mut self, _info: &ScanInfo) {}
     fn canceled(&self) -> bool {
         false
     }
@@ -987,6 +991,7 @@ impl Scanner {
             focus,
             warnings,
         };
+        obs.started(&info);
         *started = Some(info.clone());
 
         let mut asm = LineAssembler::new(gap, plan.width, plan.x, special, gains);

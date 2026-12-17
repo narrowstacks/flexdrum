@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- When the network to a scanner host stops during a scan, Flexdrum keeps the rows that it received. If the host does not come back, you can save them as a partial scan. `flexctl serve` has new options `--hold-hours`, `--hold-memory` and `--hold-clients` for the scans that it keeps for an app ([#307](https://github.com/narrowstacks/flexdrum/issues/307)).
 - The Welcome Guide has a new last step, **Appearance**: select the theme, **Flat** or **Rich**, the effect on the unscanned area during a scan, and the glow around the scan line, with a live preview that runs a sample scan ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 - A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 

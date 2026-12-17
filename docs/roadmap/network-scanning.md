@@ -190,9 +190,15 @@ holder's (`frames::intern_name`, each distinct name once).
   client. Kept scans past 256 MiB in memory wait in files (`flexdrum-held-*.rows` in the cache
   folder's `Spill` subfolder, shared with the app's partial scans through one `Spill`), so a
   host short of RAM keeps a whole 848 scan. They are dropped when the client confirms them,
-  after 12 hours, or when more than 4 clients have scans kept (the oldest go); a host that ends
+  after 12 hours, or when more than 4 clients have scans kept (the oldest go); `flexctl serve
+  --hold-memory`, `--hold-hours` and `--hold-clients` change the three limits (#307). A host that ends
   deletes its files, and one that starts (like the app) deletes files older than 24 hours left
   by a process that was killed.
+- **Host gone for good** (#307): a host with the `job-scanning` feature sends `JobScanning`
+  (the job's name and `ScanInfo`) when a batch job's image read begins, only to a client that
+  lists the feature. When the link drops mid-scan, the client turns the rows it received into
+  an `Event::Partial` before the job fails with `HostLost`, so the app offers "Save partial scan"
+  even if the host never comes back. If it does, the whole scan replaces the kept rows.
 - **Reconnecting** (#288): the same app session (same client id) gets the kept scans right after
   Welcome: all rows, then the event, as for a live scan. They arrive as the job's ordinary
   `Scanned` (or `Partial` and `JobFailed`) after its earlier failure; the app saves them as usual
@@ -289,9 +295,6 @@ secret)`, `pair(address, code)` and `list_hosts(timeout)` wrap this.
   same-machine mDNS are verified).
 - Spilling the live event queue to disk on hosts short of RAM while a slow client reads (kept
   scans already spill, #288); optional zstd for rows.
-- When the network drops mid-scan and the host is gone for good, the client could still offer
-  the rows it received as a partial scan; it lacks the scan's `ScanInfo` until the host sends
-  one.
 - `Share this scanner` in the app (the app acting as host), a host status UI or login item.
 - Hardware: the 848 on one machine and the app on another; Windows host; High Sierra iMac host.
 

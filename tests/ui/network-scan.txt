@@ -57,6 +57,9 @@ expect status: Connection to the scanner lost. Lost the connection to the scanne
 expect reconnect: manual
 expect Failed("the connection to the scanner host was lost
 expect-visible reconnect
+# The rows that arrived are kept, for a partial save if the host never comes back (#307).
+expect rows received, not saved
+expect-visible job-save-partial-2
 shot network-lost.png
 # The host finishes the scan meanwhile and keeps it; Reconnect collects and saves it (#288).
 sim-release
@@ -67,3 +70,6 @@ idle 60
 expect status: Scan 2 saved to
 expect (finished on the scanner host while the network was down)
 expect job 2: 60x60-60x45 1 Done(
+# The whole scan replaces the kept rows.
+expect-not rows received, not saved
+expect-hidden job-save-partial-2

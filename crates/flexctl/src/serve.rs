@@ -8,7 +8,9 @@ use clap::Args;
 use flexdrum_library::ConfigDir;
 use flexdrum_session::remote::compat::{HostInfo, Install};
 use flexdrum_session::remote::discovery::Advertiser;
-use flexdrum_session::remote::host::{HoldConfig, Host, HostConfig, HostSource, RemoteUpdate};
+use flexdrum_session::remote::host::{
+    HoldConfig, Host, HostConfig, HostSource, KEEP_FOR, MAX_CLIENTS, RemoteUpdate,
+};
 use flexdrum_session::remote::pairing::{
     MAX_FAILURES, PAIR_WINDOW, PairingCode, PairingEnd, PairingStatus,
 };
@@ -52,6 +54,25 @@ pub struct ServeArgs {
     /// import` does and never replaces a verified set with one that is not.
     #[arg(long)]
     no_remote_firmware: bool,
+    /// Hours to keep a scan finished after the app's connection dropped, for the app to collect
+    /// when it connects again.
+    #[arg(long, default_value_t = KEEP_FOR.as_secs_f64() / 3600.0, value_parser = positive_hours)]
+    hold_hours: f64,
+    /// MiB of kept scans held in memory; past it their rows wait in files in the config
+    /// folder's spill folder.
+    #[arg(long, default_value_t = spill::MEMORY_BOUND >> 20)]
+    hold_memory: usize,
+    /// Apps whose dropped scans are kept at once; one more replaces the one kept longest.
+    #[arg(long, default_value_t = MAX_CLIENTS, value_parser = clap::builder::TypedValueParser::map(clap::value_parser!(u16).range(1..), usize::from))]
+    hold_clients: usize,
+}
+
+/// A number of hours above zero.
+fn positive_hours(s: &str) -> std::result::Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(h) if h > 0.0 && h.is_finite() => Ok(h),
+        _ => Err(format!("{s} is not a number of hours above 0")),
+    }
 }
 
 pub fn run(a: ServeArgs) -> Result<()> {
@@ -87,7 +108,11 @@ pub fn run(a: ServeArgs) -> Result<()> {
         name: name.clone(),
         sim_speed: SimSpeed::from_env(SimSpeed::REALISTIC),
         pairing: code.clone(),
-        hold: HoldConfig::new(Spill::new(config.spill(), spill::MEMORY_BOUND)),
+        hold: HoldConfig {
+            keep_for: std::time::Duration::from_secs_f64(a.hold_hours * 3600.0),
+            clients: a.hold_clients,
+            ..HoldConfig::new(Spill::new(config.spill(), a.hold_memory << 20))
+        },
         info: HostInfo::this(env!("CARGO_PKG_VERSION"), install),
         update,
         firmware: Some(config.firmware_root()),

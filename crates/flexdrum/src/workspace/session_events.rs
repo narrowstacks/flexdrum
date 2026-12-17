@@ -247,6 +247,8 @@ impl Workspace {
                 // Its rows arrive from now on: room for them before they do.
                 self.trim_pixels();
             }
+            // The session's link to a scanner host keeps it (for a partial scan, #307).
+            Event::JobScanning { .. } => {}
             Event::Scanned {
                 job,
                 name,
@@ -260,6 +262,10 @@ impl Workspace {
                 }
                 // The network dropped during the scan and the host finished it meanwhile.
                 let collected = matches!(state, Some(JobState::Failed(f)) if f.lost_on_network());
+                if collected {
+                    // The rows kept when the connection was lost are no longer needed.
+                    self.partials.forget(job);
+                }
                 self.end_live(LiveTarget::Job(job));
                 self.stats_scanned(&info, now);
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {

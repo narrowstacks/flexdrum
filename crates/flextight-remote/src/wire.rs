@@ -787,6 +787,12 @@ pub enum WireEvent {
     JobStarted {
         job: u64,
     },
+    /// Only to a client with [`compat::JOB_SCANNING`].
+    JobScanning {
+        job: u64,
+        name: String,
+        info: ScanInfo,
+    },
     Scanned {
         job: u64,
         name: String,
@@ -987,6 +993,9 @@ pub fn outgoing(e: Event) -> Outgoing {
             Outgoing::Event(WireEvent::HolderDetected { detection, frame })
         }
         Event::JobStarted { job } => Outgoing::Event(WireEvent::JobStarted { job }),
+        Event::JobScanning { job, name, info } => {
+            Outgoing::Event(WireEvent::JobScanning { job, name, info })
+        }
         Event::JobFailed { job, error } => Outgoing::Event(WireEvent::JobFailed {
             job,
             error: error.map(|e| (&e).into()),
@@ -1081,6 +1090,7 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Option<Event> {
             Event::HolderDetected { detection, frame }
         }
         WireEvent::JobStarted { job } => Event::JobStarted { job },
+        WireEvent::JobScanning { job, name, info } => Event::JobScanning { job, name, info },
         WireEvent::JobFailed { job, error } => Event::JobFailed {
             job,
             error: error.map(Into::into),
@@ -1200,6 +1210,20 @@ impl Assembly {
         let data = data?;
         (w == width && width > 0 && data.len() == width as usize * 3 * height as usize)
             .then(|| Image::from_interleaved(width as usize, data))
+    }
+
+    /// The rows of `target` that arrived, as an image that many rows high, for a scan that will
+    /// not finish; None when none arrived.
+    pub fn take_partial(&mut self, target: LiveTarget) -> Option<Image> {
+        let (width, data) = self.0.remove(&target)?;
+        let mut data = data?;
+        let row = width as usize * 3;
+        if row == 0 || data.len() < row {
+            return None;
+        }
+        data.truncate(data.len() / row * row);
+        data.shrink_to_fit();
+        Some(Image::from_interleaved(width as usize, data))
     }
 
     /// Drops the rows of a scan that ended without an image.

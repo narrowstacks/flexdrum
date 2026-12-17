@@ -146,6 +146,14 @@ pub enum Event {
     JobStarted {
         job: u64,
     },
+    /// Batch job `job` starts to read its image: `info` is what its [`Event::Scanned`] will
+    /// carry. Over the network the app keeps it, so the rows that arrived can become a partial
+    /// scan if the host is gone for good.
+    JobScanning {
+        job: u64,
+        name: String,
+        info: ScanInfo,
+    },
     Scanned {
         job: u64,
         name: String,
