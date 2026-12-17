@@ -219,6 +219,12 @@ impl Workspace {
                     &crops,
                     self.job_crops.values(),
                 ));
+                // Outside Scan the picture being edited stays selected (unless it was the old
+                // preview, which the new one replaces).
+                let keep = (self.mode() != super::Mode::Scan)
+                    .then(|| self.selected.map(|i| self.docs[i].id))
+                    .flatten()
+                    .filter(|id| !previews.contains(id));
                 if !previews.is_empty() {
                     self.discard_docs(previews, cx);
                 }
@@ -240,7 +246,11 @@ impl Workspace {
                     d.rendered = l.frame.map(|f| f.image);
                 }
                 self.docs.insert(0, d);
-                self.select(Some(0), cx);
+                match keep.and_then(|k| self.docs.iter().position(|d| d.id == k)) {
+                    // The same document, one place on: no new selection, nothing to redo.
+                    Some(i) => self.selected = Some(i),
+                    None => self.select(Some(0), cx),
+                }
                 self.status = t!("status-preview-ready");
                 self.read_dx(id, None, cx);
                 if self.settings.batch.detect_after_preview {

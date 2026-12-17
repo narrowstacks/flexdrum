@@ -91,6 +91,10 @@ pub(super) struct LibraryUi {
     report: roll_report::RollReportUi,
     /// The open stack and the unstacked scans.
     pub(super) stack: stack::StackUi,
+    /// The document selected in Scan, and in Edit and Library, while the other mode is shown:
+    /// each mode comes back to its own picture.
+    scan_pick: Option<u64>,
+    edit_pick: Option<u64>,
 }
 
 impl LibraryUi {
@@ -158,6 +162,8 @@ impl LibraryUi {
             sheet: Default::default(),
             report: Default::default(),
             stack: Default::default(),
+            scan_pick: None,
+            edit_pick: None,
         }
     }
 
@@ -261,10 +267,38 @@ impl Workspace {
         if self.settings.mode == mode {
             return;
         }
+        let was_scan = self.settings.mode == super::Mode::Scan;
         self.settings.mode = mode;
+        let to_scan = mode == super::Mode::Scan;
+        if was_scan != to_scan {
+            // Scan and Edit each keep their own picture: a preview, or an opened file, stays
+            // in its mode and the other mode's picture comes back. A scan picked in Scan goes
+            // on to Edit with it.
+            let current = self.selected.map(|i| self.docs[i].id);
+            let stays = self.selected.is_some_and(|i| {
+                if to_scan {
+                    !self.in_strip(i)
+                } else {
+                    self.docs[i].is_preview()
+                }
+            });
+            let back = if to_scan {
+                self.library.edit_pick = current;
+                self.library.scan_pick.take()
+            } else {
+                self.library.scan_pick = current;
+                self.library.edit_pick.take()
+            };
+            if let Some(i) = back
+                .and_then(|id| self.docs.iter().position(|d| d.id == id))
+                .filter(|&i| stays && self.in_strip(i) && Some(i) != self.selected)
+            {
+                self.select(Some(i), cx);
+            }
+        }
         // Scan shows only this session's previews and scans: off an opened file, select the
         // last of them.
-        if mode == super::Mode::Scan && self.selected.is_some_and(|i| !self.in_strip(i)) {
+        if to_scan && self.selected.is_some_and(|i| !self.in_strip(i)) {
             let last = (0..self.docs.len()).rev().find(|&i| self.in_strip(i));
             self.select(last, cx);
         }

@@ -775,13 +775,15 @@ impl Workspace {
                 .absolute()
                 .size_full(),
             );
-        // A running preview replaces the viewer's content until it is done, and so does a
-        // batch job while its preview is shown: only the crop being scanned, fitted to the
-        // viewer and turned as it comes out.
+        // In Scan, a running preview replaces the viewer's content until it is done, and so
+        // does a batch job while its preview is shown: only the crop being scanned, fitted to
+        // the viewer and turned as it comes out. Edit keeps showing the selected picture; the
+        // job pill shows the progress.
         let selected_id = self.selected.map(|i| self.docs[i].id);
         if let Some(l) = self.live.as_ref().filter(|l| {
-            l.target == LiveTarget::Preview
-                || l.on_preview.is_none_or(|(doc, _)| Some(doc) == selected_id)
+            self.mode() == super::Mode::Scan
+                && (l.target == LiveTarget::Preview
+                    || l.on_preview.is_none_or(|(doc, _)| Some(doc) == selected_id))
         }) {
             let (lw, lh) = l.view_size();
             let s = self.fit_scale(lw, lh);
