@@ -120,6 +120,8 @@ pub enum Event {
     Disconnected {
         reason: Option<String>,
         watching: bool,
+        /// `reason` as values, for the app to word (None from an older host).
+        lost: Option<Lost>,
     },
     Progress {
         fraction: f32,
@@ -132,6 +134,8 @@ pub enum Event {
         message: String,
         /// Jobs not scanned because of it, the one that was next included.
         left: usize,
+        /// What was expected and found, as values (None from an older host).
+        mismatch: Option<HolderMismatch>,
     },
     /// Result of reading the holder code; `frame` is the holder that will be previewed.
     HolderDetected {
@@ -214,6 +218,79 @@ const NOT_SCANNED: &str = "not scanned: the connection to the scanner was lost";
 /// changed before they started.
 const HOLDER_CHANGED: &str = "not scanned: the holder changed";
 
+/// What a holder check before a batch job found: the holder the job expects and the one in the
+/// scanner, as values the app words itself (#514). `frame` is the frame the job was queued for,
+/// when the job named its holder.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HolderMismatch {
+    pub expected: Detection,
+    pub found: Detection,
+    #[serde(default)]
+    pub frame: Option<String>,
+}
+
+impl HolderMismatch {
+    /// What it says in English (`flexctl`, the logs, and older apps): "expected the 60x60
+    /// holder, found no holder. Put the correct holder back, then retry the failed jobs".
+    pub fn english(&self) -> String {
+        let want = match &self.frame {
+            Some(name) => format!("the {name} holder"),
+            None => describe_holder(self.expected),
+        };
+        format!(
+            "expected {want}, found {}. Put the correct holder back, then retry the failed jobs",
+            describe_holder(self.found)
+        )
+    }
+}
+
+/// "no holder", "the 60x60 holder" or "an unknown holder (7707)".
+pub fn describe_holder(d: Detection) -> String {
+    match d {
+        Detection::Empty => "no holder".into(),
+        Detection::Unreadable => "a holder that could not be read".into(),
+        Detection::Code(c) => match holder_frame_name(c) {
+            Some(name) => format!("the {name} holder"),
+            None => format!("an unknown holder ({c:04X})"),
+        },
+    }
+}
+
+/// The name of the 848 frame a holder code means, if it is a known holder.
+pub fn holder_frame_name(code: u16) -> Option<&'static str> {
+    flextight::holders::holder_frame(code)
+        .and_then(|id| flextight::frames::FRAMES_848.iter().find(|f| f.id == id))
+        .map(|f| f.name)
+}
+
+/// Why the connection to the scanner was lost, as values the app words itself (#514). The
+/// driver's and the network's own error text stays English: it is a technical detail. Its
+/// `Display` is the English that `flexctl` and the logs print.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Lost {
+    /// Step `during` lost the scanner (reading the holder, the usage log, connecting).
+    Step { during: Step, error: String },
+    /// Batch job `job`'s scan lost the scanner.
+    Scan { job: u64, error: String },
+    /// The connection to the scanner host at `address` broke.
+    HostLink { address: String, error: String },
+}
+
+impl std::fmt::Display for Lost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Lost::Step { during, error } => write!(f, "{}: {error}", during.failed()),
+            Lost::Scan { job, error } => write!(f, "Scan {job} failed: {error}"),
+            Lost::HostLink { address, error } => {
+                write!(
+                    f,
+                    "Lost the connection to the scanner host {address}: {error}"
+                )
+            }
+        }
+    }
+}
+
 /// What [`JobFailure::HostLost`] starts with.
 const HOST_LOST: &str = "the connection to the scanner host was lost";
 
@@ -230,8 +307,13 @@ pub enum JobFailure<E = flextight::Error> {
     /// The user removed it from the queue before it started.
     Removed,
     /// The holder in the scanner is not the one the job was queued for; `message` says what
-    /// was expected and found. The batch stops; the job can be retried.
-    HolderChanged { message: String },
+    /// was expected and found, and `mismatch` the same as values (None from an older host).
+    /// The batch stops; the job can be retried.
+    HolderChanged {
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mismatch: Option<HolderMismatch>,
+    },
     /// Still queued when the connection to the scanner was lost: never tried, retryable.
     NotScanned,
     /// The network to the scanner host dropped while the job ran (`why`). The host finishes
@@ -249,7 +331,9 @@ impl<E> JobFailure<E> {
         match self {
             JobFailure::Canceled => JobFailure::Canceled,
             JobFailure::Removed => JobFailure::Removed,
-            JobFailure::HolderChanged { message } => JobFailure::HolderChanged { message },
+            JobFailure::HolderChanged { message, mismatch } => {
+                JobFailure::HolderChanged { message, mismatch }
+            }
             JobFailure::NotScanned => JobFailure::NotScanned,
             JobFailure::HostLost { why } => JobFailure::HostLost { why },
             JobFailure::Incomplete => JobFailure::Incomplete,
@@ -273,7 +357,7 @@ impl<E: std::fmt::Display> std::fmt::Display for JobFailure<E> {
         match self {
             JobFailure::Canceled => f.write_str("canceled"),
             JobFailure::Removed => f.write_str("removed"),
-            JobFailure::HolderChanged { message } => write!(f, "{HOLDER_CHANGED}: {message}"),
+            JobFailure::HolderChanged { message, .. } => write!(f, "{HOLDER_CHANGED}: {message}"),
             JobFailure::NotScanned => f.write_str(NOT_SCANNED),
             JobFailure::HostLost { why } => write!(f, "{HOST_LOST}: {why}"),
             JobFailure::Incomplete => f.write_str(INCOMPLETE),
@@ -324,8 +408,13 @@ impl Step {
 pub enum StepError<E = flextight::Error> {
     /// What the scanner (or the driver next to it) reported.
     Scanner(E),
-    /// No scanner is connected; `why` says why the last one went when that was not asked for.
-    NoScanner { why: Option<String> },
+    /// No scanner is connected; `why` says why the last one went when that was not asked for,
+    /// and `lost` the same as values (None from an older host).
+    NoScanner {
+        why: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lost: Option<Lost>,
+    },
     /// Asked to reconnect before any scanner was connected.
     NothingToReconnect,
     /// The scanner host has no scanner to connect.
@@ -343,7 +432,7 @@ impl<E> StepError<E> {
     pub fn map<F>(self, f: impl FnOnce(E) -> F) -> StepError<F> {
         match self {
             StepError::Scanner(e) => StepError::Scanner(f(e)),
-            StepError::NoScanner { why } => StepError::NoScanner { why },
+            StepError::NoScanner { why, lost } => StepError::NoScanner { why, lost },
             StepError::NothingToReconnect => StepError::NothingToReconnect,
             StepError::NoScannerOnHost => StepError::NoScannerOnHost,
             StepError::Unreachable { address, why } => StepError::Unreachable { address, why },
@@ -359,8 +448,8 @@ impl<E: std::fmt::Display> StepError<E> {
         let failed = step.failed();
         match self {
             StepError::Scanner(e) => format!("{failed}: {e}"),
-            StepError::NoScanner { why: None } => "No scanner connected".into(),
-            StepError::NoScanner { why: Some(w) } => format!("No scanner connected. {w}"),
+            StepError::NoScanner { why: None, .. } => "No scanner connected".into(),
+            StepError::NoScanner { why: Some(w), .. } => format!("No scanner connected. {w}"),
             StepError::NothingToReconnect => "No scanner to reconnect to".into(),
             StepError::NoScannerOnHost => format!("{failed}: the host has no scanner"),
             StepError::Unreachable { address, why } => format!("{failed} to {address}: {why}"),
