@@ -26,7 +26,7 @@ A PR that changes what the app looks like shows it in the PR body: before and af
 
 All user-facing English (labels, tooltips, info cards, notes, status lines, errors, notifications, help pages) follows ASD-STE100 Simplified Technical English and `docs/style/ui-text.md`: the STE sentence rules, the Flexdrum word list, and the placement rules (label, inline note, tooltip, info card, help). New or changed strings that do not follow it are not merged. Write new strings straight into `en-US` Fluent messages and keep the `cargo test` UI text checks green; an exception needs a `# ste-ignore: <reason>` comment.
 
-## Code rules (from the 2026-12-07 architecture review, #229 to #237)
+## Code rules
 
 - One path per job: before writing an export, naming, develop or render helper, search for the existing one (app, `flexctl` and batch share it). Exports go through one path that links, records and verifies.
 - Compute once and pass it down: the time, ICC transforms, LUTs and developed tiles. Cache by key; never redo work just to get a by-product.
