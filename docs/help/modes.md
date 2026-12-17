@@ -17,6 +17,8 @@ You can also select a mode in the **View** menu. When you open a file or a Libra
 
 A preview or a scan continues when you go to **Library** or **Edit**. While it runs, a small indicator in the toolbar shows the progress, for example "Scan 2 of 6". Click it to go back to **Scan**. If a scan fails, the indicator shows the number of failed scans.
 
+The scan shows only in **Scan**. In **Edit**, the viewer continues to show the picture that you selected, and a new preview does not change your selection. When you change modes, a preview stays selected in **Scan** and a file that you opened stays selected in **Edit**. A scan that you select in **Scan** stays selected when you go to **Edit**.
+
 ## Virtual copies in stacks
 
 In **Library**, the virtual copies of a scan stay under the scan as a stack. A stack shows paper edges and the number of copies.

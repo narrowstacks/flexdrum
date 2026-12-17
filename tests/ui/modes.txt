@@ -59,5 +59,20 @@ expect-visible job-pill
 shot modes-edit-scanning.png
 sim-release
 idle 300
+# A preview started in Scan stays in Scan: Edit keeps showing the picture selected there, and
+# the new preview does not take the selection when it is done.
+click-id doc-1
+expect selected: Some(1)
+click-id mode-scan
+sim-hold
+click-id preview
+wait-for live: Preview
+click-id mode-edit
+expect-visible viewer-image
+shot modes-edit-previewing.png
+sim-release
+wait-for Preview ready
+expect selected: Some(1)
+expect mode=Edit
 click-id library
 expect library: ok open=true
