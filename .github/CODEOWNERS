@@ -1,0 +1,10 @@
+# The checks every change must pass, and the release pipeline. A change here asks narrowstacks
+# for review, so a session cannot weaken a check to get a green PR without it being seen.
+# It blocks a merge only where the branch rules require a code owner's review.
+
+/.github/workflows/         @narrowstacks
+/.github/CODEOWNERS         @narrowstacks
+/justfile                   @narrowstacks
+/tools/check-changed.sh     @narrowstacks
+/.claude/hooks/             @narrowstacks
+/.claude/settings.json      @narrowstacks
