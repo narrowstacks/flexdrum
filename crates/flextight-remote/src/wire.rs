@@ -766,6 +766,8 @@ pub enum WireEvent {
     Disconnected {
         reason: Option<String>,
         watching: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lost: Option<crate::Lost>,
     },
     Progress {
         fraction: f32,
@@ -774,6 +776,8 @@ pub enum WireEvent {
     HolderChanged {
         message: String,
         left: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mismatch: Option<crate::HolderMismatch>,
     },
     HolderDetected {
         detection: Detection,
@@ -980,15 +984,27 @@ pub fn outgoing(e: Event) -> Outgoing {
             simulated,
             reconnected,
         }),
-        Event::Disconnected { reason, watching } => {
-            Outgoing::Event(WireEvent::Disconnected { reason, watching })
-        }
+        Event::Disconnected {
+            reason,
+            watching,
+            lost,
+        } => Outgoing::Event(WireEvent::Disconnected {
+            reason,
+            watching,
+            lost,
+        }),
         Event::Progress { fraction, message } => {
             Outgoing::Event(WireEvent::Progress { fraction, message })
         }
-        Event::HolderChanged { message, left } => {
-            Outgoing::Event(WireEvent::HolderChanged { message, left })
-        }
+        Event::HolderChanged {
+            message,
+            left,
+            mismatch,
+        } => Outgoing::Event(WireEvent::HolderChanged {
+            message,
+            left,
+            mismatch,
+        }),
         Event::HolderDetected { detection, frame } => {
             Outgoing::Event(WireEvent::HolderDetected { detection, frame })
         }
@@ -1083,9 +1099,25 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Option<Event> {
             simulated,
             reconnected,
         },
-        WireEvent::Disconnected { reason, watching } => Event::Disconnected { reason, watching },
+        WireEvent::Disconnected {
+            reason,
+            watching,
+            lost,
+        } => Event::Disconnected {
+            reason,
+            watching,
+            lost,
+        },
         WireEvent::Progress { fraction, message } => Event::Progress { fraction, message },
-        WireEvent::HolderChanged { message, left } => Event::HolderChanged { message, left },
+        WireEvent::HolderChanged {
+            message,
+            left,
+            mismatch,
+        } => Event::HolderChanged {
+            message,
+            left,
+            mismatch,
+        },
         WireEvent::HolderDetected { detection, frame } => {
             Event::HolderDetected { detection, frame }
         }
@@ -1246,6 +1278,46 @@ mod tests {
 
     fn json(v: &impl Serialize) -> String {
         serde_json::to_string(v).unwrap()
+    }
+
+    /// #514: the session's sentences travel as values beside their English, which older peers
+    /// read; a message from an older host, without the values, still parses.
+    #[test]
+    fn typed_sentences_travel_beside_their_english() {
+        use flextight::holders::Detection;
+        let m = crate::HolderMismatch {
+            expected: Detection::Empty,
+            found: Detection::Code(0x4321),
+            frame: None,
+        };
+        let e = WireEvent::HolderChanged {
+            message: m.english(),
+            left: 1,
+            mismatch: Some(m.clone()),
+        };
+        let back: WireEvent = serde_json::from_str(&json(&e)).unwrap();
+        assert!(matches!(back, WireEvent::HolderChanged { mismatch: Some(x), .. } if x == m));
+        let old: WireEvent =
+            serde_json::from_str(r#"{"HolderChanged":{"message":"m","left":2}}"#).unwrap();
+        assert!(matches!(
+            old,
+            WireEvent::HolderChanged { mismatch: None, .. }
+        ));
+        let lost = crate::Lost::Step {
+            during: Step::HolderRead,
+            error: "gone".into(),
+        };
+        assert_eq!(lost.to_string(), "Cannot read the holder: gone");
+        let e = WireEvent::Disconnected {
+            reason: Some(lost.to_string()),
+            watching: false,
+            lost: Some(lost.clone()),
+        };
+        let back: WireEvent = serde_json::from_str(&json(&e)).unwrap();
+        assert!(matches!(back, WireEvent::Disconnected { lost: Some(x), .. } if x == lost));
+        let old: WireEvent =
+            serde_json::from_str(r#"{"Disconnected":{"reason":"gone","watching":true}}"#).unwrap();
+        assert!(matches!(old, WireEvent::Disconnected { lost: None, .. }));
     }
 
     /// `v` as JSON with its `info` object (a driver `ScanInfo`, the driver's own format) as null.
@@ -1413,6 +1485,7 @@ mod tests {
             ToClient::Event(WireEvent::Disconnected {
                 reason: Some("gone".into()),
                 watching: true,
+                lost: None,
             }),
             ToClient::Event(WireEvent::Progress {
                 fraction: 0.25,
@@ -1421,6 +1494,7 @@ mod tests {
             ToClient::Event(WireEvent::HolderChanged {
                 message: "m".into(),
                 left: 2,
+                mismatch: None,
             }),
             ToClient::Event(WireEvent::HolderDetected {
                 detection: Detection::Code(0x4321),
@@ -1457,7 +1531,10 @@ mod tests {
             }),
             ToClient::Event(WireEvent::Error {
                 during: Step::Scan,
-                error: WireStepError::NoScanner { why: None },
+                error: WireStepError::NoScanner {
+                    why: None,
+                    lost: None,
+                },
             }),
         ]
         .iter()
@@ -1582,6 +1659,7 @@ mod tests {
             JobFailure::Removed,
             JobFailure::HolderChanged {
                 message: "expected A, found B".into(),
+                mismatch: None,
             },
             JobFailure::NotScanned,
             JobFailure::HostLost {
@@ -1635,9 +1713,13 @@ mod tests {
     #[test]
     fn step_errors_cross_the_wire_as_they_were() {
         let mut all = vec![
-            StepError::NoScanner { why: None },
+            StepError::NoScanner {
+                why: None,
+                lost: None,
+            },
             StepError::NoScanner {
                 why: Some("Lost the connection.".into()),
+                lost: None,
             },
             StepError::NothingToReconnect,
             StepError::NoScannerOnHost,

@@ -92,9 +92,11 @@ mod tests {
             (
                 JobFailure::HolderChanged {
                     message: "expected A, found B".into(),
+                    mismatch: None,
                 },
                 failed(JobFailure::HolderChanged {
                     message: "expected A, found B".into(),
+                    mismatch: None,
                 }),
                 None,
             ),
@@ -140,7 +142,8 @@ mod tests {
         assert_eq!(text(JobFailure::NotScanned), NOT_SCANNED);
         assert_eq!(
             text(JobFailure::HolderChanged {
-                message: "m".into()
+                message: "m".into(),
+                mismatch: None,
             }),
             format!("{HOLDER_CHANGED}: m")
         );

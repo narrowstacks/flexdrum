@@ -149,15 +149,60 @@ impl SettingsPane {
     }
 }
 
-/// The scanner host to connect to: its address (host or host:port) and the secret it printed.
-/// The secret lives in the OS credential store (see `secrets`), never in settings.json.
+/// A scanner host the person saved (#549): a name and location of their own, the address, and
+/// the secret, which lives in the OS credential store (see `secrets`), never in settings.json.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SavedScanner {
+    /// Stays the same for the life of the entry: it keys the secret in the credential store.
+    pub id: u32,
+    /// The person's own name for it; empty shows the host's own name, then the address.
+    pub name: String,
+    /// Free text, for example "Darkroom".
+    pub location: String,
+    /// host or host:port.
+    pub address: String,
+    /// The name the host announced when it paired, so a found host still matches the entry
+    /// after its address changes (DHCP).
+    pub host_name: String,
+    /// The secret, filled from the credential store when the app starts.
+    #[serde(skip)]
+    pub secret: String,
+}
+
+impl SavedScanner {
+    /// The name to show: the person's own, else the host's, else the address.
+    pub fn display_name(&self) -> &str {
+        [&self.name, &self.host_name, &self.address]
+            .into_iter()
+            .map(|s| s.trim())
+            .find(|s| !s.is_empty())
+            .unwrap_or("")
+    }
+}
+
+impl std::fmt::Debug for SavedScanner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "SavedScanner({} {:?} {})",
+            self.id, self.name, self.address
+        )
+    }
+}
+
+/// The scanner hosts the person saved, and the one used last.
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct NetworkSettings {
-    pub address: String,
-    /// The secret in use, filled from the credential store when the app starts.
-    #[serde(skip)]
-    pub secret: String,
+    pub scanners: Vec<SavedScanner>,
+    /// The id of the scanner used last: the default Connect button and the status line. 0 for
+    /// none.
+    pub current: u32,
+    /// The one host address an older settings.json held, kept only until the start moves it
+    /// into `scanners`.
+    #[serde(rename = "address", skip_serializing_if = "String::is_empty")]
+    pub legacy_address: String,
     /// A plain-text secret read from an older settings.json, kept only until the credential
     /// store takes it over (or for good if the store refuses it, so it is not lost).
     #[serde(rename = "secret", skip_serializing_if = "String::is_empty")]
@@ -166,7 +211,11 @@ pub struct NetworkSettings {
 
 impl std::fmt::Debug for NetworkSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "NetworkSettings({})", self.address)
+        write!(
+            f,
+            "NetworkSettings({:?}, current {})",
+            self.scanners, self.current
+        )
     }
 }
 

@@ -107,7 +107,13 @@ impl Workspace {
                 self.host_firmware_needed();
                 self.refresh_menus(cx);
             }
-            Event::Disconnected { reason, watching } => {
+            Event::Disconnected {
+                reason,
+                watching,
+                lost,
+            } => {
+                // The app's own words when the session sent them as values.
+                let reason = lost.as_ref().map(crate::labels::lost).or(reason);
                 self.stats_disconnected(reason.as_deref(), now);
                 self.last_scanner = self.connected.take().or(self.last_scanner.take());
                 self.detected = None;
@@ -166,7 +172,15 @@ impl Workspace {
                     _ => None,
                 };
             }
-            Event::HolderChanged { message, left } => {
+            Event::HolderChanged {
+                message,
+                left,
+                mismatch,
+            } => {
+                let message = mismatch
+                    .as_ref()
+                    .map(crate::labels::holder_mismatch)
+                    .unwrap_or(message);
                 let note = t!("holder-changed", message = message.as_str());
                 self.status = note.clone();
                 self.holder_note = Some(note);

@@ -16,7 +16,7 @@ use super::wire::{
     self, Assembly, HEARTBEAT, LinkError, Opener, Sealer, ToClient, ToHost, incoming,
 };
 use super::{ClientId, RemoteHost};
-use crate::{Command, Event, HostFirmware, JobFailure, LiveTarget, RowBand, Step, StepError};
+use crate::{Command, Event, HostFirmware, JobFailure, LiveTarget, Lost, RowBand, Step, StepError};
 use flextight::firmware::import::Role;
 use flextight::scanner::ScanInfo;
 
@@ -30,8 +30,9 @@ const DIAL: Duration = Duration::from_secs(5);
 enum Phase {
     /// Connecting, or connected: commands go to the host.
     Open,
-    /// The connection was lost; [`Command::Reconnect`] dials again.
-    Lost(String),
+    /// The connection was lost, why in English and, when known, as values;
+    /// [`Command::Reconnect`] dials again.
+    Lost(String, Option<Lost>),
     /// Ended on purpose, or never made: the session goes back to local scanners.
     Closed,
 }
@@ -145,7 +146,7 @@ impl Link {
     }
 
     pub fn lost(&self) -> bool {
-        matches!(self.shared.track.lock().unwrap().phase, Phase::Lost(_))
+        matches!(self.shared.track.lock().unwrap().phase, Phase::Lost(..))
     }
 
     /// Sends a session command; without a connection it is answered here, as the local
@@ -153,13 +154,13 @@ impl Link {
     pub fn command(&self, c: Command) {
         let mut t = self.shared.track.lock().unwrap();
         let during = step_of(&c);
-        if let Phase::Lost(why) = &t.phase {
+        if let Phase::Lost(why, lost) = &t.phase {
             if let Some(during) = during {
-                let why = Some(why.clone());
+                let (why, lost) = (Some(why.clone()), lost.clone());
                 drop(t);
                 self.shared.emit(Event::Error {
                     during,
-                    error: StepError::NoScanner { why },
+                    error: StepError::NoScanner { why, lost },
                 });
             } else if let Command::Disconnect = c {
                 t.phase = Phase::Closed;
@@ -167,6 +168,7 @@ impl Link {
                 self.shared.emit(Event::Disconnected {
                     reason: None,
                     watching: false,
+                    lost: None,
                 });
             }
             return;
@@ -234,7 +236,7 @@ impl Link {
     pub fn send_firmware(&self, source: &str, files: &[(Role, Vec<u8>)]) {
         let (r, payload) = wire::send_firmware(source, files);
         let during = Step::SendFirmware;
-        if let Phase::Lost(why) = &self.shared.track.lock().unwrap().phase {
+        if let Phase::Lost(why, _) = &self.shared.track.lock().unwrap().phase {
             return self.shared.emit(Event::Error {
                 during,
                 error: StepError::Unreachable {
@@ -445,7 +447,7 @@ impl Shared {
         };
         let what = error.describe(during);
         if t.reconnect {
-            t.phase = Phase::Lost(what.clone());
+            t.phase = Phase::Lost(what.clone(), None);
         } else {
             t.phase = Phase::Closed;
         }
@@ -591,12 +593,13 @@ impl Shared {
         if t.phase != Phase::Open {
             return;
         }
-        let what = format!(
-            "Lost the connection to the scanner host {}: {why}",
-            self.host.address
-        );
+        let lost = Lost::HostLink {
+            address: self.host.address.clone(),
+            error: why.clone(),
+        };
+        let what = lost.to_string();
         log::warn!("{what}");
-        t.phase = Phase::Lost(what.clone());
+        t.phase = Phase::Lost(what.clone(), Some(lost.clone()));
         if let Some(s) = t.stream.take() {
             let _ = s.shutdown(std::net::Shutdown::Both);
         }
@@ -628,6 +631,7 @@ impl Shared {
         self.emit(Event::Disconnected {
             reason: Some(what),
             watching: false,
+            lost: Some(lost),
         });
         for job in std::mem::take(&mut t.queued) {
             self.emit(Event::JobFailed {

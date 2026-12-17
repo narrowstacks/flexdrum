@@ -29,7 +29,8 @@ use crate::workspace::testid::tid;
 use crate::workspace::{Sheet, Workspace};
 
 pub use model::{
-    AppSettings, NetworkSettings, NeutralPreset, PerfOverlay, SettingsPane, speed_label,
+    AppSettings, NetworkSettings, NeutralPreset, PerfOverlay, SavedScanner, SettingsPane,
+    speed_label,
 };
 pub(super) use model::{CACHE_GB, config_dir, load_input_profile};
 pub(super) use profiles::CreditInputs;

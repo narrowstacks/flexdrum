@@ -1,5 +1,5 @@
-//! A scanner on another machine (#206): the host's address and secret in Settings > Connect,
-//! and connecting to it. The host is `flexctl serve` next to the scanner. Hosts on the local
+//! A scanner on another machine (#206): the saved scanner hosts in Settings > Connect, each
+//! with a name, a location, an address and a secret (#549), and connecting to one. The host is `flexctl serve` next to the scanner. Hosts on the local
 //! network are found from the start (mDNS) and listed in the toolbar and in Settings, and
 //! pairing by the code a host shows fills in its secret (#286). The pairing sheet
 //! ([`Workspace::pairing_body`]) stands alone, so other flows (first-run setup) can show it.
@@ -20,17 +20,23 @@ use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
+use crate::workspace::saved_scanners::same_host;
 use crate::workspace::testid::tid;
-use crate::workspace::{Sheet, Workspace};
+use crate::workspace::{SavedScanner, Sheet, Workspace};
 
 /// How often the window looks for changes in the hosts found.
 const FOUND_POLL: Duration = Duration::from_secs(1);
 
-/// The address, secret and pairing code fields, and the hosts found on the network.
+/// The fields of the saved scanner open in Settings, the pairing code field, and the hosts
+/// found on the network.
 pub(in crate::workspace) struct NetworkInputs {
+    name: Entity<InputState>,
+    location: Entity<InputState>,
     address: Entity<InputState>,
     secret: Entity<InputState>,
     code: Entity<InputState>,
+    /// The saved scanner the fields edit (0 for none).
+    editing: u32,
     browser: Browser,
     /// The browser's change count last drawn.
     drawn: u64,
@@ -95,23 +101,40 @@ pub(in crate::workspace) enum HostAction {
     Update,
 }
 
-/// What clicking a found host does, given the host and secret in the settings.
+/// The saved scanner for a found host, if one is saved.
+pub(in crate::workspace) fn saved_for<'a>(
+    h: &FoundHost,
+    s: &'a super::prefs::NetworkSettings,
+) -> Option<&'a SavedScanner> {
+    s.find_for(&h.address, &h.name).and_then(|id| s.get(id))
+}
+
+/// What clicking a found host does, given the saved scanners and their secrets.
 pub(in crate::workspace) fn host_action(
     h: &FoundHost,
     s: &super::prefs::NetworkSettings,
 ) -> HostAction {
     if h.update().is_some() || (h.version.is_some() && !h.compatible()) {
         HostAction::Update
-    } else if same_host(&h.address, &s.address) && Secret::parse(&s.secret).is_some() {
+    } else if saved_for(h, s).is_some_and(|e| Secret::parse(&e.secret).is_some()) {
         HostAction::Connect
     } else {
         HostAction::Pair
     }
 }
 
-/// Two host addresses name the same host (case and spaces aside).
-fn same_host(a: &str, b: &str) -> bool {
-    a.trim().eq_ignore_ascii_case(b.trim())
+/// A saved scanner's tooltip: where it is, and its address.
+fn saved_tooltip(e: &SavedScanner) -> String {
+    let location = e.location.trim();
+    if location.is_empty() {
+        t!("toolbar-host-tooltip", address = e.address.as_str())
+    } else {
+        t!(
+            "toolbar-host-location-tooltip",
+            location = location,
+            address = e.address.as_str()
+        )
+    }
 }
 
 /// The status line after a pairing.
@@ -130,16 +153,17 @@ fn paired_status(address: &str, r: &Result<Paired, LinkError>) -> String {
     }
 }
 
-/// The host in the settings, or why it cannot be used. None when no address is set.
+/// The scanner used last, or why it cannot be used. None when it has no address.
 pub(in crate::workspace) fn remote_host(
     s: &super::prefs::NetworkSettings,
 ) -> Option<Result<RemoteHost, String>> {
-    let address = s.address.trim();
+    let e = s.current_scanner()?;
+    let address = e.address.trim();
     if address.is_empty() {
         return None;
     }
     Some(
-        Secret::parse(&s.secret)
+        Secret::parse(&e.secret)
             .map(|secret| RemoteHost {
                 address: address.to_string(),
                 secret,
@@ -158,7 +182,13 @@ impl Workspace {
         if self.network_inputs.is_some() {
             return;
         }
-        let net = self.settings.network.clone();
+        let editing = self
+            .settings
+            .network
+            .current_scanner()
+            .or(self.settings.network.scanners.first())
+            .cloned()
+            .unwrap_or_default();
         let make =
             |v: String, ph: &str, masked: bool, window: &mut Window, cx: &mut Context<Self>| {
                 let ph = ph.to_string();
@@ -171,40 +201,81 @@ impl Workspace {
                     st
                 })
             };
+        let name = make(
+            editing.name.clone(),
+            &t!("network-name-placeholder"),
+            false,
+            window,
+            cx,
+        );
+        let location = make(
+            editing.location.clone(),
+            &t!("network-location-placeholder"),
+            false,
+            window,
+            cx,
+        );
         let address = make(
-            net.address,
+            editing.address.clone(),
             &t!("network-address-placeholder"),
             false,
             window,
             cx,
         );
         let secret = make(
-            net.secret,
+            editing.secret.clone(),
             "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX",
             true,
             window,
             cx,
         );
         let code = make(String::new(), "1234 5678", false, window, cx);
-        let subs = [
-            cx.subscribe_in(
-                &address,
-                window,
-                |this: &mut Self, i, ev: &InputEvent, _, cx| {
-                    if let InputEvent::Change = ev {
-                        this.settings.network.address = i.read(cx).value().trim().to_string();
+        // Each text field writes to the saved scanner open in Settings.
+        fn edits(
+            field: fn(&mut SavedScanner) -> &mut String,
+        ) -> impl Fn(
+            &mut Workspace,
+            &Entity<InputState>,
+            &InputEvent,
+            &mut Window,
+            &mut Context<Workspace>,
+        ) {
+            move |this, i, ev, _, cx| {
+                if let InputEvent::Change = ev {
+                    let v = i.read(cx).value().trim().to_string();
+                    let id = this.network_editing();
+                    if let Some(e) = this.settings.network.get_mut(id)
+                        && *field(e) != v
+                    {
+                        *field(e) = v;
                         this.save_settings(cx);
+                        cx.notify();
                     }
-                },
-            ),
+                }
+            }
+        }
+        let subs = [
+            cx.subscribe_in(&name, window, edits(|e| &mut e.name)),
+            cx.subscribe_in(&location, window, edits(|e| &mut e.location)),
+            cx.subscribe_in(&address, window, edits(|e| &mut e.address)),
             cx.subscribe_in(
                 &secret,
                 window,
                 |this: &mut Self, i, ev: &InputEvent, _, cx| {
                     if let InputEvent::Change = ev {
                         let secret = i.read(cx).value().trim().to_string();
+                        let id = this.network_editing();
+                        if this
+                            .settings
+                            .network
+                            .get(id)
+                            .is_none_or(|e| e.secret == secret)
+                        {
+                            return;
+                        }
                         let saved = crate::secrets::store_network_secret(
                             &mut this.settings.network,
+                            id,
                             secret.clone(),
                             crate::secrets::default_store(),
                         );
@@ -250,9 +321,12 @@ impl Workspace {
             }
         });
         self.network_inputs = Some(NetworkInputs {
+            name,
+            location,
             address,
             secret,
             code,
+            editing: editing.id,
             browser: browser(),
             drawn: 0,
             pairing: false,
@@ -263,20 +337,104 @@ impl Workspace {
         });
     }
 
-    /// Uses a host found on the network: its address goes in the Host field.
-    fn use_found_host(&mut self, address: String, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(n) = &self.network_inputs {
-            n.address
-                .update(cx, |st, cx| st.set_value(address.clone(), window, cx));
+    /// The saved scanner open in Settings (0 for none).
+    pub(in crate::workspace) fn network_editing(&self) -> u32 {
+        self.network_inputs.as_ref().map_or(0, |n| n.editing)
+    }
+
+    /// Opens saved scanner `id` in Settings: its fields fill the Name, Location, Host and
+    /// Secret fields.
+    fn edit_saved(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let e = self.settings.network.get(id).cloned().unwrap_or_default();
+        let Some(n) = &mut self.network_inputs else {
+            return;
+        };
+        n.editing = e.id;
+        n.secret_note = None;
+        for (input, v) in [
+            (&n.name, e.name),
+            (&n.location, e.location),
+            (&n.address, e.address),
+            (&n.secret, e.secret),
+        ] {
+            input.update(cx, |st, cx| st.set_value(v, window, cx));
         }
-        self.settings.network.address = address;
-        self.save_settings(cx);
         cx.notify();
     }
 
-    /// Pairs with the host in the Host field (Settings > Connect).
+    /// Add Scanner: a new, empty saved scanner, open in Settings.
+    fn add_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.settings.network.add("", "");
+        self.save_settings(cx);
+        self.edit_saved(id, window, cx);
+        if let Some(n) = &self.network_inputs {
+            n.name.update(cx, |st, cx| st.focus(window, cx));
+        }
+    }
+
+    /// Removes saved scanner `id` and its secret.
+    fn remove_saved(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let r = crate::secrets::forget_scanner(
+            &mut self.settings.network,
+            id,
+            crate::secrets::default_store(),
+        );
+        self.save_settings(cx);
+        if self.network_editing() == id {
+            let next = self
+                .settings
+                .network
+                .current_scanner()
+                .or(self.settings.network.scanners.first())
+                .map_or(0, |e| e.id);
+            self.edit_saved(next, window, cx);
+        }
+        if let Some(n) = &mut self.network_inputs {
+            n.secret_note =
+                crate::secrets::save_failure_note("", &r, crate::platform::secret_store_state);
+        }
+        cx.notify();
+    }
+
+    /// Makes saved scanner `id` the scanner and connects it.
+    fn connect_saved(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.settings.network.current = id;
+        self.save_settings(cx);
+        self.connect_network(cx);
+    }
+
+    /// Connects a found host that is saved with its secret: its saved scanner becomes the
+    /// scanner, at the address the host has now.
+    pub(in crate::workspace) fn connect_found(&mut self, host: &FoundHost, cx: &mut Context<Self>) {
+        let Some(id) = self.settings.network.find_for(&host.address, &host.name) else {
+            return;
+        };
+        if let Some(e) = self.settings.network.get_mut(id) {
+            e.address = host.address.clone();
+        }
+        self.connect_saved(id, cx);
+    }
+
+    /// Uses a host found on the network in Settings: opens its saved scanner, or saves a new
+    /// one for it.
+    fn use_found_host(&mut self, host: FoundHost, window: &mut Window, cx: &mut Context<Self>) {
+        let net = &mut self.settings.network;
+        let id = match net.find_for(&host.address, &host.name) {
+            Some(id) => id,
+            None => net.add(&host.address, &host.name),
+        };
+        self.save_settings(cx);
+        self.edit_saved(id, window, cx);
+    }
+
+    /// Pairs with the host of the saved scanner open in Settings.
     fn pair_network(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let address = self.settings.network.address.trim().to_string();
+        let address = self
+            .settings
+            .network
+            .get(self.network_editing())
+            .map(|e| e.address.trim().to_string())
+            .unwrap_or_default();
         self.pair_with(address, false, window, cx);
     }
 
@@ -362,9 +520,17 @@ impl Workspace {
                 ));
             }
             if let Ok(p) = &r {
+                // From Settings the open entry takes the pairing; from the sheet, the host's.
+                let prefer = (!connect).then_some(n.editing);
+                let id = self
+                    .settings
+                    .network
+                    .record_pairing(address, &p.host, prefer);
+                n.editing = id;
                 let secret = p.secret.display();
                 let saved = crate::secrets::store_network_secret(
                     &mut self.settings.network,
+                    id,
                     secret.clone(),
                     crate::secrets::default_store(),
                 );
@@ -376,15 +542,18 @@ impl Workspace {
                 if saved.is_err() {
                     self.status.push_str(&t!("network-secret-not-saved"));
                 }
-                n.secret
-                    .update(cx, |st, cx| st.set_value(secret.clone(), window, cx));
                 n.code.update(cx, |st, cx| st.set_value("", window, cx));
-                n.address
-                    .update(cx, |st, cx| st.set_value(address.to_string(), window, cx));
                 n.pair_with = None;
-                self.settings.network.address = address.to_string();
+                let note = n.secret_note.take();
+                if connect {
+                    self.settings.network.current = id;
+                }
                 self.save_settings(cx);
                 connect_now = connect;
+                self.edit_saved(id, window, cx);
+                if let Some(n) = &mut self.network_inputs {
+                    n.secret_note = note;
+                }
             }
         }
         if connect_now {
@@ -451,10 +620,7 @@ impl Workspace {
     /// to update.
     fn use_network_host(&mut self, host: FoundHost, window: &mut Window, cx: &mut Context<Self>) {
         match host_action(&host, &self.settings.network) {
-            HostAction::Connect => {
-                self.settings.network.address = host.address;
-                self.connect_network(cx);
-            }
+            HostAction::Connect => self.connect_found(&host, cx),
             HostAction::Pair => self.open_pairing(host, window, cx),
             HostAction::Update => {
                 self.status = found_label(&host);
@@ -471,10 +637,12 @@ impl Workspace {
     ) -> Vec<AnyElement> {
         let found = self.found_hosts();
         let mut out = Vec::new();
+        let net = &self.settings.network;
         for (i, h) in found.iter().enumerate() {
-            let action = host_action(h, &self.settings.network);
+            let action = host_action(h, net);
+            let saved = saved_for(h, net);
             let id = SharedString::from(format!("dev-host-{i}"));
-            let name = h.name.as_str();
+            let name = saved.map_or(h.name.as_str(), |e| e.display_name());
             let b = button(
                 id.clone(),
                 if action == HostAction::Connect {
@@ -487,9 +655,13 @@ impl Workspace {
             )
             .icon(icon(IconName::Wifi));
             let b = match action {
-                HostAction::Connect => b
-                    .label(t!("toolbar-connect", scanner = name))
-                    .tooltip(t!("toolbar-host-tooltip", address = h.address.as_str())),
+                HostAction::Connect => {
+                    b.label(t!("toolbar-connect", scanner = name))
+                        .tooltip(saved.map_or_else(
+                            || t!("toolbar-host-tooltip", address = h.address.as_str()),
+                            saved_tooltip,
+                        ))
+                }
                 HostAction::Pair => b
                     .label(t!("toolbar-pair", host = name))
                     .tooltip(t!("toolbar-pair-tooltip", host = name)),
@@ -511,8 +683,19 @@ impl Workspace {
                     .into_any_element(),
             );
         }
-        let configured = self.settings.network.address.trim();
-        if !configured.is_empty() && !found.iter().any(|h| same_host(&h.address, configured)) {
+        // The scanner used last, when the network does not show it (another subnet, a VPN,
+        // mDNS blocked). Other saved scanners connect from Settings, so the toolbar stays short.
+        if let Some(e) = net.current_scanner()
+            && !e.address.trim().is_empty()
+            && !found
+                .iter()
+                .any(|h| net.find_for(&h.address, &h.name) == Some(e.id))
+        {
+            let tooltip = if e.location.trim().is_empty() {
+                t!("toolbar-connect-network-tooltip")
+            } else {
+                saved_tooltip(e)
+            };
             out.push(
                 div()
                     .occlude()
@@ -520,8 +703,8 @@ impl Workspace {
                         "dev-net",
                         button("dev-net", ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(icon(IconName::Wifi))
-                            .label(t!("toolbar-connect", scanner = configured))
-                            .tooltip(t!("toolbar-connect-network-tooltip"))
+                            .label(t!("toolbar-connect", scanner = e.display_name()))
+                            .tooltip(tooltip)
                             .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
                     ))
                     .into_any_element(),
@@ -684,7 +867,99 @@ impl Workspace {
             })
     }
 
-    /// Settings > Connect, Network scanner: the host's address and secret.
+    /// One saved scanner in Settings: its name, location and address, whether it has a
+    /// secret, and Connect, Edit and Remove.
+    fn saved_row(&self, i: usize, e: &SavedScanner, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let open = self.network_editing() == e.id;
+        let used = self.settings.network.current == e.id && self.session.is_remote();
+        let place = [e.location.trim(), e.address.trim()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let paired = Secret::parse(&e.secret).is_some();
+        let id = e.id;
+        let small = |name: String, kind: ButtonKind, cx: &mut Context<Self>| {
+            let sid = SharedString::from(name);
+            (sid.clone(), button(sid, kind, ButtonSize::Small, cx))
+        };
+        let (connect_id, connect) =
+            small(format!("pref-net-connect-{i}"), ButtonKind::Secondary, cx);
+        let (edit_id, edit) = small(format!("pref-net-edit-{i}"), ButtonKind::Ghost, cx);
+        let (remove_id, remove) = small(format!("pref-net-remove-{i}"), ButtonKind::Ghost, cx);
+        div()
+            .h_flex()
+            .gap_2()
+            .px_2()
+            .py_1p5()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(if open { p.accent } else { p.border })
+            .bg(p.raised)
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        tid(SharedString::from(format!("pref-net-saved-{i}")), div())
+                            .text_role(TextRole::Body, cx)
+                            .font_semibold()
+                            .truncate()
+                            .child(if e.display_name().is_empty() {
+                                t!("network-unnamed")
+                            } else {
+                                e.display_name().to_string()
+                            }),
+                    )
+                    .when(!place.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.muted)
+                                .truncate()
+                                .child(place),
+                        )
+                    })
+                    .when(!paired, |d| {
+                        d.child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.warn)
+                                .child(t!("network-saved-no-secret")),
+                        )
+                    }),
+            )
+            .child(tid(
+                connect_id,
+                connect
+                    .label(if used {
+                        t!("network-saved-connected")
+                    } else {
+                        t!("network-saved-connect")
+                    })
+                    .unavailable(used || !paired || e.address.trim().is_empty())
+                    .on_click(cx.listener(move |this, _, _, cx| this.connect_saved(id, cx))),
+            ))
+            .child(tid(
+                edit_id,
+                edit.label(t!("network-saved-edit"))
+                    .unavailable(open)
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.edit_saved(id, window, cx)),
+                    ),
+            ))
+            .child(tid(
+                remove_id,
+                remove.label(t!("network-saved-remove")).on_click(
+                    cx.listener(move |this, _, window, cx| this.remove_saved(id, window, cx)),
+                ),
+            ))
+    }
+
+    /// Settings > Connect, Network scanner: the hosts found, the saved scanners, and the
+    /// fields of the one open.
     pub(in crate::workspace) fn network_rows(&self, cx: &mut Context<Self>) -> Div {
         let field = |id: &'static str, input: Option<&Entity<InputState>>, masked: bool| {
             div().max_w(px(320.)).children(input.map(|i| {
@@ -703,17 +978,40 @@ impl Workspace {
                 .gap_1()
                 .children(found.into_iter().enumerate().map(|(i, h)| {
                     let id = SharedString::from(format!("pref-net-found-{i}"));
-                    let address = h.address.clone();
+                    let host = h.clone();
                     div().child(tid(
                         id.clone(),
                         button(id, ButtonKind::Secondary, ButtonSize::Small, cx)
                             .label(found_label(&h))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.use_found_host(address.clone(), window, cx)
+                                this.use_found_host(host.clone(), window, cx)
                             })),
                     ))
                 }))
         };
+        let saved = &self.settings.network.scanners;
+        let saved_list = div()
+            .max_w(px(420.))
+            .v_flex()
+            .gap_1()
+            .when(saved.is_empty(), |d| {
+                d.child(Self::note(t!("network-saved-none"), cx))
+            })
+            .children(
+                saved
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| self.saved_row(i, e, cx)),
+            )
+            .child(
+                div().h_flex().child(tid(
+                    "pref-net-add",
+                    button("pref-net-add", ButtonKind::Secondary, ButtonSize::Small, cx)
+                        .icon(icon(IconName::Plus))
+                        .label(t!("network-saved-add"))
+                        .on_click(cx.listener(|this, _, window, cx| this.add_saved(window, cx))),
+                )),
+            );
         let pairing = inputs.is_some_and(|n| n.pairing);
         let pair_row = div()
             .h_flex()
@@ -738,6 +1036,7 @@ impl Workspace {
                 })
                 .on_click(cx.listener(|this, _, window, cx| this.pair_network(window, cx))),
             ));
+        let editing = self.settings.network.get(self.network_editing()).is_some();
         div()
             .v_flex()
             .child(Self::pref_group(&t!("network-title"), cx))
@@ -749,38 +1048,61 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row_info(
-                &t!("network-host"),
-                Some(t!("network-host", "info")),
-                field("pref-net-address", inputs.map(|n| &n.address), false),
+                &t!("network-saved"),
+                Some(t!("network-saved", "info")),
+                saved_list,
                 None,
                 cx,
             ))
-            .child(Self::pref_row_info(
-                &t!("network-secret"),
-                Some(t!("network-secret", "info")),
-                field("pref-net-secret", inputs.map(|n| &n.secret), true),
-                inputs.and_then(|n| n.secret_note.clone()).map(|why| {
-                    tid(
-                        "pref-net-secret-note",
-                        div()
-                            .text_role(TextRole::Caption, cx)
-                            .text_color(palette(cx).warn)
-                            .child(why),
-                    )
-                    .into_any_element()
-                }),
-                cx,
-            ))
-            .child(Self::pref_row_info(
-                &t!("network-pairing-code"),
-                Some(t!("network-pairing-code", "info")),
-                pair_row,
-                None,
-                cx,
-            ))
+            .when(editing, |d| {
+                d.child(Self::pref_row_info(
+                    &t!("network-name"),
+                    Some(t!("network-name", "info")),
+                    field("pref-net-name", inputs.map(|n| &n.name), false),
+                    None,
+                    cx,
+                ))
+                .child(Self::pref_row_info(
+                    &t!("network-location"),
+                    Some(t!("network-location", "info")),
+                    field("pref-net-location", inputs.map(|n| &n.location), false),
+                    None,
+                    cx,
+                ))
+                .child(Self::pref_row_info(
+                    &t!("network-host"),
+                    Some(t!("network-host", "info")),
+                    field("pref-net-address", inputs.map(|n| &n.address), false),
+                    None,
+                    cx,
+                ))
+                .child(Self::pref_row_info(
+                    &t!("network-secret"),
+                    Some(t!("network-secret", "info")),
+                    field("pref-net-secret", inputs.map(|n| &n.secret), true),
+                    inputs.and_then(|n| n.secret_note.clone()).map(|why| {
+                        tid(
+                            "pref-net-secret-note",
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(palette(cx).warn)
+                                .child(why),
+                        )
+                        .into_any_element()
+                    }),
+                    cx,
+                ))
+                .child(Self::pref_row_info(
+                    &t!("network-pairing-code"),
+                    Some(t!("network-pairing-code", "info")),
+                    pair_row,
+                    None,
+                    cx,
+                ))
+            })
     }
 
-    /// Connects the scanner host in the settings.
+    /// Connects the scanner used last.
     pub(in crate::workspace) fn connect_network(&mut self, cx: &mut Context<Self>) {
         match remote_host(&self.settings.network) {
             Some(Ok(host)) => {
@@ -798,16 +1120,30 @@ impl Workspace {
     /// " on <host>" while a scanner host is the scanner, for the status line.
     pub(in crate::workspace) fn network_note(&self) -> String {
         if self.session.is_remote() {
-            let address = self.settings.network.address.as_str();
-            t!("scanner-on-host", address = address)
+            let host = self
+                .settings
+                .network
+                .current_scanner()
+                .map_or("", |e| e.display_name());
+            t!("scanner-on-host", address = host)
         } else {
             String::new()
         }
     }
 
-    /// Test hook: sets the host address (the UI test's host listens on a port of its own).
+    /// Test hook: sets the address of the scanner used last, saving one if there is none (the
+    /// UI test's host listens on a port of its own).
     pub fn set_network_address(&mut self, address: &str, cx: &mut Context<Self>) {
-        self.settings.network.address = address.to_string();
+        let net = &mut self.settings.network;
+        match net.current_scanner().map(|e| e.id) {
+            Some(id) => net.get_mut(id).unwrap().address = address.to_string(),
+            None => net.current = net.add(address, ""),
+        }
+        if let Some(n) = &mut self.network_inputs
+            && n.editing == 0
+        {
+            n.editing = self.settings.network.current;
+        }
         cx.notify();
     }
 
@@ -843,20 +1179,22 @@ impl Workspace {
     /// The `network:` line of the test state: the host set, whether it is the scanner, and
     /// whether the secret is usable (never the secret itself).
     pub(in crate::workspace) fn network_state(&self) -> String {
-        let n = &self.settings.network;
+        let net = &self.settings.network;
+        let n = net.current_scanner().cloned().unwrap_or_default();
         let found = self
             .network_inputs
             .as_ref()
             .map_or(0, |i| i.browser.hosts().len());
         format!(
-            "network: address={:?} remote={} secret={} found={found}\n",
+            "network: address={:?} remote={} secret={} found={found} saved={}\n",
             n.address,
             self.session.is_remote(),
             if Secret::parse(&n.secret).is_some() {
                 "set"
             } else {
                 "none"
-            }
+            },
+            net.scanners.len()
         )
     }
 }
@@ -881,23 +1219,25 @@ mod tests {
         };
         let secret = Secret::generate().display();
         let mut s = NetworkSettings::default();
-        // No host in the settings: pair first.
+        // Nothing saved: pair first.
         assert_eq!(host_action(&h, &s), HostAction::Pair);
-        // The host, but no secret: pair.
-        s.address = "192.168.1.20:48848".into();
+        // Saved, but no secret: pair.
+        let id = s.add("192.168.1.20:48848", "");
         assert_eq!(host_action(&h, &s), HostAction::Pair);
-        // The host and its secret: connect.
-        s.secret = secret.clone();
+        // Saved with its secret: connect.
+        s.get_mut(id).unwrap().secret = secret.clone();
         assert_eq!(host_action(&h, &s), HostAction::Connect);
-        // A secret for another host does not count.
-        s.address = "192.168.1.30:48848".into();
+        // A secret saved for another host does not count.
+        s.get_mut(id).unwrap().address = "192.168.1.30:48848".into();
         assert_eq!(host_action(&h, &s), HostAction::Pair);
+        // ...unless that entry paired as this host, which only moved (DHCP).
+        s.get_mut(id).unwrap().host_name = "Scan PC".into();
+        assert_eq!(host_action(&h, &s), HostAction::Connect);
         // A host of another protocol version: update first.
         let old = FoundHost {
             version: Some(1),
             ..h.clone()
         };
-        s.address = h.address.clone();
         assert_eq!(host_action(&old, &s), HostAction::Update);
         // A host that did not say its version can still be tried.
         let quiet = FoundHost { version: None, ..h };

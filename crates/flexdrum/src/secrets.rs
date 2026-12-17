@@ -68,53 +68,94 @@ pub fn default_store() -> &'static dyn SecretStore {
     }
 }
 
-/// Fills `net.secret` from the store. A plain-text secret from an older settings.json is moved
-/// into the store first; returns true when that happened and settings.json should be saved (the
-/// secret is no longer written to it). If the store refuses the old secret it stays in the file
-/// and is used as is, so it is not lost.
+/// The account the secret of saved scanner `id` is kept under (#549).
+pub fn scanner_account(id: u32) -> String {
+    format!("{NETWORK_HOST}-{id}")
+}
+
+/// Fills each saved scanner's secret from the store. The one host of an older settings.json
+/// becomes the first saved scanner, and its secret moves to that scanner's account: from plain
+/// text in the file, or from the one `network-host` account. Returns true when settings.json
+/// should be saved. If the store refuses a plain-text secret it stays in the file and is used as
+/// is, so it is not lost.
 pub fn load_network_secret(net: &mut NetworkSettings, store: &dyn SecretStore) -> bool {
+    let mut save = net.migrate_legacy().is_some();
+    let current = net.current;
     if !net.legacy_secret.is_empty() {
         let legacy = net.legacy_secret.trim().to_string();
-        match store.set(NETWORK_HOST, &legacy) {
-            Ok(()) => {
-                net.legacy_secret.clear();
-                net.secret = legacy;
-                return true;
-            }
-            Err(e) => {
-                log::warn!("could not move the network secret to the credential store: {e}");
-                net.secret = legacy;
-                return false;
+        if let Some(s) = net.get_mut(current) {
+            s.secret = legacy.clone();
+            match store.set(&scanner_account(current), &legacy) {
+                Ok(()) => {
+                    net.legacy_secret.clear();
+                    save = true;
+                }
+                Err(e) => {
+                    log::warn!("could not move the network secret to the credential store: {e}")
+                }
             }
         }
     }
-    match store.get(NETWORK_HOST) {
-        Ok(s) => net.secret = s.unwrap_or_default(),
-        Err(e) => log::warn!("could not read the network secret: {e}"),
+    for s in &mut net.scanners {
+        if !s.secret.is_empty() {
+            continue;
+        }
+        match store.get(&scanner_account(s.id)) {
+            Ok(Some(secret)) => s.secret = secret,
+            Ok(None) => {}
+            Err(e) => log::warn!("could not read the network secret: {e}"),
+        }
     }
-    false
+    // The secret of the one host before #549: it goes with the scanner that host became.
+    if let Some(s) = net.get_mut(current)
+        && s.secret.is_empty()
+        && let Ok(Some(old)) = store.get(NETWORK_HOST)
+    {
+        match store.set(&scanner_account(current), &old) {
+            Ok(()) => {
+                let _ = store.delete(NETWORK_HOST);
+            }
+            Err(e) => log::warn!("could not move the network secret: {e}"),
+        }
+        s.secret = old;
+    }
+    save
 }
 
-/// Makes `secret` the network host's secret: used from now on whatever the store says, kept in
-/// the store (an empty one removes it), and the plain-text copy an older settings.json held is
-/// dropped, since it would otherwise come back on the next start. The error says why the store
-/// did not keep it (see `save_failure_note`).
+/// Makes `secret` the secret of saved scanner `id`: used from now on whatever the store says,
+/// kept in the store (an empty one removes it), and the plain-text copy an older settings.json
+/// held is dropped, since it would otherwise come back on the next start. The error says why the
+/// store did not keep it (see `save_failure_note`).
 pub fn store_network_secret(
     net: &mut NetworkSettings,
+    id: u32,
     secret: String,
     store: &dyn SecretStore,
 ) -> Result<(), String> {
     net.legacy_secret.clear();
+    let account = scanner_account(id);
     let r = if secret.is_empty() {
-        store.delete(NETWORK_HOST)
+        store.delete(&account)
     } else {
-        store.set(NETWORK_HOST, &secret)
+        store.set(&account, &secret)
     };
-    net.secret = secret;
+    if let Some(s) = net.get_mut(id) {
+        s.secret = secret;
+    }
     if let Err(e) = &r {
         log::warn!("could not keep the network secret: {e}");
     }
     r
+}
+
+/// Removes saved scanner `id` and its secret. The error says why the store kept the secret.
+pub fn forget_scanner(
+    net: &mut NetworkSettings,
+    id: u32,
+    store: &dyn SecretStore,
+) -> Result<(), String> {
+    net.remove(id);
+    store.delete(&scanner_account(id))
 }
 
 /// The line under the Secret field in Settings when the last save failed: what failed and what
@@ -144,6 +185,23 @@ mod tests {
 
     const SECRET: &str = "ABCDE-FGHIJ-KLMNO-PQRST-UVWXY";
 
+    struct Refuse;
+    impl SecretStore for Refuse {
+        fn get(&self, _: &str) -> Result<Option<String>, String> {
+            Err("no".into())
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), String> {
+            Err("no".into())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            Err("no".into())
+        }
+    }
+
+    fn current_secret(n: &NetworkSettings) -> &str {
+        n.current_scanner().map_or("", |s| s.secret.as_str())
+    }
+
     #[test]
     fn plain_text_secret_moves_to_the_store_and_out_of_the_file() {
         let store = MemoryStore::default();
@@ -152,37 +210,70 @@ mod tests {
         ))
         .unwrap();
         assert!(load_network_secret(&mut s.network, &store));
-        assert_eq!(s.network.secret, SECRET);
-        assert_eq!(store.get(NETWORK_HOST).unwrap().as_deref(), Some(SECRET));
+        let id = s.network.current;
+        assert_eq!(current_secret(&s.network), SECRET);
+        assert_eq!(
+            store.get(&scanner_account(id)).unwrap().as_deref(),
+            Some(SECRET)
+        );
         let json = serde_json::to_string(&s).unwrap();
         assert!(!json.contains(SECRET), "{json}");
         assert!(json.contains("scanpc"));
         // The next start reads it back from the store, with nothing to migrate.
         let mut again: crate::workspace::AppSettings = serde_json::from_str(&json).unwrap();
         assert!(!load_network_secret(&mut again.network, &store));
-        assert_eq!(again.network.secret, SECRET);
+        assert_eq!(current_secret(&again.network), SECRET);
+    }
+
+    /// Before #549 the one host's secret was in the store under `network-host`.
+    #[test]
+    fn the_one_host_and_its_stored_secret_become_the_first_saved_scanner() {
+        let store = MemoryStore::default();
+        store.set(NETWORK_HOST, SECRET).unwrap();
+        let mut n: NetworkSettings = serde_json::from_str(r#"{"address":"scanpc"}"#).unwrap();
+        assert!(load_network_secret(&mut n, &store));
+        assert_eq!(n.scanners.len(), 1);
+        assert_eq!(n.current_scanner().unwrap().address, "scanpc");
+        assert_eq!(current_secret(&n), SECRET);
+        assert_eq!(store.get(NETWORK_HOST).unwrap(), None);
+        assert_eq!(
+            store.get(&scanner_account(n.current)).unwrap().as_deref(),
+            Some(SECRET)
+        );
+    }
+
+    #[test]
+    fn each_saved_scanner_has_its_own_secret() {
+        let store = MemoryStore::default();
+        let mut n = NetworkSettings::default();
+        let a = n.add("a", "");
+        let b = n.add("b", "");
+        store_network_secret(&mut n, a, "AAA".into(), &store).unwrap();
+        store_network_secret(&mut n, b, "BBB".into(), &store).unwrap();
+        let mut again: NetworkSettings =
+            serde_json::from_str(&serde_json::to_string(&n).unwrap()).unwrap();
+        assert!(!load_network_secret(&mut again, &store));
+        assert_eq!(again.get(a).unwrap().secret, "AAA");
+        assert_eq!(again.get(b).unwrap().secret, "BBB");
+        // Removing a scanner removes its secret only.
+        forget_scanner(&mut again, a, &store).unwrap();
+        assert!(again.get(a).is_none());
+        assert_eq!(store.get(&scanner_account(a)).unwrap(), None);
+        assert_eq!(
+            store.get(&scanner_account(b)).unwrap().as_deref(),
+            Some("BBB")
+        );
     }
 
     #[test]
     fn a_refusing_store_keeps_the_old_secret_in_the_file() {
-        struct Refuse;
-        impl SecretStore for Refuse {
-            fn get(&self, _: &str) -> Result<Option<String>, String> {
-                Err("no".into())
-            }
-            fn set(&self, _: &str, _: &str) -> Result<(), String> {
-                Err("no".into())
-            }
-            fn delete(&self, _: &str) -> Result<(), String> {
-                Err("no".into())
-            }
-        }
         let mut n = NetworkSettings {
+            legacy_address: "h".into(),
             legacy_secret: SECRET.into(),
             ..Default::default()
         };
-        assert!(!load_network_secret(&mut n, &Refuse));
-        assert_eq!(n.secret, SECRET);
+        load_network_secret(&mut n, &Refuse);
+        assert_eq!(current_secret(&n), SECRET);
         assert!(serde_json::to_string(&n).unwrap().contains(SECRET));
     }
 
@@ -190,36 +281,24 @@ mod tests {
     /// not: otherwise it would come back on the next start over the new one.
     #[test]
     fn an_edit_drops_the_plain_text_secret_whatever_the_store_says() {
-        struct Refuse;
-        impl SecretStore for Refuse {
-            fn get(&self, _: &str) -> Result<Option<String>, String> {
-                Err("no".into())
-            }
-            fn set(&self, _: &str, _: &str) -> Result<(), String> {
-                Err("no".into())
-            }
-            fn delete(&self, _: &str) -> Result<(), String> {
-                Err("no".into())
-            }
-        }
         let mut n = NetworkSettings {
+            legacy_address: "h".into(),
             legacy_secret: SECRET.into(),
             ..Default::default()
         };
-        assert!(!load_network_secret(&mut n, &Refuse));
-        assert!(store_network_secret(&mut n, "NEW".into(), &Refuse).is_err());
-        assert_eq!(n.secret, "NEW");
+        load_network_secret(&mut n, &Refuse);
+        let id = n.current;
+        assert!(store_network_secret(&mut n, id, "NEW".into(), &Refuse).is_err());
+        assert_eq!(current_secret(&n), "NEW");
         let json = serde_json::to_string(&n).unwrap();
         assert!(!json.contains(SECRET) && !json.contains("NEW"), "{json}");
     }
 
     #[test]
     fn new_settings_never_write_the_secret() {
-        let n = NetworkSettings {
-            address: "h".into(),
-            secret: SECRET.into(),
-            ..Default::default()
-        };
+        let mut n = NetworkSettings::default();
+        let id = n.add("h", "");
+        n.get_mut(id).unwrap().secret = SECRET.into();
         assert!(!serde_json::to_string(&n).unwrap().contains(SECRET));
     }
 
@@ -227,10 +306,11 @@ mod tests {
     fn clearing_the_field_removes_the_stored_secret() {
         let store = MemoryStore::default();
         let mut n = NetworkSettings::default();
-        store_network_secret(&mut n, SECRET.into(), &store).unwrap();
-        assert!(store.get(NETWORK_HOST).unwrap().is_some());
-        store_network_secret(&mut n, String::new(), &store).unwrap();
-        assert_eq!(store.get(NETWORK_HOST).unwrap(), None);
+        let id = n.add("h", "");
+        store_network_secret(&mut n, id, SECRET.into(), &store).unwrap();
+        assert!(store.get(&scanner_account(id)).unwrap().is_some());
+        store_network_secret(&mut n, id, String::new(), &store).unwrap();
+        assert_eq!(store.get(&scanner_account(id)).unwrap(), None);
     }
 
     #[test]
@@ -256,8 +336,8 @@ mod tests {
 
     #[test]
     fn a_failed_save_says_what_failed_and_a_good_one_clears_it() {
-        struct Refuse;
-        impl SecretStore for Refuse {
+        struct Denied;
+        impl SecretStore for Denied {
             fn get(&self, _: &str) -> Result<Option<String>, String> {
                 Ok(None)
             }
@@ -269,15 +349,16 @@ mod tests {
             }
         }
         let mut n = NetworkSettings::default();
-        let r = store_network_secret(&mut n, SECRET.into(), &Refuse);
-        assert_eq!(n.secret, SECRET);
+        let id = n.add("h", "");
+        let r = store_network_secret(&mut n, id, SECRET.into(), &Denied);
+        assert_eq!(n.get(id).unwrap().secret, SECRET);
         let note = save_failure_note(SECRET, &r, || SecretStoreState::Ready).unwrap();
         assert!(note.contains("access denied"), "{note}");
         assert!(note.contains("until you quit"), "{note}");
         assert!(!note.contains(SECRET));
         let gone = save_failure_note(
             "",
-            &store_network_secret(&mut n, String::new(), &Refuse),
+            &store_network_secret(&mut n, id, String::new(), &Denied),
             || SecretStoreState::Ready,
         )
         .unwrap();
@@ -286,7 +367,7 @@ mod tests {
         assert_eq!(
             save_failure_note(
                 SECRET,
-                &store_network_secret(&mut n, SECRET.into(), &store),
+                &store_network_secret(&mut n, id, SECRET.into(), &store),
                 || SecretStoreState::Ready
             ),
             None

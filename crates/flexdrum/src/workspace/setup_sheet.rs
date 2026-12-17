@@ -118,8 +118,7 @@ impl Workspace {
     fn setup_use_host(&mut self, host: FoundHost, window: &mut Window, cx: &mut Context<Self>) {
         match host_action(&host, &self.settings.network) {
             HostAction::Connect => {
-                self.settings.network.address = host.address;
-                self.connect_network(cx);
+                self.connect_found(&host, cx);
                 self.setup.flow.next();
                 cx.notify();
             }
