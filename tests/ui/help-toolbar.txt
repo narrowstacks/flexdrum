@@ -1,0 +1,33 @@
+# The toolbar's Help button opens help at its first topic and closes it again, and Settings
+# keeps whether help is open, so it opens again at the next start. F1 finds the topic of more
+# parts of the window: the mode buttons, Export, Save 3F and Find scanners.
+expect help: open=false topic=None
+shot help-toolbar-closed.png
+click-id toolbar-help
+wait 100
+expect help: open=true topic=Some("welcome")
+expect kept=true
+expect-visible help-panel
+shot help-toolbar-open.png
+hover-id mode-scan
+keys f1
+wait 100
+expect help: open=true topic=Some("modes")
+hover-id export
+keys f1
+wait 100
+expect help: open=true topic=Some("export-presets")
+hover-id save
+keys f1
+wait 100
+expect help: open=true topic=Some("open-3f-files")
+hover-id rescan
+keys f1
+wait 100
+expect help: open=true topic=Some("connect-firewire")
+shot help-toolbar-f1.png
+click-id toolbar-help
+wait 100
+expect help: open=false
+expect kept=false
+expect-hidden help-panel

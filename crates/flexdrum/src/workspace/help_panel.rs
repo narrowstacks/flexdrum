@@ -136,6 +136,17 @@ pub(super) fn help_id<E: StatefulInteractiveElement>(id: &'static str, element: 
     })
 }
 
+/// Puts `child` in an area that F1 knows as help id `id`, for controls that cannot take
+/// [`help_id`] themselves (buttons, tabs).
+pub(super) fn help_area(id: &'static str, child: impl IntoElement) -> Stateful<Div> {
+    help_id(
+        id,
+        div()
+            .id(SharedString::from(format!("help-area-{id}")))
+            .child(child),
+    )
+}
+
 /// The topic for the innermost tagged element under the pointer.
 fn hovered_topic(cx: &App) -> Option<&'static Topic> {
     cx.try_global::<Hovered>()?
@@ -227,6 +238,7 @@ impl Workspace {
         } else {
             h.open = true;
         }
+        self.remember_help_open(cx);
         cx.notify();
     }
 
@@ -246,14 +258,39 @@ impl Workspace {
         } else {
             self.ensure_help_search(window, cx);
             self.help.open = true;
+            self.remember_help_open(cx);
             cx.notify();
         }
     }
 
     fn open_help_window(&mut self, cx: &mut Context<Self>) {
         self.help.open = true;
+        self.remember_help_open(cx);
         help_window::open(cx.entity(), cx);
         cx.notify();
+    }
+
+    /// Keeps whether help is open, so it opens again at the next start.
+    fn remember_help_open(&mut self, cx: &mut Context<Self>) {
+        if self.settings.help_open != self.help.open {
+            self.settings.help_open = self.help.open;
+            self.save_settings(cx);
+        }
+    }
+
+    /// At start: opens help again (at its first topic) if it was open when the app closed.
+    pub(super) fn restore_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.settings.help_open {
+            return;
+        }
+        self.help.topic = Some(help::HOME);
+        if self.settings.help_window {
+            // The workspace is not ready to own a window until it is made.
+            cx.defer_in(window, |this, _, cx| this.open_help_window(cx));
+        } else {
+            self.ensure_help_search(window, cx);
+            self.help.open = true;
+        }
     }
 
     /// The help window is open: note it, so F1 and the menu can reach it.
@@ -271,6 +308,7 @@ impl Workspace {
     pub(super) fn help_window_closed(&mut self, cx: &mut Context<Self>) {
         self.help.window = None;
         self.help.open = false;
+        self.remember_help_open(cx);
         cx.notify();
     }
 
@@ -290,6 +328,7 @@ impl Workspace {
             help_window::close(handle, cx);
         }
         self.help.open = true;
+        self.remember_help_open(cx);
         if let Some(main) = super::main_window::window(cx) {
             help_window::activate(main, cx);
         }
@@ -979,12 +1018,13 @@ impl Workspace {
     /// The panel's state for the UI test harness.
     pub(super) fn help_state(&self) -> String {
         format!(
-            "help: open={} topic={:?} window={} back={} forward={}\n",
+            "help: open={} topic={:?} window={} back={} forward={} kept={}\n",
             self.help.open,
             self.help.topic,
             self.help.window.is_some(),
             self.help.history.back.len(),
-            self.help.history.forward.len()
+            self.help.history.forward.len(),
+            self.settings.help_open
         )
     }
 }

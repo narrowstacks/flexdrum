@@ -9,6 +9,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::help_panel::help_id;
 use super::testid::tid;
 use super::{JobState, Mode, Workspace};
 use crate::t;
@@ -119,29 +120,32 @@ impl Workspace {
         });
         tid(
             "job-pill",
-            div()
-                .id("job-pill")
-                .h_flex()
-                .items_center()
-                .gap_2()
-                .h(px(24.))
-                .px_2p5()
-                .rounded_full()
-                .border_1()
-                .border_color(border)
-                .bg(p.accent_soft)
-                .text_color(fg)
-                .text_role(TextRole::Caption, cx)
-                .numeric()
-                .whitespace_nowrap()
-                .cursor_pointer()
-                .child(state.text())
-                .children(bar)
-                .when(self.mode() != Mode::Scan, |d| {
-                    let tip = t!("job-pill-tooltip");
-                    d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                })
-                .on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Scan, cx))),
+            help_id(
+                "job-pill",
+                div()
+                    .id("job-pill")
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .h(px(24.))
+                    .px_2p5()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(border)
+                    .bg(p.accent_soft)
+                    .text_color(fg)
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
+                    .whitespace_nowrap()
+                    .cursor_pointer()
+                    .child(state.text())
+                    .children(bar)
+                    .when(self.mode() != Mode::Scan, |d| {
+                        let tip = t!("job-pill-tooltip");
+                        d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Scan, cx))),
+            ),
         )
         .into_any_element()
     }

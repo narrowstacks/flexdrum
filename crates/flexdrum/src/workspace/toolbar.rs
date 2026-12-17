@@ -5,6 +5,7 @@ use gpui_kit::component::{Disableable, StyledExt, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::help_panel::help_area;
 use super::menus::{Open, Save, SaveForFlexColor};
 use super::shortcuts;
 use super::testid::tid;
@@ -33,29 +34,35 @@ impl Workspace {
             .h_flex()
             .child(control(
                 "save",
-                tool_button(
+                help_area(
                     "save",
-                    IconName::Save,
-                    shortcuts::with_hint(&t!("toolbar-save"), "Save", cx),
-                )
-                .disabled(!doc)
-                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                    tool_button(
+                        "save",
+                        IconName::Save,
+                        shortcuts::with_hint(&t!("toolbar-save"), "Save", cx),
+                    )
+                    .disabled(!doc)
+                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                ),
             ))
             .child(control(
                 "save-menu",
-                button("save-menu", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                    .icon(icon(IconName::ChevronDown))
-                    .tooltip(t!("toolbar-open-and-save"))
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                        menu.action_context(focus.clone())
-                            .menu(t!("toolbar-open-file"), Box::new(Open))
-                            .menu_with_disabled(t!("toolbar-save"), Box::new(Save), !doc)
-                            .menu_with_disabled(
-                                t!("toolbar-save-for-flexcolor"),
-                                Box::new(SaveForFlexColor),
-                                !doc,
-                            )
-                    }),
+                help_area(
+                    "save-menu",
+                    button("save-menu", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::ChevronDown))
+                        .tooltip(t!("toolbar-open-and-save"))
+                        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                            menu.action_context(focus.clone())
+                                .menu(t!("toolbar-open-file"), Box::new(Open))
+                                .menu_with_disabled(t!("toolbar-save"), Box::new(Save), !doc)
+                                .menu_with_disabled(
+                                    t!("toolbar-save-for-flexcolor"),
+                                    Box::new(SaveForFlexColor),
+                                    !doc,
+                                )
+                        }),
+                ),
             ))
     }
 
@@ -104,7 +111,8 @@ impl Workspace {
                 super::Mode::Library => IconName::LibraryBig,
                 super::Mode::Edit => IconName::SlidersHorizontal,
             };
-            modes = modes.child(
+            modes = modes.child(help_area(
+                id,
                 tab(id, &m.label(), Some(glyph), mode == m, cx)
                     .px_3()
                     .tooltip({
@@ -123,7 +131,7 @@ impl Workspace {
                         }
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.set_mode(m, cx))),
-            );
+            ));
         }
         bar = bar
             .when(crate::platform::MAC, |bar| bar.child(Self::wordmark(cx)))
@@ -223,8 +231,15 @@ impl Workspace {
                     })
                     .child(control(
                         "rescan",
-                        tool_button("rescan", IconName::ScanSearch, t!("toolbar-find-scanners"))
+                        help_area(
+                            "rescan",
+                            tool_button(
+                                "rescan",
+                                IconName::ScanSearch,
+                                t!("toolbar-find-scanners"),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
+                        ),
                     ));
             }
         }
@@ -234,16 +249,21 @@ impl Workspace {
             .child(self.save_split(doc, cx))
             .child(control(
                 "export",
-                button("export", ButtonKind::Secondary, ButtonSize::Small, cx)
-                    .icon(icon(IconName::ImageDown))
-                    .label(t!("toolbar-export"))
-                    .tooltip(shortcuts::with_hint(
-                        &t!("toolbar-export-tooltip"),
-                        "ExportTiff",
-                        cx,
-                    ))
-                    .unavailable(!doc)
-                    .on_click(cx.listener(|this, _, window, cx| this.export_selected(window, cx))),
+                help_area(
+                    "export",
+                    button("export", ButtonKind::Secondary, ButtonSize::Small, cx)
+                        .icon(icon(IconName::ImageDown))
+                        .label(t!("toolbar-export"))
+                        .tooltip(shortcuts::with_hint(
+                            &t!("toolbar-export-tooltip"),
+                            "ExportTiff",
+                            cx,
+                        ))
+                        .unavailable(!doc)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.export_selected(window, cx)),
+                        ),
+                ),
             ))
             // The panels and histogram these toggle are not in the Library.
             .when(!in_library, |b| {
@@ -295,6 +315,16 @@ impl Workspace {
                         })),
                     ))
             })
+            .child(control(
+                "toolbar-help",
+                tool_button(
+                    "toolbar-help",
+                    IconName::CircleQuestionMark,
+                    shortcuts::with_hint(&t!("toolbar-help"), "ToggleHelp", cx),
+                )
+                .toggle_on(self.help.is_open(), IconName::CircleQuestionMark, cx)
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_help(window, cx))),
+            ))
             .child(control(
                 "settings",
                 tool_button(

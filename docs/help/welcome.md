@@ -7,7 +7,7 @@ elements:
 ---
 Flexdrum scans film with Hasselblad and Imacon Flextight scanners. It also opens the 3F files that FlexColor makes.
 
-To see help for a part of the window, put the pointer on it and press F1. Help > Flexdrum Help shows the list of topics. The help topics are also on the Flexdrum website.
+To see help for a part of the window, put the pointer on it and press F1. To see the list of topics, click the **Help** button in the toolbar or select **Help > Flexdrum Help**. If help is open when you quit Flexdrum, it opens again when you start Flexdrum. The help topics are also on the Flexdrum website.
 
 ## Use the help
 

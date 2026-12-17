@@ -998,6 +998,7 @@ impl Workspace {
         ws.start_updates(cx);
         // Look for scanner hosts on the network from the start, for the toolbar.
         ws.ensure_network_inputs(window, cx);
+        ws.restore_help(window, cx);
         ws
     }
 

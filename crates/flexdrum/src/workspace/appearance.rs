@@ -10,6 +10,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::help_panel::{help_area, help_id};
 use super::prefs::{AppSettings, config_dir};
 use super::testid::tid;
 use crate::icons::IconName;
@@ -310,11 +311,15 @@ impl Workspace {
         let step_down = step_up.clone();
         tid(
             "pref-theme",
-            div()
-                .w(px(260.))
-                .capture_action(move |_: &SelectUp, _, cx| step_up(false, cx))
-                .capture_action(move |_: &SelectDown, _, cx| step_down(true, cx))
-                .child(trigger),
+            help_id(
+                "pref-theme",
+                div()
+                    .id("pref-theme-help")
+                    .w(px(260.))
+                    .capture_action(move |_: &SelectUp, _, cx| step_up(false, cx))
+                    .capture_action(move |_: &SelectDown, _, cx| step_down(true, cx))
+                    .child(trigger),
+            ),
         )
         .into_any_element()
     }
@@ -402,24 +407,30 @@ impl Workspace {
         custom = custom
             .child(tid(
                 "pref-themes-open",
-                tool_button(
+                help_area(
                     "pref-themes-open",
-                    IconName::FolderOpen,
-                    t!("appearance-themes-folder"),
-                )
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    let _ = std::fs::create_dir_all(&dir);
-                    cx.reveal_path(&dir)
-                })),
+                    tool_button(
+                        "pref-themes-open",
+                        IconName::FolderOpen,
+                        t!("appearance-themes-folder"),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        let _ = std::fs::create_dir_all(&dir);
+                        cx.reveal_path(&dir)
+                    })),
+                ),
             ))
             .child(tid(
                 "pref-themes-reload",
-                tool_button(
+                help_area(
                     "pref-themes-reload",
-                    IconName::RefreshCw,
-                    t!("appearance-reload-themes"),
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.reload_themes(cx))),
+                    tool_button(
+                        "pref-themes-reload",
+                        IconName::RefreshCw,
+                        t!("appearance-reload-themes"),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.reload_themes(cx))),
+                ),
             ));
         let mut notes = div().v_flex().gap_0p5().child(caption(
             t!(

@@ -3,7 +3,7 @@ title: Pair with a scanner host
 description: Connect Flexdrum to a scanner host on your network with a pairing code.
 section: network
 order: 10
-elements:
+elements: dev-net
 ---
 Pairing gives Flexdrum the secret of the scanner host. You pair one time. After that, Flexdrum connects without a code. The connection is encrypted.
 

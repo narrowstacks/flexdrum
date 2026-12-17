@@ -105,7 +105,14 @@ impl Render for Workspace {
             (inspector && mode.shows_history() && self.settings.show_history).then(|| {
                 tid(
                     "history",
-                    side_card(r.history()).w(HISTORY_W).flex_shrink_0().h_full(),
+                    help_id(
+                        "history",
+                        side_card(r.history())
+                            .id("history-help")
+                            .w(HISTORY_W)
+                            .flex_shrink_0()
+                            .h_full(),
+                    ),
                 )
             });
         let center = if self.in_library() {
