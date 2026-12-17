@@ -3,7 +3,7 @@ title: Open FlexColor files
 description: Open 3F files from FlexColor, and save 3F files that FlexColor 4.8 can open.
 section: flexcolor
 order: 0
-elements:
+elements: save, save-menu
 ---
 Flexdrum opens the 3F files (.fff and .3f) that FlexColor makes. It reads the FlexColor settings in the file and develops the scan with the FlexColor engine, so the picture looks as it did in FlexColor.
 

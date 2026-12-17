@@ -3,7 +3,7 @@ title: Export and presets
 description: Export TIFF, JPEG, DNG and other files, and keep export settings as presets.
 section: export
 order: 0
-elements:
+elements: export
 ---
 A scan stays a 3F file with its settings. To use the picture in other applications, export it.
 

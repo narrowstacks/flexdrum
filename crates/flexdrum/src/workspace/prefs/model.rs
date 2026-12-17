@@ -287,6 +287,8 @@ pub struct AppSettings {
     pub show_right: bool,
     /// Help opens in a window of its own, not docked beside the inspector.
     pub help_window: bool,
+    /// Help was open when the app last closed: it opens again at the next start.
+    pub help_open: bool,
     pub show_filmstrip: bool,
     pub show_histogram: bool,
     pub show_crop_labels: bool,
@@ -699,6 +701,7 @@ impl Default for AppSettings {
             show_left: true,
             show_right: true,
             help_window: false,
+            help_open: false,
             show_filmstrip: true,
             show_histogram: true,
             show_crop_labels: true,

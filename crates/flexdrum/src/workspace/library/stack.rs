@@ -14,6 +14,7 @@ use super::{
     ButtonKind, ButtonSize, IconName, TextRole, TextRoleExt, Workspace, button, icon, tid,
 };
 use crate::t;
+use crate::workspace::help_panel::help_area;
 use gpui_kit::component::StyledExt;
 
 /// How long the stack takes to open.
@@ -178,16 +179,19 @@ impl Workspace {
             )
             .child(tid(
                 "stack-unstack",
-                button(
+                help_area(
                     "stack-unstack",
-                    ButtonKind::Secondary,
-                    ButtonSize::XSmall,
-                    cx,
-                )
-                .icon(icon(IconName::Layers))
-                .label(t!("library-stack-unstack"))
-                .tooltip(t!("library-stack-unstack-tip"))
-                .on_click(cx.listener(move |this, _, _, cx| this.unstack(master, cx))),
+                    button(
+                        "stack-unstack",
+                        ButtonKind::Secondary,
+                        ButtonSize::XSmall,
+                        cx,
+                    )
+                    .icon(icon(IconName::Layers))
+                    .label(t!("library-stack-unstack"))
+                    .tooltip(t!("library-stack-unstack-tip"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.unstack(master, cx))),
+                ),
             ))
             .child(tid(
                 "stack-close",

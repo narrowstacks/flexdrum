@@ -20,6 +20,7 @@ use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
+use crate::workspace::help_panel::help_area;
 use crate::workspace::saved_scanners::same_host;
 use crate::workspace::testid::tid;
 use crate::workspace::{SavedScanner, Sheet, Workspace};
@@ -701,11 +702,14 @@ impl Workspace {
                     .occlude()
                     .child(tid(
                         "dev-net",
-                        button("dev-net", ButtonKind::Primary, ButtonSize::Small, cx)
-                            .icon(icon(IconName::Wifi))
-                            .label(t!("toolbar-connect", scanner = e.display_name()))
-                            .tooltip(tooltip)
-                            .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
+                        help_area(
+                            "dev-net",
+                            button("dev-net", ButtonKind::Primary, ButtonSize::Small, cx)
+                                .icon(icon(IconName::Wifi))
+                                .label(t!("toolbar-connect", scanner = e.display_name()))
+                                .tooltip(tooltip)
+                                .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
+                        ),
                     ))
                     .into_any_element(),
             );

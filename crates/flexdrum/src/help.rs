@@ -260,6 +260,16 @@ pub fn for_element(element: &str) -> Option<&'static Topic> {
     topics().iter().find(|t| t.elements.contains(&element))
 }
 
+/// The id of a UI element that a topic claims, kept for the life of the app; none when no topic
+/// claims it. Lets code that builds an id at run time (`section-film`) mark the element for F1.
+pub fn claimed(element: &str) -> Option<&'static str> {
+    for_element(element)?
+        .elements
+        .iter()
+        .copied()
+        .find(|e| *e == element)
+}
+
 /// The picture bytes for an image path as a topic writes it (`img/name.webp`).
 pub fn image(src: &str) -> Option<&'static [u8]> {
     IMAGES.iter().find(|(p, _)| *p == src).map(|(_, b)| *b)
@@ -500,6 +510,46 @@ mod tests {
             total <= 3 * 1024 * 1024,
             "help pictures are {total} bytes; the limit is 3 MB"
         );
+    }
+
+    /// F1 finds a claimed element only if the code marks it with `help_id` or `help_area`;
+    /// inspector sections (`section-*`) are marked by their header, for every section.
+    #[test]
+    fn claimed_elements_are_marked_for_f1() {
+        fn sources(dir: &std::path::Path, out: &mut String) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push_str(&std::fs::read_to_string(&path).unwrap());
+                }
+            }
+        }
+        let mut code = String::new();
+        sources(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut code,
+        );
+        let code: String = code.split_whitespace().collect();
+        // The toolbar marks each mode tab with its id from a `match`.
+        let modes = ["mode-scan", "library", "mode-edit"];
+        assert!(code.contains("help_area(id,tab(id,"));
+        for t in topics() {
+            for e in t.elements.iter().filter(|e| !e.starts_with("section-")) {
+                if modes.contains(e) {
+                    continue;
+                }
+                assert!(
+                    code.contains(&format!("help_id(\"{e}\""))
+                        || code.contains(&format!("help_area(\"{e}\"")),
+                    "{}: element {e} is not marked with help_id or help_area",
+                    t.id
+                );
+            }
+        }
+        assert_eq!(claimed("viewer-card"), Some("viewer-card"));
+        assert_eq!(claimed("no-such-element"), None);
     }
 
     #[test]

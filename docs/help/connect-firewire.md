@@ -3,7 +3,7 @@ title: Connect a FireWire scanner
 description: Cables, adapters and drivers for a Flextight on a modern computer.
 section: scanners-help
 order: 10
-elements:
+elements: rescan
 ---
 A Flextight connects through FireWire (IEEE 1394). Most modern computers do not have a FireWire port. You need an adapter or a FireWire card.
 

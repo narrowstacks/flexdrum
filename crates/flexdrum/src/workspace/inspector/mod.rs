@@ -12,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::help_panel::help_id;
 use super::shortcuts;
 use super::testid::tid;
 use crate::batch::OutputFormat;
@@ -207,6 +208,11 @@ impl Workspace {
         .flex_1()
         .children(info)
         .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(title, cx)));
+        // F1 over the header opens the topic that claims the section.
+        let h = match crate::help::claimed(&format!("section-{}", title.to_lowercase())) {
+            Some(id) => help_id(id, h),
+            None => h,
+        };
         (
             div().h_flex().items_end().child(h).children(trailing),
             !collapsed,
@@ -366,7 +372,10 @@ impl Workspace {
             .when(develop, |d| d.child(self.develop_groups(cx)))
             .child(panel)
             .when(develop, |d| {
-                d.child(tid("develop-shelf", self.develop_shelf(cx)))
+                d.child(tid(
+                    "develop-shelf",
+                    help_id("develop-shelf", self.develop_shelf(cx)),
+                ))
             })
     }
 

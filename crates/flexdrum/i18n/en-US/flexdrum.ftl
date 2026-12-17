@@ -444,6 +444,7 @@ toolbar-filmstrip = Filmstrip
 toolbar-history = History
 toolbar-adjustments-panel = Adjustments panel
 toolbar-settings = Settings
+toolbar-help = Help
 # A scanner whose connection was lost. $scanner: its name (Flextight 848); $serial: its serial.
 toolbar-scanner-not-responding = { $scanner } { $serial } (not responding)
 toolbar-scanner-disconnected = { $scanner } { $serial } (disconnected)
