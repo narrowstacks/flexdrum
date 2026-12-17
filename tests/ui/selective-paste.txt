@@ -6,6 +6,8 @@ sim
 idle 60
 drag 520 80 820 330
 drag 520 400 820 700
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 300
 expect badges=[flavor=Flexdrum engine=Print]

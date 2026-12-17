@@ -45,6 +45,8 @@ click-id crop-cell-0-0
 expect crop_sel: Some(0)
 # Batch: only the crop being scanned fills the viewer.
 sim-hold
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 wait-for live: Job(1) partial rendered
 expect busy: true

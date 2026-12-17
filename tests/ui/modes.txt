@@ -51,6 +51,8 @@ shot modes-scan-session-only.png
 click-id doc-0
 drag 400 120 650 370
 sim-hold
+click-id res-dropdown
+click-id res-1600
 click-id scan
 wait-for live: Job
 click-id mode-edit

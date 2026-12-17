@@ -23,6 +23,8 @@ drag 400 490 710 640
 expect 3 jobs
 # The 35 mm holder (code 7707) goes in after the fourth image READ of the first job.
 sim-fault holder-after=3:7707
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 120
 expect connected: Imacon Flextight 848

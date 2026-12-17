@@ -16,6 +16,8 @@ click-id film-pos
 idle 30
 expect film=Positive
 click-id mode-scan
+click-id res-dropdown
+click-id res-1600
 click-id scan
 idle 300
 expect roll: 2026-041

@@ -11,6 +11,8 @@ expect 3 jobs
 expect notifications: 0
 # Job 2 fails: its failure is told at once, the summary when the batch ends.
 sim-fail 2
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 300
 expect notifications: 2

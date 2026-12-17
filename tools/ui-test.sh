@@ -6,6 +6,8 @@
 #   tools/ui-test.sh SCRIPT [ARGS]   run one script (ARGS: --size WxH)
 #
 # A script's "# env: NAME=value" lines set environment variables for it.
+# A script that scans to check the flow, not the pixels, picks 1600 dpi before the scan
+# (click-id res-dropdown, click-id res-1600): native frames take minutes to develop and save.
 # Commands: see crates/flexdrum/src/bin/flexdrum-uitest.rs.
 set -eu
 cd "$(dirname "$0")/.."

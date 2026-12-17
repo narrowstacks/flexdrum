@@ -12,6 +12,8 @@ drag 400 120 650 370
 idle 30
 expect autofocus: true lines=["
 shot autofocus.png
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 300
 expect save=Saved
