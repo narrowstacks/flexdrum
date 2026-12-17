@@ -1,0 +1,47 @@
+# Saved network scanners (#549): a scanner gets a name and a location of its own, pairing keeps
+# its secret, a second scanner is saved next to it, the toolbar and the status line use the saved
+# name, and Remove forgets a scanner.
+host-start TEST1-SECRT-FOR22-THE33-HOST4 pair=24681357
+expect saved=1
+keys secondary-,
+click-id pref-pane-connect
+net-found Scan-PC host pair
+expect found=1
+scroll-to pref-net-pair
+click-id pref-net-name
+type Darkroom 848
+click-id pref-net-location
+type Darkroom
+click-id pref-net-code
+type 2468 1357
+click-id pref-net-pair
+wait-for status: Paired with test host at 127.0.0.1:
+expect secret=set
+expect saved=1
+# A second scanner, typed by hand (the network does not show it).
+click-id pref-net-add
+expect saved=2
+click-id pref-net-name
+type Lab scanner
+click-id pref-net-address
+type 192.168.1.30:48848
+expect-visible pref-net-saved-1
+scroll-to pref-net-add
+shot network-saved-list.png
+keys escape
+# The found host connects under its saved name.
+expect-visible dev-host-0
+shot network-saved-toolbar.png
+click-id dev-host-0
+wait-for connected: Imacon Flextight 848
+expect status: Connected to Imacon Flextight 848 SIM0000848 on Darkroom 848
+expect remote=true
+# Remove forgets the second scanner; the first stays.
+click-id disconnect
+keys secondary-,
+click-id pref-pane-connect
+scroll-to pref-net-remove-1
+click-id pref-net-remove-1
+expect saved=1
+expect secret=set
+expect-hidden pref-net-saved-1

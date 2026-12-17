@@ -6,7 +6,7 @@ keys secondary-,
 expect sheet: Some(Preferences)
 # Settings opens on Connect, the first pane, with the scanner setup at the top.
 expect settings pane: Connect
-expect-visible pref-net-pair
+expect-visible pref-net-add
 expect-visible pref-fw-import
 # Application
 click-id pref-pane-application
