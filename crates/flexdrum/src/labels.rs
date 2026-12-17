@@ -15,7 +15,8 @@ use flexdrum_imaging::setups::{Setup, Slider, SummaryPart};
 use flexdrum_imaging::stocks::StockType;
 use flexdrum_library::FixityStatus;
 use flexdrum_library::presets::{ExportPreset, OutputKind};
-use flexdrum_session::{JobFailure, Step, StepError};
+use flexdrum_session::{HolderMismatch, JobFailure, Lost, Step, StepError};
+use flextight::holders::Detection;
 
 use crate::t;
 
@@ -224,8 +225,11 @@ pub fn step_error<E: std::fmt::Display>(step: Step, e: &StepError<E>) -> String 
     let failed = step_failed(step);
     match e {
         StepError::Scanner(e) => t!("step-error", failed = failed, error = e.to_string()),
-        StepError::NoScanner { why: None } => t!("step-error-no-scanner"),
-        StepError::NoScanner { why: Some(w) } => {
+        StepError::NoScanner { lost: Some(l), .. } => {
+            t!("step-error-no-scanner-why", why = lost(l))
+        }
+        StepError::NoScanner { why: None, .. } => t!("step-error-no-scanner"),
+        StepError::NoScanner { why: Some(w), .. } => {
             t!("step-error-no-scanner-why", why = w.as_str())
         }
         StepError::NothingToReconnect => t!("step-error-nothing-to-reconnect"),
@@ -261,13 +265,59 @@ pub fn job_failure<E: std::fmt::Display>(f: &JobFailure<E>) -> String {
     match f {
         JobFailure::Canceled => t!("failure-canceled"),
         JobFailure::Removed => t!("failure-removed"),
-        JobFailure::HolderChanged { message } => {
+        JobFailure::HolderChanged {
+            mismatch: Some(m), ..
+        } => t!("failure-holder-changed", message = holder_mismatch(m)),
+        JobFailure::HolderChanged { message, .. } => {
             t!("failure-holder-changed", message = message.as_str())
         }
         JobFailure::NotScanned => t!("failure-not-scanned"),
         JobFailure::HostLost { why } => t!("failure-host-lost", why = why.as_str()),
         JobFailure::Incomplete => t!("failure-incomplete"),
         JobFailure::Scanner(e) => e.to_string(),
+    }
+}
+
+/// A holder as a holder check names it: "no holder", "the 60x60 holder". The app's
+/// [`flexdrum_session::describe_holder`].
+pub fn holder(d: Detection) -> String {
+    match d {
+        Detection::Empty => t!("holder-is-none"),
+        Detection::Unreadable => t!("holder-is-unreadable"),
+        Detection::Code(c) => match flexdrum_session::holder_frame_name(c) {
+            Some(name) => t!("holder-is-named", name = name),
+            None => t!("holder-is-unknown", code = format!("{c:04X}")),
+        },
+    }
+}
+
+/// What a holder check before a batch job found. The app's [`HolderMismatch::english`].
+pub fn holder_mismatch(m: &HolderMismatch) -> String {
+    let expected = match &m.frame {
+        Some(name) => t!("holder-is-named", name = name.as_str()),
+        None => holder(m.expected),
+    };
+    t!(
+        "holder-mismatch",
+        expected = expected,
+        found = holder(m.found)
+    )
+}
+
+/// Why the connection to the scanner was lost. The app's `Display` of [`Lost`].
+pub fn lost(l: &Lost) -> String {
+    match l {
+        Lost::Step { during, error } => t!(
+            "step-error",
+            failed = step_failed(*during),
+            error = error.as_str()
+        ),
+        Lost::Scan { job, error } => t!("lost-scan", job = job.to_string(), error = error.as_str()),
+        Lost::HostLink { address, error } => t!(
+            "lost-host-link",
+            address = address.as_str(),
+            error = error.as_str()
+        ),
     }
 }
 
@@ -450,9 +500,13 @@ mod tests {
         ];
         let errors: [StepError<String>; 7] = [
             StepError::Scanner("x".into()),
-            StepError::NoScanner { why: None },
+            StepError::NoScanner {
+                why: None,
+                lost: None,
+            },
             StepError::NoScanner {
                 why: Some("y".into()),
+                lost: None,
             },
             StepError::NothingToReconnect,
             StepError::NoScannerOnHost,
@@ -472,6 +526,7 @@ mod tests {
             JobFailure::Removed,
             JobFailure::HolderChanged {
                 message: "m".into(),
+                mismatch: None,
             },
             JobFailure::NotScanned,
             JobFailure::HostLost { why: "w".into() },
@@ -480,6 +535,56 @@ mod tests {
         ];
         for f in &failures {
             assert_eq!(job_failure(f), f.to_string());
+        }
+        // The session's typed sentences (#514): the same English as flexctl prints.
+        let found = [
+            Detection::Empty,
+            Detection::Unreadable,
+            Detection::Code(0x4321),
+            Detection::Code(0x7707),
+        ];
+        for expected in found {
+            for f in found {
+                for frame in [None, Some("60x60".to_string())] {
+                    let m = HolderMismatch {
+                        expected,
+                        found: f,
+                        frame,
+                    };
+                    assert_eq!(holder_mismatch(&m), m.english());
+                    let failed = JobFailure::<String>::HolderChanged {
+                        message: m.english(),
+                        mismatch: Some(m),
+                    };
+                    assert_eq!(job_failure(&failed), failed.to_string());
+                }
+            }
+        }
+        let lost_all = [
+            Lost::Step {
+                during: Step::HolderRead,
+                error: "e".into(),
+            },
+            Lost::Step {
+                during: Step::ReadUsage,
+                error: "e".into(),
+            },
+            Lost::Scan {
+                job: 3,
+                error: "e".into(),
+            },
+            Lost::HostLink {
+                address: "10.0.0.2:48848".into(),
+                error: "reset".into(),
+            },
+        ];
+        for l in &lost_all {
+            assert_eq!(lost(l), l.to_string());
+            let e = StepError::<String>::NoScanner {
+                why: Some(l.to_string()),
+                lost: Some(l.clone()),
+            };
+            assert_eq!(step_error(Step::Scan, &e), e.describe(Step::Scan));
         }
         let r = Registration {
             quarter_turns: 1,

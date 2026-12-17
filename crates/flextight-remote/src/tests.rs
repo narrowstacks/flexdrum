@@ -137,6 +137,7 @@ fn every_message_survives_the_trip() {
         WireEvent::Disconnected {
             reason: Some("gone".into()),
             watching: true,
+            lost: None,
         },
         WireEvent::Progress {
             fraction: 0.1 + 0.2,
@@ -145,6 +146,7 @@ fn every_message_survives_the_trip() {
         WireEvent::HolderChanged {
             message: "m".into(),
             left: 2,
+            mismatch: None,
         },
         WireEvent::HolderDetected {
             detection: flextight::holders::Detection::Code(0x4321),
@@ -169,6 +171,7 @@ fn every_message_survives_the_trip() {
             during: crate::Step::HolderRead,
             error: wire::WireStepError::NoScanner {
                 why: Some("x".into()),
+                lost: None,
             },
         },
     ];

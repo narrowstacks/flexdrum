@@ -192,9 +192,9 @@ fn until_idle(events: &async_channel::Receiver<Event>) -> (Vec<String>, Vec<Imag
                 got.push(format!("partial {job}: {rows} rows"));
                 images.push(image);
             }
-            Event::Disconnected { reason, watching } => {
-                got.push(format!("disconnected {reason:?} {watching}"))
-            }
+            Event::Disconnected {
+                reason, watching, ..
+            } => got.push(format!("disconnected {reason:?} {watching}")),
             Event::Error { during, error } => got.push(format!("error {}", error.describe(during))),
             _ => {}
         }
@@ -433,7 +433,8 @@ fn preview_and_batch_over_the_network_match_a_local_scanner_byte_for_byte() {
         recv(&events),
         Event::Disconnected {
             reason: None,
-            watching: false
+            watching: false,
+            ..
         }
     ));
     let start = Instant::now();
@@ -494,7 +495,7 @@ fn a_dropped_connection_mid_scan_fails_the_batch_then_reconnecting_collects_the_
     preview(&session);
     assert!(matches!(
         recv(&events),
-        Event::Error { during: Step::Preview, error: StepError::NoScanner { why: Some(why) } }
+        Event::Error { during: Step::Preview, error: StepError::NoScanner { why: Some(why), .. } }
             if why.contains("Lost the connection")
     ));
 

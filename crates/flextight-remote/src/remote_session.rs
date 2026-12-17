@@ -509,7 +509,13 @@ mod tests {
             assert!(e.connection_lost() && !e.is_retryable(), "{e:?}");
             assert_eq!(e.to_string(), text);
         }
-        let e = step_error(Step::Preview, StepError::NoScanner { why: None });
+        let e = step_error(
+            Step::Preview,
+            StepError::NoScanner {
+                why: None,
+                lost: None,
+            },
+        );
         assert!(e.connection_lost());
         assert_eq!(e.to_string(), "No scanner connected");
         let other = job_error(JobFailure::Incomplete);

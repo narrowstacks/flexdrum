@@ -279,6 +279,15 @@ failure-holder-changed = not scanned: the holder changed: { $message }
 failure-not-scanned = not scanned: the connection to the scanner was lost
 failure-host-lost = the connection to the scanner host was lost: { $why }
 failure-incomplete = the image from the scanner host is not complete
+# A holder check before a batch job: what the job expected and what is in the scanner.
+holder-mismatch = expected { $expected }, found { $found }. Put the correct holder back, then retry the failed jobs
+holder-is-none = no holder
+holder-is-unreadable = a holder that could not be read
+holder-is-named = the { $name } holder
+holder-is-unknown = an unknown holder ({ $code })
+# Why the connection to the scanner was lost. $error is the error from the driver or the network.
+lost-scan = Scan { $job } failed: { $error }
+lost-host-link = Lost the connection to the scanner host { $address }: { $error }
 # How a color reference lies on the scan, joined with commas: "turned 90 degrees, mirrored, covers 64% of the scan".
 registration-turned = turned { $degrees } degrees
 registration-mirrored = mirrored
