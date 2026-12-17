@@ -69,6 +69,45 @@ impl Workspace {
         }
     }
 
+    /// The badge at the bottom left of a filmstrip picture: what it is, and in what state.
+    pub(in crate::workspace) fn strip_badge(
+        icon_name: IconName,
+        text: String,
+        bg: Hsla,
+        fg: Hsla,
+        cx: &App,
+    ) -> Div {
+        div()
+            .absolute()
+            .left(px(4.))
+            .bottom(px(4.))
+            .h_flex()
+            .gap_1()
+            .px_1p5()
+            .rounded(px(4.))
+            .bg(bg)
+            .text_color(fg)
+            .text_role(TextRole::Caption, cx)
+            .numeric()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(icon(icon_name).xsmall())
+            .child(text)
+    }
+
+    /// A chip at the top left of a filmstrip picture, such as the engine.
+    pub(in crate::workspace) fn strip_chip(text: String, cx: &App) -> Div {
+        div()
+            .h_flex()
+            .gap_1()
+            .px_1p5()
+            .rounded(px(4.))
+            .bg(gpui_kit::black().opacity(0.7))
+            .text_color(gpui_kit::white())
+            .text_role(TextRole::Caption, cx)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(text)
+    }
+
     pub(in crate::workspace) fn filmstrip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         // The region's width, not its cells': the files scroll sideways in what is left after
@@ -188,16 +227,7 @@ impl Workspace {
                     gpui_kit::white(),
                 ),
                 (Kind::Scan { path }, save) => {
-                    let ext = path
-                        .as_ref()
-                        .and_then(|p| p.extension())
-                        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-                        .unwrap_or_default();
-                    let kind = match ext.as_str() {
-                        "fff" | "3f" | "" => "3F".to_string(),
-                        "tif" | "tiff" => "TIFF".to_string(),
-                        e => e.to_ascii_uppercase(),
-                    };
+                    let kind = file_kind(path.as_deref());
                     match save {
                         SaveState::Failed(_) => {
                             (IconName::TriangleAlert, kind, p.danger, gpui_kit::white())
@@ -593,6 +623,20 @@ pub(super) fn strip_at_end(scroll: &ScrollHandle) -> bool {
 /// `offset` is GPUI's scroll offset (0 or less); `max` is how far the content can scroll.
 fn at_end(offset: f32, max: f32) -> bool {
     -offset >= max - 1.0
+}
+
+/// The file type a filmstrip badge shows: "3F" for a scan (or a scan not written yet), "TIFF",
+/// or the extension in capitals.
+pub(in crate::workspace) fn file_kind(path: Option<&std::path::Path>) -> String {
+    let ext = path
+        .and_then(|p| p.extension())
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "fff" | "3f" | "" => "3F".to_string(),
+        "tif" | "tiff" => "TIFF".to_string(),
+        e => e.to_ascii_uppercase(),
+    }
 }
 
 #[cfg(test)]
