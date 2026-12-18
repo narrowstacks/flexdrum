@@ -132,11 +132,23 @@ irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps
 ## Building
 
 Requirements: Rust (the version is pinned in `rust-toolchain.toml` and installed by `rustup`
-automatically), on macOS the Xcode command line tools, and on Windows the Visual Studio Build
-Tools with the "Desktop development with C++" workload (MSVC and the Windows SDK).
-On Linux, the packages in `tools/release/linux-deps.sh` (Debian and Ubuntu names; `just
-linux-deps` installs them). A build from source has no desktop entry, so the desktop shows a
-generic icon for its window until you run `just desktop-entry` once.
+automatically), plus CMake and libclang on every system: JPEG XL export builds libjxl with
+CMake and generates its bindings with bindgen, which loads libclang.
+
+- macOS: the Xcode command line tools (they include libclang) and CMake (`brew install cmake`).
+- Windows: the Visual Studio Build Tools with the "Desktop development with C++" workload (MSVC
+  and the Windows SDK), CMake and LLVM. The workload includes a CMake, but it is on `PATH` only in
+  the "Developer PowerShell for VS"; in a plain terminal, install CMake (`winget install
+  Kitware.CMake`) or add `...\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin` under the
+  Build Tools folder to `PATH`. For libclang, `winget install LLVM.LLVM`; bindgen finds it in
+  `C:\Program Files\LLVM`, or set `LIBCLANG_PATH` to the folder that holds `libclang.dll`.
+- Linux: the packages in `tools/release/linux-deps.sh` (Debian and Ubuntu names, `cmake` and
+  `clang` among them; `just linux-deps` installs them).
+
+Without CMake the build stops in `jxl-sys` with "is `cmake` not installed?"; without libclang,
+with "Unable to find libclang". GitHub's macOS, Windows and Ubuntu runner images already have
+both, so CI installs only the Linux packages. A build from source has no desktop entry, so the
+desktop shows a generic icon for its window until you run `just desktop-entry` once.
 
 The everyday commands are recipes in the `justfile`, for [just](https://github.com/casey/just)
 (`brew install just`, `cargo install just` or `winget install Casey.Just`). `just` lists them

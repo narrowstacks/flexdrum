@@ -126,7 +126,16 @@ scanner power cycle. What keeps that from getting worse:
 
 ## Windows test checklist (next session on the PC)
 
-Build (PowerShell, Visual Studio Build Tools with the C++ workload installed):
+Build (PowerShell). Install first, once per PC:
+
+- Visual Studio Build Tools with the "Desktop development with C++" workload.
+- CMake on `PATH`, for libjxl (`jxl-sys`): `winget install Kitware.CMake`, or use the Build
+  Tools' own copy, which only the "Developer PowerShell for VS" puts on `PATH`. In a plain
+  PowerShell: `$env:PATH += ";C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"`.
+- libclang, for bindgen: `winget install LLVM.LLVM`. bindgen looks in `C:\Program Files\LLVM`;
+  if it still says "Unable to find libclang", set `$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"`.
+
+The first release build takes about 7 minutes (checked 2026-12-18 on the Windows 10 PC).
 
 ```powershell
 git fetch; git checkout main; git pull      # or the PR branch before it merges
