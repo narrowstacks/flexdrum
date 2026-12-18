@@ -113,6 +113,21 @@ themes:
 universal *packages:
     tools/build-universal.sh "$@"
 
+# macOS: Flexdrum.app for this Mac only, in dist/dev/ (dev profile; `just dev-build --release`).
+[group('platform')]
+dev-build *args:
+    tools/dev-build.sh "$@"
+
+# macOS: build dist/dev/Flexdrum.app and run it, log in the terminal. `just dev-run -- --simulator`
+[group('platform')]
+dev-run *args:
+    tools/dev-run.sh "$@"
+
+# macOS: wrap a flexdrum binary in an app bundle. `just make-app dist/Flexdrum.app dist/flexdrum`
+[group('platform')]
+make-app app bin *targets:
+    tools/make-app.sh "$@"
+
 # macOS: build the Quick Look extensions into an app bundle (docs/quicklook.md).
 [group('platform')]
 quicklook app *targets:

@@ -153,6 +153,16 @@ Flexdrum runs one copy per config folder: a second launch hands its files to the
 and exits. Pass `--new-instance`, or set `FLEXDRUM_CONFIG_DIR` to another folder, to run a
 second copy.
 
+To test the app as a bundle on this Mac only (Info.plist, icon, Quick Look extensions), without
+the universal build: `just dev-build` writes `dist/dev/Flexdrum.app`, and `just dev-run` builds
+it and runs it with its log in the terminal. Both use the dev profile; add `--release` for an
+optimised build. Pass app arguments after `--`:
+
+```sh
+just dev-run -- --simulator
+just dev-run --release -- --simulator
+```
+
 Universal macOS build (arm64 + x86_64), checked with `lipo`, wrapped as `dist/Flexdrum.app`:
 
 ```sh

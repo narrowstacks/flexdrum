@@ -14,7 +14,8 @@ targets=${*:-aarch64-apple-darwin x86_64-apple-darwin}
 min=12.0
 src=crates/flexdrum-quicklook
 version=$(cargo pkgid -p flexdrum | sed 's/.*[#@]//')
-work=${QL_WORK:-target/quicklook}
+target_dir=${CARGO_TARGET_DIR:-target}
+work=${QL_WORK:-$target_dir/quicklook}
 rm -rf "$work"
 mkdir -p "$work" "$app/Contents/PlugIns"
 
@@ -37,7 +38,7 @@ for spec in "FlexdrumThumbnail:thumbnail:QuickLookThumbnailing" "FlexdrumPreview
             -target "$arch-apple-macos$min" \
             -import-objc-header "$src/include/flexdrum_quicklook.h" \
             "$src/macos/FlexdrumImage.swift" "$src/macos/$dir/"*.swift \
-            "target/$t/release/libflexdrum_quicklook.a" \
+            "$target_dir/$t/release/libflexdrum_quicklook.a" \
             -framework "$framework" -framework ImageIO \
             -Xlinker -e -Xlinker _NSExtensionMain -o "$out"
         slices="$slices $out"
