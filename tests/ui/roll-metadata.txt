@@ -31,6 +31,8 @@ scroll-to roll-notes
 shot roll-more-details.png
 # Scan both crops: frames 1 and 2, and the roll counts on to 3.
 click-id mode-scan
+click-id res-dropdown
+click-id res-1600
 click-id scan
 idle 300
 expect roll=2026-041 frame=1

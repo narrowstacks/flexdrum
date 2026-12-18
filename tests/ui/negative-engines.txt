@@ -59,6 +59,8 @@ expect x6 picking
 # Scan two frames: both carry the preview's roll; one opts out and back in.
 click-id mode-scan
 click-id crop-row-0
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 600
 click-id doc-1

@@ -14,6 +14,8 @@ shot finish-sound-setting.png
 keys escape
 drag 400 90 710 240
 drag 400 290 710 440
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 300
 expect notifications: 0 badge=0 finish_sounds=1

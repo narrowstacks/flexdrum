@@ -59,6 +59,8 @@ expect status: Deleted the name preset "Roll stock copy"
 keys escape
 # Batch scan: frame 1 of the roll gets the preset's name.
 click-id mode-scan
+click-id res-dropdown
+click-id res-1600
 click-id scan
 idle 300
 expect 2026-050_01_P400 Done

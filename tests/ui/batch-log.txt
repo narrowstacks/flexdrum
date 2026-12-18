@@ -14,6 +14,8 @@ expect 3 jobs
 expect log: 0 lines
 # Job 2 fails; the other two save. All three are logged, the failure in plain words.
 sim-fail 2
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 300
 expect log: 3 lines
@@ -57,9 +59,9 @@ idle 300
 expect badge=0
 expect log: 9 lines
 expect retry_of=5
-# Earlier jobs at 3200 dpi give the next ones a measured time.
-expect measured at 3200 dpi:
-expect-not measured at 3200 dpi: none
+# Earlier jobs at 1600 dpi give the next ones a measured time.
+expect measured at 1600 dpi:
+expect-not measured at 1600 dpi: none
 # Waiting jobs are reordered by dragging their rows: job 11 is dragged below job 12 while job 10
 # is scanning, and the scanner takes them in the new order.
 click-id queue-clear

@@ -10,6 +10,8 @@ drag 400 490 710 640
 expect 3 jobs
 # The cable comes out on the fourth image READ of the first job.
 sim-fault unplug-after=3
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 60
 expect connected: no

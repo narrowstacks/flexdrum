@@ -12,6 +12,8 @@ drag 400 490 710 640
 expect 3 jobs
 # One job fails: the preview shows "1 failed", and the state line carries failed=1.
 sim-fail 2
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 300
 expect badge=1

@@ -11,6 +11,8 @@ click-id mode-scan
 click-id detect-frames
 expect Found 6 frames
 click-id crop-row-0
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 600
 expect log 6: saved

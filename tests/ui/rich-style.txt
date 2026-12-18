@@ -11,6 +11,8 @@ expect-left-of viewer-image inspector
 expect scan glow: Off pulse=true
 drag 450 150 650 400
 sim-hold 0.3
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 wait-for live: Job(1) partial
 expect scan glow: Pulse pulse=true

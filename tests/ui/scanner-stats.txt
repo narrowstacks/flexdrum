@@ -17,6 +17,8 @@ drag 410 490 720 640
 expect 3 jobs
 # Job 2 fails, then its retry saves: a failed pass, a retry and three frames.
 sim-fail 2
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 300
 expect stats all: previews=1 scans=3 frames=2 failed=1 retries=0

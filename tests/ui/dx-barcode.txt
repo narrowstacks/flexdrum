@@ -32,6 +32,8 @@ click-id mode-scan
 click-id crop-del-0
 click-id crop-del-0
 expect frames=[9 10]
+click-id res-dropdown
+click-id res-1600
 click-id scan
 idle 300
 expect frame=9
