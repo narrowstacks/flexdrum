@@ -24,6 +24,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- After Flexdrum reads the code on a holder, the scanner sends the holder back out. Before, the holder stayed in the scanner when no scan came after the read ([#555](https://github.com/narrowstacks/flexdrum/issues/555)).
+- On Windows, when you disconnect the FireWire cable during a scan, Flexdrum now shows that the scanner disconnected at the first error and shows **Reconnect** ([#146](https://github.com/narrowstacks/flexdrum/issues/146)).
 - Setups such as **Vivid** and the sharpening setups now change the picture on the **Print** and **Flat** engines: their contrast, saturation and sharpening become the engine's own, and the setup box shows the parts that the engine does not use. Positives on Print and Flat can now be sharpened. A mouse wheel over the setups list scrolls the list, not the whole Develop tab ([#681](https://github.com/narrowstacks/flexdrum/pull/681)).
 - The filmstrip scrolls to the left and right when it has more previews and scans than it can show, also with a mouse wheel. It shows the document that you select, and new scans come into view ([#677](https://github.com/narrowstacks/flexdrum/pull/677)).
 - **Auto** dust removal no longer removes power lines and other wires that cross the sky on a negative, also where they go through an insulator or in front of a roof ([#676](https://github.com/narrowstacks/flexdrum/pull/676)).
