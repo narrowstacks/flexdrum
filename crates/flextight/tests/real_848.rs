@@ -1,7 +1,8 @@
-//! A session recorded on a real Flextight 848 (firmware R185, Windows, FireWire, 2026-12-10),
+//! A session recorded on a real Flextight 848 (firmware R185, Windows, FireWire, 2026-12-18),
 //! replayed against the driver: connect, the usage log, the state backup's mode pages and a
-//! holder strip read (60x60x3 holder). Made with `flexctl bringup run --holders 60x60x3
-//! --no-preview` and `flexctl bringup fixture`, which replaced the serial number (#242).
+//! holder strip read (60x60x3 holder), ended by the STOP that sends the holder back out. Made
+//! with `flexctl bringup run --no-preview` and `flexctl bringup fixture`, which replaced the
+//! serial number (#242). The 2026-12-10 recording had no STOP and left the holder in the drum.
 //!
 //! A driver change that sends anything else for these steps, or reads the answers differently,
 //! fails here: check it against the scanner before re-recording.

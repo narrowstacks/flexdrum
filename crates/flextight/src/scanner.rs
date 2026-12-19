@@ -1394,6 +1394,7 @@ impl Scanner {
     /// in frame-id mode, decoded from the green channel. Up to four tries, moving the drum 2500
     /// steps between them. The drum moves use motor 8 with option 3 as FlexColor does for the
     /// 848; the absolute targets from the calibrated drum start are inferred, not hardware-verified.
+    /// Ends with STOP, which sends the holder back to its loading position.
     pub fn detect_holder(&mut self, obs: &dyn Observer) -> Result<Detection> {
         Ok(self.detect_holder_reads(obs)?.0)
     }
@@ -1404,6 +1405,17 @@ impl Scanner {
         &mut self,
         obs: &dyn Observer,
     ) -> Result<(Detection, Vec<HolderRead>)> {
+        // Reading pulls the holder into the drum, and only STOP sends it back: without it a
+        // read that no scan follows (no frame for the code, a batch's holder check that stops
+        // the batch, the bring-up kit) leaves the holder stuck in the scanner (848, 2026-12-18).
+        let result = self.read_holder_strip(obs);
+        let settled = self.settle(result.as_ref().err());
+        let found = result?;
+        settled?;
+        Ok(found)
+    }
+
+    fn read_holder_strip(&mut self, obs: &dyn Observer) -> Result<(Detection, Vec<HolderRead>)> {
         let mut reads = Vec::new();
         if self.calibration.is_none() {
             self.load_calibration()?;
