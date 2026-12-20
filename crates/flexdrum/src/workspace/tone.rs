@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use flexdrum_imaging::develop::{self, Adjustments, FitHints};
 use flexdrum_imaging::knobs::{KnobId, knob};
@@ -22,7 +23,7 @@ use super::prefs::NeutralPreset;
 use super::testid::tid;
 use crate::doc::Step;
 use crate::icons::IconName;
-use crate::render::Histogram;
+use crate::render::{BINS, Histogram};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
@@ -100,6 +101,8 @@ pub(super) struct ToneUi {
     drag: Option<CurveDrag>,
     /// The curve input (0..255) under the pointer, for the readout under the curve.
     pub hover: Option<i64>,
+    /// The histogram drawn behind the curve, for what it was made from.
+    hist: RefCell<Option<(CurveHistKey, Rc<Vec<f32>>)>>,
     /// The shown curve sampled at 0..255, for the points it was drawn from.
     samples: RefCell<Option<CurveSamples>>,
 }
@@ -488,6 +491,36 @@ impl Workspace {
         v
     }
 
+    /// The histogram behind curve `k`, on the curve's input axis (cached by its key). It comes
+    /// from the histogram the Histogram panel shows (the selected crop, else the frame; the
+    /// rendered picture even when the panel shows the raw data), taken back through the curves
+    /// so a curve edit does not move it.
+    fn curve_hist(&self, s: &ImageSetting, k: usize) -> Option<Rc<Vec<f32>>> {
+        let i = self.selected?;
+        let hist = match self.hist_source {
+            crate::render::HistSource::Output => self.histogram_data()?.0,
+            crate::render::HistSource::Raw => self.docs[i].histogram.clone()?,
+        };
+        let key = CurveHistKey {
+            hist: Arc::as_ptr(&hist) as usize,
+            curve: k,
+            points: (0..tone::CURVES)
+                .map(|n| tone::curve(&s.correction, n))
+                .collect(),
+        };
+        if let Some((have, v)) = &*self.tone.hist.borrow()
+            && *have == key
+        {
+            return Some(v.clone());
+        }
+        let c = &s.correction;
+        let master = curves::gradation(&c.gradation(0));
+        let luts = curves::gradation_luts(c, hist.gray);
+        let v = Rc::new(curve_histogram(&hist, k, &master, luts.as_ref()));
+        *self.tone.hist.borrow_mut() = Some((key, v.clone()));
+        Some(v)
+    }
+
     pub(super) fn pick_button(
         &self,
         id: &'static str,
@@ -742,10 +775,8 @@ impl Workspace {
             _ => p.fg,
         };
         let (grid, faint) = (p.border, p.muted.opacity(0.5));
-        // The picture's histogram behind the curve, for the channel the curve changes: the
-        // opposite channel for C, M and Y, and all three for the master curve.
-        let hist = self.docs[i].histogram.clone();
-        let hist_bins = hist.as_ref().map(|h| curve_histogram(h, k));
+        // The picture's histogram behind the curve, on the curve's input axis.
+        let hist_bins = self.curve_hist(&setting, k);
         let hist_fill = p.muted.opacity(0.25);
         let marker = self.tone.marker;
         let readout = self.tone.hover.map(|x| {
@@ -754,9 +785,19 @@ impl Workspace {
         });
         let bounds = self.tone.curve_bounds.clone();
         let points = pts.clone();
+        // A readout left from a pointer that went away with the editor (another group, a
+        // collapsed section) clears once the editor is drawn again with no pointer over it.
+        let stale_check = self.tone.hover.is_some().then(|| cx.entity().downgrade());
         let editor = canvas(
             move |b, _, _| bounds.set(b),
-            move |b, _, window, _| {
+            move |b, _, window, cx| {
+                if let Some(this) = stale_check.clone()
+                    && !b.contains(&window.mouse_position())
+                {
+                    cx.defer(move |cx| {
+                        let _ = this.update(cx, |w, cx| w.curve_leave(cx));
+                    });
+                }
                 let (x0, y0, w, h) = plot(b);
                 let at = |u: f32, v: f32| point(px(x0 + u * w), px(y0 + (1.0 - v) * h));
                 let line = |pts: &[Point<Pixels>], width: f32, c: Hsla, window: &mut Window| {
@@ -1114,31 +1155,124 @@ impl Workspace {
     }
 }
 
-/// The histogram that goes behind curve `k` (see `CURVE_TABS`), each bin 0..1 of the tallest:
-/// R, G or B for their curves, the opposite channel for C, M and Y, all three for the master
-/// curve. The two end bins (clipped black and white) do not set the scale.
-fn curve_histogram(h: &Histogram, k: usize) -> Vec<f32> {
-    let ch = match k {
-        1 | 4 => Some(0),
-        2 | 5 => Some(1),
-        3 | 6 => Some(2),
-        _ => None,
-    };
-    let n = h.channels.first().map_or(0, |c| c.len());
-    let counts: Vec<f32> = (0..n)
-        .map(|b| match ch {
-            Some(c) if !h.gray => h.channels.get(c).map_or(0, |c| c[b]) as f32,
-            _ => h.channels.iter().map(|c| c[b] as f32).sum::<f32>() / h.channels.len() as f32,
+/// What the histogram behind the curve was made from.
+#[derive(PartialEq)]
+struct CurveHistKey {
+    hist: usize,
+    curve: usize,
+    points: Vec<Vec<(i64, i64)>>,
+}
+
+/// The histogram that goes behind curve `k` (see `CURVE_TABS`), in [`BINS`] bins on the curve's
+/// input axis, each 0..1 of the tallest. `h` counts the finished picture, so each channel is
+/// taken back through its composed output curve (`luts`, None when no curve changes anything):
+/// each input level gets an equal share of the output bin it lands in. The master curve's axis
+/// is the input of all three channels (their mean); a channel curve's axis is after the master
+/// curve (`master`), and C, M and Y show their opposite channel. The two end bins (clipped
+/// black and white) do not set the scale.
+fn curve_histogram(
+    h: &Histogram,
+    k: usize,
+    master: &[i32],
+    luts: Option<&[Vec<u16>; 3]>,
+) -> Vec<f32> {
+    const LEVELS: usize = LEVEL_MAX as usize + 1;
+    let n14 = curves::MAX as usize + 1;
+    let level14 = |x: usize| (x << 6).min(curves::MAX as usize);
+    // The share of the picture at each input level (0..255) of channel `c`.
+    let input = |c: usize| -> [f32; LEVELS] {
+        let counts = h
+            .channels
+            .get(if h.gray { 0 } else { c })
+            .or(h.channels.first());
+        let Some(counts) = counts else {
+            return [0.0; LEVELS];
+        };
+        let out = |x: usize| -> usize {
+            let v = luts.map_or(level14(x), |l| l[c][level14(x)] as usize);
+            (v * BINS / n14).min(BINS - 1)
+        };
+        let mut hits = [0u32; BINS];
+        for x in 0..LEVELS {
+            hits[out(x)] += 1;
+        }
+        std::array::from_fn(|x| {
+            let b = out(x);
+            counts[b] as f32 / hits[b] as f32
         })
-        .collect();
-    let top = counts
-        .get(1..n.saturating_sub(1))
-        .unwrap_or(&[])
-        .iter()
-        .copied()
-        .fold(0.0, f32::max);
+    };
+    let levels: [f32; LEVELS] = match k {
+        0 => {
+            let ch: Vec<[f32; LEVELS]> = (0..3).map(input).collect();
+            std::array::from_fn(|x| ch.iter().map(|c| c[x]).sum::<f32>() / 3.0)
+        }
+        _ => {
+            let by_x = input((k - 1) % 3);
+            let mut by_t = [0.0; LEVELS];
+            for (x, v) in by_x.iter().enumerate() {
+                let t = (master[level14(x)].clamp(0, curves::MAX) as usize) >> 6;
+                by_t[t.min(LEVELS - 1)] += v;
+            }
+            by_t
+        }
+    };
+    let per = LEVELS / BINS;
+    let counts: Vec<f32> = levels.chunks(per).map(|c| c.iter().sum()).collect();
+    let top = counts[1..BINS - 1].iter().copied().fold(0.0, f32::max);
     if top <= 0.0 {
-        return vec![0.0; n];
+        return vec![0.0; BINS];
     }
     counts.iter().map(|&c| (c / top).min(1.0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BINS, Histogram, curve_histogram};
+    use flexdrum_imaging::curves;
+
+    fn hist() -> Histogram {
+        let mut c = [0u32; BINS];
+        for (b, v) in c.iter_mut().enumerate() {
+            *v = (b as u32 % 7) * 10 + 5;
+        }
+        Histogram {
+            channels: vec![c; 3],
+            gray: false,
+        }
+    }
+
+    #[test]
+    fn with_no_curve_the_histogram_is_the_pictures() {
+        let h = hist();
+        let id: Vec<i32> = (0..=curves::MAX).collect();
+        let v = curve_histogram(&h, 0, &id, None);
+        let top = h.channels[0][1..BINS - 1].iter().copied().max().unwrap() as f32;
+        for b in 0..BINS {
+            let want = (h.channels[0][b] as f32 / top).min(1.0);
+            assert!((v[b] - want).abs() < 1e-4, "bin {b}: {} vs {want}", v[b]);
+        }
+    }
+
+    #[test]
+    fn a_curve_edit_does_not_move_the_histogram() {
+        // A picture whose input tones sit in one band. A curve that lifts the tones moves the
+        // finished picture's band up; taken back through the curve, it sits where it was.
+        let lift = |x: i32| ((x as f32 / curves::MAX as f32).sqrt() * curves::MAX as f32) as u16;
+        let lut: Vec<u16> = (0..=curves::MAX).map(lift).collect();
+        let band = 40..44;
+        let mut out = [0u32; BINS];
+        for b in band.clone() {
+            let x14 = (b * (curves::MAX as usize + 1) / BINS) as i32;
+            out[lift(x14) as usize * BINS / (curves::MAX as usize + 1)] += 100;
+        }
+        let h = Histogram {
+            channels: vec![out; 3],
+            gray: false,
+        };
+        let id: Vec<i32> = (0..=curves::MAX).collect();
+        let luts = [lut.clone(), lut.clone(), lut];
+        let v = curve_histogram(&h, 0, &id, Some(&luts));
+        let peak = (0..BINS).max_by(|&a, &b| v[a].total_cmp(&v[b])).unwrap();
+        assert!(band.contains(&peak), "peak at {peak}");
+    }
 }
