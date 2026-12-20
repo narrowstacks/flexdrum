@@ -117,14 +117,18 @@ impl Workspace {
         }
     }
 
-    /// "Scan 2 crops", or "Scan frame" with no crops (the caption names the frame).
+    /// "Scan 2 crops", or "Scan frame" with no crops (the caption names the frame). "Again"
+    /// when every one of them is already scanned with these settings.
     pub(in crate::workspace) fn footer_scan_label(&self) -> String {
         let crops = self
             .target_preview()
             .map_or(0, |i| self.docs[i].crops().len());
-        match crops {
-            0 => crate::t!("footer-scan-frame"),
-            n => crate::t!("scan-crops", count = n),
+        let again = self.scan_is_again();
+        match (crops, again) {
+            (0, false) => crate::t!("footer-scan-frame"),
+            (0, true) => crate::t!("footer-scan-frame-again"),
+            (n, false) => crate::t!("scan-crops", count = n),
+            (n, true) => crate::t!("scan-crops-again", count = n),
         }
     }
 
@@ -138,6 +142,9 @@ impl Workspace {
         let total = batch::estimate_batch(&jobs, self.output_format());
         if total.jobs == 0 {
             return self.frame.name.to_string();
+        }
+        if self.scan_is_again() {
+            return crate::t!("footer-scanned-already", count = total.jobs);
         }
         let dpi = jobs
             .iter()

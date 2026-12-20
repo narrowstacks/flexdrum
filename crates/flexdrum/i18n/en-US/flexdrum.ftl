@@ -174,6 +174,11 @@ scan-crops = { $count ->
     [one] Scan { $count } crop
    *[other] Scan { $count } crops
 }
+# The Scan button when every crop is already scanned with these settings.
+scan-crops-again = { $count ->
+    [one] Scan { $count } crop again
+   *[other] Scan { $count } crops again
+}
 
 ## Inspector (the panel on the right)
 
@@ -225,6 +230,12 @@ footer-preview = Preview
 footer-scan = Scan
 # The Scan button with no crops (the caption under it names the frame).
 footer-scan-frame = Scan frame
+footer-scan-frame-again = Scan frame again
+# Under the Scan button when every crop is already scanned with these settings.
+footer-scanned-already = { $count ->
+    [one] You scanned this crop with these settings.
+   *[other] You scanned these { $count } crops with these settings.
+}
 # What a scan makes. $frame: the holder frame (35 mm strip); $dpi: whole number (3200);
 # $size: the 3F files' total size, already formatted (689 MB).
 footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
