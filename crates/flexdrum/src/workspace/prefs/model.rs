@@ -386,6 +386,10 @@ pub struct AppSettings {
     /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
     #[serde(default)]
     pub section_defaults_v2: bool,
+    /// The Info tab's Scan details section was opened once (issue 726), so the tab does not
+    /// open with every section collapsed. After that the user's choice is kept.
+    #[serde(default)]
+    pub section_defaults_v3: bool,
     /// What to tell the user about an unattended batch (Settings > Notifications).
     #[serde(default)]
     pub notify: NotifySettings,
@@ -748,6 +752,7 @@ impl Default for AppSettings {
             develop_group: Default::default(),
             show_history: false,
             section_defaults_v2: false,
+            section_defaults_v3: false,
             notify: NotifySettings::default(),
             dev: DevSettings::default(),
             stats: StatsSettings::default(),
