@@ -29,3 +29,9 @@ In **Library**, the virtual copies of a scan stay under the scan as a stack. A s
 4. Push Esc, click **Close** or click outside the stack to close it.
 
 A stack opens with a short animation. To stop all animations in Flexdrum, set **Settings > Application > Animations** to off. Flexdrum also stops them when your system is set to reduce motion.
+
+## Flag and reject scans
+
+In **Library**, a flag shows which scans to keep and which not to keep. Select a scan, then press P to flag it, X to reject it or U to remove the flag. The **Image** menu has the same commands. A rejected scan shows dark in the grid. To show only the flagged scans or only the rejected scans, use **Flag** in the sidebar.
+
+X rejects a scan only in **Library**. In **Scan** and **Edit**, X changes the orientation of the crop.

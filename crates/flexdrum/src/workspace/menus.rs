@@ -97,6 +97,9 @@ declare_actions! {
     "Image" EnginePrint conversion_label(EngineKind::Print);
     "Image" EngineFlat conversion_label(EngineKind::Flat);
     "Image" AutoAdjust crate::t!("action-auto-adjust");
+    "Image" PickScan crate::t!("action-pick-scan");
+    "Image" RejectScan crate::t!("action-reject-scan");
+    "Image" UnflagScan crate::t!("action-unflag-scan");
     "Image" RotateLeft crate::t!("action-rotate-left");
     "Image" RotateRight crate::t!("action-rotate-right");
     "Image" RotateAllLeft crate::t!("action-rotate-all-left");
@@ -387,6 +390,11 @@ impl Workspace {
                 MenuItem::separator(),
                 menu_item(AutoAdjust).disabled(!doc),
                 MenuItem::separator(),
+                // Library only, as their keys (P, X, U) are; elsewhere they do nothing.
+                menu_item(PickScan),
+                menu_item(RejectScan),
+                menu_item(UnflagScan),
+                MenuItem::separator(),
                 menu_item(RotateLeft).disabled(!doc),
                 menu_item(RotateRight).disabled(!doc),
                 menu_item(RotateAllLeft).disabled(!doc),
@@ -585,6 +593,12 @@ impl Workspace {
         let d = on!(d, EngineFlat, |this, window, cx| this
             .set_engine(EngineKind::Flat, cx));
         let d = on!(d, AutoAdjust, |this, window, cx| this.auto_adjust(cx));
+        let d = on!(d, PickScan, |this, window, cx| this
+            .flag_library_scan(flexdrum_library::Flag::Picked, cx));
+        let d = on!(d, RejectScan, |this, window, cx| this
+            .flag_library_scan(flexdrum_library::Flag::Rejected, cx));
+        let d = on!(d, UnflagScan, |this, window, cx| this
+            .flag_library_scan(flexdrum_library::Flag::None, cx));
         let d = on!(d, RotateLeft, |this, window, cx| this.orient(-1, false, cx));
         let d = on!(d, RotateRight, |this, window, cx| this.orient(1, false, cx));
         let d = on!(d, RotateAllLeft, |this, window, cx| this.orient_all(-1, cx));

@@ -69,6 +69,9 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Print Conversion**: `⌥⌘2` on macOS, `Ctrl+Alt+2` on Windows and Linux
 - **Flat Conversion**: `⌥⌘3` on macOS, `Ctrl+Alt+3` on Windows and Linux
 - **Auto Adjust**: `⌘L` on macOS, `Ctrl+L` on Windows and Linux
+- **Flag**: `P`
+- **Reject**: `X`
+- **Remove Flag**: `U`
 - **Rotate Left**: `⌘[` on macOS, `Ctrl+[` on Windows and Linux
 - **Rotate Right**: `⌘]` on macOS, `Ctrl+]` on Windows and Linux
 - **Rotate All Crops Left**: `⌥⌘[` on macOS, `Ctrl+Alt+[` on Windows and Linux

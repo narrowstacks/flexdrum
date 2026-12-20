@@ -11,6 +11,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- In Library, press P to flag a scan, X to reject it and U to remove the flag. Rejected scans show dark, and the new **Flag** filter shows only flagged or only rejected scans ([#757](https://github.com/narrowstacks/flexdrum/issues/757)).
 - The toolbar has a **Help** button. Help opens again at the next start if it was open when you quit, and F1 shows help for more parts of the window, such as the mode buttons, **Export** and the Library stacks ([#228](https://github.com/narrowstacks/flexdrum/issues/228)).
 - When the network to a scanner host stops during a scan, Flexdrum keeps the rows that it received. If the host does not come back, you can save them as a partial scan. `flexctl serve` has new options `--hold-hours`, `--hold-memory` and `--hold-clients` for the scans that it keeps for an app ([#307](https://github.com/narrowstacks/flexdrum/issues/307)).
 - **Settings > Connect** keeps a list of network scanners. Each saved scanner has its own name, an optional location and its own secret, so you can change between scanners without pairing again. Pairing with a host saves it, and the toolbar and the status line show the saved name ([#549](https://github.com/narrowstacks/flexdrum/issues/549)).

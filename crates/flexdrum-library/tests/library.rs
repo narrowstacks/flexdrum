@@ -12,7 +12,7 @@ use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::Film;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
-use flexdrum_library::{Filter, Library, fixtures};
+use flexdrum_library::{Filter, Flag, Library, fixtures};
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir =
@@ -129,6 +129,35 @@ fn imports_a_folder_with_rolls_frames_and_thumbnails() {
         2
     );
     assert_eq!(lib.stocks().unwrap(), ["HP5 Plus", "Portra 400"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn flags_pick_reject_and_filter() {
+    let dir = temp_dir("flags");
+    let scans = dir.join("scans");
+    fixtures::write_folder(&scans).unwrap();
+    let lib = Library::open(&dir.join("library.sqlite")).unwrap();
+    import(&lib, &scans);
+    let all = lib.scans(&Filter::default()).unwrap();
+    assert!(all.iter().all(|r| r.flag == Flag::None));
+    lib.set_flag(all[0].id, Flag::Picked).unwrap();
+    lib.set_flag(all[1].id, Flag::Rejected).unwrap();
+    lib.set_flag(all[2].id, Flag::Picked).unwrap();
+    lib.set_flag(all[2].id, Flag::None).unwrap();
+    let with = |flag| {
+        lib.scans(&Filter {
+            flag: Some(flag),
+            ..Default::default()
+        })
+        .unwrap()
+        .iter()
+        .map(|r| r.id)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(with(Flag::Picked), [all[0].id]);
+    assert_eq!(with(Flag::Rejected), [all[1].id]);
+    assert_eq!(with(Flag::None).len(), all.len() - 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

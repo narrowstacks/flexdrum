@@ -68,6 +68,27 @@ pub const GROUPS: &[&str] = &[
 /// Actions that work everywhere in the app, not only in the window's key context.
 const GLOBAL: &[&str] = &["Quit", "HideApp", "HideOthers", "ShowAll", "ShowMainWindow"];
 
+/// Actions that work only in Library, and actions that never do: a key can do one of each, as
+/// X rejects in Library and turns the crop in Scan and Edit (#757).
+const LIBRARY_ONLY: &[&str] = &["PickScan", "RejectScan", "UnflagScan"];
+const NOT_IN_LIBRARY: &[&str] = &["SwapCropOrientation"];
+
+/// Where `action` works: Some(true) only in Library, Some(false) never there, None everywhere.
+fn library_scope(action: &str) -> Option<bool> {
+    if LIBRARY_ONLY.contains(&action) {
+        Some(true)
+    } else if NOT_IN_LIBRARY.contains(&action) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Whether `a` and `b` never work in the same place, so one key may do both.
+fn apart(a: &str, b: &str) -> bool {
+    matches!((library_scope(a), library_scope(b)), (Some(x), Some(y)) if x != y)
+}
+
 /// The shipped shortcuts on every platform.
 const DEFAULTS: &[(&str, &str)] = &[
     ("secondary-,", "Preferences"),
@@ -99,6 +120,9 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("shift-down", "NudgeDownBig"),
     ("a", "CycleAspect"),
     ("x", "SwapCropOrientation"),
+    ("p", "PickScan"),
+    ("x", "RejectScan"),
+    ("u", "UnflagScan"),
     ("shift-secondary-d", "DetectFrames"),
     ("secondary-p", "Preview"),
     ("secondary-r", "Scan"),
@@ -268,7 +292,7 @@ pub fn keys_for<'a>(binds: &'a [Bind], action: &str) -> Vec<&'a str> {
 pub fn conflicts<'a>(binds: &'a [Bind], keys: &str, action: &str) -> Vec<&'a str> {
     let mut out: Vec<&str> = binds
         .iter()
-        .filter(|b| b.keys == keys && b.action != action)
+        .filter(|b| b.keys == keys && b.action != action && !apart(&b.action, action))
         .map(|b| b.action.as_str())
         .collect();
     out.dedup();
@@ -278,7 +302,7 @@ pub fn conflicts<'a>(binds: &'a [Bind], keys: &str, action: &str) -> Vec<&'a str
 /// Binds `keys` to `action`, in place of `replacing` when given, and takes `keys` away from
 /// every other action.
 pub fn assign(binds: &mut Vec<Bind>, action: &str, replacing: Option<&str>, keys: &str) {
-    binds.retain(|b| b.keys != keys || b.action == action);
+    binds.retain(|b| b.keys != keys || b.action == action || apart(&b.action, action));
     if binds.iter().any(|b| b.keys == keys && b.action == action) {
         // Already bound: only drop the one it replaces.
         if let Some(old) = replacing.filter(|o| *o != keys) {
@@ -496,12 +520,16 @@ pub fn is_plain(keys: &str) -> bool {
 /// The key context a binding of `keys` to `action` is active in.
 pub fn context(action: &str, keys: &str) -> Option<&'static str> {
     if GLOBAL.contains(&action) {
-        None
-    } else if is_plain(keys) {
-        Some("Workspace && !Input")
-    } else {
-        Some("Workspace")
+        return None;
     }
+    Some(match (is_plain(keys), library_scope(action)) {
+        (true, None) => "Workspace && !Input",
+        (false, None) => "Workspace",
+        (true, Some(true)) => "Workspace && Library && !Input",
+        (false, Some(true)) => "Workspace && Library",
+        (true, Some(false)) => "Workspace && !Library && !Input",
+        (false, Some(false)) => "Workspace && !Library",
+    })
 }
 
 /// Why `keys` may never reach the app, when the system keeps it for itself.
@@ -700,6 +728,37 @@ mod tests {
             assert!(is_action(&b.action), "{}", b.action);
             assert_eq!(normalize(&b.keys).as_deref(), Some(b.keys.as_str()));
         }
+    }
+
+    #[test]
+    fn x_rejects_in_library_and_turns_the_crop_elsewhere() {
+        assert_eq!(
+            context("RejectScan", "x"),
+            Some("Workspace && Library && !Input")
+        );
+        assert_eq!(
+            context("SwapCropOrientation", "x"),
+            Some("Workspace && !Library && !Input")
+        );
+        let mut binds = defaults();
+        assert!(conflicts(&binds, "x", "RejectScan").is_empty());
+        // A key that works everywhere still takes X from both.
+        assert_eq!(
+            conflicts(&binds, "x", "ToggleGrid"),
+            vec!["SwapCropOrientation", "RejectScan"]
+        );
+        // Giving X to Pick takes it from Reject (both Library), not from the crop.
+        assign(&mut binds, "PickScan", Some("p"), "x");
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.keys == "x" && b.action == "SwapCropOrientation")
+        );
+        assert!(
+            !binds
+                .iter()
+                .any(|b| b.keys == "x" && b.action == "RejectScan")
+        );
     }
 
     #[test]

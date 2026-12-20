@@ -130,6 +130,9 @@ action-film-bw = B&W Negative
 action-film-bw-positive = B&W Positive
 action-film-auto = Film Type Auto
 action-auto-adjust = Auto Adjust
+action-pick-scan = Flag
+action-reject-scan = Reject
+action-unflag-scan = Remove Flag
 action-rotate-left = Rotate Left
 action-rotate-right = Rotate Right
 action-rotate-all-left = Rotate All Crops Left
@@ -1083,6 +1086,9 @@ status-library-relinked = Library: found { $count ->
 }
 # $error: the library's own error text.
 status-library-error = Library: { $error }
+status-flag-picked = Scan flagged.
+status-flag-rejected = Scan rejected.
+status-flag-cleared = Flag removed.
 status-library-unavailable = The library is not available: { $error }
 library-importing = Importing...
 status-library-importing = Importing into the library...
@@ -1152,6 +1158,9 @@ library-film = Film
 library-any = Any
 library-film-stock = Film stock
 library-rating = Rating
+library-flag = Flag
+library-flag-picked = Flagged
+library-flag-rejected = Rejected
 # A rating filter: this many stars or more.
 library-rating-at-least = { $n }+
 library-missing-only = Missing files only
@@ -1185,6 +1194,8 @@ library-scan-count =
 library-no-match = No scans match.
 library-badge-missing = MISSING
 library-badge-copy = COPY
+library-badge-picked = FLAGGED
+library-badge-rejected = REJECTED
 library-badge-stack =
     { $count ->
         [one] 1 COPY

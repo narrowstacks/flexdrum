@@ -18,7 +18,7 @@ use flexdrum_imaging::develop;
 use flexdrum_imaging::hash::FileHashes;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_library::{
-    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, History, HistoryEvent,
+    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, Flag, History, HistoryEvent,
     Library, Rolls, ScanHistory, ScanRow, Snapshot, Thumb,
 };
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -716,6 +716,26 @@ impl Workspace {
         if let Err(e) = lib.set_rating(scan, (stars > 0).then_some(stars)) {
             self.status = t!("status-library-error", error = e.to_string());
         }
+        self.refresh_library(cx);
+    }
+
+    /// P, X and U: picks, rejects or clears the flag of the selected scan (issue 757). Only in
+    /// Library; the menu items do nothing elsewhere.
+    pub(super) fn flag_library_scan(&mut self, flag: Flag, cx: &mut Context<Self>) {
+        if !self.in_library() {
+            return;
+        }
+        let (Some(lib), Some(scan)) = (&self.library.lib, self.library.selected) else {
+            return;
+        };
+        self.status = match lib.set_flag(scan, flag) {
+            Ok(()) => match flag {
+                Flag::Picked => t!("status-flag-picked"),
+                Flag::Rejected => t!("status-flag-rejected"),
+                Flag::None => t!("status-flag-cleared"),
+            },
+            Err(e) => t!("status-library-error", error = e.to_string()),
+        };
         self.refresh_library(cx);
     }
 
@@ -1492,6 +1512,41 @@ impl Workspace {
             );
         }
         side = side.child(stars);
+
+        // Flag (issue 757).
+        side = side.child(section_header(
+            "lib-flags",
+            &t!("library-flag"),
+            None,
+            None,
+            cx,
+        ));
+        let mut flags = segmented(cx);
+        for (key, flag, label) in [
+            ("any", None, t!("library-any")),
+            ("picked", Some(Flag::Picked), t!("library-flag-picked")),
+            (
+                "rejected",
+                Some(Flag::Rejected),
+                t!("library-flag-rejected"),
+            ),
+        ] {
+            flags =
+                flags.child(
+                    segment(
+                        format!("lib-flag-{key}"),
+                        &label,
+                        None,
+                        f.flag == flag,
+                        false,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_library_filter(|f| f.flag = flag, cx)
+                    })),
+                );
+        }
+        side = side.child(flags);
         let missing_only = f.missing_only;
         side = side.child(
             div().pt_2().child(tid(
@@ -1959,7 +2014,26 @@ impl Workspace {
                     .rounded(px(4.))
                     .overflow_hidden()
                     .bg(p.viewer)
-                    .child(pic)
+                    // A rejected scan dims, so the keepers stand out (issue 757).
+                    .child(pic.when(r.flag == Flag::Rejected, |d| d.opacity(0.35)))
+                    .when(r.flag != Flag::None, |d| {
+                        let (text, bg, fg) = if r.flag == Flag::Picked {
+                            (t!("library-badge-picked"), p.accent, p.accent_fg)
+                        } else {
+                            (
+                                t!("library-badge-rejected"),
+                                gpui_kit::black().opacity(0.7),
+                                gpui_kit::white(),
+                            )
+                        };
+                        d.child(
+                            div()
+                                .absolute()
+                                .left(px(4.))
+                                .bottom(px(4.))
+                                .child(badge(text, bg, fg, cx)),
+                        )
+                    })
                     .when(r.missing, |d| {
                         d.child(div().absolute().left(px(4.)).top(px(4.)).child(badge(
                             t!("library-badge-missing"),
@@ -2263,7 +2337,7 @@ impl Workspace {
         for (k, r) in ui.results.iter().enumerate().take(40) {
             out += &format!(
                 "lib {k}: {} | stock={} film={} rating={} steps={} missing={} thumb={} \
-                 fixity={} backups={}\n",
+                 fixity={} backups={} flag={:?}\n",
                 r.title(),
                 r.stock.clone().unwrap_or_default(),
                 r.film,
@@ -2273,6 +2347,7 @@ impl Workspace {
                 ui.thumbs.contains_key(&r.id),
                 r.fixity.as_deref().unwrap_or("-"),
                 r.backup_copies,
+                r.flag,
             );
         }
         out += &self.roll_report_state();
