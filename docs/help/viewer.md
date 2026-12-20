@@ -12,6 +12,9 @@ Previews stay at the left end of the filmstrip, so you can always select a previ
 - Scroll or pinch to zoom. At 100%, each pixel of the scan is one pixel on the screen.
 - Drag to move the picture when you zoom in.
 - Drag on a preview to add a crop.
+- Press Z to zoom to the selected crop. Press Z again to see all of the picture.
+- Press ] or [ to select the next crop or the previous crop. When you zoom to a crop, the next crop also fills the viewer.
+- When you zoom in, a small map shows all of the picture. The selected crop has the accent color on the map. Click the map to move to a different part.
 
 Use the **View** menu to show the histogram and the clipping overlays.
 

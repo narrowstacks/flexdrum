@@ -1,0 +1,39 @@
+# Z fits the selected crop to the viewer and Z again shows the whole image; ] and [ select the
+# next or the last crop and keep it fitted. The navigator marks the crop on screen (issue 750).
+# env: FLEXDRUM_SIM_SPEED=16
+# Crop coordinates as in crop-filmstrip.txt.
+sim
+wait-for sim: simulated=true speed=16x
+idle 60
+drag 384.2 294.8 428.2 382.7
+drag 579.5 294.8 638.1 373
+expect crops=[(0.010,0.367 0.119x0.132) (0.536,0.367 0.158x0.117)]
+# Not zoomed: [ selects the last crop and leaves the view as it is.
+keys [
+expect crop_sel: Some(0)
+expect view_zoom: 1.00 crop_zoom=false
+expect-hidden navigator
+keys z
+expect crop_sel: Some(0)
+expect crop_zoom=true
+expect-not view_zoom: 1.00
+expect-visible navigator-crop-selected
+shot crop-zoom-first.png
+# ] goes to the next crop, still fitted, and stops at the last one.
+keys ]
+expect crop_sel: Some(1)
+expect crop_zoom=true
+keys ]
+expect crop_sel: Some(1)
+shot crop-zoom-next.png
+# Z again shows the whole image.
+keys z
+expect view_zoom: 1.00 crop_zoom=false
+expect-hidden navigator
+# A manual zoom ends the crop fit: ] then only selects.
+keys z
+keys secondary-=
+expect crop_zoom=false
+keys [
+expect crop_sel: Some(0)
+expect crop_zoom=false
