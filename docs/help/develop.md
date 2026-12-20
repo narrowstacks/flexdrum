@@ -10,7 +10,7 @@ In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum
 The tools are in four groups. Click a group above the tools to show it:
 
 - **Basic**: Film, Conversion and Adjust.
-- **Tone**: Levels and Curves.
+- **Tone**: Levels (only with the **FlexColor** conversion) and Curves.
 - **Color**: Color and, for negatives, Negative.
 - **Detail**: Sharpening and Dust.
 
@@ -55,11 +55,13 @@ The fit already balances the colors of each frame, so a fitted picture shows 550
 
 ## Levels
 
+Levels shows only when **Conversion** is **FlexColor**. The **Print** and **Flat** conversions use Curves for the tone.
+
 **Shadow** and **Highlight** are the input levels that become black and white, on the FlexColor scale of 0 to 255. **Auto** sets them from the histogram of the selected crop.
 
 ## Curves
 
-The FlexColor gradation curves, from 0 to 255.
+The FlexColor gradation curves, from 0 to 255. The histogram of the picture shows behind the curve. R, G and B show the histogram of their channel. C, M and Y show the histogram of the opposite channel. When you move the pointer over the curve, the input and the output show below it.
 
 1. Click the curve to add a point. A curve can have up to 10 points.
 2. Drag a point to move it.

@@ -1840,8 +1840,10 @@ curves-add-point = Add point
 curves-add-point-tip = Add a point on the curve at the marked tone
 curves-reset = Reset
 curves-reset-tip = Make this curve straight again
-curves-points-marked = { $count } points. Marked tone: { $tone }.
-curves-points = { $count } points.
+curves-marked = Marked tone: { $tone }.
+# $input and $output: 0 to 255 on the curve, under the pointer.
+curves-readout = Input { $input }, output { $output }
+levels-flexcolor-only = Levels is available only with the { -flexcolor } conversion. Print and Flat use Curves.
 # The default name of a saved neutral; it is saved in Settings.
 neutral-preset-name = Neutral of { $name }
 status-preset-saved = Saved "{ $name }".

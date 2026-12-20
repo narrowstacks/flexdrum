@@ -22,6 +22,7 @@ use super::prefs::NeutralPreset;
 use super::testid::tid;
 use crate::doc::Step;
 use crate::icons::IconName;
+use crate::render::Histogram;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
@@ -97,6 +98,8 @@ pub(super) struct ToneUi {
     pub hue_sample: Option<[u16; 3]>,
     curve_bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<CurveDrag>,
+    /// The curve input (0..255) under the pointer, for the readout under the curve.
+    pub hover: Option<i64>,
     /// The shown curve sampled at 0..255, for the points it was drawn from.
     samples: RefCell<Option<CurveSamples>>,
 }
@@ -441,12 +444,24 @@ impl Workspace {
     }
 
     fn curve_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let (x, y) = self.curve_point(ev.position);
         if self.tone.drag.is_none() || ev.pressed_button != Some(MouseButton::Left) {
+            // Only the readout changes: redraw the inspector alone, and only for a new value.
+            if self.tone.hover != Some(x) {
+                self.tone.hover = Some(x);
+                self.notify_right(cx);
+            }
             return;
         }
-        let (x, y) = self.curve_point(ev.position);
+        self.tone.hover = Some(x);
         self.curve_drag_to(x, y, cx);
         cx.notify();
+    }
+
+    fn curve_leave(&mut self, cx: &mut Context<Self>) {
+        if self.tone.hover.take().is_some() {
+            self.notify_right(cx);
+        }
     }
 
     fn curve_up(&mut self, cx: &mut Context<Self>) {
@@ -499,10 +514,18 @@ impl Workspace {
             return panel;
         };
         let setting = self.docs[i].setting();
-        if develop::engine(&setting) != EngineKind::Classic {
-            return panel;
-        }
         let p = palette(cx);
+        if develop::engine(&setting) != EngineKind::Classic {
+            // Say why Levels is not here, where the help says Tone has it (issue 723).
+            return panel.child(tid(
+                "levels-unavailable",
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .pb_1()
+                    .child(t!("levels-flexcolor-only")),
+            ));
+        }
         let (head, open) = self.header_with_help(
             "Levels",
             IconName::Contrast,
@@ -719,7 +742,16 @@ impl Workspace {
             _ => p.fg,
         };
         let (grid, faint) = (p.border, p.muted.opacity(0.5));
+        // The picture's histogram behind the curve, for the channel the curve changes: the
+        // opposite channel for C, M and Y, and all three for the master curve.
+        let hist = self.docs[i].histogram.clone();
+        let hist_bins = hist.as_ref().map(|h| curve_histogram(h, k));
+        let hist_fill = p.muted.opacity(0.25);
         let marker = self.tone.marker;
+        let readout = self.tone.hover.map(|x| {
+            let out = samples.get(x.clamp(0, LEVEL_MAX) as usize).copied();
+            (x, (out.unwrap_or(0.0) * LEVEL_MAX as f32).round() as i64)
+        });
         let bounds = self.tone.curve_bounds.clone();
         let points = pts.clone();
         let editor = canvas(
@@ -737,6 +769,20 @@ impl Workspace {
                         window.paint_path(p, c);
                     }
                 };
+                if let Some(bins) = &hist_bins {
+                    let bw = w / bins.len() as f32;
+                    for (n, &v) in bins.iter().enumerate() {
+                        if v > 0.0 {
+                            window.paint_quad(fill(
+                                Bounds::new(
+                                    point(px(x0 + n as f32 * bw), px(y0 + (1.0 - v) * h)),
+                                    size(px(bw), px(v * h)),
+                                ),
+                                hist_fill,
+                            ));
+                        }
+                    }
+                }
                 for n in 1..4 {
                     let f = n as f32 / 4.0;
                     line(&[at(f, 0.0), at(f, 1.0)], 1.0, grid, window);
@@ -803,7 +849,12 @@ impl Workspace {
                 .on_mouse_up_out(
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseUpEvent, _, cx| this.curve_up(cx)),
-                ),
+                )
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if !hovered {
+                        this.curve_leave(cx);
+                    }
+                })),
         ));
         let edited = !tone::is_identity(&pts);
         let mut row = div().h_flex().gap_1().pt_1().child(tid(
@@ -841,17 +892,22 @@ impl Workspace {
                 .disabled(!edited)
                 .on_click(cx.listener(|this, _, _, cx| this.reset_curve(cx))),
         ));
-        let note = match marker {
-            Some(m) => t!("curves-points-marked", count = pts.len(), tone = m),
-            None => t!("curves-points", count = pts.len()),
+        // The value under the pointer, else the marked tone; nothing when neither is there.
+        let note = match (readout, marker) {
+            (Some((x, out)), _) => Some(t!("curves-readout", input = x, output = out)),
+            (None, Some(m)) => Some(t!("curves-marked", tone = m)),
+            (None, None) => None,
         };
-        panel.child(row).child(
-            div()
-                .text_role(TextRole::Caption, cx)
-                .text_color(p.muted)
-                .pt_1()
-                .child(note),
-        )
+        // The line keeps its place when empty, so the rows under it do not jump.
+        let line = div()
+            .min_h(px(18.))
+            .text_role(TextRole::Caption, cx)
+            .text_color(p.muted)
+            .pt_1();
+        panel.child(row).child(match note {
+            Some(note) => tid("curve-readout", line.child(note)).into_any_element(),
+            None => line.into_any_element(),
+        })
     }
 
     /// Saves the selected picture's neutral as a preset named after it.
@@ -1013,12 +1069,13 @@ impl Workspace {
     /// Lines for the UI test harness's `state`.
     pub(super) fn tone_state(&self) -> String {
         let head = format!(
-            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={}\n",
+            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={} hover={:?}\n",
             self.tone.levels_channel,
             self.tone.curve,
             self.tone.tool,
             self.tone.marker,
             self.settings.auto_on_new_crop,
+            self.tone.hover,
         );
         let Some(i) = self.selected else {
             return head;
@@ -1055,4 +1112,33 @@ impl Workspace {
             curves.join(" | "),
         )
     }
+}
+
+/// The histogram that goes behind curve `k` (see `CURVE_TABS`), each bin 0..1 of the tallest:
+/// R, G or B for their curves, the opposite channel for C, M and Y, all three for the master
+/// curve. The two end bins (clipped black and white) do not set the scale.
+fn curve_histogram(h: &Histogram, k: usize) -> Vec<f32> {
+    let ch = match k {
+        1 | 4 => Some(0),
+        2 | 5 => Some(1),
+        3 | 6 => Some(2),
+        _ => None,
+    };
+    let n = h.channels.first().map_or(0, |c| c.len());
+    let counts: Vec<f32> = (0..n)
+        .map(|b| match ch {
+            Some(c) if !h.gray => h.channels.get(c).map_or(0, |c| c[b]) as f32,
+            _ => h.channels.iter().map(|c| c[b] as f32).sum::<f32>() / h.channels.len() as f32,
+        })
+        .collect();
+    let top = counts
+        .get(1..n.saturating_sub(1))
+        .unwrap_or(&[])
+        .iter()
+        .copied()
+        .fold(0.0, f32::max);
+    if top <= 0.0 {
+        return vec![0.0; n];
+    }
+    counts.iter().map(|&c| (c / top).min(1.0)).collect()
 }
