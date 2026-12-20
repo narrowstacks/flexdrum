@@ -248,8 +248,19 @@ impl Workspace {
             Fill::Left
         };
         let reset = cx.listener(move |this, _, window, cx| this.reset_knob(id, window, cx));
+        // The color balance knobs name their two colors at the two ends of the track.
+        let ends = match id {
+            KnobId::Red => Some((crate::t!("hue-cyan"), crate::t!("hue-red"))),
+            KnobId::Green => Some((crate::t!("hue-magenta"), crate::t!("hue-green"))),
+            KnobId::Blue => Some((crate::t!("hue-yellow"), crate::t!("hue-blue"))),
+            _ => None,
+        };
+        let lead = match &ends {
+            Some((low, high)) => widgets::Lead::Ends(low, high),
+            None => widgets::Lead::Label(k.label),
+        };
         Some(slider_row(
-            k.test_id, k.label, value, s, k.neutral, fill, reset, cx,
+            k.test_id, lead, value, s, k.neutral, fill, reset, cx,
         ))
     }
 

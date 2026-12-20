@@ -183,13 +183,25 @@ pub enum Fill {
 const LABEL_W: f32 = 84.;
 /// Width of a [`slider_row`]'s value, so tracks line up from row to row.
 const VALUE_W: f32 = 50.;
+/// Width of the color name at the right end of a two-color slider, so those rows line up.
+const END_W: f32 = 52.;
 
-/// A labelled slider on one row: the label, the track, the value and a reset button. `neutral`
-/// is where Reset puts the value and, with [`Fill::Neutral`], where the fill starts.
+/// What a [`slider_row`] shows around its track.
+pub enum Lead<'a> {
+    /// A label before the track.
+    Label(&'a str),
+    /// A two-color balance: the color at the low end before the track and the color at the
+    /// high end after it, so the row stays one line high (issue 722).
+    Ends(&'a str, &'a str),
+}
+
+/// A labelled slider on one row: the label (or the two colors), the track, the value and a
+/// reset button. `neutral` is where Reset puts the value and, with [`Fill::Neutral`], where the
+/// fill starts.
 #[allow(clippy::too_many_arguments)]
 pub fn slider_row(
     id: &str,
-    label: &str,
+    lead: Lead,
     value: AnyElement,
     s: &Entity<SliderState>,
     neutral: f32,
@@ -198,18 +210,36 @@ pub fn slider_row(
     cx: &App,
 ) -> Div {
     let p = palette(cx);
+    let (label, end) = match lead {
+        Lead::Label(l) => (
+            div().text_role(TextRole::Body, cx).child(l.to_string()),
+            None,
+        ),
+        Lead::Ends(low, high) => (
+            div()
+                .flex()
+                .justify_end()
+                .whitespace_nowrap()
+                .text_role(TextRole::Caption, cx)
+                .text_color(p.muted)
+                .child(low.to_string()),
+            Some(
+                div()
+                    .w(px(END_W))
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(high.to_string()),
+            ),
+        ),
+    };
     div()
         .h_flex()
         .items_center()
         .gap_1()
         .min_h(px(TRACK_H + 4.))
-        .child(
-            div()
-                .w(px(LABEL_W))
-                .flex_shrink_0()
-                .text_role(TextRole::Body, cx)
-                .child(label.to_string()),
-        )
+        .child(label.w(px(LABEL_W)).flex_shrink_0())
         .child(tid(
             format_args!("slider-{id}"),
             div().flex_1().min_w_0().child(slider(
@@ -218,6 +248,7 @@ pub fn slider_row(
                 cx,
             )),
         ))
+        .children(end)
         .child(
             div()
                 .w(px(VALUE_W))

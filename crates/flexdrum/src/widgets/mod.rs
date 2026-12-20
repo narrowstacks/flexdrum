@@ -36,7 +36,7 @@ pub use section_header::section_header;
 pub use segmented::{segment, segmented};
 pub use selection::SelectionExt;
 pub use sheet::{sheet_header, sheet_surface};
-pub use slider::{Fill, slider, slider_row};
+pub use slider::{Fill, Lead, slider, slider_row};
 pub use spinner::{BusySpinner, ScanSpinner};
 pub use switch::switch;
 pub use tabs::{compact_tabs, tab, tabs};

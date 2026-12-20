@@ -49,7 +49,7 @@ With **Print** and **Flat**, these sliders also change the color:
 - **Saturation** makes the colors stronger or weaker. At 100 % you get the colors of the film. At 0 % the picture is gray. Grays and whites do not change.
 - **Temperature** is the color of the light, in kelvin. The fit starts at 5500 K, the daylight that color film is made for. If the light was warm, for example a tungsten lamp at about 3200 K, set a lower value to make the picture cooler. Set a higher value to make the picture warmer.
 - **Tint** corrects a green or magenta cast. If the light was green, for example from fluorescent tubes, set a positive value to add magenta. Set a negative value to add green.
-- **Cyan / Red**, **Magenta / Green** and **Yellow / Blue** set the balance of each color. They change the same balance as Temperature and Tint, so all five sliders move together. Use them for a cast that Temperature and Tint do not correct.
+- The three color sliders (**Cyan** to **Red**, **Magenta** to **Green** and **Yellow** to **Blue**) set the balance of each color. The two colors show at the two ends of each slider: move it toward the color that you want more of. They change the same balance as Temperature and Tint, so all five sliders move together. Use them for a cast that Temperature and Tint do not correct.
 
 The fit already balances the colors of each frame, so a fitted picture shows 5500 K, whatever the light was. Temperature and Tint are corrections from the fit, not measurements of the light. **Sample neutral** also moves Temperature and Tint.
 
