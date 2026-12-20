@@ -17,13 +17,13 @@ expect details: none
 expect-visible job-details-1
 click-id job-details-1
 expect-visible details
-expect details: Crop 1 (60x60-60x45 1) not scanned | Carefully remove the holder
+expect details: Crop 1 (60x60-60x45 1) failed | Carefully remove the holder
 expect Switch error (scanner error 0931). | Scanner: Imacon Flextight 848
 expect | Holder: 60x60
 expect-visible details-retry
 shot message-details-job.png
 click-id details-copy
-expect-clipboard Crop 1 (60x60-60x45 1) not scanned
+expect-clipboard Crop 1 (60x60-60x45 1) failed
 expect-clipboard Switch error (scanner error 0931).
 expect-clipboard Scanner: Imacon Flextight 848
 expect-clipboard Flexdrum

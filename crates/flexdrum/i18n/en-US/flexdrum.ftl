@@ -2693,7 +2693,7 @@ drawer-retry = Retry
 # Message details card (issue 755): the whole text of the status line or a failed scan.
 details-open = Details
 details-status-title = Status message
-details-job-title = { $scan } not scanned
+details-job-title = { $scan } failed
 details-scanner = Scanner: { $scanner }
 details-holder = Holder: { $holder }
 details-plan = Scan: { $plan }

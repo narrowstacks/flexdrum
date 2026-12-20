@@ -403,6 +403,8 @@ struct QueueItem {
     started: Option<std::time::Instant>,
     /// Seconds from the scanner starting it to its end, once it ended.
     took: Option<f64>,
+    /// When it ended, for the details card (issue 755).
+    ended: Option<crate::clock::Now>,
     /// Things worth knowing about the scan that is not a failure, for the log.
     warnings: Vec<String>,
     /// The failed job this one retries.

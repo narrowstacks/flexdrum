@@ -116,8 +116,8 @@ impl Workspace {
             t!("details-holder", holder = q.frame.as_str()),
             t!("details-plan", plan = self.done_line(q)),
         ];
-        if let Some(r) = self.joblog.records.iter().find(|r| r.job == id) {
-            let time = crate::joblog::short_time(&r.time, chrono::Local::now());
+        if let Some(end) = q.ended {
+            let time = crate::joblog::short_time(&crate::joblog::stamp(end), crate::clock::now());
             facts.push(t!("details-time", time = time));
         }
         Some(Details {
