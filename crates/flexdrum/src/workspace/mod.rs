@@ -52,6 +52,7 @@ mod live;
 mod live_view;
 mod main_window;
 mod menus;
+mod message_details;
 mod mode;
 mod motion;
 mod names;
@@ -609,6 +610,8 @@ pub struct Workspace {
     menu_bar: Option<Entity<gpui_kit::component::menu::AppMenuBar>>,
     /// The batch and queue drawer at the bottom is open.
     drawer_open: bool,
+    /// The open message details card (issue 755).
+    details: Option<message_details::Details>,
     /// The popover opened itself for a scan and closes again unless the user takes it.
     drawer_auto: bool,
     docs: Vec<Doc>,
@@ -921,6 +924,7 @@ impl Workspace {
             menu_bar: (!crate::platform::MAC)
                 .then(|| gpui_kit::component::menu::AppMenuBar::new(cx)),
             drawer_open: false,
+            details: None,
             drawer_auto: false,
             docs: Vec::new(),
             selected: None,

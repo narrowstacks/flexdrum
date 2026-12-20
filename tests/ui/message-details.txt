@@ -1,0 +1,67 @@
+# The whole text of a failed scan and of the status line opens in a card, with Copy details,
+# Show log and Retry (issue 755).
+sim
+idle 60
+expect preview 60x60
+drag 400 90 710 240
+drag 400 290 710 440
+expect 2 jobs
+# A switch error on the first image read fails the first job; the second scans.
+sim-fault sense=28:0931
+click-id res-dropdown
+click-id res-1600
+keys secondary-r
+idle 120
+expect job 1: 60x60-60x45 1 Failed("Carefully remove the holder
+expect details: none
+expect-visible job-details-1
+click-id job-details-1
+expect-visible details
+expect details: Crop 1 (60x60-60x45 1) not scanned | Carefully remove the holder
+expect Switch error (scanner error 0931). | Scanner: Imacon Flextight 848
+expect | Holder: 60x60
+expect-visible details-retry
+shot message-details-job.png
+click-id details-copy
+expect-clipboard Crop 1 (60x60-60x45 1) not scanned
+expect-clipboard Switch error (scanner error 0931).
+expect-clipboard Scanner: Imacon Flextight 848
+expect-clipboard Flexdrum
+expect (copied)
+# Show log opens the queue's log tab beside the card.
+click-id details-log
+expect log:
+expect (shown)
+expect-visible details
+# Esc closes the card first.
+keys escape
+expect details: none
+expect-hidden details
+# The status line opens the same card with the status text.
+click-id status-text
+expect-visible details
+expect details: Status message |
+expect | Scanner: Imacon Flextight 848
+expect-hidden details-retry
+shot message-details-status.png
+click-id details-close
+expect details: none
+# Retry from the card scans the crop again and closes the card.
+click-id drawer-tab-queue
+click-id job-details-1
+click-id details-retry
+expect details: none
+idle 120
+expect-hidden job-details-1
+# A status too long for the bar shows a Details link beside it: a hardware error that needs a
+# power cycle.
+click-id queue-clear
+sim-fault sense=28:0400
+keys secondary-r
+idle 120
+expect connected: no
+expect-visible status-details
+click-id status-details
+expect details: Status message | Connection to the scanner lost.
+expect | Scanner: Not connected
+shot message-details-long-status.png
