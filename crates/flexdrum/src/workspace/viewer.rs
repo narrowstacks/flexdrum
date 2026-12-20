@@ -1542,9 +1542,9 @@ impl Workspace {
                 button("empty-library", ButtonKind::Primary, ButtonSize::Small, cx)
                     .icon(icon(IconName::LibraryBig))
                     .label(t!("viewer-go-to-library"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.set_mode(super::Mode::Library, cx)
-                    })),
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.set_mode(super::Mode::Library, cx)),
+                    ),
             ))
             .child(tid(
                 "empty-open",

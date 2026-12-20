@@ -257,9 +257,7 @@ pub fn resolution_menu(
     fixed[1..].sort_by(|a, b| a.dpi.total_cmp(&b.dpi));
     let percent = percent
         .into_iter()
-        .filter(|c| {
-            c.resolution == current || !fixed.iter().any(|f| (f.dpi - c.dpi).abs() <= 1.0)
-        })
+        .filter(|c| c.resolution == current || !fixed.iter().any(|f| (f.dpi - c.dpi).abs() <= 1.0))
         .collect();
     (fixed, percent)
 }
@@ -1302,10 +1300,18 @@ mod resolution_tests {
         assert_eq!(left, vec![Resolution::Percent(25)]);
         // The current choice always stays, so the menu can show it as checked.
         let (_, percent) = resolution_menu(3200.0, false, Resolution::Percent(50));
-        assert!(percent.iter().any(|c| c.resolution == Resolution::Percent(50)));
+        assert!(
+            percent
+                .iter()
+                .any(|c| c.resolution == Resolution::Percent(50))
+        );
         // 4000 native (a smaller holder): 75 % is 3000, which no fixed step gives.
         let (_, percent) = resolution_menu(4000.0, false, Resolution::Native);
-        assert!(percent.iter().any(|c| c.resolution == Resolution::Percent(75)));
+        assert!(
+            percent
+                .iter()
+                .any(|c| c.resolution == Resolution::Percent(75))
+        );
     }
 
     #[test]

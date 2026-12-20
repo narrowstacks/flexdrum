@@ -11,6 +11,7 @@ use flexdrum_imaging::knobs::KnobId;
 use flexdrum_imaging::repair::{self, Fill};
 use flexdrum_imaging::settings::ImageSetting;
 use gpui_kit::component::{Disableable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
@@ -388,9 +389,11 @@ impl Workspace {
             ("dust-auto", t!("dust-detector-auto"), DustDetector::Auto),
         ] {
             seg = seg.child(
-                segment(id, &label, None, d.detector == det, !on, cx).on_click(cx.listener(
-                    move |this, _, _, cx| this.set_dust(|d| d.detector = det, Step::New, cx),
-                )),
+                segment(id, &label, None, d.detector == det, !on, cx).when(on, |s| {
+                    s.on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_dust(|d| d.detector = det, Step::New, cx)
+                    }))
+                }),
             );
         }
         let mut fills = segmented(cx);
@@ -402,11 +405,14 @@ impl Workspace {
             ),
             ("dust-fill-texture", t!("dust-fill-texture"), Fill::Texture),
         ] {
-            fills = fills.child(
-                segment(id, &label, None, d.fill() == fill, !on, cx).on_click(cx.listener(
-                    move |this, _, _, cx| this.set_dust(|d| d.fill = Some(fill), Step::New, cx),
-                )),
-            );
+            fills = fills.child(segment(id, &label, None, d.fill() == fill, !on, cx).when(
+                on,
+                |s| {
+                    s.on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_dust(|d| d.fill = Some(fill), Step::New, cx)
+                    }))
+                },
+            ));
         }
         let spots = self.docs[i].dust.as_ref().map(|o| o.spots);
         let can_brush = on && !self.docs[i].is_preview();
@@ -450,13 +456,22 @@ impl Workspace {
                         })),
                 )),
             )
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(if on { p.muted } else { p.disabled })
+                    .child(t!("dust-detector")),
+            )
             .child(seg)
-            .children(self.knob_row(KnobId::DustLevel, &setting, cx))
+            .children(
+                self.knob_row(KnobId::DustLevel, &setting, cx)
+                    .map(|r| r.when(!on, |r| r.opacity(0.5))),
+            )
             .child(
                 div()
                     .pt_1()
                     .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
+                    .text_color(if on { p.muted } else { p.disabled })
                     .child(t!("dust-fill")),
             )
             .child(fills)

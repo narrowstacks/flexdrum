@@ -2054,6 +2054,7 @@ dust-size-small = Small
 dust-size-medium = Medium
 dust-size-large = Large
 dust-on = Remove dust
+dust-detector = Detector
 dust-fill = Fill
 dust-grain = Grain filter
 dust-show = Show dust mask

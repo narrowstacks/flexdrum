@@ -46,10 +46,9 @@ impl Workspace {
                 ),
             ] {
                 seg = seg.child(
-                    segment(id, &label, None, !idle && self.film == f, idle, cx).when(
-                        !idle,
-                        |s| s.on_click(cx.listener(move |this, _, _, cx| this.set_film(f, cx))),
-                    ),
+                    segment(id, &label, None, self.film == f, idle, cx).when(!idle, |s| {
+                        s.on_click(cx.listener(move |this, _, _, cx| this.set_film(f, cx)))
+                    }),
                 );
             }
             panel = panel.child(seg).child(
@@ -119,7 +118,7 @@ impl Workspace {
                         id,
                         &crate::labels::engine(e),
                         None,
-                        !idle && self.engine == e,
+                        self.engine == e,
                         idle,
                         cx,
                     )
@@ -234,7 +233,7 @@ impl Workspace {
         // While the setups show, no group is selected: a click on one shows its tools again.
         // With no picture open in Edit there is nothing to develop: the chips are disabled.
         let idle = self.edit_has_nothing();
-        let current = (!self.setups_shelf_open() && !idle).then_some(self.settings.develop_group);
+        let current = (!self.setups_shelf_open()).then_some(self.settings.develop_group);
         let mut seg = segmented(cx);
         for g in DevelopGroup::ALL {
             seg = seg.child(
