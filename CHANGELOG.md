@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- Edit shows the crops of a preview only as thin lines, with no handles, labels or crop tools, and a drag there no longer adds a crop ([#720](https://github.com/narrowstacks/flexdrum/issues/720)).
 - Switches are easier to read: a switch that is on is bright with a dark knob, and a switch that is off is a dark groove, in every theme ([#744](https://github.com/narrowstacks/flexdrum/issues/744)).
 - A crop that is small on screen, such as a frame of a 35 mm strip, shows only its number, next to the crop, so the label does not cover the frame ([#718](https://github.com/narrowstacks/flexdrum/issues/718)).
 - The film type shortcuts moved to Ctrl+Cmd+1 to 5 on a Mac and Ctrl+Shift+1 to 5 on Windows and Linux, because Cmd+1, 2 and 3 now select the modes ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).

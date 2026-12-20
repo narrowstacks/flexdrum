@@ -468,7 +468,9 @@ impl Workspace {
             return;
         };
         self.docs[i].end_step();
-        let grab = (ev.button == MouseButton::Left && self.docs[i].is_preview())
+        // Crops change only in Scan: in Edit a preview pans like any picture (issue 720).
+        let crops = self.docs[i].is_preview() && self.mode() == super::Mode::Scan;
+        let grab = (ev.button == MouseButton::Left && crops)
             .then(|| self.grab_edges(local))
             .flatten();
         // Alt on a handle resizes from the center; anywhere else it pans.
@@ -517,10 +519,10 @@ impl Workspace {
             }
             return cx.notify();
         }
-        if !pan && ev.click_count >= 2 && !self.docs[i].is_preview() {
+        if !pan && ev.click_count >= 2 && !crops {
             return self.toggle_zoom(local, cx);
         }
-        if pan || !self.docs[i].is_preview() {
+        if pan || !crops {
             self.gesture = Some(Gesture::Pan {
                 start: local,
                 orig: self.pan,
@@ -904,7 +906,8 @@ impl Workspace {
         v = self.tile_layer(v, (x, y, w, h));
         v = self.tile_bounds_layer(v, (x, y, w, h), cx);
         v = self.focus_layer(v, d, (x, y, w, h), cx);
-        if d.is_preview() {
+        let scan_mode = self.mode() == super::Mode::Scan;
+        if d.is_preview() && scan_mode {
             v = self.detail_layer(v, d.id, d.orientation(), (x, y, w, h), cx);
         }
         v = self.grid_layer(v, d, (x, y, w, h));
@@ -974,7 +977,28 @@ impl Workspace {
                 );
         }
 
-        if d.is_preview() {
+        if d.is_preview() && !scan_mode {
+            // Crops are a Scan task: Edit shows them only as thin lines, with no handles,
+            // labels or tools (issue 720).
+            for n in 0..d.crops().len() {
+                if let Some(c) = self.view_crop(n) {
+                    v = v.child(
+                        div()
+                            .absolute()
+                            .left(px(x + c.x * w))
+                            .top(px(y + c.y * h))
+                            .w(px(c.w * w))
+                            .h(px(c.h * h))
+                            .border_1()
+                            .border_color(crop_ink().1)
+                            .child(div().size_full().border_1().border_color(crop_ink().0)),
+                    );
+                }
+            }
+            if self.view_zoom > 1.0 {
+                v = v.cursor_grab();
+            }
+        } else if d.is_preview() {
             let (light, dark) = crop_ink();
             let display = d.orientation();
             // A small crop's label goes outside it, where it covers no other crop, handle or

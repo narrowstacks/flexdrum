@@ -1,0 +1,15 @@
+# Edit shows a preview's crops only as thin lines: no handles, labels or tools, and a drag on
+# the preview makes no crop (issue 720). Scan keeps them.
+sim
+idle 60
+drag 600 300 800 500
+expect crop_sel: Some(0)
+click-id mode-edit
+idle 10
+shot edit-crops.png
+drag 400 200 500 300
+expect-not crop_sel: Some(1)
+click-id mode-scan
+idle 10
+expect-not crop_sel: Some(1)
+shot edit-crops-scan.png
