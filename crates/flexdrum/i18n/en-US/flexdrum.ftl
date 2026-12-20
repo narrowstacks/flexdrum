@@ -359,14 +359,16 @@ resolution-note-native = native
 resolution-note-needs-zoom = needs Zoom lens
 resolution-note-optical-zoom = optical zoom
 resolution-note-lower = lower
-resolution-note-of-native = of native
+# Headings in the resolution menu. A percent choice changes with the holder's native dpi.
+resolution-group-fixed = Fixed resolution
+resolution-group-percent = Percent of native (changes with the holder)
 
 # The line under the resolution: what Scan would make now. $dpi: a resolution text above;
 # $width, $height: pixels; $count: number of crops; $size: total 3F size (689 MB); $time: the
-# estimated time (2 min).
-readout-one = { $dpi } · { $width } x { $height } px · { $size } · ~{ $time }
-readout-one-unknown = { $dpi } · { $size } · ~{ $time }
-readout-many = { $dpi } · { $count } crops · { $size } · ~{ $time }
+# estimated time (2 min). The line breaks only at "·", so keep "·" between values.
+readout-one = { $dpi } · { $width } x { $height } px · { $size } · about { $time }
+readout-one-unknown = { $dpi } · { $size } · about { $time }
+readout-many = { $dpi } · { $count } crops · { $size } · about { $time }
 readout-nothing = Nothing to scan with these settings.
 # Hints under the line. $dpi, $asked: whole numbers (3200); $count: number of crops.
 readout-zoom-off = Up to { $dpi } dpi with zoom

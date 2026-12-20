@@ -243,6 +243,27 @@ pub fn resolution_choices(native: f32, zoom: bool) -> Vec<ResolutionChoice> {
     out
 }
 
+/// The resolution menu's rows: the fixed choices (Native first, then by dpi) and the percent
+/// choices. A percent row that gives the same dpi as a fixed row with this holder is left out,
+/// unless it is the `current` choice, so no two rows show the same dpi (issue 715).
+pub fn resolution_menu(
+    native: f32,
+    zoom: bool,
+    current: Resolution,
+) -> (Vec<ResolutionChoice>, Vec<ResolutionChoice>) {
+    let (mut fixed, percent): (Vec<_>, Vec<_>) = resolution_choices(native, zoom)
+        .into_iter()
+        .partition(|c| !matches!(c.resolution, Resolution::Percent(_)));
+    fixed[1..].sort_by(|a, b| a.dpi.total_cmp(&b.dpi));
+    let percent = percent
+        .into_iter()
+        .filter(|c| {
+            c.resolution == current || !fixed.iter().any(|f| (f.dpi - c.dpi).abs() <= 1.0)
+        })
+        .collect();
+    (fixed, percent)
+}
+
 /// `r` when the control offers it enabled for this frame and zoom setting, else Native: a
 /// resolution the control cannot show as selected is never kept.
 pub fn offered_resolution(r: Resolution, native: f32, zoom: bool) -> Resolution {
@@ -1269,6 +1290,22 @@ mod resolution_tests {
         assert_eq!(c[0].dpi, 3200.0);
         assert!(!c.iter().any(|c| c.resolution == Resolution::Dpi(3200.0)));
         assert_eq!(c.len(), DPI_STEPS.len() + PERCENT_STEPS.len());
+    }
+
+    #[test]
+    fn menu_never_shows_one_dpi_twice() {
+        // 3200 native: 50 % is 1600 and 75 % is 2400, both fixed steps.
+        let (fixed, percent) = resolution_menu(3200.0, false, Resolution::Native);
+        assert_eq!(fixed[0].resolution, Resolution::Native);
+        assert!(fixed[1..].windows(2).all(|w| w[0].dpi < w[1].dpi));
+        let left: Vec<_> = percent.iter().map(|c| c.resolution).collect();
+        assert_eq!(left, vec![Resolution::Percent(25)]);
+        // The current choice always stays, so the menu can show it as checked.
+        let (_, percent) = resolution_menu(3200.0, false, Resolution::Percent(50));
+        assert!(percent.iter().any(|c| c.resolution == Resolution::Percent(50)));
+        // 4000 native (a smaller holder): 75 % is 3000, which no fixed step gives.
+        let (_, percent) = resolution_menu(4000.0, false, Resolution::Native);
+        assert!(percent.iter().any(|c| c.resolution == Resolution::Percent(75)));
     }
 
     #[test]
