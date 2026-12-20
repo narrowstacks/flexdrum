@@ -1041,7 +1041,9 @@ fn roll_summary(stock: Option<&str>, camera: Option<&str>, next_frame: &str) -> 
         .filter(|s| !s.trim().is_empty())
         .map(str::to_string)
         .collect();
-    parts.push(t!("roll-row-next", frame = next_frame.to_string()));
+    if !next_frame.trim().is_empty() {
+        parts.push(t!("roll-row-next", frame = next_frame.trim().to_string()));
+    }
     parts.join(" \u{b7} ")
 }
 
@@ -1106,6 +1108,7 @@ mod tests {
             "Portra 400 \u{b7} Nikon F3 \u{b7} next frame 3"
         );
         assert_eq!(roll_summary(None, Some(" "), "1"), "next frame 1");
+        assert_eq!(roll_summary(Some("HP5"), None, " "), "HP5");
     }
 
     #[test]
