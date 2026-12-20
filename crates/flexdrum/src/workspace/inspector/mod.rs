@@ -3,6 +3,7 @@
 
 mod develop;
 mod footer;
+pub(in crate::workspace) mod pinned;
 pub(in crate::workspace) mod scan;
 
 use flexdrum_imaging::knobs::{KnobId, knob};
@@ -213,8 +214,17 @@ impl Workspace {
             Some(id) => help_id(id, h),
             None => h,
         };
+        // The histogram sits above the scroll area: only the sections in it can pin.
+        let marker = (title != "Histogram")
+            .then(|| pinned::header_marker(&self.inspector_pins, title, icon_name));
         (
-            div().h_flex().items_end().child(h).children(trailing),
+            div()
+                .relative()
+                .h_flex()
+                .items_end()
+                .children(marker)
+                .child(h)
+                .children(trailing),
             !collapsed,
         )
     }
@@ -268,7 +278,10 @@ impl Workspace {
             .min_h_0()
             .px_3()
             .pb_4()
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .track_scroll(&self.inspector_scroll)
+            .on_scroll(cx.listener(|this, _, window, cx| this.on_inspector_wheel(window, cx)))
+            .child(pinned::start_marker(&self.inspector_pins));
 
         // Several documents picked in the filmstrip.
         if self.marked.len() > 1 {
@@ -360,6 +373,15 @@ impl Workspace {
                 self.roll_section(panel, cx)
             }
         };
+        let panel = panel.child(self.end_marker(cx));
+        let pinned = self.pinned_header(cx);
+        let panel = div()
+            .relative()
+            .v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(panel)
+            .children(pinned);
         let develop = tab == InspectorTab::Develop;
         div()
             .v_flex()

@@ -625,6 +625,9 @@ pub struct Workspace {
     marked: BTreeSet<u64>,
     /// The filmstrip's sideways scroll: it shows the selected document and follows new scans.
     filmstrip_scroll: ScrollHandle,
+    /// The inspector's scroll area, and where its section headers were drawn (issue 727).
+    inspector_scroll: ScrollHandle,
+    inspector_pins: inspector::pinned::Pins,
     /// Copied adjustments, for Paste Settings, and the name of the document they came from.
     clipboard: Option<(String, Clip)>,
     /// The groups the Paste Selected sheet pastes, and whether crops may land on a frame of
@@ -939,6 +942,8 @@ impl Workspace {
             selected: None,
             marked: BTreeSet::new(),
             filmstrip_scroll: ScrollHandle::new(),
+            inspector_scroll: ScrollHandle::new(),
+            inspector_pins: Default::default(),
             clipboard: None,
             paste_groups: PasteGroups::look(),
             paste_any_frame: false,
