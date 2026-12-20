@@ -240,9 +240,16 @@ pub fn effective(o: &Overrides) -> Vec<Bind> {
         })
         .map(Some)
         .collect();
+    // A default that is new since the user saved their keys can land on a key they gave to
+    // another action: their binding wins, so one key never does two things.
+    let user: Vec<Bind> = added.iter().flatten().cloned().collect();
+    let taken = |d: &Bind| {
+        user.iter()
+            .any(|a| a.keys == d.keys && a.action != d.action && !apart(&a.action, &d.action))
+    };
     let mut out: Vec<Bind> = Vec::new();
     for d in defaults() {
-        if !is_removed(o, &d) {
+        if !is_removed(o, &d) && !taken(&d) {
             out.push(d);
         } else if let Some(b) = added
             .iter_mut()
@@ -759,6 +766,31 @@ mod tests {
                 .iter()
                 .any(|b| b.keys == "x" && b.action == "RejectScan")
         );
+    }
+
+    #[test]
+    fn a_new_default_does_not_take_a_key_the_user_gave_away() {
+        // Saved before P flagged a scan: the user had put P on the grid.
+        let o = Overrides {
+            version: KEYMAP_VERSION,
+            added: vec![Bind {
+                keys: "p".into(),
+                action: "ToggleGrid".into(),
+            }],
+            removed: Vec::new(),
+        };
+        let binds = effective(&o);
+        assert!(
+            binds
+                .iter()
+                .any(|b| b.keys == "p" && b.action == "ToggleGrid")
+        );
+        assert!(
+            !binds
+                .iter()
+                .any(|b| b.keys == "p" && b.action == "PickScan")
+        );
+        assert!(conflicts(&binds, "p", "ToggleGrid").is_empty());
     }
 
     #[test]
