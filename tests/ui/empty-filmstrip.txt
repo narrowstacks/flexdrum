@@ -1,0 +1,8 @@
+# An empty filmstrip is a slim bar with its hint centered in it, so the viewer gets the
+# space; with a scan in it, it is at its full height again (issue 711).
+expect-visible strip-empty
+shot empty-filmstrip.png
+sim
+idle 60
+expect-hidden strip-empty
+shot empty-filmstrip-preview.png

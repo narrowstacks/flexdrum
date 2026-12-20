@@ -276,10 +276,11 @@ impl Regions {
         self.viewer.clone().cached(style).into_any_element()
     }
 
-    pub(super) fn filmstrip(&self) -> AnyElement {
+    /// At its full height with cells, or as a slim bar with one line when it is empty.
+    pub(super) fn filmstrip(&self, empty: bool) -> AnyElement {
         let style = StyleRefinement::default()
             .w_full()
-            .h(px(128.))
+            .h(px(if empty { 32. } else { 128. }))
             .flex_shrink_0();
         self.filmstrip.clone().cached(style).into_any_element()
     }

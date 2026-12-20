@@ -108,6 +108,31 @@ impl Workspace {
             .child(text)
     }
 
+    /// The one line an empty filmstrip shows, centered in its slim bar.
+    fn strip_hint(cx: &App) -> impl IntoElement {
+        tid(
+            "strip-empty",
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_center()
+                .text_role(TextRole::Caption, cx)
+                .text_color(palette(cx).muted)
+                .px_4()
+                .child(t!("strip-empty", os = crate::i18n::os())),
+        )
+    }
+
+    /// Nothing to show in the filmstrip: no document in it, and in Edit with no document open,
+    /// no Library scan either. The region is then a slim bar with the hint (issue 711).
+    pub(in crate::workspace) fn strip_is_empty(&self) -> bool {
+        if self.docs.is_empty() && self.mode() == super::Mode::Edit {
+            return self.strip_scans().is_empty();
+        }
+        !(0..self.docs.len()).any(|i| self.in_strip(i))
+    }
+
     pub(in crate::workspace) fn filmstrip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         // The region's width, not its cells': the files scroll sideways in what is left after
@@ -115,7 +140,7 @@ impl Workspace {
         let row = div()
             .h_flex()
             .w_full()
-            .h(px(128.))
+            .h_full()
             .flex_shrink_0()
             .items_center()
             .bg(p.panel);
@@ -131,13 +156,7 @@ impl Workspace {
         if self.docs.is_empty() && edit {
             let library = self.library_strip(&mut placed, cx);
             if library.is_empty() {
-                return row.child(
-                    div()
-                        .text_role(TextRole::Caption, cx)
-                        .text_color(p.muted)
-                        .px_4()
-                        .child(t!("strip-empty", os = crate::i18n::os())),
-                );
+                return row.child(Self::strip_hint(cx));
             }
             return row.child(
                 div()
@@ -155,13 +174,7 @@ impl Workspace {
             );
         }
         if !(0..self.docs.len()).any(|i| self.in_strip(i)) {
-            return row.child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .px_4()
-                    .child(t!("strip-empty", os = crate::i18n::os())),
-            );
+            return row.child(Self::strip_hint(cx));
         }
         let mut pinned: Vec<AnyElement> = Vec::new();
         let mut files: Vec<AnyElement> = Vec::new();
