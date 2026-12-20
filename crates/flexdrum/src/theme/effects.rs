@@ -219,7 +219,7 @@ pub(crate) fn readable(c: Hsla, grounds: &[Hsla], dark: bool) -> Hsla {
 }
 
 /// WCAG contrast of two opaque colors.
-fn contrast(a: Hsla, b: Hsla) -> f32 {
+pub(crate) fn contrast(a: Hsla, b: Hsla) -> f32 {
     let l = |c: Hsla| {
         let c = c.to_rgb();
         let lin = |v: f32| {
