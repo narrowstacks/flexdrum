@@ -1,0 +1,32 @@
+# The inspector keeps the header of the section at the top in view while its sliders scroll
+# (issue 727), so each slider shows which tool it belongs to.
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id mode-edit
+click-id tab-develop
+click-id devgroup-detail
+click-id dust-on
+idle 30
+expect inspector pinned: none
+expect undo=1 redo=0
+expect-hidden pinned-section-sharpening
+# Scroll the Sharpening header out of view: a copy of it stays at the top.
+scroll 1290 500 120
+idle 10
+expect inspector pinned: Sharpening
+expect-visible pinned-section-sharpening
+shot pinned-header.png
+# A click on the copy scrolls back to the start of the section, and does not reach the
+# control under the copy.
+click-id pinned-section-sharpening
+idle 10
+expect inspector pinned: none
+expect undo=1 redo=0
+expect-visible section-sharpening
+# Another group draws its own headers: the old copy goes away.
+scroll 1290 500 120
+idle 10
+expect inspector pinned: Sharpening
+click-id devgroup-basic
+idle 10
+expect-not inspector pinned: Sharpening

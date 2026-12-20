@@ -14,6 +14,8 @@ The tools are in four groups. Click a group above the tools to show it:
 - **Color**: Color and, for negatives, Negative.
 - **Detail**: Sharpening and Dust.
 
+When you scroll the tools, the name of the section at the top stays in view. Click it to go back to the start of that section.
+
 Under the tools, a shelf stays in view when you scroll:
 
 - **Setups** opens the list of setups above the shelf. Click it again to close the list.

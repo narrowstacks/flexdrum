@@ -346,6 +346,10 @@ impl Workspace {
         out += &self.value_entry_state(cx);
         out += &self.stats_state();
         out += &self.help_state();
+        out += &format!(
+            "inspector pinned: {}\n",
+            self.inspector_pins.borrow().shown.unwrap_or("none")
+        );
         out += &self.setups_state();
         out += &self.scan_progress_state(cx);
         out += &self.densitometer_state();
