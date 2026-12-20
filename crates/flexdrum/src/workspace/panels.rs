@@ -178,6 +178,7 @@ impl Render for Workspace {
                 self.drawer_open && !in_library && self.sheet.is_none(),
                 |d| d.child(r.drawer()),
             )
+            .when(self.sheet.is_none(), |d| d.children(self.details_card(cx)))
             .children(holder)
             .children(sheet)
             .children(file_drop);

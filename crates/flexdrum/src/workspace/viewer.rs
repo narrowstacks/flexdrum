@@ -152,6 +152,7 @@ impl Workspace {
         let k = new / old;
         self.pan = (a.0 - (a.0 - self.pan.0) * k, a.1 - (a.1 - self.pan.1) * k);
         self.view_zoom = new;
+        self.end_crop_zoom(cx);
         self.clamp_pan();
         // Only the viewer shows the zoom: a wheel or pinch draws it alone, as a pan does.
         self.ensure_tiles(cx);
@@ -160,6 +161,7 @@ impl Workspace {
 
     pub(super) fn zoom_fit(&mut self, cx: &mut Context<Self>) {
         self.view_zoom = 1.0;
+        self.end_crop_zoom(cx);
         self.pan = (0.0, 0.0);
         cx.notify();
     }
@@ -181,6 +183,49 @@ impl Workspace {
         let (w, h) = (iw * s * self.view_zoom, ih * s * self.view_zoom);
         self.pan = (w * (0.5 - (c.x + c.w / 2.0)), h * (0.5 - (c.y + c.h / 2.0)));
         self.clamp_pan();
+        if self.crop_zoom.replace(index).is_none() {
+            self.refresh_menus(cx);
+        }
+        cx.notify();
+    }
+
+    /// The view no longer fits a crop. The menu's check mark changes only when it did.
+    pub(super) fn end_crop_zoom(&mut self, cx: &mut Context<Self>) {
+        if self.crop_zoom.take().is_some() {
+            self.refresh_menus(cx);
+        }
+    }
+
+    /// Z: fits the selected crop (or the first) to the viewer; again shows the whole image.
+    pub(super) fn toggle_crop_zoom(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let len = self.docs[i].crops().len();
+        if self.crop_zoom.is_some() && self.crop_zoom == self.crop_sel {
+            return self.zoom_fit(cx);
+        }
+        if len == 0 {
+            return;
+        }
+        // The selected crop (kept in range if crops went away), else the first.
+        let n = self.crop_sel.unwrap_or(0).min(len - 1);
+        self.crop_sel = Some(n);
+        self.gesture = None;
+        self.zoom_to_crop(n, cx);
+        self.refresh_menus(cx);
+    }
+
+    /// ] and [: selects the next or the last crop, and fits it when a crop is fitted now.
+    pub(super) fn step_crop(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let Some(n) = step_index(self.crop_sel, self.docs[i].crops().len(), forward) else {
+            return;
+        };
+        self.crop_sel = Some(n);
+        self.gesture = None;
+        if self.crop_zoom.is_some() {
+            self.zoom_to_crop(n, cx);
+        }
+        self.refresh_menus(cx);
         cx.notify();
     }
 
@@ -282,7 +327,7 @@ impl Workspace {
     }
 
     /// Crop `index` of the selected preview as shown.
-    fn view_crop(&self, index: usize) -> Option<Crop> {
+    pub(super) fn view_crop(&self, index: usize) -> Option<Crop> {
         let d = &self.docs[self.selected?];
         Some(d.crops().get(index)?.to_view(d.orientation()))
     }
@@ -699,6 +744,7 @@ impl Workspace {
     /// other regions are not built again on every pointer move of a drag.
     pub(super) fn pan_to(&mut self, pan: (f32, f32), cx: &mut Context<Self>) {
         self.pan = pan;
+        self.end_crop_zoom(cx);
         self.clamp_pan();
         // `Workspace` asks for tiles as it draws, which it may not do for the viewer alone.
         self.ensure_tiles(cx);
@@ -1896,6 +1942,35 @@ fn skew_outline(skew: f32, selected: bool) -> impl IntoElement {
     .top_0()
     .left_0()
     .size_full()
+}
+
+/// The crop after (or before) `current` of `len`, stopping at the ends. With none selected,
+/// the first (or the last). None when there are no crops.
+fn step_index(current: Option<usize>, len: usize, forward: bool) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    Some(match (current, forward) {
+        (None, true) => 0,
+        (None, false) => last,
+        (Some(c), true) => (c + 1).min(last),
+        (Some(c), false) => c.saturating_sub(1).min(last),
+    })
+}
+
+#[cfg(test)]
+mod crop_step_tests {
+    use super::step_index;
+
+    #[test]
+    fn crops_step_and_stop_at_the_ends() {
+        assert_eq!(step_index(None, 0, true), None);
+        assert_eq!(step_index(None, 3, true), Some(0));
+        assert_eq!(step_index(None, 3, false), Some(2));
+        assert_eq!(step_index(Some(0), 3, true), Some(1));
+        assert_eq!(step_index(Some(2), 3, true), Some(2));
+        assert_eq!(step_index(Some(0), 3, false), Some(0));
+        // A selection past the end (crops were deleted) comes back in range.
+        assert_eq!(step_index(Some(7), 3, false), Some(2));
+    }
 }
 
 #[cfg(test)]

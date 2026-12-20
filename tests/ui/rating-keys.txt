@@ -1,0 +1,28 @@
+# 0 to 5 set the rating: of the selected scan in Library, and of the selected picture in Edit
+# when it is in the library (issue 730).
+library-fixture scans
+click-id library
+expect library: ok open=true scans=0
+library-import scans
+wait-for Library: 6 added
+wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
+click-id lib-scan-2
+expect selected=Some(
+keys 5
+expect lib 2: 2026-041 #1 | stock=Portra 400 film=ColorNegative rating=5
+keys 3
+expect lib 2: 2026-041 #1 | stock=Portra 400 film=ColorNegative rating=3
+shot rating-keys-library.png
+keys 0
+expect lib 2: 2026-041 #1 | stock=Portra 400 film=ColorNegative rating=0
+# Edit: the picture opened from the library.
+click-id mode-edit
+click-id strip-lib-0
+idle 60
+expect mode=Edit
+keys 2
+expect 2026-042 #1 | stock=HP5 Plus film=BwNegative rating=2
+# Scan: the keys do nothing.
+click-id mode-scan
+keys 4
+expect 2026-042 #1 | stock=HP5 Plus film=BwNegative rating=2
