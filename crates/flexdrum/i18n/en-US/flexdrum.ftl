@@ -2069,9 +2069,10 @@ dust-detector = Detector
 dust-fill = Fill
 dust-grain = Grain filter
 dust-show = Show dust mask
+    .info = Dust is green, scratches are yellow, brush marks are magenta. Click a spot to reject or restore it. Shift-drag to reject more than one.
 dust-off = Off.
 # $spots: dust-spots or dust-spots-rejected.
-dust-spots-note = { $spots } in this view. Dust is green, scratches are yellow, brush marks are magenta. Click a spot to reject or restore it. Shift-drag to reject more than one.
+dust-spots-note = { $spots } in this view.
 dust-spots-pending = Marks show after the view renders.
 dust-brush = Brush
 dust-brush-previews = Use the brush on scans, not on previews.
