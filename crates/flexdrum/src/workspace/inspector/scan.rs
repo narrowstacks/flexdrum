@@ -81,21 +81,37 @@ impl Workspace {
                             })),
                     )),
                 );
-            panel = panel.child(div().pt_1p5().child(self.check_focus_button(cx)));
-            panel = panel.child(div().pt_1().child(self.scan_detail_button(cx)));
+            // Framed buttons, so they read as actions and not as labels (issue 713).
+            panel = panel.child(
+                div()
+                    .pt_1p5()
+                    .h_flex()
+                    .gap_1()
+                    .child(self.check_focus_button(cx))
+                    .child(self.scan_detail_button(cx)),
+            );
             panel = panel.child(
                 div().pt_1().child(tid(
                     "preview-and-scan",
-                    button("preview-and-scan", ButtonKind::Ghost, ButtonSize::Small, cx)
-                        .icon(icon(IconName::ScanLine))
-                        .label(crate::t!("scan-preview-and-scan"))
-                        .tooltip(shortcuts::with_hint(
+                    button(
+                        "preview-and-scan",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .w_full()
+                    .icon(icon(IconName::ScanLine))
+                    .label(crate::t!("scan-preview-and-scan"))
+                    .tooltip(super::tip_with_reason(
+                        shortcuts::with_hint(
                             &crate::t!("scan-preview-and-scan-tooltip"),
                             "PreviewAndScan",
                             cx,
-                        ))
-                        .unavailable(!self.can_scan())
-                        .on_click(cx.listener(|this, _, _, cx| this.preview_and_scan(cx))),
+                        ),
+                        self.scan_unavailable(false),
+                    ))
+                    .unavailable(!self.can_scan())
+                    .on_click(cx.listener(|this, _, _, cx| this.preview_and_scan(cx))),
                 )),
             );
         }

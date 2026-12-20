@@ -72,9 +72,25 @@ impl Workspace {
                 crate::i18n::decimal(f64::from(d), 0),
                 crate::i18n::decimal(f64::from(native), 0),
             );
-            self.resolution_note = Some(t!("scan-needs-zoom", dpi = dpi, native = native));
+            self.resolution_note = Some(crate::t!("scan-needs-zoom", dpi = dpi, native = native));
         }
         self.resolution = r;
+    }
+
+    /// Why a scanner action is not available now, for its tooltip (issue 713), or None when it
+    /// is. `needs_preview`: the action works on a preview (Check focus, Scan detail).
+    pub(super) fn scan_unavailable(&self, needs_preview: bool) -> Option<String> {
+        if self.connected.is_none() {
+            Some(crate::t!("scan-unavailable-no-scanner"))
+        } else if self.busy {
+            Some(crate::t!("scan-unavailable-busy"))
+        } else if !(self.simulated || self.fw.usable(self.session.is_remote())) {
+            Some(crate::t!("scan-unavailable-firmware"))
+        } else if needs_preview && self.target_preview().is_none() {
+            Some(crate::t!("scan-unavailable-no-preview"))
+        } else {
+            None
+        }
     }
 
     pub(super) fn can_scan(&self) -> bool {

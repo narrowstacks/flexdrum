@@ -35,4 +35,6 @@ After the scan, the crops stay on the preview. If you scanned all the crops with
 
 **Preview and Scan** does the two steps in one.
 
+When **Check focus**, **Scan detail** or **Preview and scan** is gray, it is not available now. Put the pointer on it to see why, for example "make a preview first".
+
 No scanner? Select **Scanner > Use Simulator** to try these steps.

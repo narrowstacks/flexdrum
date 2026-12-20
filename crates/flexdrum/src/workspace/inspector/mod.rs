@@ -101,6 +101,15 @@ impl DevelopGroup {
     }
 }
 
+/// A button's tooltip with the reason it is not available now, when there is one (issue 713):
+/// disabled looks dimmer, and the tooltip says why.
+pub(in crate::workspace) fn tip_with_reason(tip: String, reason: Option<String>) -> String {
+    match reason {
+        Some(r) => format!("{tip}\n{r}"),
+        None => tip,
+    }
+}
+
 /// A collapsible section's title from its id ("Film"). Ids are English and never shown: they
 /// key the collapsed list in settings and the test ids.
 pub(in crate::workspace) fn section_title(id: &str) -> String {

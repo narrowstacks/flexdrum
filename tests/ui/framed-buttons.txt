@@ -1,0 +1,11 @@
+# Check focus, Scan detail and Preview and scan are framed buttons (issue 713). With no
+# scanner they are disabled; with a preview they are enabled.
+expect-visible check-focus
+expect-visible scan-detail
+expect-visible preview-and-scan
+shot framed-buttons-disabled.png
+sim
+idle 60
+expect-visible check-focus
+expect-visible scan-detail
+shot framed-buttons-enabled.png

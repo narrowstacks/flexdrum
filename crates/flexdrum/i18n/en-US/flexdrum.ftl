@@ -334,6 +334,8 @@ adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop 
 adjust-copy = Copy
 adjust-copy-tooltip = Copy adjustments
 adjust-paste = Paste
+# Why Paste and Paste some are not available, after their tooltips.
+adjust-paste-unavailable = Not available: copy the adjustments of a picture first.
 adjust-paste-tooltip = Paste adjustments to the selected documents
 adjust-paste-some = Paste some...
 adjust-paste-some-tooltip = Select the groups of adjustments to paste
@@ -357,6 +359,11 @@ scan-zoom-lens = Zoom lens to crop (true resolution)
 scan-autofocus = Autofocus before each scan
 scan-autofocus-tooltip = Finds the best focus on the line of the crop with the most detail, as the { -flexcolor } autofocus does. Each scan takes a few seconds longer. Not tested on a real 848 yet.
 scan-preview-and-scan = Preview and scan
+# Why Check focus, Scan detail or Preview and scan is not available, after its tooltip.
+scan-unavailable-no-scanner = Not available: connect a scanner first.
+scan-unavailable-busy = Not available: wait until the scanner stops.
+scan-unavailable-firmware = Not available: import the scanner firmware from { -flexcolor } first.
+scan-unavailable-no-preview = Not available: make a preview first.
 scan-preview-and-scan-tooltip = Make a preview, then scan its crops immediately. Use it to scan one holder after another.
 scan-size-limit-none = No size limit
 # $size: the largest 3F a scan may write, formatted (500 MB).
