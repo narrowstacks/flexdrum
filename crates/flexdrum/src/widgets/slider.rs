@@ -190,7 +190,7 @@ const VALUE_W: f32 = 50.;
 pub fn slider_row(
     id: &str,
     label: &str,
-    value: String,
+    value: AnyElement,
     s: &Entity<SliderState>,
     neutral: f32,
     fill: Fill,
@@ -222,6 +222,8 @@ pub fn slider_row(
             div()
                 .w(px(VALUE_W))
                 .flex_shrink_0()
+                .flex()
+                .justify_end()
                 .text_right()
                 .whitespace_nowrap()
                 .text_role(TextRole::Caption, cx)

@@ -6,12 +6,18 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- Switches are easier to read: a switch that is on is bright with a dark knob, and a switch that is off is a dark groove, in every theme ([#744](https://github.com/narrowstacks/flexdrum/issues/744)).
 - A crop that is small on screen, such as a frame of a 35 mm strip, shows only its number, next to the crop, so the label does not cover the frame ([#718](https://github.com/narrowstacks/flexdrum/issues/718)).
 - The film type shortcuts moved to Ctrl+Cmd+1 to 5 on a Mac and Ctrl+Shift+1 to 5 on Windows and Linux, because Cmd+1, 2 and 3 now select the modes ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).
 - The Develop tab now shows one group of tools at a time (Basic, Tone, Color, Detail), puts each slider on one row, keeps Setups, History and Copy / Paste in a bar at the bottom, and shows History in its own panel ([#686](https://github.com/narrowstacks/flexdrum/pull/686)).
+- The long explanations under **Negative**, **Sharpening**, **Show dust mask** and the **Densitometer** moved into their info cards (the ⓘ button), so the controls are no longer pushed down the panel ([#721](https://github.com/narrowstacks/flexdrum/issues/721)).
 
 ### Added
 
+- You can type an exact value for a slider: click its value, type the number and press Enter ([#749](https://github.com/narrowstacks/flexdrum/issues/749)).
+- Press Z to zoom to the selected crop, and ] or [ to go to the next or previous crop at the same zoom. The small map shows the crops ([#750](https://github.com/narrowstacks/flexdrum/issues/750)).
+- Press 1 to 5 to rate the selected scan in Library or the selected pictures in Edit, and 0 to remove the rating ([#730](https://github.com/narrowstacks/flexdrum/issues/730)).
+- In Library, press P to flag a scan, X to reject it and U to remove the flag. Rejected scans show dark, and the new **Flag** filter shows only flagged or only rejected scans ([#757](https://github.com/narrowstacks/flexdrum/issues/757)).
 - The toolbar has a **Help** button. Help opens again at the next start if it was open when you quit, and F1 shows help for more parts of the window, such as the mode buttons, **Export** and the Library stacks ([#228](https://github.com/narrowstacks/flexdrum/issues/228)).
 - When the network to a scanner host stops during a scan, Flexdrum keeps the rows that it received. If the host does not come back, you can save them as a partial scan. `flexctl serve` has new options `--hold-hours`, `--hold-memory` and `--hold-clients` for the scans that it keeps for an app ([#307](https://github.com/narrowstacks/flexdrum/issues/307)).
 - **Settings > Connect** keeps a list of network scanners. Each saved scanner has its own name, an optional location and its own secret, so you can change between scanners without pairing again. Pairing with a host saves it, and the toolbar and the status line show the saved name ([#549](https://github.com/narrowstacks/flexdrum/issues/549)).
@@ -21,6 +27,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - Previews stay at the left end of the filmstrip, so you can select a preview when the scans are scrolled ([#678](https://github.com/narrowstacks/flexdrum/pull/678)).
 - The Welcome Guide has a new last step, **Appearance**: select the theme, **Flat** or **Rich**, the effect on the unscanned area during a scan, and the glow around the scan line, with a live preview that runs a sample scan ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 - In **Print** and **Flat**, the Develop tab has **Temperature** and **Tint** sliders to set the white balance in kelvin, and a **Saturation** slider. The **Cyan / Red**, **Magenta / Green** and **Yellow / Blue** sliders move with Temperature and Tint, and reach further ([#680](https://github.com/narrowstacks/flexdrum/pull/680)).
+- Click the status line, or **Details** on a failed scan in the queue, to see all of a message that is too long for its line, with the scanner, the holder and the time. **Copy details** puts it on the clipboard for a bug report ([#755](https://github.com/narrowstacks/flexdrum/issues/755)).
+- The Scan panel has a **Roll** row that shows the roll new scans go on, with its film, camera and next frame number. **Change...** opens the roll fields in Scan, so you do not have to go to **Edit > Info** before you scan ([#752](https://github.com/narrowstacks/flexdrum/issues/752)).
 - A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 
 ### Fixed

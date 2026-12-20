@@ -244,6 +244,8 @@ pub(super) struct RollUi {
     rev: u64,
     /// The extra roll fields are shown.
     more: bool,
+    /// The Scan inspector's Roll row shows the roll's fields (issue 752).
+    pub(super) scan_open: bool,
     /// The DX edge code read on each preview (by document id).
     pub dx: HashMap<u64, super::dx::DxRead>,
 }
@@ -264,6 +266,7 @@ impl RollUi {
             synced: None,
             rev: 0,
             more: false,
+            scan_open: false,
             dx: HashMap::new(),
         }
     }
@@ -759,6 +762,138 @@ impl Workspace {
                 .child(t)
         };
         let current = self.roll_ui.current.as_ref();
+        panel = self.roll_fields(panel, cx);
+
+        // The selected scan's frame.
+        let Some(i) = self.selected else {
+            return panel;
+        };
+        let d = &self.docs[i];
+        if d.is_preview() {
+            return panel;
+        }
+        let marked = self
+            .marked
+            .iter()
+            .filter(|id| {
+                self.docs
+                    .iter()
+                    .any(|d| d.id == **id && !matches!(d.kind(), Kind::Preview { .. }))
+            })
+            .count()
+            .max(1);
+        panel = panel.child(div().h(px(1.)).my_1().bg(p.border));
+        match d.doc().catalog() {
+            Some(c) => {
+                if current.is_none_or(|r| r.roll.id != c.roll.id) {
+                    panel = panel.child(note(t!("roll-scan-on", roll = c.roll.title())));
+                }
+                for f in Field::FRAME {
+                    panel = panel.child(self.roll_input(f, cx));
+                }
+                let mut row = div().h_flex().gap_1().pt_0p5();
+                if current.is_some_and(|r| r.roll.id != c.roll.id) || marked > 1 {
+                    row = row.child(self.assign_button(marked, cx));
+                }
+                row = row.child(tid(
+                    "roll-remove",
+                    button("roll-remove", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .label(t!("roll-take-off"))
+                        .on_click(cx.listener(|this, _, _, cx| this.remove_from_roll(cx))),
+                ));
+                panel = panel.child(row);
+            }
+            None => {
+                panel = panel.child(note(t!("roll-scan-on-none")));
+                if current.is_some() {
+                    panel = panel.child(self.assign_button(marked, cx));
+                }
+            }
+        }
+        panel
+    }
+
+    /// The Scan inspector's Roll row (issue 752): the roll that new scans join, with its film,
+    /// camera and next frame, and Change... to edit it without leaving Scan.
+    pub(super) fn roll_row(
+        &self,
+        mut panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let p = palette(cx);
+        let open = self.roll_ui.scan_open;
+        let current = self.roll_ui.current.as_ref();
+        let title = current.map_or(t!("roll-none"), |r| {
+            t!("roll-row-title", roll = r.roll.title().to_string())
+        });
+        let line = match current {
+            Some(r) => roll_summary(
+                r.roll.stock.as_deref(),
+                r.roll.camera.as_deref(),
+                &r.next_frame,
+            ),
+            None => t!("roll-row-none"),
+        };
+        let row = div()
+            .v_flex()
+            .gap_0p5()
+            .mt_2()
+            .p_2()
+            .rounded(px(8.))
+            .bg(p.raised)
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .child(icon(IconName::Film).small().text_color(p.muted))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_role(TextRole::Label, cx)
+                            .child(title),
+                    )
+                    .child(tid(
+                        "roll-row-change",
+                        button("roll-row-change", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                            .label(if open {
+                                t!("roll-row-done")
+                            } else {
+                                t!("roll-row-change")
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.roll_ui.scan_open = !this.roll_ui.scan_open;
+                                cx.notify();
+                            })),
+                    )),
+            )
+            .child(
+                div()
+                    .truncate()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(line),
+            );
+        panel = panel.child(tid("roll-row", row));
+        if open {
+            panel = self.roll_fields(panel, cx);
+        }
+        panel
+    }
+
+    /// The roll picker and the current roll's fields: Edit > Info > Roll, and the Scan
+    /// inspector's Roll row while it is open (issue 752).
+    fn roll_fields(&self, mut panel: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette(cx);
+        let note = |t: String| {
+            div()
+                .text_role_with(TextRole::Caption, &p)
+                .text_color(p.muted)
+                .py_0p5()
+                .child(t)
+        };
+        let current = self.roll_ui.current.as_ref();
         let has_rolls = !self.roll_ui.rolls.is_empty();
         let picker = div()
             .h_flex()
@@ -849,52 +984,6 @@ impl Workspace {
             }
         }
 
-        // The selected scan's frame.
-        let Some(i) = self.selected else {
-            return panel;
-        };
-        let d = &self.docs[i];
-        if d.is_preview() {
-            return panel;
-        }
-        let marked = self
-            .marked
-            .iter()
-            .filter(|id| {
-                self.docs
-                    .iter()
-                    .any(|d| d.id == **id && !matches!(d.kind(), Kind::Preview { .. }))
-            })
-            .count()
-            .max(1);
-        panel = panel.child(div().h(px(1.)).my_1().bg(p.border));
-        match d.doc().catalog() {
-            Some(c) => {
-                if current.is_none_or(|r| r.roll.id != c.roll.id) {
-                    panel = panel.child(note(t!("roll-scan-on", roll = c.roll.title())));
-                }
-                for f in Field::FRAME {
-                    panel = panel.child(self.roll_input(f, cx));
-                }
-                let mut row = div().h_flex().gap_1().pt_0p5();
-                if current.is_some_and(|r| r.roll.id != c.roll.id) || marked > 1 {
-                    row = row.child(self.assign_button(marked, cx));
-                }
-                row = row.child(tid(
-                    "roll-remove",
-                    button("roll-remove", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                        .label(t!("roll-take-off"))
-                        .on_click(cx.listener(|this, _, _, cx| this.remove_from_roll(cx))),
-                ));
-                panel = panel.child(row);
-            }
-            None => {
-                panel = panel.child(note(t!("roll-scan-on-none")));
-                if current.is_some() {
-                    panel = panel.child(self.assign_button(marked, cx));
-                }
-            }
-        }
         panel
     }
 
@@ -941,6 +1030,21 @@ impl Workspace {
         }
         out
     }
+}
+
+/// "Portra 400 · Nikon F3 · next frame 3": what the Roll row in Scan says about the current
+/// roll, leaving out what is not known.
+fn roll_summary(stock: Option<&str>, camera: Option<&str>, next_frame: &str) -> String {
+    let mut parts: Vec<String> = [stock, camera]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .collect();
+    if !next_frame.trim().is_empty() {
+        parts.push(t!("roll-row-next", frame = next_frame.trim().to_string()));
+    }
+    parts.join(" \u{b7} ")
 }
 
 /// A roll started after `prev`: the camera, lens, format, film, speed and credits carry over, the
@@ -993,7 +1097,19 @@ fn next_label(prev: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Field, StoredRoll, next_label, roll_text, set_roll_text, take_frame_no};
+    use super::{
+        Field, StoredRoll, next_label, roll_summary, roll_text, set_roll_text, take_frame_no,
+    };
+
+    #[test]
+    fn roll_row_says_only_what_is_known() {
+        assert_eq!(
+            roll_summary(Some("Portra 400"), Some("Nikon F3"), "3"),
+            "Portra 400 \u{b7} Nikon F3 \u{b7} next frame 3"
+        );
+        assert_eq!(roll_summary(None, Some(" "), "1"), "next frame 1");
+        assert_eq!(roll_summary(Some("HP5"), None, " "), "HP5");
+    }
 
     #[test]
     fn labels_and_frames_count_on() {

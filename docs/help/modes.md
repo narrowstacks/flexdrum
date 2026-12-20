@@ -11,6 +11,8 @@ The tabs at the left of the toolbar change the mode of the window. Each mode sho
 - **Library** (Cmd+2 or Ctrl+2): all the scans in your library. Search, filter, rate and open them.
 - **Edit** (Cmd+3 or Ctrl+3): the viewer with the **Develop** and **Info** tabs and the History panel. If no picture is open, Edit shows **Go to Library** and **Open...**. The filmstrip shows the previews and the other open files first, then the scans of the Library in the Library order. Click a Library scan in the filmstrip to open it. The scan stays in its position in the filmstrip. When you open an export that has a link to its scan, the **Info** tab shows the link and **Update Export**.
 
+To give a rating, press 1 to 5. Press 0 to remove the rating. In **Library**, the keys rate the selected scan. In **Edit**, they rate the selected pictures that are in the library. The **Image > Rating** menu has the same commands.
+
 You can also select a mode in the **View** menu. When you open a file or a Library scan, Flexdrum goes to **Edit**.
 
 ## Scans continue in the background
@@ -29,3 +31,9 @@ In **Library**, the virtual copies of a scan stay under the scan as a stack. A s
 4. Push Esc, click **Close** or click outside the stack to close it.
 
 A stack opens with a short animation. To stop all animations in Flexdrum, set **Settings > Application > Animations** to off. Flexdrum also stops them when your system is set to reduce motion.
+
+## Flag and reject scans
+
+In **Library**, a flag shows which scans to keep and which not to keep. Select a scan, then press P to flag it, X to reject it or U to remove the flag. The **Image** menu has the same commands. A rejected scan shows dark in the grid. To show only the flagged scans or only the rejected scans, use **Flag** in the sidebar.
+
+X rejects a scan only in **Library**. In **Scan** and **Edit**, X changes the orientation of the crop.

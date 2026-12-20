@@ -49,7 +49,7 @@ pub use import::{
 pub use rolls::{RollMigration, Rolls};
 pub use roundtrip::{ExportRecord, ExportState, SourceLookup, source_ref_of};
 pub use scan_history::{HistoryEvent, ScanHistory};
-pub use scans::{Filter, ScanRow};
+pub use scans::{Filter, Flag, ScanRow};
 pub use schema::SCHEMA_VERSION;
 
 /// The database file's name in the config folder.

@@ -406,7 +406,14 @@ impl Workspace {
             return panel;
         };
         let p = palette(cx);
-        let (head, open) = self.header("Negative", IconName::Layers, None, cx);
+        // How Match reference and the LUT export work goes in the section's info card (issue 721).
+        let help = format!(
+            "{}\n\n{}",
+            t!("negative-match-note"),
+            t!("negative-lut-note")
+        );
+        let (head, open) =
+            self.header_with_help("Negative", IconName::Layers, Some(help.into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;
@@ -488,29 +495,27 @@ impl Workspace {
                     })),
             ));
         }
-        panel = panel.child(row).child(note(
+        panel = panel.child(row).children(
             self.neg_ui
                 .last_match
                 .get(&self.docs[i].id)
                 .cloned()
-                .unwrap_or_else(|| t!("negative-match-note")),
-        ));
-        panel
-            .child(
-                div().h_flex().pt_1().child(tid(
-                    "lut-export",
-                    button("lut-export", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                        .icon(icon(IconName::ArrowUpToLine))
-                        .label(if roll_look {
-                            t!("negative-lut-roll")
-                        } else {
-                            t!("negative-lut")
-                        })
-                        .tooltip(t!("negative-lut-tip"))
-                        .on_click(cx.listener(|this, _, _, cx| this.export_lut_selected(cx))),
-                )),
-            )
-            .child(note(t!("negative-lut-note")))
+                .map(note),
+        );
+        panel.child(
+            div().h_flex().pt_1().child(tid(
+                "lut-export",
+                button("lut-export", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .icon(icon(IconName::ArrowUpToLine))
+                    .label(if roll_look {
+                        t!("negative-lut-roll")
+                    } else {
+                        t!("negative-lut")
+                    })
+                    .tooltip(t!("negative-lut-tip"))
+                    .on_click(cx.listener(|this, _, _, cx| this.export_lut_selected(cx))),
+            )),
+        )
     }
 
     /// Lines for the UI test harness's `state`.

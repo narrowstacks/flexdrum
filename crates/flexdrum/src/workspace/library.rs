@@ -18,7 +18,7 @@ use flexdrum_imaging::develop;
 use flexdrum_imaging::hash::FileHashes;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_library::{
-    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, History, HistoryEvent,
+    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, Flag, History, HistoryEvent,
     Library, Rolls, ScanHistory, ScanRow, Snapshot, Thumb,
 };
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -30,7 +30,7 @@ use super::pick::{PickKind, pick_path, pick_paths};
 use super::prefs::config_dir;
 use super::tasks::Task;
 use super::testid::tid;
-use super::{Doc, Workspace};
+use super::{Doc, Workspace, shortcuts};
 use crate::clock::{self, Now};
 use crate::doc::OpenDoc;
 use crate::icons::IconName;
@@ -716,6 +716,78 @@ impl Workspace {
         if let Err(e) = lib.set_rating(scan, (stars > 0).then_some(stars)) {
             self.status = t!("status-library-error", error = e.to_string());
         }
+        self.refresh_library(cx);
+    }
+
+    /// P, X and U: picks, rejects or clears the flag of the selected scan (issue 757). Only in
+    /// Library; the menu items do nothing elsewhere.
+    pub(super) fn flag_library_scan(&mut self, flag: Flag, cx: &mut Context<Self>) {
+        if !self.in_library() {
+            return;
+        }
+        let (Some(lib), Some(scan)) = (&self.library.lib, self.library.selected) else {
+            return;
+        };
+        self.status = match lib.set_flag(scan, flag) {
+            Ok(()) => match flag {
+                Flag::Picked => t!("status-flag-picked"),
+                Flag::Rejected => t!("status-flag-rejected"),
+                Flag::None => t!("status-flag-cleared"),
+            },
+            Err(e) => t!("status-library-error", error = e.to_string()),
+        };
+        self.refresh_library(cx);
+    }
+
+    /// The library scans that 0 to 5 rate (issue 730): in Library the selected scan; in Edit
+    /// the picked pictures in the filmstrip, or the selected one, that are in the library.
+    fn rating_targets(&self) -> Vec<i64> {
+        match self.mode() {
+            super::Mode::Library => self.library.selected.into_iter().collect(),
+            super::Mode::Edit => {
+                let Some(i) = self.selected else {
+                    return Vec::new();
+                };
+                let id = self.docs[i].id;
+                let ids: Vec<u64> = if self.marked.contains(&id) && self.marked.len() > 1 {
+                    self.marked.iter().copied().collect()
+                } else {
+                    vec![id]
+                };
+                let mut scans: Vec<i64> = ids
+                    .iter()
+                    .filter_map(|d| self.library.scan_of(*d))
+                    .collect();
+                scans.sort_unstable();
+                scans.dedup();
+                scans
+            }
+            super::Mode::Scan => Vec::new(),
+        }
+    }
+
+    /// 0 to 5: sets the rating of the scans that [`Self::rating_targets`] names.
+    pub(super) fn rate_selection(&mut self, stars: u8, cx: &mut Context<Self>) {
+        let scans = self.rating_targets();
+        let Some(lib) = &self.library.lib else { return };
+        if scans.is_empty() {
+            if self.mode() == super::Mode::Edit && self.selected.is_some() {
+                self.status = t!("status-rating-not-in-library");
+                cx.notify();
+            }
+            return;
+        }
+        for &scan in &scans {
+            if let Err(e) = lib.set_rating(scan, (stars > 0).then_some(stars)) {
+                self.status = t!("status-library-error", error = e.to_string());
+                return self.refresh_library(cx);
+            }
+        }
+        self.status = if stars == 0 {
+            t!("status-rating-cleared", count = scans.len())
+        } else {
+            t!("status-rating-set", count = scans.len(), stars = stars)
+        };
         self.refresh_library(cx);
     }
 
@@ -1492,6 +1564,41 @@ impl Workspace {
             );
         }
         side = side.child(stars);
+
+        // Flag (issue 757).
+        side = side.child(section_header(
+            "lib-flags",
+            &t!("library-flag"),
+            None,
+            None,
+            cx,
+        ));
+        let mut flags = segmented(cx);
+        for (key, flag, label) in [
+            ("any", None, t!("library-any")),
+            ("picked", Some(Flag::Picked), t!("library-flag-picked")),
+            (
+                "rejected",
+                Some(Flag::Rejected),
+                t!("library-flag-rejected"),
+            ),
+        ] {
+            flags =
+                flags.child(
+                    segment(
+                        format!("lib-flag-{key}"),
+                        &label,
+                        None,
+                        f.flag == flag,
+                        false,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_library_filter(|f| f.flag = flag, cx)
+                    })),
+                );
+        }
+        side = side.child(flags);
         let missing_only = f.missing_only;
         side = side.child(
             div().pt_2().child(tid(
@@ -1959,7 +2066,26 @@ impl Workspace {
                     .rounded(px(4.))
                     .overflow_hidden()
                     .bg(p.viewer)
-                    .child(pic)
+                    // A rejected scan dims, so the keepers stand out (issue 757).
+                    .child(pic.when(r.flag == Flag::Rejected, |d| d.opacity(0.35)))
+                    .when(r.flag != Flag::None, |d| {
+                        let (text, bg, fg) = if r.flag == Flag::Picked {
+                            (t!("library-badge-picked"), p.accent, p.accent_fg)
+                        } else {
+                            (
+                                t!("library-badge-rejected"),
+                                gpui_kit::black().opacity(0.7),
+                                gpui_kit::white(),
+                            )
+                        };
+                        d.child(
+                            div()
+                                .absolute()
+                                .left(px(4.))
+                                .bottom(px(4.))
+                                .child(badge(text, bg, fg, cx)),
+                        )
+                    })
                     .when(r.missing, |d| {
                         d.child(div().absolute().left(px(4.)).top(px(4.)).child(badge(
                             t!("library-badge-missing"),
@@ -2155,6 +2281,18 @@ impl Workspace {
                     .text_base()
                     .text_color(if n <= rating { p.warn } else { p.muted })
                     .child(if n <= rating { "★" } else { "☆" })
+                    .tooltip({
+                        // The key that sets this rating, as the issue asks (730).
+                        let tip = shortcuts::with_hint(
+                            &t!("action-rate", stars = n),
+                            &format!("Rate{n}"),
+                            cx,
+                        );
+                        move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        }
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // Clicking the current rating clears it.
                         let v = if n == rating { 0 } else { n };
@@ -2263,7 +2401,7 @@ impl Workspace {
         for (k, r) in ui.results.iter().enumerate().take(40) {
             out += &format!(
                 "lib {k}: {} | stock={} film={} rating={} steps={} missing={} thumb={} \
-                 fixity={} backups={}\n",
+                 fixity={} backups={} flag={:?}\n",
                 r.title(),
                 r.stock.clone().unwrap_or_default(),
                 r.film,
@@ -2273,6 +2411,7 @@ impl Workspace {
                 ui.thumbs.contains_key(&r.id),
                 r.fixity.as_deref().unwrap_or("-"),
                 r.backup_copies,
+                r.flag,
             );
         }
         out += &self.roll_report_state();

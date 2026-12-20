@@ -17,6 +17,8 @@ click-id help-back
 expect help: open=true topic=None
 click-id help-back
 expect help: open=true topic=Some("viewer")
+# The link closes the topic, below a long topic's text.
+scroll-to help-open-web
 expect-visible help-open-web
 click-id help-forward
 click-id help-forward
