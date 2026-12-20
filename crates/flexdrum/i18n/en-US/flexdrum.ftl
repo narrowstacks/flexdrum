@@ -1729,6 +1729,10 @@ viewer-histogram = Histogram
 viewer-densitometer = Densitometer: density under the pointer. Click to pin a point. Drag to measure an area.
 viewer-no-scanner = No scanner connected
 viewer-no-scanner-hint = Connect a Flextight, use the simulator, or open a 3F or TIFF file.
+# Edit with no picture open.
+viewer-no-picture = No picture open
+viewer-no-picture-hint = Select a scan in the Library, or open a 3F or TIFF file.
+viewer-go-to-library = Go to Library
 viewer-working = Working...
 viewer-no-holder-hint = Put a holder in the scanner, then do the preview again. Or turn off holder detection and select a frame at the left.
 viewer-ready = { $scanner } ready

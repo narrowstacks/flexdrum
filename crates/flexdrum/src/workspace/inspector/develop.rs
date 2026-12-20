@@ -4,6 +4,7 @@ use flexdrum_imaging::develop::{self, GrayMix};
 use flexdrum_imaging::knobs::{KNOBS, KnobId, Section};
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use gpui_kit::component::{Disableable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::DevelopGroup;
@@ -24,6 +25,7 @@ impl Workspace {
         let (head, open) = self.header("Film", IconName::Film, None, cx);
         panel = panel.child(head);
         if open {
+            let idle = self.edit_has_nothing();
             let mut seg = segmented(cx);
             for (id, label, f) in [
                 ("film-pos", crate::t!("film-short-positive"), Film::Positive),
@@ -44,8 +46,10 @@ impl Workspace {
                 ),
             ] {
                 seg = seg.child(
-                    segment(id, &label, None, self.film == f, false, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_film(f, cx))),
+                    segment(id, &label, None, !idle && self.film == f, idle, cx).when(
+                        !idle,
+                        |s| s.on_click(cx.listener(move |this, _, _, cx| this.set_film(f, cx))),
+                    ),
                 );
             }
             panel = panel.child(seg).child(
@@ -54,12 +58,13 @@ impl Workspace {
                     checkbox("film-auto")
                         .label(crate::t!("film-auto"))
                         .checked(self.film_auto)
+                        .disabled(idle)
                         .on_click(
                             cx.listener(|this, on: &bool, _, cx| this.set_film_auto(*on, cx)),
                         ),
                 )),
             );
-            if self.film_auto {
+            if self.film_auto && !idle {
                 let p = palette(cx);
                 // What Auto picked, and that a film type picks by hand.
                 let (text, warn) = match self.film_guess {
@@ -105,6 +110,7 @@ impl Workspace {
             self.header_with_help("Conversion", IconName::Layers, Some(help.into()), None, cx);
         panel = panel.child(head);
         if open {
+            let idle = self.edit_has_nothing();
             let mut seg = segmented(cx);
             for e in EngineKind::ALL {
                 let id = SharedString::from(format!("eng-{}", e.code()));
@@ -113,11 +119,13 @@ impl Workspace {
                         id,
                         &crate::labels::engine(e),
                         None,
-                        self.engine == e,
-                        false,
+                        !idle && self.engine == e,
+                        idle,
                         cx,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_engine(e, cx))),
+                    .when(!idle, |s| {
+                        s.on_click(cx.listener(move |this, _, _, cx| this.set_engine(e, cx)))
+                    }),
                 );
             }
             panel = panel.child(seg);
@@ -224,7 +232,9 @@ impl Workspace {
     /// The chips that pick the Develop tab's group of tools, over the tools' scroll.
     pub(in crate::workspace) fn develop_groups(&self, cx: &mut Context<Self>) -> Div {
         // While the setups show, no group is selected: a click on one shows its tools again.
-        let current = (!self.setups_shelf_open()).then_some(self.settings.develop_group);
+        // With no picture open in Edit there is nothing to develop: the chips are disabled.
+        let idle = self.edit_has_nothing();
+        let current = (!self.setups_shelf_open() && !idle).then_some(self.settings.develop_group);
         let mut seg = segmented(cx);
         for g in DevelopGroup::ALL {
             seg = seg.child(
@@ -233,10 +243,12 @@ impl Workspace {
                     &g.label(),
                     None,
                     current == Some(g),
-                    false,
+                    idle,
                     cx,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.set_develop_group(g, cx))),
+                .when(!idle, |s| {
+                    s.on_click(cx.listener(move |this, _, _, cx| this.set_develop_group(g, cx)))
+                }),
             );
         }
         div().flex_shrink_0().px_3().pt_2().pb_1().child(seg)
