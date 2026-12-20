@@ -96,6 +96,7 @@ pub use mode::Mode;
 mod tone;
 mod toolbar;
 mod updates;
+mod value_entry;
 mod viewer;
 
 use std::cell::{Cell, RefCell};
@@ -614,6 +615,8 @@ pub struct Workspace {
     drawer_open: bool,
     /// The open message details card (issue 755).
     details: Option<message_details::Details>,
+    /// The typed value field over a slider's value (issue 749).
+    value_entry: Option<value_entry::ValueEntry>,
     /// The popover opened itself for a scan and closes again unless the user takes it.
     drawer_auto: bool,
     docs: Vec<Doc>,
@@ -927,6 +930,7 @@ impl Workspace {
                 .then(|| gpui_kit::component::menu::AppMenuBar::new(cx)),
             drawer_open: false,
             details: None,
+            value_entry: None,
             drawer_auto: false,
             docs: Vec::new(),
             selected: None,

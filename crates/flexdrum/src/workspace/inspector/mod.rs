@@ -231,7 +231,7 @@ impl Workspace {
             return None;
         }
         let s = &self.sliders[&id];
-        let value = k.format.show(s.read(cx).value().start());
+        let value = self.knob_value(id, k.test_id, cx);
         let fill = if k.centered {
             Fill::Neutral
         } else {
