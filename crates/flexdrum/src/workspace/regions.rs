@@ -280,7 +280,7 @@ impl Regions {
     pub(super) fn filmstrip(&self, empty: bool) -> AnyElement {
         let style = StyleRefinement::default()
             .w_full()
-            .h(px(if empty { 32. } else { 128. }))
+            .h(strip_height(empty))
             .flex_shrink_0();
         self.filmstrip.clone().cached(style).into_any_element()
     }
@@ -330,4 +330,10 @@ impl Regions {
         let style = StyleRefinement::default().absolute().size_full();
         self.sheet.clone().cached(style).into_any_element()
     }
+}
+
+/// The filmstrip card's height: full with cells, a slim bar when it is empty (issue 711). The
+/// queue popover and the message details card sit above it.
+pub(super) fn strip_height(empty: bool) -> Pixels {
+    px(if empty { 32. } else { 128. })
 }

@@ -108,11 +108,15 @@ impl Workspace {
             .child(text)
     }
 
-    /// The one line an empty filmstrip shows, centered in its slim bar.
+    /// The one line an empty filmstrip shows, centered in its slim bar. A narrow window cuts
+    /// it, so its tooltip has all of it.
     fn strip_hint(cx: &App) -> impl IntoElement {
+        let text: SharedString = t!("strip-empty", os = crate::i18n::os()).into();
+        let tip = text.clone();
         tid(
             "strip-empty",
             div()
+                .id("strip-empty")
                 .flex_1()
                 .min_w_0()
                 .truncate()
@@ -120,7 +124,10 @@ impl Workspace {
                 .text_role(TextRole::Caption, cx)
                 .text_color(palette(cx).muted)
                 .px_4()
-                .child(t!("strip-empty", os = crate::i18n::os())),
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .child(text),
         )
     }
 
