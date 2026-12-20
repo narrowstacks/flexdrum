@@ -185,6 +185,9 @@ impl Workspace {
                 .bg(p.panel)
                 .border_b_1()
                 .border_color(p.border)
+                // Clicks and hovers stop here, not on the slider under it; the wheel still
+                // scrolls the inspector.
+                .block_mouse_except_scroll()
                 .child(header),
         )
     }
