@@ -99,13 +99,18 @@ fn os_error(code: u32) -> String {
 const ERROR_DEV_NOT_EXIST: u32 = 55;
 const ERROR_NO_SUCH_DEVICE: u32 = 433;
 const ERROR_DEVICE_NOT_CONNECTED: u32 = 1167;
+// scsiscan fails the command in flight with this (SRB status 0x16, flushed) when the FireWire
+// cable is pulled; the next command gets ERROR_DEV_NOT_EXIST (848, 2026-12-18). Our own cancel
+// after a timeout is ERROR_OPERATION_ABORTED instead, and a timed-out command stays a timeout.
+const ERROR_REQUEST_ABORTED: u32 = 1235;
 
 /// An OS error as a transport error, with the device-gone codes told apart.
 fn os_transport_error(code: u32, text: String) -> TransportError {
     match code {
-        ERROR_DEV_NOT_EXIST | ERROR_NO_SUCH_DEVICE | ERROR_DEVICE_NOT_CONNECTED => {
-            TransportError::Disconnected(text)
-        }
+        ERROR_DEV_NOT_EXIST
+        | ERROR_NO_SUCH_DEVICE
+        | ERROR_DEVICE_NOT_CONNECTED
+        | ERROR_REQUEST_ABORTED => TransportError::Disconnected(text),
         ERROR_SEM_TIMEOUT => TransportError::Timeout(text),
         _ => TransportError::Io(text),
     }
@@ -310,7 +315,7 @@ impl ScsiDevice for WindowsDevice {
             GetOverlappedResult(self.handle, &raw const req.overlapped, &mut returned, 0)
         } != 0;
         let err = if ok { 0 } else { unsafe { GetLastError() } };
-        if timed_out && (err == ERROR_OPERATION_ABORTED || ok) {
+        if timed_out && (err == ERROR_OPERATION_ABORTED || err == ERROR_REQUEST_ABORTED || ok) {
             return Err(TransportError::Timeout(format!(
                 "command {:02x} timed out after {:.0?}",
                 cdb[0], timeout
@@ -361,6 +366,19 @@ impl ScsiDevice for WindowsDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pulled_cable_is_a_disconnect() {
+        for code in [ERROR_DEV_NOT_EXIST, ERROR_REQUEST_ABORTED] {
+            let e = os_transport_error(code, String::new());
+            assert!(
+                matches!(e, TransportError::Disconnected(_)),
+                "{code}: {e:?}"
+            );
+        }
+        let e = os_transport_error(ERROR_SEM_TIMEOUT, String::new());
+        assert!(matches!(e, TransportError::Timeout(_)), "{e:?}");
+    }
 
     #[test]
     fn ioctl_code_matches_scsiscan_h() {

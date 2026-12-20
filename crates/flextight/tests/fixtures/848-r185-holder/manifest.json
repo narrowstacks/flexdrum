@@ -11,7 +11,7 @@
   ],
   "arch": "x86_64",
   "device": "\\\\.\\Scanner0",
-  "finished": 1796946675.6587384,
+  "finished": 1797636503.0249226,
   "firmware": "R185",
   "format": 1,
   "options": {
@@ -28,60 +28,60 @@
   "scanner": "Imacon Flextight 848",
   "serial": "FAKESN0000",
   "simulated": false,
-  "started": 1796946669.2563355,
+  "started": 1797636469.0845158,
   "steps": [
     {
-      "at": 0.0020909,
+      "at": 0.0008319,
       "files": [
         "inquiry.json"
       ],
       "name": "connect",
       "ok": true,
-      "seconds": 0.007788,
+      "seconds": 0.007307900000000001,
       "summary": "Imacon Flextight 848 firmware R185 status 0000"
     },
     {
-      "at": 0.010478,
+      "at": 0.0087528,
       "files": [
         "usage.jsonl"
       ],
       "name": "usage-start",
       "ok": true,
-      "seconds": 0.6215930000000001,
-      "summary": "power-on time 4278471512, power-ups 299, film scans 5920"
+      "seconds": 0.6220071,
+      "summary": "power-on time 4278472297, power-ups 309, film scans 5995"
     },
     {
-      "at": 0.6324302,
+      "at": 0.6314092,
       "files": [
         "state.json"
       ],
       "name": "state",
       "ok": true,
-      "seconds": 0.04869849999999998,
+      "seconds": 0.04888219999999999,
       "summary": "11 pages read, 0 failed, optics: factory calibration"
     },
     {
-      "at": 0.6814942,
+      "at": 22.7025893,
       "files": [
         "holders/01-60x60x3.json",
         "holders/01-60x60x3-read1.csv"
       ],
       "name": "holder 01-60x60x3",
       "ok": true,
-      "seconds": 5.0967991999999995,
+      "seconds": 7.622769600000002,
       "summary": "code 770b: 60x60x3 after 1 read(s)"
     },
     {
-      "at": 5.7786463999999995,
+      "at": 33.3185557,
       "files": [
         "usage.jsonl"
       ],
       "name": "usage-end",
       "ok": true,
-      "seconds": 0.6210401000000001,
-      "summary": "power-on time 4278471512, power-ups 299, film scans 5920"
+      "seconds": 0.6210084000000009,
+      "summary": "power-on time 4278472298, power-ups 309, film scans 5995"
     }
   ],
-  "tool": "flexctl 0.1.0",
-  "trace_lines": 188
+  "tool": "flexctl 0.1.2",
+  "trace_lines": 200
 }
