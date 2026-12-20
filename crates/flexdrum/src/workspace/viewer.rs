@@ -931,6 +931,12 @@ impl Workspace {
         if d.is_preview() {
             let (light, dark) = crop_ink();
             let display = d.orientation();
+            // Every crop on screen, for where a small crop's label can go without covering one.
+            let on_screen: Vec<(f32, f32, f32, f32)> = (0..d.crops().len())
+                .filter_map(|n| self.view_crop(n))
+                .map(|c| (x + c.x * w, y + c.y * h, c.w * w, c.h * h))
+                .collect();
+            let sides = label_sides(&on_screen);
             // `c` is the crop as shown, with the orientation of its scan.
             let draw = |c: Crop, idx: Option<usize>, cx: &mut Context<Self>| {
                 let selected = idx.is_some() && idx == self.crop_sel;
@@ -960,7 +966,15 @@ impl Workspace {
                             .map(|b| if selected { b.border_2() } else { b.border_1() }),
                     );
                 let label_w = (cw - 30.0 - GRAB).max(18.0);
-                let label = if self.settings.show_crop_labels || selected || idx.is_none() {
+                // A crop too small on screen for its label inside gets only its number, above
+                // its top edge, so the label covers nothing of the frame (issue 718).
+                let small = small_on_screen(cw, ch);
+                let side = idx
+                    .and_then(|n| sides.get(n).copied())
+                    .unwrap_or(LabelSide::Inside);
+                let label = if small {
+                    idx.map(|n| format!("#{}", n + 1)).unwrap_or_default()
+                } else if self.settings.show_crop_labels || selected || idx.is_none() {
                     self.crop_label(d, c.from_view(display), idx, label_w)
                 } else {
                     String::new()
@@ -1009,9 +1023,12 @@ impl Workspace {
                     b = b.child(
                         div()
                             .absolute()
-                            .top(px(3.))
-                            .left(px(3.))
-                            .max_w(px(label_w))
+                            .map(|l| match side {
+                                LabelSide::Above => l.top(px(-SMALL_LABEL_RISE)).left(px(-1.)),
+                                LabelSide::Left(lw) => l.top(px(-1.)).left(px(-lw - HANDLE)),
+                                LabelSide::Inside if small => l.top(px(3.)).left(px(3.)),
+                                LabelSide::Inside => l.top(px(3.)).left(px(3.)).max_w(px(label_w)),
+                            })
                             .overflow_hidden()
                             .px_1()
                             .rounded(px(3.))
@@ -1798,6 +1815,91 @@ impl Workspace {
 /// Average advance of the small label font, in points, measured at about 5.1 and kept generous so a chosen
 /// label never clips.
 const LABEL_CHAR_W: f32 = 5.6;
+/// A crop narrower or lower than this on screen, points, is small: its label is only its number,
+/// outside it.
+const SMALL_CROP: (f32, f32) = (120.0, 60.0);
+/// How far a small crop's label sits above its top edge, points: its height and a gap past the
+/// handles.
+const SMALL_LABEL_RISE: f32 = 22.0;
+
+/// Where a crop's label goes: inside its top-left corner, above its top edge, or left of it
+/// (with the label's width).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LabelSide {
+    Inside,
+    Above,
+    Left(f32),
+}
+
+/// Where the label of a small crop at `me` (x, y, w, h on screen) goes: above it, else left of
+/// it, wherever the label of `size` covers none of the `others`; inside when both would.
+fn small_label_side(
+    me: (f32, f32, f32, f32),
+    others: &[(f32, f32, f32, f32)],
+    size: (f32, f32),
+) -> LabelSide {
+    let (x, y, _, _) = me;
+    let (lw, lh) = size;
+    let clear = |spot: (f32, f32, f32, f32)| others.iter().all(|o| !overlaps(spot, *o));
+    if clear((x, y - lh, lw, lh)) {
+        LabelSide::Above
+    } else if clear((x - lw - HANDLE, y, lw, lh)) {
+        LabelSide::Left(lw)
+    } else {
+        LabelSide::Inside
+    }
+}
+
+/// The width of crop `n`'s number label, points.
+fn number_w(n: usize) -> f32 {
+    format!("#{}", n + 1).chars().count() as f32 * LABEL_CHAR_W + LABEL_PAD
+}
+
+/// The label side of each crop at `rects` (x, y, w, h on screen). Small crops share one side
+/// where they can, so a strip's numbers line up: above when every one is clear there, else left
+/// when every one is clear there, else each its own.
+fn label_sides(rects: &[(f32, f32, f32, f32)]) -> Vec<LabelSide> {
+    let others = |n: usize| -> Vec<(f32, f32, f32, f32)> {
+        rects
+            .iter()
+            .enumerate()
+            .filter(|(m, _)| *m != n)
+            .map(|(_, o)| *o)
+            .collect()
+    };
+    let small: Vec<usize> = (0..rects.len())
+        .filter(|&n| small_on_screen(rects[n].2, rects[n].3))
+        .collect();
+    let side = |n: usize| small_label_side(rects[n], &others(n), (number_w(n), SMALL_LABEL_RISE));
+    let own: Vec<LabelSide> = small.iter().map(|&n| side(n)).collect();
+    let all_above = own.iter().all(|s| *s == LabelSide::Above);
+    // Left is clear for a crop whose own choice is Left, or whose spot on the left is clear.
+    let left_clear = |n: usize| {
+        let (x, y, _, _) = rects[n];
+        let lw = number_w(n);
+        let spot = (x - lw - HANDLE, y, lw, SMALL_LABEL_RISE);
+        others(n).iter().all(|o| !overlaps(spot, *o))
+    };
+    let all_left = small.iter().all(|&n| left_clear(n));
+    (0..rects.len())
+        .map(|n| match small.iter().position(|&m| m == n) {
+            None => LabelSide::Inside,
+            Some(_) if all_above => LabelSide::Above,
+            Some(_) if all_left => LabelSide::Left(number_w(n)),
+            Some(k) => own[k],
+        })
+        .collect()
+}
+
+/// Whether two rectangles (x, y, w, h) share any area.
+fn overlaps(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
+    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+}
+
+/// Whether a crop `w` x `h` points on screen is too small for its label inside it.
+fn small_on_screen(w: f32, h: f32) -> bool {
+    w < SMALL_CROP.0 || h < SMALL_CROP.1
+}
 /// The label's horizontal padding (`px_1` on both sides).
 const LABEL_PAD: f32 = 8.0;
 
@@ -1926,6 +2028,55 @@ mod label_tests {
         );
         assert_eq!(fit_label(Some("#1"), &parts(), 60.0), "#1\n3200 dpi");
         assert_eq!(fit_label(Some("#12"), &parts(), 16.0), "");
+    }
+
+    #[test]
+    fn a_frame_of_a_35mm_strip_at_fit_is_small() {
+        // About 90 x 60 pt: a frame of a six-frame strip fitted to the viewer.
+        assert!(super::small_on_screen(90.0, 60.0));
+        assert!(super::small_on_screen(300.0, 40.0));
+        assert!(!super::small_on_screen(300.0, 200.0));
+    }
+
+    #[test]
+    fn a_small_label_goes_where_it_covers_no_other_crop() {
+        use super::{LabelSide, small_label_side};
+        let size = (20.0, 22.0);
+        // Alone: above.
+        let me = (100.0, 100.0, 90.0, 60.0);
+        assert_eq!(small_label_side(me, &[], size), LabelSide::Above);
+        // Frames in a column: the frame above is in the way, so left.
+        let above = (100.0, 38.0, 90.0, 60.0);
+        assert!(matches!(
+            small_label_side(me, &[above], size),
+            LabelSide::Left(_)
+        ));
+        // A frame above and one to the left: inside.
+        let left = (8.0, 100.0, 90.0, 60.0);
+        assert_eq!(
+            small_label_side(me, &[above, left], size),
+            LabelSide::Inside
+        );
+    }
+    #[test]
+    fn a_strip_puts_every_number_on_the_same_side() {
+        use super::{LabelSide, label_sides};
+        // Three frames in a column: the first could go above, but all go left.
+        let rects = [
+            (100.0, 10.0, 90.0, 60.0),
+            (100.0, 75.0, 90.0, 60.0),
+            (100.0, 140.0, 90.0, 60.0),
+        ];
+        let sides = label_sides(&rects);
+        assert!(
+            sides.iter().all(|s| matches!(s, LabelSide::Left(_))),
+            "{sides:?}"
+        );
+        // A big crop keeps its label inside.
+        assert_eq!(
+            label_sides(&[(0.0, 0.0, 400.0, 300.0)]),
+            [LabelSide::Inside]
+        );
     }
 }
 

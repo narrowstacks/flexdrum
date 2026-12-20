@@ -1,0 +1,9 @@
+# A crop that is small on screen shows only its number, above its top edge, so the label covers
+# nothing of the frame (issue 718). A six-frame 35 mm strip at fit is the sample.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+expect preview 24x36x6
+click-id detect-frames
+expect Found 6 frames
+shot small-crop-labels.png
