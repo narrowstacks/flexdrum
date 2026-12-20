@@ -118,9 +118,14 @@ expect-not ;255,255 | 0,0
 click-id devgroup-basic
 click-id auto-on-crop
 expect auto_on_crop=true
+# Crops change only in Scan (issue 720): draw the crop there.
+click-id mode-scan
 drag 420 400 520 520
 idle 30
 wait-for Auto corrected on crop 1
+click-id mode-edit
+click-id tab-develop
+click-id devgroup-basic
 # The Print engine takes the curves too.
 click-id film-neg
 click-id eng-print
