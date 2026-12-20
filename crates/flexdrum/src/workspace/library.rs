@@ -234,6 +234,13 @@ fn film_label(film: &str) -> String {
     }
 }
 
+/// The engine's name for a stored engine value ("Classic" is FlexColor): never the stored text.
+fn engine_label(stored: &str) -> Option<String> {
+    serde_json::from_value::<develop::EngineKind>(stored.into())
+        .ok()
+        .map(crate::labels::engine)
+}
+
 /// "3 min ago", "2026-04-12 14:03" for older times (UTC), as of `now`.
 fn when(secs: i64, now: Now) -> String {
     let ago = now.timestamp() - secs;
@@ -2087,7 +2094,7 @@ impl Workspace {
             (t!("library-field-camera"), r.camera.clone()),
             (t!("library-field-caption"), r.caption.clone()),
             (t!("library-film"), Some(film_label(&r.film))),
-            (t!("library-field-engine"), Some(r.engine.clone())),
+            (t!("library-field-engine"), engine_label(&r.engine)),
             (
                 t!("library-field-size"),
                 Some(t!(
@@ -2309,6 +2316,13 @@ mod tests {
     use flexdrum_library::fixtures;
 
     const NOW: i64 = 1_800_000_000;
+
+    #[test]
+    fn detail_names_the_engine_not_its_stored_value() {
+        assert_eq!(super::engine_label("Classic").as_deref(), Some("FlexColor"));
+        assert_eq!(super::engine_label("Print").as_deref(), Some("Print"));
+        assert_eq!(super::engine_label("something else"), None);
+    }
 
     fn brightness(d: &OpenDoc, v: i64) -> ImageSetting {
         let mut s = d.setting();
