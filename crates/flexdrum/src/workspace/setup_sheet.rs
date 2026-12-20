@@ -56,6 +56,17 @@ impl Workspace {
         self.open_sheet(Sheet::Setup, window, cx);
     }
 
+    /// The debug state line: the question and its step number on this path.
+    pub(super) fn setup_state(&self) -> String {
+        let f = &self.setup.flow;
+        format!(
+            "setup: q={:?} step={:?} of {}\n",
+            f.question(),
+            f.number(),
+            f.steps()
+        )
+    }
+
     fn setup_flow(&mut self, f: impl FnOnce(&mut SetupFlow), cx: &mut Context<Self>) {
         f(&mut self.setup.flow);
         cx.notify();
@@ -222,8 +233,13 @@ impl Workspace {
         let p = palette(cx);
         let flow = self.setup.flow.clone();
         let q = flow.question();
-        let kicker = match q.number() {
-            Some(n) => t!("setup-kicker", step = n, name = q.id()),
+        let kicker = match flow.number() {
+            Some(n) => t!(
+                "setup-kicker",
+                step = n,
+                steps = flow.steps(),
+                name = q.id()
+            ),
             None => t!("setup-kicker-done"),
         };
         let bars = div()
@@ -272,8 +288,8 @@ impl Workspace {
             Question::Appearance => self.setup_appearance(cx),
             Question::Done => self.setup_done(cx),
         };
-        // Continue shows once the question has its answer; the other questions go on by their
-        // own buttons.
+        // Continue shows once the question has its answer; Output has Use This Folder in its
+        // place, and the other questions go on by their own buttons.
         let can_continue = match q {
             Question::Firmware if self.setup.flow.link() == Some(Link::Network) => {
                 self.connected.is_some() && self.fw.usable(true) && !self.fw.sending
@@ -314,6 +330,9 @@ impl Workspace {
                         .label(t!("setup-skip"))
                         .on_click(cx.listener(|this, _, _, cx| this.setup_flow(|f| f.next(), cx))),
                 ))
+            })
+            .when(q == Question::Output, |d| {
+                d.child(Self::setup_folder_use(cx))
             })
             .when(can_continue, |d| d.child(Self::setup_continue(cx)));
         let main = div()
@@ -909,22 +928,25 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.choose_output_dir(cx))),
                     )),
             )
-            .child(
-                div().h_flex().child(tid(
-                    "setup-folder-use",
-                    button(
-                        "setup-folder-use",
-                        ButtonKind::Primary,
-                        ButtonSize::Small,
-                        cx,
-                    )
-                    .label(t!("setup-folder-use"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.setup.folder_set = true;
-                        this.setup_flow(|f| f.next(), cx)
-                    })),
-                )),
+    }
+
+    /// The Output step's main button, at the bottom right where Continue shows on the other
+    /// steps.
+    fn setup_folder_use(cx: &mut Context<Self>) -> impl IntoElement {
+        tid(
+            "setup-folder-use",
+            button(
+                "setup-folder-use",
+                ButtonKind::Primary,
+                ButtonSize::Small,
+                cx,
             )
+            .label(t!("setup-folder-use"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.setup.folder_set = true;
+                this.setup_flow(|f| f.next(), cx)
+            })),
+        )
     }
 
     fn setup_files(&mut self, cx: &mut Context<Self>) -> Div {

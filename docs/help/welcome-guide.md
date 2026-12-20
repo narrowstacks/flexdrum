@@ -14,11 +14,13 @@ The Welcome Guide shows when you open Flexdrum for the first time. It asks one q
 1. **Where is your Flextight?** Select **On This Computer** for a FireWire scanner on this computer. Select **On Another Computer** for a [network scanner](help:network-host). Select **No Scanner Now** to open files only.
 2. **Add the scanner firmware.** Select the FlexColor download. See [scanner firmware](help:firmware).
 3. **Connect.** Turn on the scanner and click **Connect**. For a network scanner, select the scanner host and type its pairing code.
-4. **Where do your scans go?** Select the folder for scans and exports.
+4. **Where do your scans go?** Select the folder for scans and exports, then click **Use This Folder**.
 5. **Open .fff and .3f files in Flexdrum?** Then a double-click on a 3F file opens it in Flexdrum.
 6. **How do you want Flexdrum to look?** Select a [theme](help:themes), **Flat** or **Rich**, the effect on the **Unscanned area** during a scan, and the glow around the scan line. A small preview above the settings runs a sample scan with your settings, and the window changes too. **Aurora** and **Embers** need full effects: on a computer that uses light effects, the preview shows **Blur** or **Shimmer** in their place, as a real scan does. To see a theme before you select it, put the pointer on it in the **Theme** menu. **System** is the default: it uses Dark or Light, as your computer does.
 
-You can click **Skip** at each step. You can do each step later in Settings.
+You can click **Skip** at each step. You can do each step later in Settings. The button that goes to the next step is at the bottom right.
+
+After **No Scanner Now**, the guide does not show the firmware and connection steps, so it counts 4 steps, not 5.
 
 The last step has a switch for notifications when a batch ends. Then click **Make a Preview**, **Open a File** or **Try the Simulator**.
 
