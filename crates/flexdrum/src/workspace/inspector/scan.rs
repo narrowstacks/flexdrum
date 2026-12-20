@@ -41,6 +41,12 @@ pub(in crate::workspace) struct Readout {
 }
 
 impl Workspace {
+    /// Whether the scan settings describe a real holder: a scanner is connected or a preview is
+    /// selected. Else the Scan section and the footer show no holder, size or time (issue 708).
+    pub(in crate::workspace) fn scan_settings_known(&self) -> bool {
+        self.connected.is_some() || self.is_preview_selected()
+    }
+
     /// The holder, resolution and zoom.
     pub(in crate::workspace) fn scan_section(
         &self,
@@ -50,6 +56,18 @@ impl Workspace {
         // Scan settings, kept near the top so the resolution is always in view.
         let (head, open) = self.header("Scan", IconName::ScanLine, None, cx);
         panel = panel.child(head);
+        // With no scanner and no preview, the holder, size and time would describe a holder
+        // that nobody put in (issue 708): one line says what comes first.
+        if open && !self.scan_settings_known() {
+            return panel.child(tid(
+                "scan-no-scanner",
+                div()
+                    .pb_1()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(palette(cx).muted)
+                    .child(crate::t!("scan-connect-first")),
+            ));
+        }
         if open {
             panel = panel.child(div().pb_1p5().child(self.holder_pill(cx)));
             let res = self.resolution_dropdown(cx);

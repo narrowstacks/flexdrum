@@ -250,6 +250,7 @@ footer-scanned-already = { $count ->
 }
 # What a scan makes. $frame: the holder frame (35 mm strip); $dpi: whole number (3200);
 # $size: the 3F files' total size, already formatted (689 MB).
+footer-no-scanner = No scanner connected.
 footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
 
 ## Status line
@@ -353,6 +354,7 @@ fade-yellow = The yellow dye looks faded. About { $percent } % of its density is
 
 ## Scan section
 
+scan-connect-first = Connect a scanner to set the holder and the resolution.
 scan-zoom-lens = Zoom lens to crop (true resolution)
 scan-autofocus = Autofocus before each scan
 scan-autofocus-tooltip = Finds the best focus on the line of the crop with the most detail, as the { -flexcolor } autofocus does. Each scan takes a few seconds longer. Not tested on a real 848 yet.

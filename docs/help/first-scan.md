@@ -7,6 +7,8 @@ elements: section-crops
 ---
 Before you start, [connect the scanner](help:connect-firewire) and [import the firmware](help:firmware).
 
+Until a scanner is connected, the **Scan** panel does not show the holder, the resolution or the size of the scan.
+
 ![The Flexdrum window: the viewer in the middle, the Scan panel at the right, the filmstrip at the bottom.](img/window.webp)
 
 ## Preview

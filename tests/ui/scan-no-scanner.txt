@@ -1,0 +1,11 @@
+# With no scanner and no preview, the Scan section is one line: no holder, size or time that
+# would describe a holder nobody put in (issue 708), here or under the Scan button. A scanner
+# brings the settings back.
+expect-visible scan-no-scanner
+expect-hidden res-dropdown
+expect-hidden zoom
+shot scan-no-scanner.png
+sim
+idle 60
+expect-hidden scan-no-scanner
+expect-visible zoom
