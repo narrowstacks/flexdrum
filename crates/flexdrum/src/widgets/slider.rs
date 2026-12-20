@@ -49,6 +49,17 @@ fn thumb_color(p: &Palette) -> Hsla {
 /// track in the text color at 15%, the fill in the neutral control color, a white thumb with a
 /// 0.5 px dark ring, and a 1 x 8 px tick at the neutral point.
 pub fn slider(s: &Entity<SliderState>, neutral: Option<f32>, cx: &App) -> Div {
+    slider_tinted(s, neutral, None, cx)
+}
+
+/// A [`slider`] whose track runs from one color at the low end to another at the high end, for
+/// a two-color balance (issue 722). The track shows no fill: the thumb on the colors says it.
+pub fn slider_tinted(
+    s: &Entity<SliderState>,
+    neutral: Option<f32>,
+    tint: Option<(Hsla, Hsla)>,
+    cx: &App,
+) -> Div {
     let p = palette(cx);
     let st = s.read(cx);
     let (min, max) = (st.min_value(), st.max_value());
@@ -61,9 +72,14 @@ pub fn slider(s: &Entity<SliderState>, neutral: Option<f32>, cx: &App) -> Div {
         .right_0()
         .top(px((TRACK_H - BAR_H) / 2.))
         .h(px(BAR_H))
-        .rounded_full()
-        .bg(p.fg.opacity(0.15))
-        .child(
+        .rounded_full();
+    let track = match tint {
+        Some((low, high)) => track.bg(linear_gradient(
+            90.,
+            linear_color_stop(low, 0.0),
+            linear_color_stop(high, 1.0),
+        )),
+        None => track.bg(p.fg.opacity(0.15)).child(
             div()
                 .absolute()
                 .top_0()
@@ -72,7 +88,8 @@ pub fn slider(s: &Entity<SliderState>, neutral: Option<f32>, cx: &App) -> Div {
                 .right(relative(1. - to))
                 .rounded_full()
                 .bg(p.control),
-        );
+        ),
+    };
     // The neutral point, so a centered thumb still shows where zero is.
     let track = match neutral {
         Some(_) => track.child(
@@ -197,11 +214,13 @@ pub enum Lead<'a> {
 
 /// A labelled slider on one row: the label (or the two colors), the track, the value and a
 /// reset button. `neutral` is where Reset puts the value and, with [`Fill::Neutral`], where the
-/// fill starts.
+/// fill starts. `tint` colors the track from its low end to its high end (see
+/// [`slider_tinted`]).
 #[allow(clippy::too_many_arguments)]
 pub fn slider_row(
     id: &str,
     lead: Lead,
+    tint: Option<(Hsla, Hsla)>,
     value: AnyElement,
     s: &Entity<SliderState>,
     neutral: f32,
@@ -242,9 +261,10 @@ pub fn slider_row(
         .child(label.w(px(LABEL_W)).flex_shrink_0())
         .child(tid(
             format_args!("slider-{id}"),
-            div().flex_1().min_w_0().child(slider(
+            div().flex_1().min_w_0().child(slider_tinted(
                 s,
                 (fill == Fill::Neutral).then_some(neutral),
+                tint,
                 cx,
             )),
         ))
