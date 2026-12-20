@@ -123,7 +123,8 @@ impl Workspace {
         let crops = self
             .target_preview()
             .map_or(0, |i| self.docs[i].crops().len());
-        let again = self.scan_is_again();
+        // No Done job, no planning: the usual case costs nothing.
+        let again = self.queue_has_done() && self.scan_is_again(&self.jobs());
         match (crops, again) {
             (0, false) => crate::t!("footer-scan-frame"),
             (0, true) => crate::t!("footer-scan-frame-again"),
@@ -143,7 +144,7 @@ impl Workspace {
         if total.jobs == 0 {
             return self.frame.name.to_string();
         }
-        if self.scan_is_again() {
+        if self.scan_is_again(&jobs) {
             return crate::t!("footer-scanned-already", count = total.jobs);
         }
         let dpi = jobs

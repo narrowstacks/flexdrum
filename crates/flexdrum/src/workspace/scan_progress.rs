@@ -257,12 +257,18 @@ impl Workspace {
                 .whitespace_nowrap()
                 .child(text)
         };
+        // Worked out once: the idle label sizes the button and, while idle, is its text.
+        let idle = self.footer_scan_label();
+        let text = match self.batch_progress(cx) {
+            Some(b) => b.button_label(),
+            None => idle.clone(),
+        };
         div()
             .relative()
             .flex()
             .flex_col()
             .numeric()
-            .child(sizer(self.footer_scan_label()))
+            .child(sizer(idle))
             .child(sizer(widest))
             .child(
                 div()
@@ -272,7 +278,7 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .whitespace_nowrap()
-                    .child(self.scan_button_text(cx)),
+                    .child(text),
             )
             .into_any_element()
     }
