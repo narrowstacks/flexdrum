@@ -103,6 +103,7 @@ impl Workspace {
         };
         let took = q.started.map(|t| t.elapsed().as_secs_f64());
         q.took = took;
+        q.ended = Some(now);
         let ended = q.clone();
         let record = Record {
             time: joblog::stamp(now),
@@ -240,6 +241,7 @@ impl Workspace {
                     state: JobState::Waiting,
                     started: None,
                     took: None,
+                    ended: None,
                     warnings: Vec::new(),
                     retry_of: Some(o.id),
                     ..o

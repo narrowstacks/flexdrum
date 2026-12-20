@@ -557,6 +557,10 @@ impl Workspace {
                 this.toggle_holder_list(cx);
                 return;
             }
+            // Then the message details card, unless a scan runs: Esc stops that first.
+            if this.sheet.is_none() && !this.busy && this.close_details(cx) {
+                return;
+            }
             let had_sheet = this.sheet.is_some();
             this.cancel(cx);
             // Focus may have been inside the sheet; give it back to the window.
