@@ -1943,6 +1943,12 @@ roll-take-off = Remove from roll
 roll-scan-on-none = This scan is on no roll.
 roll-assign-many = Put { $count } scans on this roll
 roll-assign = Put on this roll
+# The Roll row in the Scan inspector (issue 752).
+roll-row-title = Roll { $roll }
+roll-row-none = New scans go on no roll.
+roll-row-next = next frame { $frame }
+roll-row-change = Change...
+roll-row-done = Done
 
 ## Densitometer
 
