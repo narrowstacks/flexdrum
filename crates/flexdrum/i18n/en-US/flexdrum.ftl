@@ -2455,8 +2455,13 @@ partial-saving = saving the partial scan
 partial-saved = partial scan saved ({ $rows } of { $planned } rows)
 partial-failed = partial scan { $error }
 partial-not-read = not read back: { $error }
-job-canceled = Scan { $job } canceled
-job-failed = Scan { $job } failed: { $error }
+# $scan: the scan as the queue names it, "Crop 1 (60x60-60x45 1)" or its file name.
+job-canceled = { $scan } canceled
+# $error: why, as a sentence ("Carefully remove the holder...").
+job-failed = { $scan } not scanned. { $error }
+# A job as the status line names it. $crop: the crop's number on the preview (1); $name: the
+# file name the scan gets (60x60-60x45 1).
+job-scan-crop = Crop { $crop } ({ $name })
 
 ## Notifications
 

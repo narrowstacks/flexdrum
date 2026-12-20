@@ -439,7 +439,7 @@ impl Workspace {
                         }
                     }
                     JobState::Failed(e) => {
-                        let mut line = plain_cause(&e.to_string());
+                        let mut line = super::job_failure::sentence(&plain_cause(&e.to_string()));
                         if let Some(part) = self.partials.get(id) {
                             line = format!("{} \u{b7} {line}", part.line());
                         }

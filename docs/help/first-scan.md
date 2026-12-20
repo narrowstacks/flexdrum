@@ -23,12 +23,14 @@ Drag on the preview to add a crop. If there are no crops, Flexdrum scans the ful
 
 ## Settings for the scan
 
-- **Resolution** shows the optical steps of the scanner. The line under it shows the size of the file and the time for the scan.
+- **Resolution** shows the optical steps of the scanner. **Fixed resolution** gives the same dpi in all holders. **Percent of native** changes with the native dpi of the holder. The line under it shows the size of the file and the time for the scan.
 - The **Film** section sets the film type. In [Edit](help:modes), the **Develop** tab sets the color and the tone. You can change these settings after the scan.
 
 ## Scan
 
 Click **Scan**. The scan rows show in the viewer as they come from the scanner. Flexdrum saves each scan as a 3F file in the output folder. Then you can [export](help:export-presets) a TIFF, JPEG or other file.
+
+After the scan, the crops stay on the preview. If you scanned all the crops with the same settings, the button shows **Scan 2 crops again** (with the number of your crops). Change a crop or a setting to make a new scan.
 
 **Preview and Scan** does the two steps in one.
 

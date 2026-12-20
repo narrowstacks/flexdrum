@@ -1826,7 +1826,8 @@ mod tests {
         session.send(Command::Scan(vec![job(1), job(2)]));
         let got = until_idle(&events);
         assert!(
-            got[1].starts_with("failed 1: FPGA - hardware error (scanner error 0400). Turn the"),
+            got[1].starts_with("failed 1: Turn the scanner off and on.")
+                && got[1].ends_with("FPGA - hardware error (scanner error 0400)."),
             "{got:?}"
         );
         assert!(got[2].ends_with(" watching"), "{got:?}");
@@ -1848,7 +1849,8 @@ mod tests {
         session.send(Command::Scan(vec![job(1), job(2)]));
         let got = until_idle(&events);
         assert!(
-            got[1].starts_with("failed 1: Switch error (scanner error 0931). Carefully remove"),
+            got[1].starts_with("failed 1: Carefully remove the holder")
+                && got[1].ends_with("Switch error (scanner error 0931)."),
             "{got:?}"
         );
         assert_eq!(got[2..], ["started 2", "scanned 2", "idle"]);

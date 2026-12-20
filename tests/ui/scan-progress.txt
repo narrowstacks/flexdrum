@@ -20,9 +20,9 @@ expect-visible job-ring-2
 shot scan-progress-mid.png
 sim-release
 idle 300
-expect scan button: Scan 2 crops
-# Idle again, the caption says what a scan makes.
-expect scan caption: 60x60 / 60x45 · 3200 dpi ·
+# Idle again, both crops are scanned with these settings: Scan says "again" (issue 717).
+expect scan button: Scan 2 crops again
+expect scan caption: You scanned these 2 crops with these settings.
 expect job phase 1: Done
 expect job phase 2: Done
 expect-visible job-ring-1

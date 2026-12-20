@@ -39,14 +39,15 @@ impl Failure {
     }
 }
 
-/// What the session's failure of job `job` makes of it, and the status line it shows: None
-/// keeps the status as it is (a removed job, and jobs a lost connection or a changed holder
-/// never started, so the message that explains them stays in view).
-pub(super) fn job_failed(job: u64, failure: JobFailure) -> (JobState, Option<String>) {
+/// What the session's failure of a job makes of it, and the status line it shows: None keeps
+/// the status as it is (a removed job, and jobs a lost connection or a changed holder never
+/// started, so the message that explains them stays in view). `scan` names the job as the
+/// person sees it ("Crop 1 (60x60-60x45 1)", issue 735), never by its job number.
+pub(super) fn job_failed(scan: &str, failure: JobFailure) -> (JobState, Option<String>) {
     match failure {
         JobFailure::Canceled => (
             JobState::Canceled,
-            Some(crate::t!("job-canceled", job = job)),
+            Some(crate::t!("job-canceled", scan = scan)),
         ),
         JobFailure::Removed => (JobState::Removed, None),
         f @ (JobFailure::NotScanned | JobFailure::HolderChanged { .. }) => {
@@ -55,14 +56,34 @@ pub(super) fn job_failed(job: u64, failure: JobFailure) -> (JobState, Option<Str
         f @ (JobFailure::HostLost { .. } | JobFailure::Incomplete | JobFailure::Scanner(_)) => {
             let status = crate::t!(
                 "job-failed",
-                job = job,
-                error = crate::labels::job_failure(&f)
+                scan = scan,
+                error = full_sentence(&crate::labels::job_failure(&f))
             );
             (
                 JobState::Failed(Failure::Session(Arc::new(f))),
                 Some(status),
             )
         }
+    }
+}
+
+/// `text` with a capital first letter, so a cause reads as a sentence of its own after "not
+/// scanned." (issue 734).
+pub(super) fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(c) => c.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// [`sentence`] that ends in a full stop, for the status line, where more text can follow.
+pub(super) fn full_sentence(text: &str) -> String {
+    let s = sentence(text.trim_end());
+    if s.ends_with(['.', '!', '?']) {
+        s
+    } else {
+        s + "."
     }
 }
 
@@ -79,13 +100,13 @@ mod tests {
 
     #[test]
     fn each_failure_has_its_state_and_status_line() {
-        let disconnected = "the scanner disconnected (cable); check its cable and power, then \
+        let disconnected = "The scanner disconnected (cable); check its cable and power, then \
                             connect again";
         let cases = [
             (
                 JobFailure::Canceled,
                 JobState::Canceled,
-                Some("Scan 3 canceled".to_string()),
+                Some("Crop 1 (a) canceled".to_string()),
             ),
             (JobFailure::Removed, JobState::Removed, None),
             (JobFailure::NotScanned, failed(JobFailure::NotScanned), None),
@@ -108,23 +129,27 @@ mod tests {
                     why: "reset".into(),
                 }),
                 Some(
-                    "Scan 3 failed: the connection to the scanner host was lost: reset".to_string(),
+                    "Crop 1 (a) not scanned. The connection to the scanner host was lost: reset."
+                        .to_string(),
                 ),
             ),
             (
                 JobFailure::Incomplete,
                 failed(JobFailure::Incomplete),
-                Some("Scan 3 failed: the image from the scanner host is not complete".to_string()),
+                Some(
+                    "Crop 1 (a) not scanned. The image from the scanner host is not complete."
+                        .to_string(),
+                ),
             ),
             (
                 JobFailure::Scanner(E::Disconnected("cable".into())),
                 failed(JobFailure::Scanner(E::Disconnected("cable".into()))),
-                Some(format!("Scan 3 failed: {disconnected}")),
+                Some(format!("Crop 1 (a) not scanned. {disconnected}.")),
             ),
         ];
         for (failure, state, status) in cases {
             let what = format!("{failure:?}");
-            let (got, got_status) = job_failed(3, failure);
+            let (got, got_status) = job_failed("Crop 1 (a)", failure);
             assert_eq!(format!("{got:?}"), format!("{state:?}"), "{what}");
             assert_eq!(got_status, status, "{what}");
         }

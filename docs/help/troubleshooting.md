@@ -20,6 +20,10 @@ The scanner cannot start without its firmware. Import the FlexColor download in 
 
 Remove the holder carefully and make sure that its code strip is clean. Put the holder in again and make the preview again. Or select the frame manually in the **Holder** menu.
 
+## A scan fails with a scanner error
+
+The queue and the status line show what to do first. The name and the code of the error come last, for example "Switch error (scanner error 0931)". The status line names the scan by its crop, for example "Crop 1 (60x60-60x45 1)". Do the step, then click **Retry** in the queue.
+
 ## Not enough disk space
 
 Make some space free, select a different output folder in **Settings > Export**, or scan fewer crops or at a lower resolution.

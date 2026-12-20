@@ -135,8 +135,8 @@ pub const SENSE_ERRORS: &[SenseError] = &[
     SenseError {
         code: 0x0931,
         name: "Switch error",
-        action: "Carefully remove the holder, check that nothing is in its way, insert it \
-                 again and scan again. If it happens again, turn the scanner off and on.",
+        action: "Carefully remove the holder and look for a blockage. Then insert the holder \
+                 and scan again. If it happens again, turn the scanner off and on.",
         remedy: Remedy::Check,
     },
 ];
@@ -151,19 +151,20 @@ pub fn needs_power_cycle(code: u16) -> bool {
     lookup(code).is_some_and(|e| e.remedy == Remedy::PowerCycle)
 }
 
-/// A sense error as the user reads it: FlexColor's name, the code, and what to do.
+/// A sense error as the user reads it: what to do first, then FlexColor's name and the code.
+/// What to do comes first so that a line cut short still shows it.
 pub struct Describe(pub u16);
 
 impl fmt::Display for Describe {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let code = self.0;
         match lookup(code) {
-            Some(e) => write!(f, "{} (scanner error {code:04X}). {}", e.name, e.action),
+            Some(e) => write!(f, "{} {} (scanner error {code:04X}).", e.action, e.name),
             // FlexColor shows unknown codes as "key/ASC" in decimal.
             None => write!(
                 f,
-                "scanner error {}/{} ({code:04X}). Scan again; if it happens again, turn the \
-                 scanner off and on.",
+                "Scan again. If it happens again, turn the scanner off and on. Scanner error \
+                 {}/{} ({code:04X}).",
                 code >> 8,
                 code & 0xFF
             ),
@@ -187,22 +188,18 @@ mod tests {
     #[test]
     fn known_codes_name_the_error_and_say_what_to_do() {
         let s = Describe(0x0900).to_string();
-        assert!(s.starts_with("White calibration over exposed (scanner error 0900)."));
-        assert!(s.contains("Scan again"));
-        assert!(
-            Describe(0x0931)
-                .to_string()
-                .contains("Carefully remove the holder")
-        );
+        assert!(s.starts_with("Scan again."), "{s}");
+        assert!(s.ends_with("White calibration over exposed (scanner error 0900)."));
+        let s = Describe(0x0931).to_string();
+        assert!(s.starts_with("Carefully remove the holder"), "{s}");
+        assert!(s.ends_with("Switch error (scanner error 0931)."), "{s}");
     }
 
     #[test]
     fn unknown_codes_read_like_flexcolors_key_and_asc() {
-        assert!(
-            Describe(0x0B47)
-                .to_string()
-                .starts_with("scanner error 11/71 (0B47).")
-        );
+        let s = Describe(0x0B47).to_string();
+        assert!(s.starts_with("Scan again."), "{s}");
+        assert!(s.ends_with("Scanner error 11/71 (0B47)."), "{s}");
     }
 
     #[test]
