@@ -95,6 +95,7 @@ pub use mode::Mode;
 mod tone;
 mod toolbar;
 mod updates;
+mod value_entry;
 mod viewer;
 
 use std::cell::{Cell, RefCell};
@@ -609,6 +610,8 @@ pub struct Workspace {
     menu_bar: Option<Entity<gpui_kit::component::menu::AppMenuBar>>,
     /// The batch and queue drawer at the bottom is open.
     drawer_open: bool,
+    /// The typed value field over a slider's value (issue 749).
+    value_entry: Option<value_entry::ValueEntry>,
     /// The popover opened itself for a scan and closes again unless the user takes it.
     drawer_auto: bool,
     docs: Vec<Doc>,
@@ -921,6 +924,7 @@ impl Workspace {
             menu_bar: (!crate::platform::MAC)
                 .then(|| gpui_kit::component::menu::AppMenuBar::new(cx)),
             drawer_open: false,
+            value_entry: None,
             drawer_auto: false,
             docs: Vec::new(),
             selected: None,

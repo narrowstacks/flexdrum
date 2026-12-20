@@ -121,6 +121,47 @@ impl Format {
     }
 }
 
+impl Format {
+    /// The value as a typed entry starts out: the number of [`Format::show`] without its unit,
+    /// so it can be edited and typed back (issue 749).
+    pub fn edit_text(self, v: f32) -> String {
+        match self {
+            Format::Integer | Format::Percent | Format::Microns | Format::Kelvin => {
+                format!("{v:.0}")
+            }
+            Format::TenthsPx => format!("{:.1}", v / 10.0),
+            Format::Ev => format!("{v:+.2}"),
+            Format::Fixed2 => format!("{v:.2}"),
+            Format::Signed3 => format!("{v:+.3}"),
+            Format::Fixed1Pct => format!("{v:.1}"),
+            Format::AutoPct | Format::SignedInt => format!("{:.0}", v.round()),
+        }
+    }
+
+    /// A typed value in slider units, or None when `text` is not a number. The unit may be left
+    /// on ("+0.5 EV", "70 %", "1.2 px"), and a decimal comma reads as a point.
+    pub fn parse(self, text: &str) -> Option<f32> {
+        let t = text.trim().replace(',', ".");
+        let end = t
+            .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '+' | '-')))
+            .unwrap_or(t.len());
+        let (number, unit) = t.split_at(end);
+        let unit = unit.trim().to_ascii_lowercase();
+        let known = ["", "ev", "%", "px", "\u{b5}m", "um", "k"];
+        if !known.contains(&unit.as_str()) {
+            return None;
+        }
+        let v: f32 = number.parse().ok()?;
+        if !v.is_finite() {
+            return None;
+        }
+        Some(match self {
+            Format::TenthsPx => v * 10.0,
+            _ => v,
+        })
+    }
+}
+
 /// A slider over one adjustment of a setting.
 #[derive(Clone, Copy, Debug)]
 pub struct Knob {
@@ -144,6 +185,16 @@ pub struct Knob {
 }
 
 impl Knob {
+    /// `v` inside the knob's range, on its step: what a typed value becomes.
+    pub fn fit(&self, v: f32) -> f32 {
+        let v = v.clamp(self.min, self.max);
+        if self.step > 0.0 {
+            (self.min + ((v - self.min) / self.step).round() * self.step).clamp(self.min, self.max)
+        } else {
+            v
+        }
+    }
+
     /// The knob's value in `s`, or None when the setting's engine has no such knob.
     pub fn get(&self, s: &ImageSetting) -> Option<f32> {
         (self.get)(s)
@@ -843,6 +894,42 @@ pub const KNOBS: &[Knob] = &[
 mod tests {
     use super::*;
     use crate::develop::{EngineKind, Film, fit};
+
+    #[test]
+    fn typed_values_read_with_or_without_their_unit() {
+        assert_eq!(Format::Ev.parse("+0.5 EV"), Some(0.5));
+        assert_eq!(Format::Ev.parse("-1,25"), Some(-1.25));
+        assert_eq!(Format::Percent.parse("70 %"), Some(70.0));
+        assert_eq!(Format::TenthsPx.parse("1.2 px"), Some(12.0));
+        assert_eq!(Format::Kelvin.parse("5500K"), Some(5500.0));
+        assert_eq!(Format::Integer.parse("abc"), None);
+        assert_eq!(Format::Integer.parse("12 apples"), None);
+        assert_eq!(Format::Integer.parse(""), None);
+    }
+
+    #[test]
+    fn edit_text_types_back_to_the_same_value() {
+        for (f, v) in [
+            (Format::Ev, 0.25),
+            (Format::Percent, 70.0),
+            (Format::TenthsPx, 12.0),
+            (Format::Signed3, -0.125),
+            (Format::Fixed1Pct, 2.5),
+            (Format::SignedInt, -3.0),
+        ] {
+            assert_eq!(f.parse(&f.edit_text(v)), Some(v), "{f:?}");
+        }
+    }
+
+    #[test]
+    fn typed_values_fit_the_range_and_step() {
+        let k = knob(KnobId::Exposure);
+        assert_eq!(k.fit(k.max + 10.0), k.max);
+        assert_eq!(k.fit(k.min - 10.0), k.min);
+        let s = knob(KnobId::Saturation);
+        let v = s.fit(s.min + s.step * 2.4);
+        assert!((v - (s.min + s.step * 2.0)).abs() < 1e-4);
+    }
     use crate::image::Image;
     use crate::negative::MAX_CROSSTALK;
     use crate::settings::{FromPlist, ToPlist};

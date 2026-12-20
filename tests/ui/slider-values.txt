@@ -1,0 +1,47 @@
+# A click on a slider's value opens a field: a typed value is set on Enter, clamped to the
+# slider's range, and Esc leaves the value as it was (issue 749).
+sim
+idle 60
+expect engine: Print
+expect exposure=+0.00
+click-id mode-edit
+click-id tab-develop
+expect value entry: none
+click-id value-exp
+expect value entry: exp "+0.00"
+expect-visible value-entry-exp
+keys secondary-a
+type 0.5
+expect value entry: exp "0.5"
+shot slider-value-entry.png
+keys enter
+idle 30
+expect value entry: none
+expect exposure=+0.50
+# Esc leaves it as it was.
+click-id value-exp
+keys secondary-a
+type 2
+keys escape
+idle 30
+expect value entry: none
+expect exposure=+0.50
+# Past the range: clamped. Text that is not a number changes nothing.
+click-id value-exp
+keys secondary-a
+type 99 EV
+keys enter
+idle 30
+expect-not exposure=+0.50
+click-id value-exp
+keys secondary-a
+type abc
+keys enter
+idle 30
+expect value entry: none
+expect-not exposure=+0.00
+# One undo step for each typed value.
+keys secondary-z
+idle 30
+expect exposure=+0.50
+shot slider-value-set.png

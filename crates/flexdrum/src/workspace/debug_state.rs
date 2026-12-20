@@ -341,6 +341,7 @@ impl Workspace {
         out += &self.open_state();
         out += &self.grid_state();
         out += &self.log_state();
+        out += &self.value_entry_state(cx);
         out += &self.stats_state();
         out += &self.help_state();
         out += &self.setups_state();
