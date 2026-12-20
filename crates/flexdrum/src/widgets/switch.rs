@@ -12,8 +12,9 @@ use gpui_kit::*;
 
 use crate::theme::{Palette, palette};
 
-/// The off track: the text color faintly over the panel.
-const OFF_TRACK: f32 = 0.14;
+/// The off track: the text color over the surface, dim enough to read as off and light enough
+/// to show the knob.
+const OFF_TRACK: f32 = 0.375;
 
 /// An on/off switch for a feature or a setting; add the label, state and handler.
 pub fn switch(id: impl Into<ElementId>, cx: &App) -> Switch {
@@ -37,8 +38,10 @@ mod tests {
     use crate::theme::effects::contrast;
     use crate::theme::{Accent, Brightness, Look, Palette, Style, TextSize, ViewerSurround};
 
-    /// In every built-in theme the on track stands apart from the off track, and the knob from
-    /// the on track, at 3:1 (WCAG's ratio for the parts of a control).
+    /// In every built-in theme, on each surface a switch sits on (panel, app, raised), the on
+    /// track stands apart from the off track and the knob from the on track at 3:1 (WCAG's ratio
+    /// for the parts of a control), and the knob stays visible on the off track at 2:1. No one
+    /// off track gives 3:1 for all three, and on against off is what tells the state.
     #[test]
     fn on_and_off_differ_in_every_theme() {
         for b in Brightness::ALL {
@@ -52,18 +55,18 @@ mod tests {
                 style: Style::Flat,
             };
             let p = Palette::new(&b.spec(), &look);
-            let off = p.panel.blend(p.fg.opacity(OFF_TRACK));
-            let on = on_track(&p);
-            assert!(
-                contrast(on, off) >= 3.0,
-                "{b:?}: on/off {}",
-                contrast(on, off)
-            );
-            assert!(
-                contrast(p.panel, on) >= 3.0,
-                "{b:?}: knob on {}",
-                contrast(p.panel, on)
-            );
+            for (name, ground) in [("panel", p.panel), ("app", p.app), ("raised", p.raised)] {
+                let off = ground.blend(p.fg.opacity(OFF_TRACK));
+                let on = on_track(&p);
+                for (what, a, c, min) in [
+                    ("on/off", on, off, 3.0),
+                    ("knob on", p.panel, on, 3.0),
+                    ("knob off", p.panel, off, 2.0),
+                ] {
+                    let r = contrast(a, c);
+                    assert!(r >= min, "{b:?} on {name}: {what} {r:.2}");
+                }
+            }
         }
     }
 }
