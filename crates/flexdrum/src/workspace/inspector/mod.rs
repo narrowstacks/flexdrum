@@ -388,7 +388,7 @@ impl Workspace {
             .w(px(300.))
             .flex_shrink_0()
             .h_full()
-            .children(self.histogram_section(cx))
+            .children(self.histogram_section(mode.inspector_tabs().is_empty(), cx))
             .when(!mode.inspector_tabs().is_empty(), |d| {
                 d.child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
             })
@@ -402,19 +402,29 @@ impl Workspace {
             })
     }
 
-    /// The selected document's histogram, pinned above the tabs so every tab shows it.
-    fn histogram_section(&self, cx: &mut Context<Self>) -> Option<Div> {
+    /// The selected document's histogram, pinned above the tabs so every tab shows it. With no
+    /// tabs under it (Scan), a gap and a line end it, so the scrolled controls under it clip at
+    /// a clear edge and do not look drawn under the card (issue 728).
+    fn histogram_section(&self, edge: bool, cx: &mut Context<Self>) -> Option<Div> {
         if !self.settings.show_histogram {
             return None;
         }
         let hist = self.histogram_data()?;
         let (head, open) = self.header("Histogram", IconName::ChartColumn, None, cx);
-        Some(div().flex_shrink_0().px_3().child(head).when(open, |d| {
-            d.child(tid(
-                "histogram-pinned",
-                div().child(self.histogram_view(hist, cx)),
-            ))
-        }))
+        let line = palette(cx).border;
+        Some(
+            div()
+                .flex_shrink_0()
+                .px_3()
+                .child(head)
+                .when(open, |d| {
+                    d.child(tid(
+                        "histogram-pinned",
+                        div().child(self.histogram_view(hist, cx)),
+                    ))
+                })
+                .when(edge, |d| d.child(div().mt_2().mb_1().h(px(1.)).bg(line))),
+        )
     }
 
     /// Samples and depth of what this scan will be exported as (the app exports 16-bit TIFFs).

@@ -1,0 +1,14 @@
+# In Scan, the controls that scroll under the pinned histogram clip at a gap and a line, so a
+# half row does not look drawn under the card (issue 728).
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+expect preview 24x36x6
+click-id detect-frames
+expect Found 6 frames
+scroll 1290 600 37
+idle 10
+shot pinned-histogram-edge.png
+scroll 1290 600 110
+idle 10
+shot pinned-histogram-edge-2.png
