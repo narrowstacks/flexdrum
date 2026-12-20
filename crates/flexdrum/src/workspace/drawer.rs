@@ -105,8 +105,15 @@ impl Workspace {
     ) -> AnyElement {
         let p = palette(cx);
         let tnum = crate::theme::type_scale::tabular_figures();
+        // When every crop is already scanned with these settings, none is ready: they are under
+        // Done. Otherwise Scan scans them all, so all are listed.
         let ready: Vec<PlannedJob> = if self.is_preview_selected() && !self.busy {
-            self.jobs()
+            let jobs = self.jobs();
+            if self.scan_is_again(&jobs) {
+                Vec::new()
+            } else {
+                jobs
+            }
         } else {
             Vec::new()
         };
@@ -434,7 +441,7 @@ impl Workspace {
                         }
                     }
                     JobState::Failed(e) => {
-                        let mut line = plain_cause(&e.to_string());
+                        let mut line = super::job_failure::sentence(&plain_cause(&e.to_string()));
                         if let Some(part) = self.partials.get(id) {
                             line = format!("{} \u{b7} {line}", part.line());
                         }

@@ -42,7 +42,7 @@ impl Workspace {
             "resolution: {:?} zoom={} readout={}{}\n",
             self.resolution,
             self.zoom,
-            readout.line,
+            readout.line.replace('\u{a0}', " "),
             if readout.warn { " (warning)" } else { "" },
         );
         if let Some(n) = &self.resolution_note {

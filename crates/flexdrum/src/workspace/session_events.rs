@@ -20,6 +20,7 @@ use crate::clock::header_time;
 use crate::doc::Kind;
 use crate::session::{Event, LiveTarget};
 use crate::t;
+use flexdrum_session::Lost;
 
 impl Workspace {
     pub(super) fn set_devices(&mut self, found: Discovery, cx: &mut Context<Self>) {
@@ -112,8 +113,19 @@ impl Workspace {
                 watching,
                 lost,
             } => {
-                // The app's own words when the session sent them as values.
-                let reason = lost.as_ref().map(crate::labels::lost).or(reason);
+                // The app's own words when the session sent them as values. A failed scan is
+                // named as the queue names it, not by its job number (issue 735).
+                let reason = lost
+                    .as_ref()
+                    .map(|l| match l {
+                        Lost::Scan { job, error } => t!(
+                            "job-failed",
+                            scan = self.job_label(*job),
+                            error = super::job_failure::full_sentence(error)
+                        ),
+                        l => crate::labels::lost(l),
+                    })
+                    .or(reason);
                 self.stats_disconnected(reason.as_deref(), now);
                 self.last_scanner = self.connected.take().or(self.last_scanner.take());
                 self.detected = None;
@@ -329,7 +341,7 @@ impl Workspace {
             } => self.on_partial(job, name, image, info, rows),
             Event::JobFailed { job, error } => {
                 self.end_live(LiveTarget::Job(job));
-                let (state, status) = job_failed(job, error);
+                let (state, status) = job_failed(&self.job_label(job), error);
                 // The host may still hand over a scan the network cut short.
                 if !matches!(&state, JobState::Failed(f) if f.lost_on_network()) {
                     self.job_plans.clear(job);

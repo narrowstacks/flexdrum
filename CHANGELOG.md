@@ -24,6 +24,12 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- **Edit** with no picture open shows **Go to Library** and **Open...**, not the scanner start card, and the Develop tools are disabled until a picture is open ([#707](https://github.com/narrowstacks/flexdrum/issues/707)).
+- When a scanner error stops a scan, the queue and the status line show what to do first and the error code last, so a short line still shows the instruction. The status line names the crop, for example "Crop 1 (60x60-60x45 1) not scanned", not a job number ([#734](https://github.com/narrowstacks/flexdrum/issues/734), [#735](https://github.com/narrowstacks/flexdrum/issues/735)).
+- The **Resolution** menu no longer shows the same dpi two times. It has two groups, **Fixed resolution** and **Percent of native**, and the line under it no longer breaks in the middle of a value ([#715](https://github.com/narrowstacks/flexdrum/issues/715), [#716](https://github.com/narrowstacks/flexdrum/issues/716)).
+- When you scanned all the crops with the same settings, the button shows **Scan 2 crops again** and the queue does not count them as ready ([#717](https://github.com/narrowstacks/flexdrum/issues/717)).
+- When **Remove dust** is off, its detector and fill choices show in gray, not in the accent color ([#724](https://github.com/narrowstacks/flexdrum/issues/724)).
+- The Library details show the engine as **FlexColor**, not "Classic" ([#729](https://github.com/narrowstacks/flexdrum/issues/729)).
 - After Flexdrum reads the code on a holder, the scanner sends the holder back out. Before, the holder stayed in the scanner when no scan came after the read ([#555](https://github.com/narrowstacks/flexdrum/issues/555)).
 - On Windows, when you disconnect the FireWire cable during a scan, Flexdrum now shows that the scanner disconnected at the first error and shows **Reconnect** ([#146](https://github.com/narrowstacks/flexdrum/issues/146)).
 - Setups such as **Vivid** and the sharpening setups now change the picture on the **Print** and **Flat** engines: their contrast, saturation and sharpening become the engine's own, and the setup box shows the parts that the engine does not use. Positives on Print and Flat can now be sharpened. A mouse wheel over the setups list scrolls the list, not the whole Develop tab ([#681](https://github.com/narrowstacks/flexdrum/pull/681)).

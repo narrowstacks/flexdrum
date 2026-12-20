@@ -1428,7 +1428,10 @@ impl Workspace {
             ))
     }
 
-    fn empty_state(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn empty_state(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.mode() == super::Mode::Edit {
+            return self.edit_empty_state(cx).into_any_element();
+        }
         let p = palette(cx);
         let (title, hint): (String, String) = match (&self.connected, self.busy, &self.detected) {
             (None, _, _) => (t!("viewer-no-scanner"), t!("viewer-no-scanner-hint")),
@@ -1523,6 +1526,69 @@ impl Workspace {
                     )
                     .child(buttons),
             )
+            .into_any_element()
+    }
+
+    /// Edit with no picture open: Edit is for files, so it points to the Library and Open, not
+    /// to a scanner.
+    fn edit_empty_state(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = palette(cx);
+        let buttons = div()
+            .h_flex()
+            .gap_2()
+            .pt_2()
+            .child(tid(
+                "empty-library",
+                button("empty-library", ButtonKind::Primary, ButtonSize::Small, cx)
+                    .icon(icon(IconName::LibraryBig))
+                    .label(t!("viewer-go-to-library"))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.set_mode(super::Mode::Library, cx)),
+                    ),
+            ))
+            .child(tid(
+                "empty-open",
+                button("empty-open", ButtonKind::Secondary, ButtonSize::Small, cx)
+                    .icon(icon(IconName::FolderOpen))
+                    .label(t!("viewer-open"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_files(cx))),
+            ));
+        tid(
+            "edit-empty",
+            div()
+                .absolute()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .v_flex()
+                        .items_center()
+                        .gap_1()
+                        .max_w(px(460.))
+                        .child(
+                            icon(IconName::Image)
+                                .size(px(40.))
+                                .text_color(p.muted.opacity(0.6)),
+                        )
+                        .child(
+                            div()
+                                .pt_2()
+                                .text_role(TextRole::Title, cx)
+                                .text_color(p.fg)
+                                .child(t!("viewer-no-picture")),
+                        )
+                        .child(
+                            div()
+                                .text_role(TextRole::Body, cx)
+                                .text_center()
+                                .text_color(p.muted)
+                                .child(t!("viewer-no-picture-hint")),
+                        )
+                        .child(buttons),
+                ),
+        )
     }
 }
 

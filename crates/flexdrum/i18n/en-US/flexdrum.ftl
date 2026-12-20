@@ -174,6 +174,11 @@ scan-crops = { $count ->
     [one] Scan { $count } crop
    *[other] Scan { $count } crops
 }
+# The Scan button when every crop is already scanned with these settings.
+scan-crops-again = { $count ->
+    [one] Scan { $count } crop again
+   *[other] Scan { $count } crops again
+}
 
 ## Inspector (the panel on the right)
 
@@ -225,6 +230,12 @@ footer-preview = Preview
 footer-scan = Scan
 # The Scan button with no crops (the caption under it names the frame).
 footer-scan-frame = Scan frame
+footer-scan-frame-again = Scan frame again
+# Under the Scan button when every crop is already scanned with these settings.
+footer-scanned-already = { $count ->
+    [one] You scanned this crop with these settings.
+   *[other] You scanned these { $count } crops with these settings.
+}
 # What a scan makes. $frame: the holder frame (35 mm strip); $dpi: whole number (3200);
 # $size: the 3F files' total size, already formatted (689 MB).
 footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
@@ -359,14 +370,16 @@ resolution-note-native = native
 resolution-note-needs-zoom = needs Zoom lens
 resolution-note-optical-zoom = optical zoom
 resolution-note-lower = lower
-resolution-note-of-native = of native
+# Headings in the resolution menu. A percent choice changes with the holder's native dpi.
+resolution-group-fixed = Fixed resolution
+resolution-group-percent = Percent of native (changes with the holder)
 
 # The line under the resolution: what Scan would make now. $dpi: a resolution text above;
 # $width, $height: pixels; $count: number of crops; $size: total 3F size (689 MB); $time: the
-# estimated time (2 min).
-readout-one = { $dpi } · { $width } x { $height } px · { $size } · ~{ $time }
-readout-one-unknown = { $dpi } · { $size } · ~{ $time }
-readout-many = { $dpi } · { $count } crops · { $size } · ~{ $time }
+# estimated time (2 min). The line breaks only at "·", so keep "·" between values.
+readout-one = { $dpi } · { $width } x { $height } px · { $size } · about { $time }
+readout-one-unknown = { $dpi } · { $size } · about { $time }
+readout-many = { $dpi } · { $count } crops · { $size } · about { $time }
 readout-nothing = Nothing to scan with these settings.
 # Hints under the line. $dpi, $asked: whole numbers (3200); $count: number of crops.
 readout-zoom-off = Up to { $dpi } dpi with zoom
@@ -1729,6 +1742,10 @@ viewer-histogram = Histogram
 viewer-densitometer = Densitometer: density under the pointer. Click to pin a point. Drag to measure an area.
 viewer-no-scanner = No scanner connected
 viewer-no-scanner-hint = Connect a Flextight, use the simulator, or open a 3F or TIFF file.
+# Edit with no picture open.
+viewer-no-picture = No picture open
+viewer-no-picture-hint = Select a scan in the Library, or open a 3F or TIFF file.
+viewer-go-to-library = Go to Library
 viewer-working = Working...
 viewer-no-holder-hint = Put a holder in the scanner, then do the preview again. Or turn off holder detection and select a frame at the left.
 viewer-ready = { $scanner } ready
@@ -2048,6 +2065,7 @@ dust-size-small = Small
 dust-size-medium = Medium
 dust-size-large = Large
 dust-on = Remove dust
+dust-detector = Detector
 dust-fill = Fill
 dust-grain = Grain filter
 dust-show = Show dust mask
@@ -2437,8 +2455,13 @@ partial-saving = saving the partial scan
 partial-saved = partial scan saved ({ $rows } of { $planned } rows)
 partial-failed = partial scan { $error }
 partial-not-read = not read back: { $error }
-job-canceled = Scan { $job } canceled
-job-failed = Scan { $job } failed: { $error }
+# $scan: the scan as the queue names it, "Crop 1 (60x60-60x45 1)" or its file name.
+job-canceled = { $scan } canceled
+# $error: why, as a sentence ("Carefully remove the holder...").
+job-failed = { $scan } not scanned. { $error }
+# A job as the status line names it. $crop: the crop's number on the preview (1); $name: the
+# file name the scan gets (60x60-60x45 1).
+job-scan-crop = Crop { $crop } ({ $name })
 
 ## Notifications
 

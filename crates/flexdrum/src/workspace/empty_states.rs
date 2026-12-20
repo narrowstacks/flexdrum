@@ -11,13 +11,19 @@ use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
 impl Workspace {
-    /// The viewer shows its start card (no document, nothing scanning), which has its own
-    /// "Use simulator".
+    /// The viewer shows the scanner's start card (Scan, no document, nothing scanning), which
+    /// has its own "Use simulator". Edit has its own empty state for files instead.
     pub(super) fn shows_start_card(&self) -> bool {
-        !self.in_library()
+        self.mode() == super::Mode::Scan
             && self.editor.is_none()
             && self.live.is_none()
             && self.selected.is_none()
+    }
+
+    /// Edit with no picture open: nothing to develop, so the Develop tab's group chips, film
+    /// type and conversion are drawn disabled.
+    pub(super) fn edit_has_nothing(&self) -> bool {
+        self.mode() == super::Mode::Edit && self.selected.is_none()
     }
 
     /// The library grid while the library has no scans at all: what it is for, and an Import

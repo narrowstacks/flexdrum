@@ -43,7 +43,11 @@ pub fn segment(
         .text_role(TextRole::Caption, cx)
         .whitespace_nowrap()
         .border_1();
-    if selected {
+    if selected && disabled {
+        // The choice of a group that is off: a neutral ring, not the accent, so it does not
+        // look on (issue 724).
+        chip = chip.border_color(p.disabled).text_color(p.disabled);
+    } else if selected {
         chip.style().border_widths = EdgesRefinement {
             top: Some(px(1.5).into()),
             right: Some(px(1.5).into()),

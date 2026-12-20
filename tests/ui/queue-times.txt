@@ -9,7 +9,7 @@ drag 400 90 710 240
 drag 400 290 710 440
 expect 2 jobs
 expect measured at 3200 dpi: none
-expect readout=3200 dpi · 2 crops · 260 MB · ~3 min 12 s
+expect readout=3200 dpi · 2 crops · 260 MB · about 3 min 12 s
 keys secondary-r
 idle 300
 expect measured at 3200 dpi: 
@@ -26,6 +26,6 @@ expect-visible job-reveal-1
 shot queue-actual-times.png
 # The same crops again: the total is measured (two jobs at the measured time, plus
 # calibration), well under the model's 3 min 12 s.
-expect-not readout=3200 dpi · 2 crops · 260 MB · ~3 min 12 s
-expect readout=3200 dpi · 2 crops · 260 MB · ~
+expect-not readout=3200 dpi · 2 crops · 260 MB · about 3 min 12 s
+expect readout=3200 dpi · 2 crops · 260 MB · about
 shot scan-panel-measured-total.png

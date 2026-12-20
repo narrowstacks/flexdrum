@@ -1,0 +1,61 @@
+# Small fixes from the UI/UX audit for 0.1.2: Edit's own empty state (#707), a resolution menu with
+# no dpi twice (#715), Scan "again" for crops already scanned (#717), dust options that look off
+# while Remove dust is off (#724) and the Library detail's engine name (#729).
+# Edit with nothing open: no scanner card, Library and Open instead, Develop disabled.
+click-id mode-edit
+expect-visible edit-empty
+expect-visible empty-library
+expect-visible empty-open
+expect-hidden empty-sim
+shot audit-edit-empty.png
+# Scan keeps the scanner's start card.
+click-id mode-scan
+expect-visible empty-sim
+expect-hidden edit-empty
+# The resolution menu: 50 % and 75 % of a 3200 dpi frame are 1600 and 2400, which are fixed rows.
+sim
+idle 60
+click-id res-dropdown
+expect-visible res-1600
+expect-visible res-2400
+expect-visible res-pct-25
+expect-hidden res-pct-50
+expect-hidden res-pct-75
+shot audit-resolution-menu.png
+keys escape
+# Two crops scanned: Scan then says "again" and the queue does not count them as ready.
+drag 400 90 710 240
+drag 400 290 710 440
+click-id res-dropdown
+click-id res-1600
+expect scan button: Scan 2 crops
+keys secondary-r
+idle 120
+expect scan button: Scan 2 crops again
+expect scan caption: You scanned these 2 crops with these settings.
+shot audit-scan-again.png
+# Another resolution is a new scan, not the same one again.
+click-id res-dropdown
+click-id res-native
+expect scan button: Scan 2 crops
+expect-not scan button: Scan 2 crops again
+# Dust off: the detector and fill choices have a neutral ring, not the accent.
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id mode-edit
+click-id devgroup-detail
+expect dust: on=false
+scroll 1290 600 3000
+shot audit-dust-off.png
+click-id dust-on
+idle 30
+expect dust: on=true
+shot audit-dust-on.png
+# The Library detail names the engine (FlexColor), never its stored value.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+click-id lib-scan-0
+expect-visible lib-scan-0
+shot audit-library-detail.png

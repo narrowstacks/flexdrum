@@ -3,11 +3,12 @@
 # so the run does not depend on the machine's screen; a positive takes the classic engine, which
 # converts the output space to the display (a joined transform).
 # env: FLEXDRUM_DISPLAY_PROFILE=srgb
-click-id mode-edit
-click-id tab-develop
+# The film type is set in Scan, before the preview: Edit with nothing open has no film type.
 click-id film-pos
 sim
 idle 60
+click-id mode-edit
+click-id tab-develop
 wait-for view render fresh: Some(true)
 expect accuracy=Standard
 keys secondary-,

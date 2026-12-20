@@ -3,11 +3,12 @@
 # machine's screen. A positive takes the classic engine, which starts from the scanner profile;
 # set FLEXDRUM_INPUT_PROFILE to the 848 profile to see the difference in the shots.
 # env: FLEXDRUM_DISPLAY_PROFILE=srgb
-click-id mode-edit
-click-id tab-develop
+# The film type is set in Scan, before the preview: Edit with nothing open has no film type.
 click-id film-pos
 sim
 idle 60
+click-id mode-edit
+click-id tab-develop
 expect engine: Classic
 expect view color: managed=true display="Flexdrum sRGB" origin=from FLEXDRUM_DISPLAY_PROFILE
 shot viewer-managed.png

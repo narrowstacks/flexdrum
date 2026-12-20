@@ -293,9 +293,8 @@ impl Workspace {
     /// without it.
     fn resolution_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
         let native = self.native_dpi();
-        let mut choices = batch::resolution_choices(native, self.zoom);
-        choices.sort_by(|a, b| a.dpi.total_cmp(&b.dpi));
         let current = self.resolution;
+        let (fixed, percent) = batch::resolution_menu(native, self.zoom, current);
         let label = match current {
             Resolution::Native => crate::t!("resolution-native", dpi = native.round()),
             Resolution::Dpi(d) => crate::t!("resolution-dpi", dpi = d.round()),
@@ -314,8 +313,16 @@ impl Workspace {
             cx,
         ))
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-            menu = menu.min_w(px(220.));
-            for c in &choices {
+            // Scrolls inside the window when the holder offers many rows.
+            menu = menu
+                .min_w(px(220.))
+                .max_h(px(360.))
+                .scrollable(true)
+                .label(t!("resolution-group-fixed"));
+            for (k, c) in fixed.iter().chain(&percent).enumerate() {
+                if k == fixed.len() {
+                    menu = menu.separator().label(t!("resolution-group-percent"));
+                }
                 let (id, meaning) = match c.resolution {
                     Resolution::Native => ("res-Native".to_string(), t!("resolution-note-native")),
                     Resolution::Dpi(d) if d > native && !c.enabled => {
@@ -325,9 +332,8 @@ impl Workspace {
                         (format!("res-{d:.0}"), t!("resolution-note-optical-zoom"))
                     }
                     Resolution::Dpi(d) => (format!("res-{d:.0}"), t!("resolution-note-lower")),
-                    Resolution::Percent(p) => {
-                        (format!("res-pct-{p}"), t!("resolution-note-of-native"))
-                    }
+                    // The heading says these are a percent of native.
+                    Resolution::Percent(p) => (format!("res-pct-{p}"), String::new()),
                 };
                 let name = match c.resolution {
                     Resolution::Percent(p) => {
@@ -497,7 +503,7 @@ impl Workspace {
             ));
         }
         Readout {
-            line,
+            line: break_at_separators(&line),
             warn,
             hint,
             sizes: Some(format!(
@@ -841,5 +847,38 @@ pub(in crate::workspace) fn aspect_label(id: &str) -> String {
         "Free" => t!("aspect-free"),
         "Frame" => t!("aspect-frame"),
         ratio => ratio.to_string(),
+    }
+}
+
+/// The readout line with non-breaking spaces inside each value, so it wraps only at the "·"
+/// between values and never splits "6 min 25 s" (issue 716).
+fn break_at_separators(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            let beside_dot = (i > 0 && chars[i - 1] == '·') || chars.get(i + 1) == Some(&'·');
+            if c == ' ' && !beside_dot { '\u{a0}' } else { c }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod readout_tests {
+    #[test]
+    fn readout_breaks_only_between_values() {
+        let line = super::break_at_separators("3200 dpi · 7992 x 14364 px · about 6 min 25 s");
+        let parts: Vec<&str> = line.split(' ').collect();
+        assert_eq!(
+            parts,
+            [
+                "3200\u{a0}dpi",
+                "·",
+                "7992\u{a0}x\u{a0}14364\u{a0}px",
+                "·",
+                "about\u{a0}6\u{a0}min\u{a0}25\u{a0}s"
+            ]
+        );
     }
 }

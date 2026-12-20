@@ -14,7 +14,9 @@ click-id res-dropdown
 click-id res-1600
 keys secondary-r
 idle 120
-expect job 1: 60x60-60x45 1 Failed("Switch error (scanner error 0931). Carefully remove the holder
+# What to do comes first, so a queue row cut short still shows it (issue 734).
+expect job 1: 60x60-60x45 1 Failed("Carefully remove the holder
+expect Switch error (scanner error 0931).")
 expect connected: Imacon Flextight 848
 expect reconnect: none
 # A hardware error needs a power cycle: the connection closes and Flexdrum waits for the scanner
@@ -24,7 +26,9 @@ sim-fault sense=28:0400
 keys secondary-r
 idle 120
 expect connected: no
-expect status: Connection to the scanner lost. Scan 3 failed: FPGA - hardware error (scanner error 0400). Turn the scanner off and on.
+# The status names the crop on screen, not the job number that counts across batches (issue 735).
+expect status: Connection to the scanner lost. Crop 1 (60x60-60x45
+expect not scanned. Turn the scanner off and on. If it happens again, the scanner needs service. FPGA - hardware error (scanner error 0400).
 expect Flexdrum connects again when the scanner is available.
 expect reconnect: watching
 expect task: Reconnecting | Waiting for the scanner (no quit warning)

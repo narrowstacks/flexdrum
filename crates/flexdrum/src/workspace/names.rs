@@ -280,6 +280,31 @@ impl Workspace {
         self.job_plans.set_names(id, f);
     }
 
+    /// Job `id` as the person sees it (issue 735): "Crop 1 (60x60-60x45 1)" while its crop is
+    /// on the preview, else the file name it scans to. Never the job number, which counts on
+    /// across batches.
+    pub(super) fn job_label(&self, id: u64) -> String {
+        let name = self
+            .queue
+            .iter()
+            .find(|q| q.id == id)
+            .map(|q| q.name.clone());
+        // The place on the film identifies the crop; its look may have changed since.
+        let crop = self.job_crops.get(&id).and_then(|(doc, c)| {
+            let d = self.docs.iter().find(|d| d.id == *doc)?;
+            let n = d
+                .crops()
+                .iter()
+                .position(|k| crate::batch::Crop { look: c.look, ..*k } == *c)?;
+            Some(n + 1)
+        });
+        match (crop, name) {
+            (Some(crop), Some(name)) => t!("job-scan-crop", crop = crop, name = name),
+            (_, Some(name)) => name,
+            (_, None) => t!("viewer-scan-job", job = id),
+        }
+    }
+
     /// What job `id`'s name is made from, as kept when its batch started.
     pub(super) fn job_name_fields(&self, id: u64) -> Option<NameFields> {
         self.job_plans.names(id).cloned()

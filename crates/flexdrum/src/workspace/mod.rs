@@ -71,6 +71,7 @@ pub mod pick;
 mod prefs;
 mod regions;
 mod rendering;
+mod rescan;
 mod roll;
 mod roll_break;
 mod roundtrip;
