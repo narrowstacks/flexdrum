@@ -364,10 +364,12 @@ impl Workspace {
     /// has crops, it names the Scan button instead, until another message takes the line
     /// (issue 714).
     pub(in crate::workspace) fn status_line(&self) -> String {
-        let Some(ps) = self
+        // The sentence the preview set, still first: detection or any other message that
+        // replaced the line does not start with it.
+        let Some(notes) = self
             .preview_status
             .as_ref()
-            .filter(|ps| ps.line == self.status)
+            .and_then(|ps| self.status.strip_prefix(ps.base.as_str()))
         else {
             return self.status.clone();
         };
@@ -378,7 +380,7 @@ impl Workspace {
             return self.status.clone();
         }
         let button = self.footer_scan_label();
-        t!("status-crops-ready", count = crops, button = button) + &ps.notes
+        t!("status-crops-ready", count = crops, button = button) + notes
     }
 
     pub(in crate::workspace) fn status_bar(

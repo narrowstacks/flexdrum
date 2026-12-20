@@ -264,7 +264,11 @@ impl Workspace {
                     None => self.select(Some(0), cx),
                 }
                 self.status = t!("status-preview-ready");
-                let ready_len = self.status.len();
+                // Until something else takes the line, it follows the crops (issue 714). Notes
+                // added after it (film guess, lost connection, DX code) stay.
+                self.preview_status = Some(PreviewStatus {
+                    base: self.status.clone(),
+                });
                 self.read_dx(id, None, cx);
                 if self.settings.batch.detect_after_preview {
                     self.detect_after_preview(0, cx);
@@ -275,11 +279,6 @@ impl Workspace {
                 if let Some(note) = lost {
                     self.status += &format!(" {note}");
                 }
-                // Until something else takes the line, it follows the crops (issue 714).
-                self.preview_status = Some(PreviewStatus {
-                    line: self.status.clone(),
-                    notes: self.status[ready_len..].to_string(),
-                });
             }
             Event::JobStarted { job } => {
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {

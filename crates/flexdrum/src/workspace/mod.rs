@@ -501,12 +501,11 @@ impl Sheet {
     }
 }
 
-/// The status line a finished preview set, and the notes after its first sentence (the film
-/// guess, a lost connection), kept when the line names the crops instead.
+/// The sentence a finished preview starts the status line with. While the line still starts
+/// with it (notes may follow), the line names the crops instead of it.
 #[derive(Clone, Debug)]
 pub(crate) struct PreviewStatus {
-    line: String,
-    notes: String,
+    base: String,
 }
 
 pub struct Workspace {
