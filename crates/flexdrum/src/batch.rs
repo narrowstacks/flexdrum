@@ -243,8 +243,8 @@ pub fn resolution_choices(native: f32, zoom: bool) -> Vec<ResolutionChoice> {
     out
 }
 
-/// The resolution menu's rows: the fixed choices (Native first, then by dpi) and the percent
-/// choices. A percent row that gives the same dpi as a fixed row with this holder is left out,
+/// The resolution menu's rows, each group from the highest dpi to the lowest: the fixed
+/// choices (Native in its place among them) and the percent choices. A percent row that gives the same dpi as a fixed row with this holder is left out,
 /// unless it is the `current` choice, so no two rows show the same dpi (issue 715).
 pub fn resolution_menu(
     native: f32,
@@ -254,11 +254,12 @@ pub fn resolution_menu(
     let (mut fixed, percent): (Vec<_>, Vec<_>) = resolution_choices(native, zoom)
         .into_iter()
         .partition(|c| !matches!(c.resolution, Resolution::Percent(_)));
-    fixed[1..].sort_by(|a, b| a.dpi.total_cmp(&b.dpi));
-    let percent = percent
+    fixed.sort_by(|a, b| b.dpi.total_cmp(&a.dpi));
+    let mut percent: Vec<_> = percent
         .into_iter()
         .filter(|c| c.resolution == current || !fixed.iter().any(|f| (f.dpi - c.dpi).abs() <= 1.0))
         .collect();
+    percent.sort_by(|a, b| b.dpi.total_cmp(&a.dpi));
     (fixed, percent)
 }
 
@@ -1294,8 +1295,10 @@ mod resolution_tests {
     fn menu_never_shows_one_dpi_twice() {
         // 3200 native: 50 % is 1600 and 75 % is 2400, both fixed steps.
         let (fixed, percent) = resolution_menu(3200.0, false, Resolution::Native);
-        assert_eq!(fixed[0].resolution, Resolution::Native);
-        assert!(fixed[1..].windows(2).all(|w| w[0].dpi < w[1].dpi));
+        // Highest dpi first, Native in its place (8000 ... 3200 native ... 1600).
+        assert!(fixed.windows(2).all(|w| w[0].dpi > w[1].dpi));
+        assert_eq!(fixed[0].dpi, 8000.0);
+        assert!(fixed.iter().any(|c| c.resolution == Resolution::Native));
         let left: Vec<_> = percent.iter().map(|c| c.resolution).collect();
         assert_eq!(left, vec![Resolution::Percent(25)]);
         // The current choice always stays, so the menu can show it as checked.
