@@ -243,6 +243,7 @@ impl Workspace {
                     focus_warning: None,
                     started: None,
                     took: None,
+                    ended: None,
                     warnings: Vec::new(),
                     retry_of: None,
                     again: self.again_for(id),

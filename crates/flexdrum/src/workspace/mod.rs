@@ -52,6 +52,7 @@ mod live;
 mod live_view;
 mod main_window;
 mod menus;
+mod message_details;
 mod mode;
 mod motion;
 mod names;
@@ -95,6 +96,7 @@ pub use mode::Mode;
 mod tone;
 mod toolbar;
 mod updates;
+mod value_entry;
 mod viewer;
 
 use std::cell::{Cell, RefCell};
@@ -402,6 +404,8 @@ struct QueueItem {
     started: Option<std::time::Instant>,
     /// Seconds from the scanner starting it to its end, once it ended.
     took: Option<f64>,
+    /// When it ended, for the details card (issue 755).
+    ended: Option<crate::clock::Now>,
     /// Things worth knowing about the scan that is not a failure, for the log.
     warnings: Vec<String>,
     /// The failed job this one retries.
@@ -609,6 +613,10 @@ pub struct Workspace {
     menu_bar: Option<Entity<gpui_kit::component::menu::AppMenuBar>>,
     /// The batch and queue drawer at the bottom is open.
     drawer_open: bool,
+    /// The open message details card (issue 755).
+    details: Option<message_details::Details>,
+    /// The typed value field over a slider's value (issue 749).
+    value_entry: Option<value_entry::ValueEntry>,
     /// The popover opened itself for a scan and closes again unless the user takes it.
     drawer_auto: bool,
     docs: Vec<Doc>,
@@ -924,6 +932,8 @@ impl Workspace {
             menu_bar: (!crate::platform::MAC)
                 .then(|| gpui_kit::component::menu::AppMenuBar::new(cx)),
             drawer_open: false,
+            details: None,
+            value_entry: None,
             drawer_auto: false,
             docs: Vec::new(),
             selected: None,

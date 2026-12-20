@@ -10,7 +10,6 @@ use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::t;
-use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::switch;
 
 impl Workspace {
@@ -23,25 +22,29 @@ impl Workspace {
         let Some(i) = self.selected else {
             return panel;
         };
-        let p = palette(cx);
-        let (head, open) = self.header("Sharpening", IconName::Aperture, None, cx);
+        let setting = self.docs[i].setting();
+        let adjustments = develop::adjustments(&setting);
+        // How it works goes in the section's info card, not under the sliders (issue 721).
+        let help = match adjustments {
+            Adjustments::Classic { .. } => t!("sharpen-classic-help"),
+            _ => t!("sharpen-modern-help"),
+        };
+        let (head, open) = self.header_with_help(
+            "Sharpening",
+            IconName::Aperture,
+            Some(help.into()),
+            None,
+            cx,
+        );
         panel = panel.child(head);
         if !open {
             return panel;
         }
-        let setting = self.docs[i].setting();
-        let Adjustments::Classic { sharpen, .. } = develop::adjustments(&setting) else {
+        let Adjustments::Classic { sharpen, .. } = adjustments else {
             return panel
                 .children(self.knob_row(KnobId::ModernAmount, &setting, cx))
                 .children(self.knob_row(KnobId::ModernRadius, &setting, cx))
-                .children(self.knob_row(KnobId::ModernGrain, &setting, cx))
-                .child(
-                    div()
-                        .text_role(TextRole::Caption, cx)
-                        .text_color(p.muted)
-                        .pt_1()
-                        .child(t!("sharpen-modern-help")),
-                );
+                .children(self.knob_row(KnobId::ModernGrain, &setting, cx));
         };
         let toggle = |id: &'static str,
                       label: String,
@@ -76,12 +79,5 @@ impl Workspace {
                 cx,
             )))
             .children(self.knob_row(KnobId::ColorNoise, &setting, cx))
-            .child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .pt_1()
-                    .child(t!("sharpen-classic-help")),
-            )
     }
 }

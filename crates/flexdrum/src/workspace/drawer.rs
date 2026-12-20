@@ -482,6 +482,17 @@ impl Workspace {
                     ));
                 }
                 if matches!(q.state, JobState::Failed(_)) {
+                    // The whole message, which the row cuts short (issue 755).
+                    r = r.child(tid(
+                        format_args!("job-details-{id}"),
+                        tool_button(
+                            ("job-details", id as usize),
+                            IconName::Info,
+                            t!("details-open"),
+                        )
+                        .xsmall()
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_job_details(id, cx))),
+                    ));
                     r = r.child(tid(
                         format_args!("job-retry-{id}"),
                         tool_button(
