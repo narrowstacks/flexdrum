@@ -12,6 +12,7 @@ click-id tab-info
 click-id section-roll
 click-id roll-new
 expect roll: R
+scroll-to roll-dx-use
 expect-visible roll-dx-use
 shot dx-suggestion.png
 click-id roll-dx-use
