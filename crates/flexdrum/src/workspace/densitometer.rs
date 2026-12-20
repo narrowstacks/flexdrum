@@ -644,9 +644,15 @@ impl Workspace {
                     cx.notify();
                 })),
         );
-        let (head, open) = self.header(
+        // What the numbers mean goes in the section's info card (issue 721).
+        let help = t!(
+            "dens-note",
+            limit = crate::i18n::decimal(f64::from(meter(self.docs[i].doc()).noise_limit), 2)
+        );
+        let (head, open) = self.header_with_help(
             "Densitometer",
             IconName::Pipette,
+            Some(help.into()),
             Some(off.into_any_element()),
             cx,
         );
@@ -939,16 +945,7 @@ impl Workspace {
                     .child(t!("dens-empty", max = MAX_PINS)),
             );
         }
-        panel.child(
-            div()
-                .text_role(TextRole::Caption, cx)
-                .text_color(p.muted)
-                .pt_2()
-                .child(t!(
-                    "dens-note",
-                    limit = crate::i18n::decimal(f64::from(m.noise_limit), 2)
-                )),
-        )
+        panel
     }
 }
 
