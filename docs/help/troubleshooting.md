@@ -24,6 +24,8 @@ Remove the holder carefully and make sure that its code strip is clean. Put the 
 
 The queue and the status line show what to do first. The name and the code of the error come last, for example "Switch error (scanner error 0931)". The status line names the scan by its crop, for example "Crop 1 (60x60-60x45 1)". Do the step, then click **Retry** in the queue.
 
+Sometimes a message is too long for its line. To see all of it, click the status line, or click **Details** on the failed scan in the queue. A card shows all of the message, the scanner, the holder and the time. **Copy details** puts the text on the clipboard, for a bug report. **Show log** opens the batch log, and **Retry** scans the crop again.
+
 ## Not enough disk space
 
 Make some space free, select a different output folder in **Settings > Export**, or scan fewer crops or at a lower resolution.
@@ -35,4 +37,4 @@ See [pair with a scanner host](help:pair-network-scanner).
 ## Report a problem
 
 1. Go to **Settings > Developer** and click **Copy diagnostics**.
-2. Open an issue on the [issue tracker](https://github.com/narrowstacks/flexdrum/issues). Write what you did, what you expected and what occurred. Add the diagnostics.
+2. Open an issue on the [issue tracker](https://github.com/narrowstacks/flexdrum/issues). Write what you did, what you expected and what occurred. Add the diagnostics, and the text from **Copy details** if a scan failed.

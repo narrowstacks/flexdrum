@@ -20,7 +20,7 @@ Under the tools, a shelf stays in view when you scroll:
 - **History** opens the History panel beside the inspector.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
-Each slider shows its label, its value and a reset button on one row. Click the reset button to set the slider back to its start value.
+Each slider shows its label, its value and a reset button on one row. Click the reset button to set the slider back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value.
 
 ## Film
 

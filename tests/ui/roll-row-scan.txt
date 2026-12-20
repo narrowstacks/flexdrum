@@ -1,0 +1,32 @@
+# The Roll row in the Scan inspector (issue 752): it names the roll new scans join, and Change...
+# opens the roll's fields in Scan, so a roll starts without a trip to Edit > Info. The next scan
+# carries it.
+sim
+idle 60
+expect roll: none
+drag 400 120 650 370
+scroll-to roll-row
+expect-visible roll-row
+shot roll-row-none.png
+click-id roll-row-change
+click-id roll-new
+expect roll: R
+click-id roll-label
+type 2026-043
+click-id roll-camera
+type Nikon F3
+click-id roll-stock
+type portra 400
+expect roll: 2026-043
+expect camera=Nikon F3 stock=portra 400 ei=- next_frame=1
+scroll-to roll-row
+shot roll-row-open.png
+click-id roll-row-change
+scroll-to roll-row
+shot roll-row.png
+click-id res-dropdown
+click-id res-1600
+click-id scan
+idle 300
+expect roll=2026-043 frame=1
+expect next_frame=2

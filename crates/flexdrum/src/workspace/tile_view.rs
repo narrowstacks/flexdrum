@@ -550,6 +550,25 @@ impl Workspace {
                     }),
                 )
                 .child(img(ImageSource::Render(thumb)).size_full())
+                // The crops, the selected one in the accent, so ] and [ show which crop is on
+                // screen (issue 750).
+                .children((0..d.crops().len()).filter_map(|n| {
+                    let c = self.view_crop(n)?;
+                    let on = self.crop_sel == Some(n);
+                    let r = div()
+                        .absolute()
+                        .left(px(c.x * w))
+                        .top(px(c.y * h))
+                        .w(px((c.w * w).max(2.0)))
+                        .h(px((c.h * h).max(2.0)))
+                        .border_1()
+                        .border_color(if on { p.accent } else { dark.opacity(0.7) });
+                    Some(if on {
+                        tid("navigator-crop-selected", r).into_any_element()
+                    } else {
+                        r.into_any_element()
+                    })
+                }))
                 // The part in view, two-toned like a crop so it reads on any picture.
                 .child(
                     div()

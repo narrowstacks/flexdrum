@@ -24,6 +24,7 @@ Drag on the preview to add a crop. If there are no crops, Flexdrum scans the ful
 ## Settings for the scan
 
 - **Resolution** shows the optical steps of the scanner. **Fixed resolution** gives the same dpi in all holders. **Percent of native** changes with the native dpi of the holder. The line under it shows the size of the file and the time for the scan.
+- The **Roll** row shows the roll that new scans go on, with its film, camera and next frame number. Click **Change...** to start a roll or to edit it. Flexdrum writes the roll, camera and film into each scan, and gives each scan the next frame number.
 - The **Film** section sets the film type. In [Edit](help:modes), the **Develop** tab sets the color and the tone. You can change these settings after the scan.
 
 ## Scan

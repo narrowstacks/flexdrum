@@ -146,6 +146,9 @@ action-rate = { $stars ->
 action-zoom-in = Zoom In
 action-zoom-out = Zoom Out
 action-zoom-fit = Fit in Window
+action-zoom-to-crop = Zoom to Crop
+action-next-crop = Next Crop
+action-previous-crop = Previous Crop
 action-zoom-actual = Actual Pixels
 action-toggle-compare = Before / After
 action-toggle-histogram = Histogram
@@ -1958,6 +1961,12 @@ roll-take-off = Remove from roll
 roll-scan-on-none = This scan is on no roll.
 roll-assign-many = Put { $count } scans on this roll
 roll-assign = Put on this roll
+# The Roll row in the Scan inspector (issue 752).
+roll-row-title = Roll { $roll }
+roll-row-none = New scans go on no roll.
+roll-row-next = next frame { $frame }
+roll-row-change = Change...
+roll-row-done = Done
 
 ## Densitometer
 
@@ -2084,9 +2093,10 @@ dust-detector = Detector
 dust-fill = Fill
 dust-grain = Grain filter
 dust-show = Show dust mask
+    .info = Dust is green, scratches are yellow, brush marks are magenta. Click a spot to reject or restore it. Shift-drag to reject more than one.
 dust-off = Off.
 # $spots: dust-spots or dust-spots-rejected.
-dust-spots-note = { $spots } in this view. Dust is green, scratches are yellow, brush marks are magenta. Click a spot to reject or restore it. Shift-drag to reject more than one.
+dust-spots-note = { $spots } in this view.
 dust-spots-pending = Marks show after the view renders.
 dust-brush = Brush
 dust-brush-previews = Use the brush on scans, not on previews.
@@ -2705,6 +2715,18 @@ drawer-job-canceled = canceled
 drawer-job-removed = removed
 drawer-save-partial = Save partial scan
 drawer-retry = Retry
+# Message details card (issue 755): the whole text of the status line or a failed scan.
+details-open = Details
+details-status-title = Status message
+details-job-title = { $scan } failed
+details-scanner = Scanner: { $scanner }
+details-holder = Holder: { $holder }
+details-plan = Scan: { $plan }
+details-time = Time: { $time }
+details-copy = Copy details
+details-copied = Copied
+details-show-log = Show log
+details-close = Close
 drawer-empty = Nothing to scan. Make a preview. The batch and the queue then show here.
 drawer-chip-scanning-of = Scanning { $index }/{ $total }
 drawer-chip-scanning = Scanning

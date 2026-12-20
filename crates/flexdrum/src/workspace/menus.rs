@@ -115,6 +115,9 @@ declare_actions! {
     "View" ZoomOut crate::t!("action-zoom-out");
     "View" ZoomFit crate::t!("action-zoom-fit");
     "View" ZoomActual crate::t!("action-zoom-actual");
+    "View" ZoomToCrop crate::t!("action-zoom-to-crop");
+    "View" NextCrop crate::t!("action-next-crop");
+    "View" PreviousCrop crate::t!("action-previous-crop");
     "View" ToggleCompare crate::t!("action-toggle-compare");
     "View" ToggleHistogram crate::t!("action-toggle-histogram");
     "View" ToggleClipping crate::t!("action-toggle-clipping");
@@ -280,6 +283,9 @@ impl Workspace {
     pub(super) fn refresh_menus(&self, cx: &mut App) {
         let s = &self.settings;
         let doc = self.selected.is_some();
+        let has_crops = self
+            .selected
+            .is_some_and(|i| !self.docs[i].crops().is_empty());
         let preview = self.selected.is_some_and(|i| self.docs[i].is_preview());
         let connected = self.connected.is_some();
         let app = menu(
@@ -426,6 +432,11 @@ impl Workspace {
                 menu_item(ZoomOut).disabled(!doc),
                 menu_item(ZoomFit).disabled(!doc),
                 menu_item(ZoomActual).disabled(!doc),
+                menu_item(ZoomToCrop)
+                    .checked(self.crop_zoom.is_some())
+                    .disabled(!has_crops),
+                menu_item(NextCrop).disabled(!has_crops),
+                menu_item(PreviousCrop).disabled(!has_crops),
                 MenuItem::separator(),
                 menu_item(ToggleCompare)
                     .checked(self.compare.is_some())
@@ -578,6 +589,10 @@ impl Workspace {
                 this.toggle_holder_list(cx);
                 return;
             }
+            // Then the message details card, unless a scan runs: Esc stops that first.
+            if this.sheet.is_none() && !this.busy && this.close_details(cx) {
+                return;
+            }
             let had_sheet = this.sheet.is_some();
             this.cancel(cx);
             // Focus may have been inside the sheet; give it back to the window.
@@ -624,6 +639,10 @@ impl Workspace {
         ));
         let d = on!(d, ZoomFit, |this, window, cx| this.zoom_fit(cx));
         let d = on!(d, ZoomActual, |this, window, cx| this.zoom_actual(cx));
+        let d = on!(d, ZoomToCrop, |this, window, cx| this.toggle_crop_zoom(cx));
+        let d = on!(d, NextCrop, |this, window, cx| this.step_crop(true, cx));
+        let d = on!(d, PreviousCrop, |this, window, cx| this
+            .step_crop(false, cx));
         let d = on!(d, ResolutionUp, |this, window, cx| this
             .step_resolution(true, cx));
         let d = on!(d, ResolutionDown, |this, window, cx| this

@@ -286,6 +286,7 @@ impl Workspace {
         self.docs[i].rotate(turns, mirror);
         self.gesture = None;
         self.view_zoom = 1.0;
+        self.end_crop_zoom(cx);
         self.pan = (0.0, 0.0);
         self.docs[i].before = None;
         self.ensure_render(i, cx);
