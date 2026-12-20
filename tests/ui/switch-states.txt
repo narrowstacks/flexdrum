@@ -1,0 +1,46 @@
+# env: FLEXDRUM_UITEST_ANIMATE=1
+# A switch's on and off states read differently in every built-in brightness (issue 744).
+# Develop > Detail "Dust and scratches" is the sample.
+sim
+idle 60
+click-id mode-edit
+click-id tab-develop
+click-id devgroup-detail
+scroll-to dust-on
+expect-visible dust-on
+wait 500
+shot switch-dark-off.png
+click-id dust-on
+wait 500
+shot switch-dark-on.png
+click-id dust-on
+keys secondary-,
+click-id pref-pane-application
+click-id pref-theme
+click-id pref-bright-black
+keys escape
+wait 500
+shot switch-black-off.png
+click-id dust-on
+wait 500
+shot switch-black-on.png
+click-id dust-on
+keys secondary-,
+click-id pref-theme
+click-id pref-bright-medium
+keys escape
+wait 500
+shot switch-medium-off.png
+click-id dust-on
+wait 500
+shot switch-medium-on.png
+click-id dust-on
+keys secondary-,
+click-id pref-theme
+click-id pref-bright-light
+keys escape
+wait 500
+shot switch-light-off.png
+click-id dust-on
+wait 500
+shot switch-light-on.png
