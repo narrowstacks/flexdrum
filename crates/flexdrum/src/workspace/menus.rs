@@ -102,6 +102,12 @@ declare_actions! {
     "Image" RotateAllLeft crate::t!("action-rotate-all-left");
     "Image" RotateAllRight crate::t!("action-rotate-all-right");
     "Image" FlipHorizontal crate::t!("action-flip-horizontal");
+    "Image" RateNone crate::t!("action-rate-none");
+    "Image" Rate1 crate::t!("action-rate", stars = 1);
+    "Image" Rate2 crate::t!("action-rate", stars = 2);
+    "Image" Rate3 crate::t!("action-rate", stars = 3);
+    "Image" Rate4 crate::t!("action-rate", stars = 4);
+    "Image" Rate5 crate::t!("action-rate", stars = 5);
     "View" ModeScan crate::t!("action-mode-scan");
     "View" ModeLibrary crate::t!("action-mode-library");
     "View" ModeEdit crate::t!("action-mode-edit");
@@ -392,6 +398,19 @@ impl Workspace {
                 menu_item(RotateAllLeft).disabled(!doc),
                 menu_item(RotateAllRight).disabled(!doc),
                 menu_item(FlipHorizontal).disabled(!doc),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: crate::t!("menu-rating").into(),
+                    items: vec![
+                        menu_item(RateNone),
+                        menu_item(Rate1),
+                        menu_item(Rate2),
+                        menu_item(Rate3),
+                        menu_item(Rate4),
+                        menu_item(Rate5),
+                    ],
+                    disabled: !self.can_rate(),
+                }),
             ],
         );
         let view = menu(
@@ -608,6 +627,12 @@ impl Workspace {
         let d = on!(d, ResolutionDown, |this, window, cx| this
             .step_resolution(false, cx));
         let d = on!(d, CycleAspect, |this, window, cx| this.cycle_aspect(cx));
+        let d = on!(d, RateNone, |this, window, cx| this.rate_selection(0, cx));
+        let d = on!(d, Rate1, |this, window, cx| this.rate_selection(1, cx));
+        let d = on!(d, Rate2, |this, window, cx| this.rate_selection(2, cx));
+        let d = on!(d, Rate3, |this, window, cx| this.rate_selection(3, cx));
+        let d = on!(d, Rate4, |this, window, cx| this.rate_selection(4, cx));
+        let d = on!(d, Rate5, |this, window, cx| this.rate_selection(5, cx));
         let d = on!(d, SwapCropOrientation, |this, window, cx| this
             .swap_crop_orientation(cx));
         let d = on!(d, NextDocument, |this, window, cx| this
