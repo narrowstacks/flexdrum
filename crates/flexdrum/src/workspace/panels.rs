@@ -145,7 +145,12 @@ impl Render for Workspace {
         let holder = (self.holder_open && !in_library).then(|| self.holder_scrim(cx));
         let body = div()
             .track_focus(&self.focus)
-            .key_context("Workspace")
+            // Library adds its own context, so X can reject there and turn the crop elsewhere.
+            .key_context(if in_library {
+                "Workspace Library"
+            } else {
+                "Workspace"
+            })
             .relative()
             .v_flex()
             .size_full()

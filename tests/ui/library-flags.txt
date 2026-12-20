@@ -1,0 +1,38 @@
+# P, X and U flag, reject and clear the selected scan in Library; the Flag filter lists them.
+# X still turns the crop in Scan (issue 757).
+library-fixture scans
+sim
+idle 60
+# Scan first: X is the crop orientation here.
+expect aspect: Free portrait=false
+keys x
+expect portrait=true
+keys x
+expect portrait=false
+click-id library
+library-import scans
+wait-for Library: 6 added
+wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
+click-id lib-scan-2
+keys p
+expect lib 2: 2026-041 #1 | stock=Portra 400 film=ColorNegative
+expect flag=Picked
+click-id lib-scan-3
+keys x
+expect lib 3: 2026-041 #2
+expect flag=Rejected
+# X in Library leaves the crop orientation as it was.
+expect portrait=false
+shot library-flags.png
+click-id lib-flag-picked
+expect shown=1
+click-id lib-flag-rejected
+expect shown=1
+expect lib 0: 2026-041 #2
+# The filter leaves no scan selected: select the rejected one, then clear its flag.
+click-id lib-scan-0
+keys u
+expect shown=0
+click-id lib-flag-any
+expect shown=6
+expect-not flag=Rejected
