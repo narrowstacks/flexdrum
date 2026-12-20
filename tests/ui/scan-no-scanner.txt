@@ -3,9 +3,9 @@
 # brings the settings back.
 expect-visible scan-no-scanner
 expect-hidden res-dropdown
-expect-hidden zoom
+expect-visible zoom
 shot scan-no-scanner.png
 sim
 idle 60
 expect-hidden scan-no-scanner
-expect-visible zoom
+expect-visible res-dropdown
