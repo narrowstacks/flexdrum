@@ -375,6 +375,8 @@ impl Workspace {
         };
         let panel = panel.child(self.end_marker(cx));
         let pinned = self.pinned_header(cx);
+        // A pinned header has its own line under it: then the histogram needs none.
+        let edge = mode.inspector_tabs().is_empty() && pinned.is_none();
         let panel = div()
             .relative()
             .v_flex()
@@ -388,7 +390,7 @@ impl Workspace {
             .w(px(300.))
             .flex_shrink_0()
             .h_full()
-            .children(self.histogram_section(mode.inspector_tabs().is_empty(), cx))
+            .children(self.histogram_section(edge, cx))
             .when(!mode.inspector_tabs().is_empty(), |d| {
                 d.child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
             })
@@ -402,9 +404,10 @@ impl Workspace {
             })
     }
 
-    /// The selected document's histogram, pinned above the tabs so every tab shows it. With no
-    /// tabs under it (Scan), a gap and a line end it, so the scrolled controls under it clip at
-    /// a clear edge and do not look drawn under the card (issue 728).
+    /// The selected document's histogram, pinned above the tabs so every tab shows it. With
+    /// `edge` (Scan, which has no tabs under it, and no pinned section header), a gap and a
+    /// line end it, so the scrolled controls under it clip at a clear edge and do not look
+    /// drawn under the card (issue 728).
     fn histogram_section(&self, edge: bool, cx: &mut Context<Self>) -> Option<Div> {
         if !self.settings.show_histogram {
             return None;
