@@ -2449,6 +2449,11 @@ holder-unknown-hint = { $what }. Add the holder as a custom holder, or turn off 
 holder-changed = The holder changed. { $message }
 doc-preview-name = Preview { $frame }
 status-preview-ready = Preview ready. Drag on the image to add crops, then click Scan.
+# After a preview, once it has crops. $button: the Scan button's label, as it shows (Scan 2 crops).
+status-crops-ready = { $count ->
+    [one] { $count } crop. Click { $button }.
+   *[other] { $count } crops. Click { $button }.
+}
 job-warning-recalibrated = recalibrated
 job-warning-no-focus-peak = autofocus found no detail, planned focus used
 scan-collected = finished on the scanner host while the network was down

@@ -88,7 +88,7 @@ impl Workspace {
     pub(super) fn status_details(&self) -> Details {
         Details {
             title: t!("details-status-title"),
-            message: self.status.clone(),
+            message: self.status_line(),
             facts: vec![
                 self.scanner_fact(),
                 t!("details-holder", holder = self.frame.name),

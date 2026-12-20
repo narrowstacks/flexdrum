@@ -501,6 +501,14 @@ impl Sheet {
     }
 }
 
+/// The status line a finished preview set, and the notes after its first sentence (the film
+/// guess, a lost connection), kept when the line names the crops instead.
+#[derive(Clone, Debug)]
+pub(crate) struct PreviewStatus {
+    line: String,
+    notes: String,
+}
+
 pub struct Workspace {
     session: Session,
     connected: Option<(String, String)>,
@@ -625,6 +633,8 @@ pub struct Workspace {
     marked: BTreeSet<u64>,
     /// The filmstrip's sideways scroll: it shows the selected document and follows new scans.
     filmstrip_scroll: ScrollHandle,
+    /// The status line a preview left, while it may still follow the crops (issue 714).
+    preview_status: Option<PreviewStatus>,
     /// The inspector's scroll area, and where its section headers were drawn (issue 727).
     inspector_scroll: ScrollHandle,
     inspector_pins: inspector::pinned::Pins,
@@ -942,6 +952,7 @@ impl Workspace {
             selected: None,
             marked: BTreeSet::new(),
             filmstrip_scroll: ScrollHandle::new(),
+            preview_status: None,
             inspector_scroll: ScrollHandle::new(),
             inspector_pins: Default::default(),
             clipboard: None,
