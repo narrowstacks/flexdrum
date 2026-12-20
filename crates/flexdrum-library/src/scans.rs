@@ -45,6 +45,34 @@ pub struct ScanRow {
     pub verified_at: Option<i64>,
     /// Copies in the backup folders that match the file's recorded content.
     pub backup_copies: i64,
+    pub flag: Flag,
+}
+
+/// A first-pass choice, apart from the rating: keep it (picked) or not (rejected).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Flag {
+    #[default]
+    None,
+    Picked,
+    Rejected,
+}
+
+impl Flag {
+    fn to_db(self) -> i64 {
+        match self {
+            Flag::None => 0,
+            Flag::Picked => 1,
+            Flag::Rejected => -1,
+        }
+    }
+
+    fn from_db(v: i64) -> Flag {
+        match v.signum() {
+            1 => Flag::Picked,
+            -1 => Flag::Rejected,
+            _ => Flag::None,
+        }
+    }
 }
 
 impl ScanRow {
@@ -77,6 +105,8 @@ pub struct Filter {
     pub from: Option<String>,
     pub to: Option<String>,
     pub min_rating: Option<u8>,
+    /// Only scans with this flag.
+    pub flag: Option<Flag>,
     pub missing_only: bool,
     /// Leave out virtual copies.
     pub masters_only: bool,
@@ -88,7 +118,8 @@ pub(crate) const SELECT: &str = "SELECT s.id, s.file_id, f.path, f.missing, s.na
     COALESCE(s.camera, r.camera), s.caption, s.film, s.engine, s.width, s.height, s.dpi,
     s.rating, s.captured, s.scanned, s.imported, s.modified,
     (SELECT count(*) FROM history h WHERE h.scan_id = s.id), f.fixity, f.verified_at,
-    (SELECT count(*) FROM backup_files b WHERE b.hash = f.content_hash AND b.path <> f.path)
+    (SELECT count(*) FROM backup_files b WHERE b.hash = f.content_hash AND b.path <> f.path),
+    s.flag
     FROM scans s JOIN files f ON f.id = s.file_id LEFT JOIN rolls r ON r.id = s.roll_id";
 
 pub(crate) fn row(r: &Row) -> rusqlite::Result<ScanRow> {
@@ -122,6 +153,7 @@ pub(crate) fn row(r: &Row) -> rusqlite::Result<ScanRow> {
         fixity: r.get(24)?,
         verified_at: r.get(25)?,
         backup_copies: r.get(26)?,
+        flag: Flag::from_db(r.get(27)?),
     })
 }
 
@@ -205,6 +237,10 @@ fn conditions(f: &Filter) -> (String, Vec<Box<dyn ToSql>>) {
     if let Some(n) = f.min_rating.filter(|n| *n > 0) {
         conds.push("s.rating >= ?");
         args.push(Box::new(i64::from(n)));
+    }
+    if let Some(flag) = f.flag {
+        conds.push("s.flag = ?");
+        args.push(Box::new(flag.to_db()));
     }
     if f.missing_only {
         conds.push("f.missing = 1");
@@ -303,6 +339,15 @@ impl Library {
         self.db().execute(
             "UPDATE scans SET rating = ?2, modified = ?3 WHERE id = ?1",
             params![scan, rating.map(|r| i64::from(r.min(5))), now()],
+        )?;
+        Ok(())
+    }
+
+    /// Picks, rejects or clears the flag of `scan`.
+    pub fn set_flag(&self, scan: i64, flag: Flag) -> Result<()> {
+        self.db().execute(
+            "UPDATE scans SET flag = ?2, modified = ?3 WHERE id = ?1",
+            params![scan, flag.to_db(), now()],
         )?;
         Ok(())
     }

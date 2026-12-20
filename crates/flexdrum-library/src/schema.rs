@@ -165,6 +165,10 @@ const MIGRATIONS: &[&str] = &[
     UPDATE meta SET value = replace(replace(value, '"\\\\?\\UNC\\', '"\\\\'), '"\\\\?\\', '"')
         WHERE key IN ('folders', 'backup_folders');
     "#,
+    // 6: pick and reject flags, apart from the rating (#757). 0 none, 1 picked, -1 rejected.
+    r#"
+    ALTER TABLE scans ADD COLUMN flag INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// The schema version this build writes.

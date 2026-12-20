@@ -97,11 +97,20 @@ declare_actions! {
     "Image" EnginePrint conversion_label(EngineKind::Print);
     "Image" EngineFlat conversion_label(EngineKind::Flat);
     "Image" AutoAdjust crate::t!("action-auto-adjust");
+    "Image" PickScan crate::t!("action-pick-scan");
+    "Image" RejectScan crate::t!("action-reject-scan");
+    "Image" UnflagScan crate::t!("action-unflag-scan");
     "Image" RotateLeft crate::t!("action-rotate-left");
     "Image" RotateRight crate::t!("action-rotate-right");
     "Image" RotateAllLeft crate::t!("action-rotate-all-left");
     "Image" RotateAllRight crate::t!("action-rotate-all-right");
     "Image" FlipHorizontal crate::t!("action-flip-horizontal");
+    "Image" RateNone crate::t!("action-rate-none");
+    "Image" Rate1 crate::t!("action-rate", stars = 1);
+    "Image" Rate2 crate::t!("action-rate", stars = 2);
+    "Image" Rate3 crate::t!("action-rate", stars = 3);
+    "Image" Rate4 crate::t!("action-rate", stars = 4);
+    "Image" Rate5 crate::t!("action-rate", stars = 5);
     "View" ModeScan crate::t!("action-mode-scan");
     "View" ModeLibrary crate::t!("action-mode-library");
     "View" ModeEdit crate::t!("action-mode-edit");
@@ -109,6 +118,9 @@ declare_actions! {
     "View" ZoomOut crate::t!("action-zoom-out");
     "View" ZoomFit crate::t!("action-zoom-fit");
     "View" ZoomActual crate::t!("action-zoom-actual");
+    "View" ZoomToCrop crate::t!("action-zoom-to-crop");
+    "View" NextCrop crate::t!("action-next-crop");
+    "View" PreviousCrop crate::t!("action-previous-crop");
     "View" ToggleCompare crate::t!("action-toggle-compare");
     "View" ToggleHistogram crate::t!("action-toggle-histogram");
     "View" ToggleClipping crate::t!("action-toggle-clipping");
@@ -274,6 +286,9 @@ impl Workspace {
     pub(super) fn refresh_menus(&self, cx: &mut App) {
         let s = &self.settings;
         let doc = self.selected.is_some();
+        let has_crops = self
+            .selected
+            .is_some_and(|i| !self.docs[i].crops().is_empty());
         let preview = self.selected.is_some_and(|i| self.docs[i].is_preview());
         let connected = self.connected.is_some();
         let app = menu(
@@ -387,11 +402,31 @@ impl Workspace {
                 MenuItem::separator(),
                 menu_item(AutoAdjust).disabled(!doc),
                 MenuItem::separator(),
+                // Library only, as their keys (P, X, U) are; elsewhere they do nothing.
+                menu_item(PickScan),
+                menu_item(RejectScan),
+                menu_item(UnflagScan),
+                MenuItem::separator(),
                 menu_item(RotateLeft).disabled(!doc),
                 menu_item(RotateRight).disabled(!doc),
                 menu_item(RotateAllLeft).disabled(!doc),
                 menu_item(RotateAllRight).disabled(!doc),
                 menu_item(FlipHorizontal).disabled(!doc),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: crate::t!("menu-rating").into(),
+                    items: vec![
+                        menu_item(RateNone),
+                        menu_item(Rate1),
+                        menu_item(Rate2),
+                        menu_item(Rate3),
+                        menu_item(Rate4),
+                        menu_item(Rate5),
+                    ],
+                    // Always on: what it rates follows the mode and the selection, which change
+                    // without a menu refresh; with nothing to rate it does nothing.
+                    disabled: false,
+                }),
             ],
         );
         let view = menu(
@@ -405,6 +440,11 @@ impl Workspace {
                 menu_item(ZoomOut).disabled(!doc),
                 menu_item(ZoomFit).disabled(!doc),
                 menu_item(ZoomActual).disabled(!doc),
+                menu_item(ZoomToCrop)
+                    .checked(self.crop_zoom.is_some())
+                    .disabled(!has_crops),
+                menu_item(NextCrop).disabled(!has_crops),
+                menu_item(PreviousCrop).disabled(!has_crops),
                 MenuItem::separator(),
                 menu_item(ToggleCompare)
                     .checked(self.compare.is_some())
@@ -557,6 +597,10 @@ impl Workspace {
                 this.toggle_holder_list(cx);
                 return;
             }
+            // Then the message details card, unless a scan runs: Esc stops that first.
+            if this.sheet.is_none() && !this.busy && this.close_details(cx) {
+                return;
+            }
             let had_sheet = this.sheet.is_some();
             this.cancel(cx);
             // Focus may have been inside the sheet; give it back to the window.
@@ -585,6 +629,12 @@ impl Workspace {
         let d = on!(d, EngineFlat, |this, window, cx| this
             .set_engine(EngineKind::Flat, cx));
         let d = on!(d, AutoAdjust, |this, window, cx| this.auto_adjust(cx));
+        let d = on!(d, PickScan, |this, window, cx| this
+            .flag_library_scan(flexdrum_library::Flag::Picked, cx));
+        let d = on!(d, RejectScan, |this, window, cx| this
+            .flag_library_scan(flexdrum_library::Flag::Rejected, cx));
+        let d = on!(d, UnflagScan, |this, window, cx| this
+            .flag_library_scan(flexdrum_library::Flag::None, cx));
         let d = on!(d, RotateLeft, |this, window, cx| this.orient(-1, false, cx));
         let d = on!(d, RotateRight, |this, window, cx| this.orient(1, false, cx));
         let d = on!(d, RotateAllLeft, |this, window, cx| this.orient_all(-1, cx));
@@ -603,11 +653,21 @@ impl Workspace {
         ));
         let d = on!(d, ZoomFit, |this, window, cx| this.zoom_fit(cx));
         let d = on!(d, ZoomActual, |this, window, cx| this.zoom_actual(cx));
+        let d = on!(d, ZoomToCrop, |this, window, cx| this.toggle_crop_zoom(cx));
+        let d = on!(d, NextCrop, |this, window, cx| this.step_crop(true, cx));
+        let d = on!(d, PreviousCrop, |this, window, cx| this
+            .step_crop(false, cx));
         let d = on!(d, ResolutionUp, |this, window, cx| this
             .step_resolution(true, cx));
         let d = on!(d, ResolutionDown, |this, window, cx| this
             .step_resolution(false, cx));
         let d = on!(d, CycleAspect, |this, window, cx| this.cycle_aspect(cx));
+        let d = on!(d, RateNone, |this, window, cx| this.rate_selection(0, cx));
+        let d = on!(d, Rate1, |this, window, cx| this.rate_selection(1, cx));
+        let d = on!(d, Rate2, |this, window, cx| this.rate_selection(2, cx));
+        let d = on!(d, Rate3, |this, window, cx| this.rate_selection(3, cx));
+        let d = on!(d, Rate4, |this, window, cx| this.rate_selection(4, cx));
+        let d = on!(d, Rate5, |this, window, cx| this.rate_selection(5, cx));
         let d = on!(d, SwapCropOrientation, |this, window, cx| this
             .swap_crop_orientation(cx));
         let d = on!(d, NextDocument, |this, window, cx| this
