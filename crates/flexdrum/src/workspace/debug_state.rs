@@ -244,7 +244,7 @@ impl Workspace {
             );
         }
         out += &format!(
-            "layout: tab={:?} holder={} drawer={} mode={:?}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?} portrait={}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={} histogram={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
+            "layout: tab={:?} holder={} drawer={} mode={:?}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?} portrait={}\nview_zoom: {:.2} crop_zoom={}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={} histogram={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
             self.mode().inspector_tab(self.settings.inspector_tab),
             if self.holder_open { "open" } else { "closed" },
             if self.drawer_open { "open" } else { "closed" },
@@ -255,6 +255,7 @@ impl Workspace {
             self.aspect,
             self.portrait,
             self.view_zoom,
+            self.crop_zoom.is_some(),
             self.compare,
             self.sheet,
             self.settings.settings_pane,
