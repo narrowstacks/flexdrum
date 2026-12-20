@@ -15,9 +15,15 @@ use crate::theme::{TextRole, TextRoleExt, palette};
 /// Width of the field that opens on a value.
 const ENTRY_W: f32 = 72.;
 
-/// The open field: which knob it sets, and the field itself.
+/// The open field: which knob it sets, on which picture, and the field itself.
 pub(super) struct ValueEntry {
     knob: KnobId,
+    /// The id of the picture whose value the field shows. If another picture is selected
+    /// before Enter, the field closes with no change.
+    doc: Option<u64>,
+    /// The text the field opened with. Unchanged text sets nothing, so a click in and out does
+    /// not snap an off-step value (Temperature from the color balance) to the step.
+    start: String,
     input: Entity<InputState>,
     _sub: Subscription,
 }
@@ -33,7 +39,7 @@ impl Workspace {
         let k = knob(id);
         let v = self.sliders[&id].read(cx).value().start();
         let text = k.format.edit_text(v);
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(text.clone()));
         let sub = cx.subscribe_in(
             &input,
             window,
@@ -47,8 +53,11 @@ impl Workspace {
             st.focus(window, cx);
             st.select_all(window, cx);
         });
+        let doc = self.selected_doc_id();
         self.value_entry = Some(ValueEntry {
             knob: id,
+            doc,
+            start: text,
             input,
             _sub: sub,
         });
@@ -61,7 +70,10 @@ impl Workspace {
             return;
         };
         let k = knob(e.knob);
-        let typed = k.format.parse(&e.input.read(cx).value());
+        let text = e.input.read(cx).value();
+        let typed = (text.trim() != e.start && e.doc == self.selected_doc_id())
+            .then(|| k.format.parse(&text))
+            .flatten();
         window.focus(&self.focus, cx);
         if let Some(v) = typed {
             let v = k.fit(v);
@@ -69,6 +81,10 @@ impl Workspace {
             self.apply_knob(e.knob, Step::New, cx);
         }
         cx.notify();
+    }
+
+    fn selected_doc_id(&self) -> Option<u64> {
+        self.selected.and_then(|i| self.docs.get(i)).map(|d| d.id)
     }
 
     /// Esc: closes the field without a change. False when no field was open.
@@ -111,6 +127,14 @@ impl Workspace {
         let p = palette(cx);
         let k = knob(id);
         let shown = k.format.show(self.sliders[&id].read(cx).value().start());
+        if !k.format.typed() {
+            return div()
+                .text_role(TextRole::Caption, cx)
+                .numeric()
+                .text_color(p.muted)
+                .child(shown)
+                .into_any_element();
+        }
         tid(
             format_args!("value-{test_id}"),
             div()

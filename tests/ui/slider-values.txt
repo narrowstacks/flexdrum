@@ -45,3 +45,10 @@ keys secondary-z
 idle 30
 expect exposure=+0.50
 shot slider-value-set.png
+# Enter on the text as it opened changes nothing: no new step, so Redo stays.
+expect redo=1
+click-id value-exp
+keys enter
+idle 30
+expect value entry: none
+expect redo=1

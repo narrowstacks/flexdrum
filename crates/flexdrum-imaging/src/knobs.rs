@@ -138,10 +138,30 @@ impl Format {
         }
     }
 
+    /// Whether a value can be typed. The Auto % values show words and steps that are not the
+    /// slider's numbers ("0.8%", "5% room"), so they are set only with the slider.
+    pub fn typed(self) -> bool {
+        !matches!(self, Format::AutoPct)
+    }
+
     /// A typed value in slider units, or None when `text` is not a number. The unit may be left
     /// on ("+0.5 EV", "70 %", "1.2 px"), and a decimal comma reads as a point.
     pub fn parse(self, text: &str) -> Option<f32> {
-        let t = text.trim().replace(',', ".");
+        // Whole-number values read a comma as a thousands mark ("6,500 K"); the others read it
+        // as a decimal mark ("0,5").
+        let whole = matches!(
+            self,
+            Format::Integer
+                | Format::Percent
+                | Format::Microns
+                | Format::Kelvin
+                | Format::SignedInt
+        );
+        let t = if whole {
+            text.trim().replace(',', "")
+        } else {
+            text.trim().replace(',', ".")
+        };
         let end = t
             .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '+' | '-')))
             .unwrap_or(t.len());
@@ -902,6 +922,9 @@ mod tests {
         assert_eq!(Format::Percent.parse("70 %"), Some(70.0));
         assert_eq!(Format::TenthsPx.parse("1.2 px"), Some(12.0));
         assert_eq!(Format::Kelvin.parse("5500K"), Some(5500.0));
+        assert_eq!(Format::Kelvin.parse("6,500 K"), Some(6500.0));
+        assert_eq!(Format::Signed3.parse("0,125"), Some(0.125));
+        assert!(!Format::AutoPct.typed());
         assert_eq!(Format::Integer.parse("abc"), None);
         assert_eq!(Format::Integer.parse("12 apples"), None);
         assert_eq!(Format::Integer.parse(""), None);
