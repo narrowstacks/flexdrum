@@ -746,11 +746,6 @@ impl Workspace {
         }
     }
 
-    /// Whether 0 to 5 have something to rate now.
-    pub(super) fn can_rate(&self) -> bool {
-        self.library.lib.is_some() && !self.rating_targets().is_empty()
-    }
-
     /// 0 to 5: sets the rating of the scans that [`Self::rating_targets`] names.
     pub(super) fn rate_selection(&mut self, stars: u8, cx: &mut Context<Self>) {
         let scans = self.rating_targets();

@@ -409,7 +409,9 @@ impl Workspace {
                         menu_item(Rate4),
                         menu_item(Rate5),
                     ],
-                    disabled: !self.can_rate(),
+                    // Always on: what it rates follows the mode and the selection, which change
+                    // without a menu refresh; with nothing to rate it does nothing.
+                    disabled: false,
                 }),
             ],
         );
