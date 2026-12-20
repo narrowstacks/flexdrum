@@ -248,11 +248,13 @@ impl Workspace {
             Fill::Left
         };
         let reset = cx.listener(move |this, _, window, cx| this.reset_knob(id, window, cx));
-        // The color balance knobs name their two colors at the two ends of the track.
+        // The color balance knobs name their two colors at the two ends of the track. A
+        // higher balance is less of its channel (`NegativeParams::place`), so the channel's
+        // color is at the low end and its opposite at the high end.
         let ends = match id {
-            KnobId::Red => Some((crate::t!("hue-cyan"), crate::t!("hue-red"))),
-            KnobId::Green => Some((crate::t!("hue-magenta"), crate::t!("hue-green"))),
-            KnobId::Blue => Some((crate::t!("hue-yellow"), crate::t!("hue-blue"))),
+            KnobId::Red => Some((crate::t!("hue-red"), crate::t!("hue-cyan"))),
+            KnobId::Green => Some((crate::t!("hue-green"), crate::t!("hue-magenta"))),
+            KnobId::Blue => Some((crate::t!("hue-blue"), crate::t!("hue-yellow"))),
             _ => None,
         };
         let lead = match &ends {
