@@ -12,6 +12,9 @@ use super::testid::tid;
 use crate::doc::Step;
 use crate::theme::{TextRole, TextRoleExt, palette};
 
+/// Width of the field that opens on a value.
+const ENTRY_W: f32 = 72.;
+
 /// The open field: which knob it sets, and the field itself.
 pub(super) struct ValueEntry {
     knob: KnobId,
@@ -91,7 +94,10 @@ impl Workspace {
             // it on the way down.
             return tid(
                 format_args!("value-entry-{test_id}"),
+                // Wider than the value slot so a typed number fits; it overlaps the track.
                 div()
+                    .w(px(ENTRY_W))
+                    .flex_shrink_0()
                     .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                         if ev.keystroke.key == "escape" {
                             cx.stop_propagation();
