@@ -85,7 +85,17 @@ impl Workspace {
         } else if self.busy {
             Some(crate::t!("scan-unavailable-busy"))
         } else if !(self.simulated || self.fw.usable(self.session.is_remote())) {
-            Some(crate::t!("scan-unavailable-firmware"))
+            // A scanner host keeps its own firmware: say what gets it there.
+            let host_refuses = self.fw.host.as_ref().is_some_and(|h| !h.accepts);
+            Some(if !self.session.is_remote() {
+                crate::t!("scan-unavailable-firmware")
+            } else if host_refuses {
+                crate::t!("scan-unavailable-host-firmware-refused")
+            } else if self.fw.ready() {
+                crate::t!("scan-unavailable-host-firmware-send")
+            } else {
+                crate::t!("scan-unavailable-host-firmware")
+            })
         } else if needs_preview && self.target_preview().is_none() {
             Some(crate::t!("scan-unavailable-no-preview"))
         } else {
