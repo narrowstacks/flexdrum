@@ -152,7 +152,7 @@ impl Workspace {
         let k = new / old;
         self.pan = (a.0 - (a.0 - self.pan.0) * k, a.1 - (a.1 - self.pan.1) * k);
         self.view_zoom = new;
-        self.crop_zoom = false;
+        self.end_crop_zoom(cx);
         self.clamp_pan();
         // Only the viewer shows the zoom: a wheel or pinch draws it alone, as a pan does.
         self.ensure_tiles(cx);
@@ -161,7 +161,7 @@ impl Workspace {
 
     pub(super) fn zoom_fit(&mut self, cx: &mut Context<Self>) {
         self.view_zoom = 1.0;
-        self.crop_zoom = false;
+        self.end_crop_zoom(cx);
         self.pan = (0.0, 0.0);
         cx.notify();
     }
@@ -183,20 +183,31 @@ impl Workspace {
         let (w, h) = (iw * s * self.view_zoom, ih * s * self.view_zoom);
         self.pan = (w * (0.5 - (c.x + c.w / 2.0)), h * (0.5 - (c.y + c.h / 2.0)));
         self.clamp_pan();
-        self.crop_zoom = true;
+        if self.crop_zoom.replace(index).is_none() {
+            self.refresh_menus(cx);
+        }
         cx.notify();
+    }
+
+    /// The view no longer fits a crop. The menu's check mark changes only when it did.
+    pub(super) fn end_crop_zoom(&mut self, cx: &mut Context<Self>) {
+        if self.crop_zoom.take().is_some() {
+            self.refresh_menus(cx);
+        }
     }
 
     /// Z: fits the selected crop (or the first) to the viewer; again shows the whole image.
     pub(super) fn toggle_crop_zoom(&mut self, cx: &mut Context<Self>) {
-        if self.crop_zoom {
+        let Some(i) = self.selected else { return };
+        let len = self.docs[i].crops().len();
+        if self.crop_zoom.is_some() && self.crop_zoom == self.crop_sel {
             return self.zoom_fit(cx);
         }
-        let Some(i) = self.selected else { return };
-        if self.docs[i].crops().is_empty() {
+        if len == 0 {
             return;
         }
-        let n = self.crop_sel.unwrap_or(0);
+        // The selected crop (kept in range if crops went away), else the first.
+        let n = self.crop_sel.unwrap_or(0).min(len - 1);
         self.crop_sel = Some(n);
         self.gesture = None;
         self.zoom_to_crop(n, cx);
@@ -211,7 +222,7 @@ impl Workspace {
         };
         self.crop_sel = Some(n);
         self.gesture = None;
-        if self.crop_zoom {
+        if self.crop_zoom.is_some() {
             self.zoom_to_crop(n, cx);
         }
         self.refresh_menus(cx);
@@ -733,6 +744,7 @@ impl Workspace {
     /// other regions are not built again on every pointer move of a drag.
     pub(super) fn pan_to(&mut self, pan: (f32, f32), cx: &mut Context<Self>) {
         self.pan = pan;
+        self.end_crop_zoom(cx);
         self.clamp_pan();
         // `Workspace` asks for tiles as it draws, which it may not do for the viewer alone.
         self.ensure_tiles(cx);

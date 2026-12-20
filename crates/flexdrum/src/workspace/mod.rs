@@ -661,8 +661,9 @@ pub struct Workspace {
     portrait: bool,
     /// Viewer magnification relative to fitting the whole image.
     view_zoom: f32,
-    /// The viewer is fitted to the selected crop: ] and [ keep the next crop fitted (issue 750).
-    crop_zoom: bool,
+    /// The crop the viewer is fitted to: ] and [ keep the next crop fitted (issue 750). Any
+    /// other zoom or pan ends it.
+    crop_zoom: Option<usize>,
     /// Offset of the image center from the viewer center, in points.
     pan: (f32, f32),
     /// Before/after: the share of the image (from the left) showing the original setting.
@@ -955,7 +956,7 @@ impl Workspace {
             aspect: Aspect::Free,
             portrait: false,
             view_zoom: 1.0,
-            crop_zoom: false,
+            crop_zoom: None,
             pan: (0.0, 0.0),
             compare: None,
             before_kind: BeforeKind::default(),

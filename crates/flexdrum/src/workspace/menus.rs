@@ -412,7 +412,7 @@ impl Workspace {
                 menu_item(ZoomFit).disabled(!doc),
                 menu_item(ZoomActual).disabled(!doc),
                 menu_item(ZoomToCrop)
-                    .checked(self.crop_zoom)
+                    .checked(self.crop_zoom.is_some())
                     .disabled(!has_crops),
                 menu_item(NextCrop).disabled(!has_crops),
                 menu_item(PreviousCrop).disabled(!has_crops),

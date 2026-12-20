@@ -255,7 +255,7 @@ impl Workspace {
             self.aspect,
             self.portrait,
             self.view_zoom,
-            self.crop_zoom,
+            self.crop_zoom.is_some(),
             self.compare,
             self.sheet,
             self.settings.settings_pane,
