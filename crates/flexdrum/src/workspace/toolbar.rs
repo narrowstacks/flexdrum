@@ -360,8 +360,20 @@ impl Workspace {
         }
     }
 
-    pub(in crate::workspace) fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(in crate::workspace) fn status_bar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = palette(cx);
+        let progress = self.progress(cx);
+        // The Details link shows when the text is probably cut short; a click on the text
+        // opens the same card either way (issue 755).
+        let cut = super::message_details::status_cut(
+            &self.status,
+            f32::from(window.viewport_size().width),
+            progress.is_some() && self.batch_progress(cx).is_none(),
+        );
         // A fixed height (what 10.5 px text and `py_1` made), so the caption's taller line does
         // not take a point from the viewer above.
         let mut bar = div()
@@ -391,14 +403,28 @@ impl Workspace {
                         None => t!("status-not-connected"),
                     }),
             )
-            .child(
+            .child(tid(
+                "status-text",
                 div()
+                    .id("status-text")
                     .flex_1()
+                    .min_w_0()
                     .truncate()
                     .text_color(p.muted)
-                    .child(self.status.clone()),
-            );
-        if let Some((f, msg)) = self.progress(cx) {
+                    .cursor_pointer()
+                    .hover(|d| d.text_color(p.fg))
+                    .child(self.status.clone())
+                    .on_click(cx.listener(|this, _, _, cx| this.open_status_details(cx))),
+            ))
+            .when(cut, |bar| {
+                bar.child(tid(
+                    "status-details",
+                    button("status-details", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .label(t!("details-open"))
+                        .on_click(cx.listener(|this, _, _, cx| this.open_status_details(cx))),
+                ))
+            });
+        if let Some((f, msg)) = progress {
             // A batch's percentage is on the Scan button; previews only show it here.
             if self.batch_progress(cx).is_none() {
                 let percent = (f * 100.0).round();

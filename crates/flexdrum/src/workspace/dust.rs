@@ -20,6 +20,7 @@ use crate::doc::Step;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::widgets::info::info_button;
 use crate::widgets::{ButtonKind, ButtonSize, button, checkbox, segment, segmented, switch};
 
 /// What a drag in the viewer does to the dust mask.
@@ -488,17 +489,30 @@ impl Workspace {
                 )),
             )
             .child(
-                div().py_1().child(tid(
-                    "dust-show",
-                    checkbox("dust-show")
-                        .label(t!("dust-show"))
-                        .checked(self.dust_ui.show)
-                        .disabled(!on)
-                        .on_click(cx.listener(|this, _: &bool, _, cx| {
-                            this.dust_ui.show = !this.dust_ui.show;
-                            cx.notify();
-                        })),
-                )),
+                // What the mask colors mean and how to reject a spot go in an info card, so
+                // the line under it only counts the spots (issue 721).
+                div()
+                    .py_1()
+                    .h_flex()
+                    .gap_1()
+                    .child(tid(
+                        "dust-show",
+                        checkbox("dust-show")
+                            .label(t!("dust-show"))
+                            .checked(self.dust_ui.show)
+                            .disabled(!on)
+                            .on_click(cx.listener(|this, _: &bool, _, cx| {
+                                this.dust_ui.show = !this.dust_ui.show;
+                                cx.notify();
+                            })),
+                    ))
+                    .child(info_button(
+                        "dust-show-info",
+                        &t!("dust-show"),
+                        t!("dust-show", "info"),
+                        None,
+                        cx,
+                    )),
             )
             .child(caption(
                 match (on, spots) {

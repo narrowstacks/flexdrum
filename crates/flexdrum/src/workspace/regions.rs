@@ -110,7 +110,7 @@ impl Render for Region {
                     Part::Library => ws.library_view(cx).into_any_element(),
                     // Laid out as a root, the bars would take their content's width: a
                     // column stretches them across the window, as the workspace's column does.
-                    Part::StatusBar => full_width(ws.status_bar(cx).into_any_element()),
+                    Part::StatusBar => full_width(ws.status_bar(window, cx).into_any_element()),
                     Part::Toolbar => full_width(ws.toolbar(cx)),
                     Part::ScanFooter => ws.scan_footer(cx).into_any_element(),
                     Part::JobPill => ws.job_pill(cx),
