@@ -30,7 +30,7 @@ use super::pick::{PickKind, pick_path, pick_paths};
 use super::prefs::config_dir;
 use super::tasks::Task;
 use super::testid::tid;
-use super::{Doc, Workspace};
+use super::{Doc, Workspace, shortcuts};
 use crate::clock::{self, Now};
 use crate::doc::OpenDoc;
 use crate::icons::IconName;
@@ -716,6 +716,58 @@ impl Workspace {
         if let Err(e) = lib.set_rating(scan, (stars > 0).then_some(stars)) {
             self.status = t!("status-library-error", error = e.to_string());
         }
+        self.refresh_library(cx);
+    }
+
+    /// The library scans that 0 to 5 rate (issue 730): in Library the selected scan; in Edit
+    /// the picked pictures in the filmstrip, or the selected one, that are in the library.
+    fn rating_targets(&self) -> Vec<i64> {
+        match self.mode() {
+            super::Mode::Library => self.library.selected.into_iter().collect(),
+            super::Mode::Edit => {
+                let Some(i) = self.selected else {
+                    return Vec::new();
+                };
+                let id = self.docs[i].id;
+                let ids: Vec<u64> = if self.marked.contains(&id) && self.marked.len() > 1 {
+                    self.marked.iter().copied().collect()
+                } else {
+                    vec![id]
+                };
+                let mut scans: Vec<i64> = ids
+                    .iter()
+                    .filter_map(|d| self.library.scan_of(*d))
+                    .collect();
+                scans.sort_unstable();
+                scans.dedup();
+                scans
+            }
+            super::Mode::Scan => Vec::new(),
+        }
+    }
+
+    /// 0 to 5: sets the rating of the scans that [`Self::rating_targets`] names.
+    pub(super) fn rate_selection(&mut self, stars: u8, cx: &mut Context<Self>) {
+        let scans = self.rating_targets();
+        let Some(lib) = &self.library.lib else { return };
+        if scans.is_empty() {
+            if self.mode() == super::Mode::Edit && self.selected.is_some() {
+                self.status = t!("status-rating-not-in-library");
+                cx.notify();
+            }
+            return;
+        }
+        for &scan in &scans {
+            if let Err(e) = lib.set_rating(scan, (stars > 0).then_some(stars)) {
+                self.status = t!("status-library-error", error = e.to_string());
+                return self.refresh_library(cx);
+            }
+        }
+        self.status = if stars == 0 {
+            t!("status-rating-cleared", count = scans.len())
+        } else {
+            t!("status-rating-set", count = scans.len(), stars = stars)
+        };
         self.refresh_library(cx);
     }
 
@@ -2155,6 +2207,18 @@ impl Workspace {
                     .text_base()
                     .text_color(if n <= rating { p.warn } else { p.muted })
                     .child(if n <= rating { "★" } else { "☆" })
+                    .tooltip({
+                        // The key that sets this rating, as the issue asks (730).
+                        let tip = shortcuts::with_hint(
+                            &t!("action-rate", stars = n),
+                            &format!("Rate{n}"),
+                            cx,
+                        );
+                        move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        }
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // Clicking the current rating clears it.
                         let v = if n == rating { 0 } else { n };

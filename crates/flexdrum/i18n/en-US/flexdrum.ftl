@@ -50,6 +50,7 @@ menu-window = Window
 menu-help = Help
 # The macOS Services submenu.
 menu-services = Services
+menu-rating = Rating
 # A menu item that opens a dialog. $label: the item's name (Settings).
 menu-dialog-item = { $label }...
 # Windows and Linux names for Quit, Zoom and Enter Full Screen.
@@ -135,6 +136,11 @@ action-rotate-right = Rotate Right
 action-rotate-all-left = Rotate All Crops Left
 action-rotate-all-right = Rotate All Crops Right
 action-flip-horizontal = Flip Horizontal
+action-rate-none = No Rating
+action-rate = { $stars ->
+    [one] 1 Star
+   *[other] { $stars } Stars
+}
 
 # View menu.
 action-zoom-in = Zoom In
@@ -1086,6 +1092,15 @@ status-library-relinked = Library: found { $count ->
 }
 # $error: the library's own error text.
 status-library-error = Library: { $error }
+status-rating-set = { $count ->
+    [one] Rating set to { $stars }.
+   *[other] Rating of { $count } scans set to { $stars }.
+}
+status-rating-cleared = { $count ->
+    [one] Rating removed.
+   *[other] Rating of { $count } scans removed.
+}
+status-rating-not-in-library = This picture is not in the library, so it cannot have a rating.
 status-library-unavailable = The library is not available: { $error }
 library-importing = Importing...
 status-library-importing = Importing into the library...

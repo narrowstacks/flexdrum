@@ -74,6 +74,12 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Rotate All Crops Left**: `⌥⌘[` on macOS, `Ctrl+Alt+[` on Windows and Linux
 - **Rotate All Crops Right**: `⌥⌘]` on macOS, `Ctrl+Alt+]` on Windows and Linux
 - **Flip Horizontal**: `⇧⌘H` on macOS, `Ctrl+Shift+H` on Windows and Linux
+- **No Rating**: `0`
+- **1 Star**: `1`
+- **2 Stars**: `2`
+- **3 Stars**: `3`
+- **4 Stars**: `4`
+- **5 Stars**: `5`
 
 ## View
 
