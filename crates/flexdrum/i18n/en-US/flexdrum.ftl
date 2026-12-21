@@ -2723,13 +2723,14 @@ drawer-jobs =
         [one] { $count } job
        *[other] { $count } jobs
     }
-# $what: running, queued, ready, done or exporting.
+# $what: running, queued, ready, done, failed or exporting.
 drawer-count =
     { $what ->
         [running] { $count } running
         [queued] { $count } queued
         [ready] { $count } ready
         [done] { $count } done
+        [failed] { $count } failed
        *[exporting] { $count } exporting
     }
 drawer-retry-failed = Retry failed ({ $count })
@@ -2763,8 +2764,11 @@ details-close = Close
 drawer-empty = Nothing to scan. Make a preview. The batch and the queue then show here.
 drawer-chip-scanning-of = Scanning { $index }/{ $total }
 drawer-chip-scanning = Scanning
-drawer-chip-to-go = Batch { $jobs } · Queue { $active } to go
-drawer-chip = Batch { $jobs } · Queue { $queue }
+# The status bar's queue button. $active: jobs that are queued or running.
+drawer-chip-to-go = Queue · { $active } to go
+# $ready: crops that are ready to scan and not scanned yet.
+drawer-chip-ready = Queue · { $ready } ready
+drawer-chip = Queue
 
 ## Background tasks and quitting
 

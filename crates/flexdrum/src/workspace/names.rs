@@ -248,6 +248,20 @@ impl Workspace {
     /// Names planned jobs with `template` (default: the scans' preset), as they will be saved
     /// if nothing else is written first: the roll's next frame numbers, the next counters.
     pub(super) fn name_jobs(&self, jobs: &mut [PlannedJob], template: Option<&Template>, now: Now) {
+        let crops: Vec<usize> = (0..jobs.len()).collect();
+        self.name_jobs_of(jobs, &crops, template, now);
+    }
+
+    /// [`Workspace::name_jobs`] for jobs that are some of the preview's crops: `crops[k]` is
+    /// job `k`'s index among all the crops (its crop number), while the roll frame and the
+    /// counters count only the jobs that run, so none is skipped (issue 736).
+    pub(super) fn name_jobs_of(
+        &self,
+        jobs: &mut [PlannedJob],
+        crops: &[usize],
+        template: Option<&Template>,
+        now: Now,
+    ) {
         let own;
         let t = match template {
             Some(t) => t,
@@ -265,7 +279,7 @@ impl Workspace {
         let db = stocks::shared();
         for (i, job) in jobs.iter_mut().enumerate() {
             let catalog = self.predicted_catalog(i);
-            let mut f = self.job_fields(i + 1, job, now);
+            let mut f = self.job_fields(crops.get(i).copied().unwrap_or(i) + 1, job, now);
             let ahead = if t.uses_counters() { i as u64 } else { 0 };
             let roll = catalog.as_ref().map(|c| c.roll.id.clone());
             f.counters = counters.values(roll.as_deref(), f.now.date(), ahead);

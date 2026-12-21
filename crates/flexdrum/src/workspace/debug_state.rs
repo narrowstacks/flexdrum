@@ -339,6 +339,7 @@ impl Workspace {
             }
             out += "\n";
         }
+        out += &format!("queue ready: {}\n", self.ready_jobs().len());
         out += &self.notify_state();
         out += &self.open_state();
         out += &self.grid_state();

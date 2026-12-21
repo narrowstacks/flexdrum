@@ -422,7 +422,7 @@ impl Workspace {
     /// asked for.
     pub(in crate::workspace) fn resolution_readout(&self) -> Readout {
         let out = self.output_format();
-        let jobs = self.jobs();
+        let jobs = self.scan_jobs();
         let total = self.batch_estimate(&jobs, out);
         let mut hint = match (&self.resolution_note, self.zoom) {
             (Some(n), _) => Some((n.clone(), true)),
@@ -576,7 +576,7 @@ impl Workspace {
                 d.child(div().when(warn, |d| d.text_color(p.warn)).child(text))
             })
             .when_some(r.sizes, |d, s| d.child(s));
-        let total = batch::estimate_batch(&self.jobs(), self.output_format());
+        let total = batch::estimate_batch(&self.scan_jobs(), self.output_format());
         for w in &total.warnings {
             d = d.child(div().text_color(p.warn).child(w.text()));
         }
