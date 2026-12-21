@@ -138,6 +138,7 @@ impl Workspace {
             t!("frames-ready-unsure", frames = unsure.join(", "))
         } else {
             self.docs[i].replace_crops(crops.clone());
+            self.crop_pick.clear();
             let skew = found.pictures().next().map(|f| f.skew_deg);
             self.read_dx(self.docs[i].id, skew, cx);
             t!("frames-ready-found", count = crops.len())
@@ -170,6 +171,7 @@ impl Workspace {
         let added = all.len() - if add { self.docs[i].crops().len() } else { 0 };
         let changed = self.docs[i].replace_crops(all);
         self.crop_sel = None;
+        self.crop_pick.clear();
         let mut msg = match (crops.len(), changed) {
             (0, _) => t!("frames-none"),
             (n, false) => t!("frames-unchanged", count = n),

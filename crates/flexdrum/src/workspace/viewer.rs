@@ -413,6 +413,7 @@ impl Workspace {
         }
         self.docs[i].clear_crops();
         self.crop_sel = None;
+        self.crop_pick.clear();
         cx.notify();
     }
 
@@ -551,8 +552,8 @@ impl Workspace {
             && let Some(orig) = self.view_crop(index)
         {
             // Shift- or Cmd/Ctrl-click: add the crop to the crops to scan, or take it away.
-            if super::crop_pick::adds(&ev.modifiers) {
-                return self.pick_crop(index, cx);
+            if super::crop_pick::adds(&ev.modifiers) && self.pick_crop(index, cx) {
+                return;
             }
             self.crop_sel = Some(index);
             if ev.click_count >= 2 {

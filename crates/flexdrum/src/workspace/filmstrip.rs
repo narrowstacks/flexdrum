@@ -538,12 +538,13 @@ impl Workspace {
             .when(!selected, |d| d.border_dashed().border_color(p.border))
             .hover(|d| d.bg(p.hover))
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                if super::crop_pick::adds(&ev.modifiers()) {
+                let picked = super::crop_pick::adds(&ev.modifiers()) && {
                     if this.selected != Some(i) {
                         this.select(Some(i), cx);
                     }
-                    this.pick_crop(n, cx);
-                } else {
+                    this.pick_crop(n, cx)
+                };
+                if !picked {
                     this.click_crop(i, n, cx);
                 }
                 this.sync_sliders(window, cx);
