@@ -243,25 +243,17 @@ fn engine_label(stored: &str) -> Option<String> {
 
 /// "3 min ago", "2026-04-12 14:03" for older times (UTC), as of `now`.
 fn when(secs: i64, now: Now) -> String {
-    let ago = now.timestamp() - secs;
-    match ago {
-        i64::MIN..=59 => t!("library-when-just-now"),
-        60..=3599 => {
-            let minutes = ago / 60;
-            t!("library-when-minutes", minutes = minutes)
-        }
-        3600..=86_399 => {
-            let hours = ago / 3600;
-            t!("library-when-hours", hours = hours)
-        }
-        _ => {
-            let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs.max(0) as u64);
-            let d = flexdrum_imaging::document::DateTime::from_system(t);
-            format!(
-                "{:04}-{:02}-{:02} {:02}:{:02}",
-                d.year, d.month, d.day, d.hour, d.minute
-            )
-        }
+    use chrono::TimeZone;
+    let Some(t) = chrono::Local.timestamp_opt(secs, 0).single() else {
+        return String::new();
+    };
+    // A clock time, not "now" or "5 min ago" (issue 732): today and yesterday by name, older
+    // and future times with the date.
+    let time = t.format("%H:%M").to_string();
+    match (now.date_naive() - t.date_naive()).num_days() {
+        0 => t!("library-when-today", time = time),
+        1 => t!("library-when-yesterday", time = time),
+        _ => t.format("%Y-%m-%d %H:%M").to_string(),
     }
 }
 
@@ -2239,7 +2231,6 @@ impl Workspace {
                 let steps = (r.steps - 1).max(0);
                 Some(t!("library-edits", count = steps))
             }),
-            (t!("library-field-file"), Some(r.path.display().to_string())),
         ];
         for (k, v) in fields {
             if let Some(v) = v.filter(|v| !v.is_empty()) {
@@ -2260,6 +2251,57 @@ impl Workspace {
                 t!("library-field-backups"),
                 t!("library-backup-copies", count = r.backup_copies),
             ));
+        // The whole path, wrapped, so the file can be found on disk, with buttons to show it
+        // in the file manager and to copy it (issue 732).
+        let path = r.path.clone();
+        let shown = path.display().to_string();
+        panel = panel.child(
+            div()
+                .h_flex()
+                .items_start()
+                .gap_2()
+                .text_role(TextRole::Caption, cx)
+                .child(
+                    div()
+                        .w(px(70.))
+                        .flex_shrink_0()
+                        .text_color(p.muted)
+                        .child(t!("library-field-file")),
+                )
+                .child(tid(
+                    "lib-path",
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .whitespace_normal()
+                        .child(shown.clone()),
+                )),
+        );
+        panel = panel.child(
+            div()
+                .h_flex()
+                .flex_wrap()
+                .gap_1()
+                .child(tid(
+                    "lib-reveal",
+                    button("lib-reveal", ButtonKind::Ghost, ButtonSize::Small, cx)
+                        .icon(icon(IconName::FolderOpen))
+                        .label(crate::i18n::reveal_label())
+                        .unavailable(r.missing)
+                        .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                ))
+                .child(tid(
+                    "lib-copy-path",
+                    button("lib-copy-path", ButtonKind::Ghost, ButtonSize::Small, cx)
+                        .icon(icon(IconName::Copy))
+                        .label(t!("library-copy-path"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(shown.clone()));
+                            this.status = t!("status-path-copied");
+                            cx.notify();
+                        })),
+                )),
+        );
         if r.missing {
             panel = panel.child(
                 div()
@@ -2450,7 +2492,26 @@ mod tests {
     use flexdrum_imaging::workflow;
     use flexdrum_library::{Library, ScanHistory};
 
-    use super::drain_events;
+    use super::{drain_events, when};
+
+    #[test]
+    fn times_show_the_clock_not_now() {
+        use chrono::TimeZone;
+        let now = chrono::Local
+            .with_ymd_and_hms(2026, 12, 20, 14, 0, 0)
+            .single()
+            .unwrap();
+        let at = |d, h, m| {
+            chrono::Local
+                .with_ymd_and_hms(2026, 12, d, h, m, 0)
+                .single()
+                .unwrap()
+                .timestamp()
+        };
+        assert_eq!(when(at(20, 13, 59), now), "Today 13:59");
+        assert_eq!(when(at(19, 8, 12), now), "Yesterday 08:12");
+        assert_eq!(when(at(17, 8, 12), now), "2026-12-17 08:12");
+    }
     use crate::doc::{Kind, OpenDoc, Step};
     use flexdrum_library::fixtures;
 

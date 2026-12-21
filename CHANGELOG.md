@@ -14,6 +14,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - With no scanner connected and no preview, the Scan panel shows one line instead of a holder, size and time that nobody set ([#708](https://github.com/narrowstacks/flexdrum/issues/708)).
 - Switches are easier to read: a switch that is on is bright with a dark knob, and a switch that is off is a dark groove, in every theme ([#744](https://github.com/narrowstacks/flexdrum/issues/744)).
 - An empty filmstrip is now a thin bar with its hint in the center, so the viewer gets more space ([#711](https://github.com/narrowstacks/flexdrum/issues/711)).
+- The Library shows the full path of the selected scan with **Show in Finder** and **Copy Path** buttons, and shows times as a clock time ("Today 08:12") instead of "now" ([#732](https://github.com/narrowstacks/flexdrum/issues/732)).
 - A crop that is small on screen, such as a frame of a 35 mm strip, shows only its number, next to the crop, so the label does not cover the frame ([#718](https://github.com/narrowstacks/flexdrum/issues/718)).
 - The film type shortcuts moved to Ctrl+Cmd+1 to 5 on a Mac and Ctrl+Shift+1 to 5 on Windows and Linux, because Cmd+1, 2 and 3 now select the modes ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).
 - The Develop tab now shows one group of tools at a time (Basic, Tone, Color, Detail), puts each slider on one row, keeps Setups, History and Copy / Paste in a bar at the bottom, and shows History in its own panel ([#686](https://github.com/narrowstacks/flexdrum/pull/686)).
