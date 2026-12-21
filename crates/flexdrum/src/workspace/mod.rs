@@ -48,6 +48,7 @@ mod job_failure;
 mod job_log;
 mod job_pill;
 mod job_plan;
+mod last_crops;
 mod library;
 mod live;
 mod live_view;
@@ -676,6 +677,8 @@ pub struct Workspace {
     crop_sel: Option<usize>,
     /// The crops picked for Scan (issue 787); none picked means every crop.
     crop_pick: crop_pick::CropPick,
+    /// The crops of the last scanned preview, for Use Last Crops (issue 753).
+    last_crops: Option<last_crops::LastCrops>,
     /// The Check focus popover's state; None when closed.
     focus_check: Option<focus_check::FocusCheck>,
     /// The Detail view's scan over a preview; None when there is none.
@@ -984,6 +987,7 @@ impl Workspace {
             gesture: None,
             crop_sel: None,
             crop_pick: Default::default(),
+            last_crops: None,
             focus_check: None,
             detail: None,
             aspect: Aspect::Free,

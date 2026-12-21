@@ -241,6 +241,9 @@ impl Workspace {
         let skipped = start.skipped;
         // The picked crops are queued: the next Scan starts from all crops again (issue 787).
         self.crop_pick.clear();
+        if !planned.is_empty() {
+            self.remember_last_crops();
+        }
         let first_job = self.next_job;
         self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
         self.batch_film = self.film;

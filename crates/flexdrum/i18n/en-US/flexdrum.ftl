@@ -101,6 +101,12 @@ status-all-crops-selected = All crops are selected. Scan scans all of them.
 # Crops section, when some crops are selected with Shift-click. $count: selected, $total: all.
 crops-picked = Scan: { $count } of { $total } crops
 crops-select-all = Select All
+crops-use-last = Use Last Crops ({ $count })
+crops-use-last-tip = Put the crops of the last scanned preview on this preview. The two previews have the same holder.
+crops-used-last = { $count ->
+    [one] 1 crop from the last preview. Click Scan.
+   *[other] { $count } crops from the last preview. Click Scan.
+}
 action-delete-crop = Delete Crop
 action-clear-crops = Remove All Crops
 action-detect-frames = Detect Frames

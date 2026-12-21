@@ -1,0 +1,31 @@
+# Use Last Crops (issue 753): after a scan, the next preview of the same holder offers the crops
+# of the scanned preview, with their count. One click puts them on it, as one undo step.
+sim
+idle 60
+expect-hidden crops-use-last
+drag 400 90 710 240
+drag 400 290 710 440
+expect estimate: 2 jobs
+keys secondary-r
+idle 300
+expect queue ready: 0
+click-id preview
+wait-for Preview ready
+idle 30
+# The finished batch left the queue open: close it for the shots.
+expect drawer=open
+click-id drawer-toggle
+expect drawer=closed
+expect estimate: 1 jobs
+scroll-to crops-use-last
+expect-visible crops-use-last
+shot last-crops-offer.png
+click-id crops-use-last
+expect estimate: 2 jobs
+expect 2 crops from the last preview. Click Scan.
+expect-hidden crops-use-last
+shot last-crops-used.png
+keys secondary-z
+expect estimate: 1 jobs
+scroll-to crops-use-last
+expect-visible crops-use-last
