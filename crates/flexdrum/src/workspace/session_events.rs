@@ -130,6 +130,11 @@ impl Workspace {
                 self.last_scanner = self.connected.take().or(self.last_scanner.take());
                 self.detected = None;
                 self.detected_holder = None;
+                // The holder list belongs to the pill, which goes with the scanner unless a
+                // preview keeps it.
+                if !self.scan_settings_known() {
+                    self.holder_open = false;
+                }
                 self.lost = reason.is_some().then_some(watching);
                 self.status = match reason {
                     Some(r) if watching => t!("scanner-lost-watching", reason = r),

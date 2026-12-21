@@ -139,6 +139,9 @@ impl Workspace {
         if let Some(run) = self.batch_progress(cx) {
             return run.caption();
         }
+        if !self.scan_settings_known() {
+            return crate::t!("footer-no-scanner");
+        }
         let jobs = self.jobs();
         let total = batch::estimate_batch(&jobs, self.output_format());
         if total.jobs == 0 {

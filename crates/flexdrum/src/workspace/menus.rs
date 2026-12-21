@@ -460,7 +460,9 @@ impl Workspace {
                 menu_item(ToggleCropLabels).checked(s.show_crop_labels),
                 menu_item(ToggleGrid).checked(s.show_grid).disabled(!doc),
                 MenuItem::separator(),
-                menu_item(ToggleLeftPanel).checked(self.holder_open),
+                menu_item(ToggleLeftPanel)
+                    .checked(self.holder_open)
+                    .disabled(!self.scan_settings_known()),
                 menu_item(ToggleRightPanel).checked(s.show_right),
                 menu_item(ToggleFilmstrip).checked(s.show_filmstrip),
                 menu_item(ToggleHistory).checked(s.show_history),

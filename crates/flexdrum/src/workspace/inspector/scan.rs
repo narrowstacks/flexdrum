@@ -41,6 +41,13 @@ pub(in crate::workspace) struct Readout {
 }
 
 impl Workspace {
+    /// Whether the scan settings describe a real holder: a scanner is connected or there is a
+    /// preview to scan from (the one the footer's Scan button uses). Else the Scan section and
+    /// the footer show no holder, resolution, size or time (issue 708).
+    pub(in crate::workspace) fn scan_settings_known(&self) -> bool {
+        self.connected.is_some() || self.target_preview().is_some()
+    }
+
     /// The holder, resolution and zoom.
     pub(in crate::workspace) fn scan_section(
         &self,
@@ -51,12 +58,28 @@ impl Workspace {
         let (head, open) = self.header("Scan", IconName::ScanLine, None, cx);
         panel = panel.child(head);
         if open {
-            panel = panel.child(div().pb_1p5().child(self.holder_pill(cx)));
-            let res = self.resolution_dropdown(cx);
+            // With no scanner and no preview, the holder, resolution, size and time would
+            // describe a holder that nobody put in (issue 708): one line says what comes first.
+            // The saved settings under it (size limit, zoom, autofocus) stay.
+            panel = if self.scan_settings_known() {
+                panel
+                    .child(div().pb_1p5().child(self.holder_pill(cx)))
+                    .child(self.resolution_dropdown(cx))
+                    .child(self.size_limit_dropdown(cx))
+                    .child(self.scan_readout(cx))
+            } else {
+                panel
+                    .child(tid(
+                        "scan-no-scanner",
+                        div()
+                            .pb_1p5()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(palette(cx).muted)
+                            .child(crate::t!("scan-connect-first")),
+                    ))
+                    .child(self.size_limit_dropdown(cx))
+            };
             panel = panel
-                .child(res)
-                .child(self.size_limit_dropdown(cx))
-                .child(self.scan_readout(cx))
                 .child(
                     div().pt_1p5().child(tid(
                         "zoom",
