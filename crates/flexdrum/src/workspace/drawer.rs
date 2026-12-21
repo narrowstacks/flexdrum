@@ -25,9 +25,8 @@ use crate::widgets::{
 
 /// Width of the queue popover.
 const POPOVER_W: Pixels = px(420.);
-/// Height of the status bar and of the filmstrip card (see `regions`), and the gutter.
+/// Height of the status bar (the filmstrip card's is `regions::strip_height`), and the gutter.
 const STATUS_H: Pixels = px(24.);
-const STRIP_H: Pixels = px(128.);
 /// Width of the right column (inspector and scan footer).
 /// How long the popover stays open on its own when a scan starts.
 const AUTO_OPEN: Duration = Duration::from_secs(4);
@@ -520,7 +519,7 @@ impl Workspace {
         let bottom = STATUS_H
             + GAP * 2.
             + if self.settings.show_filmstrip {
-                STRIP_H + GAP
+                super::regions::strip_height(self.strip_is_empty()) + GAP
             } else {
                 px(0.)
             };
