@@ -1225,6 +1225,8 @@ library-remove = Remove
 library-add-backup = Add backup folder...
 library-add-backup-tip = A folder with copies of the scans. Matching files count as backups.
 library-showing = { $shown } of { $total } scans shown. Search or filter to see fewer.
+library-cells-smaller = Smaller thumbnails
+library-cells-larger = Larger thumbnails
 library-scan-count =
     { $count ->
         [one] { $count } scan

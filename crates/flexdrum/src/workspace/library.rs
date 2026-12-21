@@ -45,6 +45,7 @@ use crate::widgets::{
 };
 use flexdrum_imaging::ScanDocumentExt;
 
+pub(super) mod cell_size;
 mod roll_report;
 mod stack;
 
@@ -1971,7 +1972,14 @@ impl Workspace {
             } else {
                 t!("library-scan-count", count = ui.total)
             })
-            .children(self.roll_report_button(cx));
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(self.cell_size_buttons(cx))
+                    .children(self.roll_report_button(cx)),
+            );
         let empty = ui.results.is_empty().then(|| {
             div()
                 .p_6()
@@ -2011,6 +2019,7 @@ impl Workspace {
         let ui = &self.library;
         let selected = ui.selected == Some(r.id);
         let scan = r.id;
+        let (cell_w, pic_h) = cell_size::size(self.settings.library_cell);
         let pic = match ui.thumbs.get(&r.id) {
             Some(t) => div().size_full().child(
                 img(ImageSource::Render(t.clone()))
@@ -2029,7 +2038,7 @@ impl Workspace {
         let cell = div()
             .id(id)
             .v_flex()
-            .w(px(168.))
+            .w(px(cell_w))
             .p_1p5()
             .gap_1()
             .rounded(px(6.))
@@ -2054,7 +2063,7 @@ impl Workspace {
             .child(
                 div()
                     .relative()
-                    .h(px(110.))
+                    .h(px(pic_h))
                     .rounded(px(4.))
                     .overflow_hidden()
                     .bg(p.viewer)
@@ -2398,7 +2407,7 @@ impl Workspace {
     pub(super) fn library_state(&self) -> String {
         let ui = &self.library;
         let mut out = format!(
-            "library: {} open={} scans={} rolls={} missing={} shown={} total={} selected={:?}\n",
+            "library: {} open={} scans={} rolls={} missing={} shown={} total={} selected={:?} cell={}\n",
             if ui.lib.is_some() {
                 "ok"
             } else {
@@ -2411,6 +2420,7 @@ impl Workspace {
             ui.results.len(),
             ui.total,
             ui.selected,
+            self.settings.library_cell,
         );
         let f = &ui.fixity;
         out += &format!(

@@ -439,8 +439,8 @@ impl Workspace {
                 menu_item(ModeLibrary).checked(self.mode() == super::Mode::Library),
                 menu_item(ModeEdit).checked(self.mode() == super::Mode::Edit),
                 MenuItem::separator(),
-                menu_item(ZoomIn).disabled(!doc),
-                menu_item(ZoomOut).disabled(!doc),
+                menu_item(ZoomIn).disabled(!doc && !self.in_library()),
+                menu_item(ZoomOut).disabled(!doc && !self.in_library()),
                 menu_item(ZoomFit).disabled(!doc),
                 menu_item(ZoomActual).disabled(!doc),
                 menu_item(ZoomToCrop)
@@ -645,16 +645,17 @@ impl Workspace {
         let d = on!(d, RotateAllRight, |this, window, cx| this.orient_all(1, cx));
         let d = on!(d, FlipHorizontal, |this, window, cx| this
             .orient(0, true, cx));
-        let d = on!(d, ZoomIn, |this, window, cx| this.zoom_by(
-            2f32.sqrt(),
-            None,
-            cx
-        ));
-        let d = on!(d, ZoomOut, |this, window, cx| this.zoom_by(
-            1.0 / 2f32.sqrt(),
-            None,
-            cx
-        ));
+        // In the Library, the zoom keys change the size of the grid's cells (issue 756).
+        let d = on!(d, ZoomIn, |this, window, cx| if this.in_library() {
+            this.step_library_cell(1, cx)
+        } else {
+            this.zoom_by(2f32.sqrt(), None, cx)
+        });
+        let d = on!(d, ZoomOut, |this, window, cx| if this.in_library() {
+            this.step_library_cell(-1, cx)
+        } else {
+            this.zoom_by(1.0 / 2f32.sqrt(), None, cx)
+        });
         let d = on!(d, ZoomFit, |this, window, cx| this.zoom_fit(cx));
         let d = on!(d, ZoomActual, |this, window, cx| this.zoom_actual(cx));
         let d = on!(d, ZoomToCrop, |this, window, cx| this.toggle_crop_zoom(cx));

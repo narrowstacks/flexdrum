@@ -382,6 +382,9 @@ pub struct AppSettings {
     /// The History panel beside the inspector. Closed until the user opens it.
     #[serde(default)]
     pub show_history: bool,
+    /// The Library grid's cell size, a step of `library::cell_size::SIZES` (issue 756).
+    #[serde(default = "crate::workspace::library_cell_default")]
+    pub library_cell: usize,
     /// Sections were set once to the tabbed inspector's defaults: Adjust, Negative and
     /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
     #[serde(default)]
@@ -751,6 +754,7 @@ impl Default for AppSettings {
             inspector_tab: Default::default(),
             develop_group: Default::default(),
             show_history: false,
+            library_cell: crate::workspace::library_cell_default(),
             section_defaults_v2: false,
             section_defaults_v3: false,
             notify: NotifySettings::default(),
