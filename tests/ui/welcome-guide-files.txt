@@ -1,0 +1,16 @@
+# The welcome guide with No Scanner Now: the last page says it is ready to open files, and the
+# Status panel shows a dash, not an open circle, for the scanner and the firmware, and for the
+# file question answered Not Now (issue 709).
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+expect sheet: Some(Setup)
+click-id setup-choice-none
+expect-visible setup-fact-skip-0
+expect-visible setup-fact-skip-1
+click-id setup-folder-use
+click-id setup-files-no
+click-id setup-continue
+expect-visible setup-open
+expect-visible setup-fact-skip-0
+expect-visible setup-fact-skip-1
+expect-visible setup-fact-skip-3
+shot welcome-guide-files-done.png

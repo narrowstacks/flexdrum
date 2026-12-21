@@ -21,3 +21,5 @@ The Welcome Guide shows when you open Flexdrum for the first time. It asks one q
 You can click **Skip** at each step. You can do each step later in Settings.
 
 The last step has a switch for notifications when a batch ends. Then click **Make a Preview**, **Open a File** or **Try the Simulator**.
+
+In the **Status** list, a check shows a step that is done and an empty circle shows a step that is not done. A dash shows a step that your path does not need: the firmware and the scanner after **No Scanner Now**, and the file question after **Not Now**. After **No Scanner Now**, the last step says **Ready to open files.**

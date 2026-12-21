@@ -44,6 +44,8 @@ struct Fact {
     label: String,
     note: String,
     ok: bool,
+    /// Not needed on the path the user took (no scanner): a neutral dash, not an open step.
+    skip: bool,
 }
 
 impl Workspace {
@@ -150,16 +152,19 @@ impl Workspace {
                 label: t!("setup-fact-firmware"),
                 note: t!("setup-fact-firmware-ok", status = i.manifest.status()),
                 ok: true,
+                skip: false,
             },
             (None, Some(Link::NoScanner)) => Fact {
                 label: t!("setup-fact-firmware"),
                 note: t!("setup-fact-firmware-not-needed"),
                 ok: false,
+                skip: true,
             },
             (None, _) => Fact {
                 label: t!("setup-fact-firmware"),
                 note: t!("setup-fact-not-set"),
                 ok: false,
+                skip: false,
             },
         };
         let scanner = Fact {
@@ -173,6 +178,7 @@ impl Workspace {
                 (None, _) => t!("setup-fact-scanner-not-connected"),
             },
             ok: self.connected.is_some(),
+            skip: self.connected.is_none() && link == Some(Link::NoScanner),
         };
         let folder = self.output_dir();
         let output = Fact {
@@ -182,6 +188,7 @@ impl Workspace {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| folder.display().to_string()),
             ok: self.setup.folder_set || self.settings.output_dir.is_some(),
+            skip: false,
         };
         let opens = self.scan_default.opens_here() == Some(true);
         let files = Fact {
@@ -194,6 +201,8 @@ impl Workspace {
                 t!("setup-fact-not-set")
             },
             ok: opens,
+            // "Not now" is an answer, not an open step.
+            skip: !opens && self.setup.files_declined,
         };
         let look = Fact {
             label: t!("setup-fact-look"),
@@ -203,6 +212,7 @@ impl Workspace {
                 style = self.settings.style.name()
             ),
             ok: self.setup.look_set,
+            skip: false,
         };
         [firmware, scanner, output, files, look]
     }
@@ -345,8 +355,15 @@ impl Workspace {
     /// The Status panel: one row for each thing the guide sets.
     fn setup_status(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
-        let rows = self.setup_facts(cx).into_iter().map(|f| {
-            div()
+        let rows = self.setup_facts(cx).into_iter().enumerate().map(|(n, f)| {
+            let mark = if f.skip {
+                format!("setup-fact-skip-{n}")
+            } else if f.ok {
+                format!("setup-fact-ok-{n}")
+            } else {
+                format!("setup-fact-open-{n}")
+            };
+            let row = div()
                 .h_flex()
                 .items_start()
                 .gap_2()
@@ -364,7 +381,10 @@ impl Workspace {
                             d.bg(p.ok)
                                 .child(icon(IconName::Check).size(px(11.)).text_color(p.app))
                         })
-                        .when(!f.ok, |d| d.border_1().border_color(p.border)),
+                        .when(!f.ok && f.skip, |d| {
+                            d.child(icon(IconName::Minus).size(px(12.)).text_color(p.muted))
+                        })
+                        .when(!f.ok && !f.skip, |d| d.border_1().border_color(p.border)),
                 )
                 .child(
                     div()
@@ -378,7 +398,8 @@ impl Workspace {
                                 .text_color(p.muted)
                                 .child(f.note),
                         ),
-                )
+                );
+            tid(mark, row)
         });
         tid(
             "setup-status",
@@ -992,7 +1013,12 @@ impl Workspace {
             .v_flex()
             .gap_4()
             .child(Self::setup_title(
-                t!("setup-done-title"),
+                // Say what the chosen path is ready for (issue 709).
+                if scanner {
+                    t!("setup-done-title")
+                } else {
+                    t!("setup-done-title-files")
+                },
                 Some(if scanner {
                     t!("setup-done-scanner")
                 } else {
