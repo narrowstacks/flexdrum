@@ -64,6 +64,9 @@ impl Workspace {
             self.settings.show_history = false;
             self.save_settings(cx);
         }
+    }
+}
+
 /// Where Preview and Scan go: under the inspector when it shows, in a floating card over the
 /// viewer when it is hidden, so no empty column is left. Only in Scan mode, with the viewer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -297,6 +300,10 @@ mod tests {
         assert!(viewer_fits(px(1440.), false, true));
         assert!(!viewer_fits(px(1440.), true, true));
         assert!(viewer_fits(px(1920.), true, true));
+    }
+}
+
+#[cfg(test)]
 mod column_tests {
     use super::{ScanButtons, scan_buttons};
 

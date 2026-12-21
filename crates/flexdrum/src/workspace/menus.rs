@@ -731,7 +731,6 @@ impl Workspace {
         });
         let d = on!(d, ToggleHistory, |this, window, cx| this
             .toggle_history_panel(window, cx));
-            .toggle_history_panel(cx));
         // Tab's binding is active only while nothing else has the focus (`shortcuts::context`).
         let d = on!(d, HidePanels, |this, window, cx| this
             .toggle_hidden_panels(window, cx));
