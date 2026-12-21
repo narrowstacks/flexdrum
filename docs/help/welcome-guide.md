@@ -5,7 +5,7 @@ section: get-started
 order: 20
 elements:
 ---
-The Welcome Guide shows when you open Flexdrum for the first time. It asks one question at a time. To open it again, select **Help > Welcome Guide**, or go to **Settings > Connect** and click **Open Welcome Guide**.
+The Welcome Guide shows when you open Flexdrum for the first time. It asks one question at a time. To open it again, select **Help > Welcome Guide**, or go to **Settings > Application** and click **Open Welcome Guide**.
 
 ![The Welcome Guide asks where the scanner is. The Status list at the right shows what is set.](img/welcome-guide.webp)
 

@@ -525,6 +525,7 @@ prefs-pane-application = Application
 prefs-section-workflow = Workflow
 prefs-section-other = Other
 prefs-group-appearance = Appearance
+prefs-group-help = Help
 prefs-search-placeholder = Search settings
 prefs-search-none = No settings match.
 prefs-pane-notifications = Notifications
@@ -969,6 +970,8 @@ prefs-scanner-counters-error = Cannot read the counters: { $error }
 prefs-scanner-counters-reading = Reading...
 prefs-scanner-counters-reading-note = Read when the scanner connects and when this pane opens.
 # Holder counts. $film, $reflective, $custom: numbers of holders.
+prefs-scanner-holders-show = Show list
+prefs-scanner-holders-hide = Hide list
 prefs-scanner-holders-count = { $film } film, { $reflective } reflective
 prefs-scanner-holders-count-custom = { $film } film, { $reflective } reflective, { $custom } custom
 # $low, $high: whole dpi (100, 8000).

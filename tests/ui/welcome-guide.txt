@@ -60,7 +60,7 @@ keys escape
 expect sheet: None
 # Help > Welcome Guide and Settings open it again at the first question.
 keys secondary-,
-click-id pref-pane-connect
+click-id pref-pane-application
 scroll-to pref-welcome-guide
 click-id pref-welcome-guide
 expect sheet: Some(Setup)
