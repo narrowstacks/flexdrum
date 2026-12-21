@@ -12,9 +12,11 @@ A scan stays a 3F file with its settings. To use the picture in other applicatio
 ## Export one scan
 
 1. Select **File > Export**.
-2. In the list at the left, select a preset, or start from **Settings** or **Last used**.
+2. In the list at the left, select a preset, or start from **Default (from Settings)** or **Last used**.
 3. Change the settings if necessary: **Format**, **Bit depth**, **Quality**, **Size**, **Sharpening** and **Color space**.
 4. Click **Export...** and select where to save the file.
+
+Under the settings, a line shows the folder and the file name that the Save dialog opens on. To use a different folder, click **Change...**. **Result** shows the size of the picture in pixels. For TIFF, PNG, lossless JPEG XL and raw files, it also shows about how large the file is without compression. With compression, the file is smaller. For JPEG, WebP, AVIF and lossy JPEG XL, the size changes with the picture, so it does not show.
 
 **File > Export to Output Folder** exports to the output folder without a question. **File > Export Marked** exports all the scans that you marked in the filmstrip.
 

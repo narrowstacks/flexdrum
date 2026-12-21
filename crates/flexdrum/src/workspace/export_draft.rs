@@ -1,6 +1,8 @@
 //! The export sheet's rules, without GPUI: the preset being edited (the draft), how its size is
 //! set, and the user's preset list. The sheet (`export_sheet.rs`) only draws these and calls them.
 
+use std::path::Path;
+
 use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_library::presets::{self, ExportPreset, OutputKind};
 use flexdrum_library::settings::ExportSettings;
@@ -23,6 +25,23 @@ pub fn shown_name(name: &str) -> String {
         t!("export-preset-last-used")
     } else {
         name.to_string()
+    }
+}
+
+/// The file name `d` writes for a document named `stem`: its suffix and extension added.
+pub fn file_name(stem: &str, d: &ExportDraft) -> String {
+    format!("{stem}{}.{}", d.preset.suffix, d.extension())
+}
+
+/// A folder as the sheet shows it: the home folder as `~`.
+pub fn short_dir(dir: &Path, home: Option<&Path>) -> String {
+    // Components drop a trailing separator ("Flexdrum/" when the name has no folder).
+    let dir: std::path::PathBuf = dir.components().collect();
+    let dir = dir.as_path();
+    match home.and_then(|h| dir.strip_prefix(h).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        None => dir.display().to_string(),
     }
 }
 
@@ -304,6 +323,19 @@ impl ExportDraft {
         }
     }
 
+    /// About how many bytes the export of a `w` x `h` scan takes without compression: its
+    /// pixels as RGB. Headers, profiles and a DNG's preview add a little; compression or a gray
+    /// scan takes much off, so the sheet calls it "about" and "without compression". `None` for lossy formats, whose size
+    /// depends on the picture, and for a 3F, which keeps the scan's own channels.
+    pub fn size_uncompressed(&self, w: usize, h: usize) -> Option<u64> {
+        let spec = self.preset.spec()?;
+        if spec.format.has_quality() && !(spec.format == Format::Jxl && spec.quality() >= 100) {
+            return None;
+        }
+        let (ow, oh) = spec.output_size(w, h);
+        Some(ow as u64 * oh as u64 * 3 * u64::from(spec.bits() / 8))
+    }
+
     /// Why the export of a `w` x `h` scan cannot be written as set, if it cannot.
     pub fn problem(&self, w: usize, h: usize) -> Option<String> {
         let spec = self.preset.spec()?;
@@ -460,6 +492,32 @@ mod tests {
         let list = listed(&ExportSettings::default(), &[], None);
         let d = ExportDraft::of(presets::find(&list, name).unwrap());
         (list, d)
+    }
+
+    #[test]
+    fn lossless_outputs_have_a_size_uncompressed_and_lossy_ones_none() {
+        let (_, mut d) = draft(SETTINGS);
+        d.set_kind(OutputKind::Edited);
+        d.set_format(Format::Tiff);
+        d.preset.spec.bits = 16;
+        d.set_size_by(SizeBy::Full, 3000, 2000);
+        assert_eq!(d.size_uncompressed(3000, 2000), Some(3000 * 2000 * 3 * 2));
+        d.set_format(Format::Jpeg);
+        assert_eq!(d.size_uncompressed(3000, 2000), None);
+        d.set_kind(OutputKind::File3F { flexcolor: false });
+        assert_eq!(d.size_uncompressed(3000, 2000), None);
+    }
+
+    #[test]
+    fn folders_under_home_start_with_a_tilde() {
+        let home = Path::new("/home/a");
+        assert_eq!(short_dir(home, Some(home)), "~");
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            short_dir(&home.join("Scans"), Some(home)),
+            format!("~{sep}Scans")
+        );
+        assert_eq!(short_dir(Path::new("/mnt/x"), Some(home)), "/mnt/x");
     }
 
     #[test]
