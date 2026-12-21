@@ -215,9 +215,11 @@ impl Workspace {
                 }
                 // Scanner hosts on the network, paired or not, and the host in Settings.
                 bar = bar.children(self.network_toolbar_buttons(cx));
-                // The start card has its own, bigger "Use simulator".
+                // The start card has its own, bigger "Use simulator". While a lost scanner is
+                // waited for, it stays in the Scanner menu only, so a click meant for Reconnect
+                // does not connect the simulator (issue 739).
                 bar = bar
-                    .when(!self.shows_start_card(), |b| {
+                    .when(!self.shows_start_card() && self.lost.is_none(), |b| {
                         b.child(control(
                             "sim",
                             button("sim", ButtonKind::Secondary, ButtonSize::Small, cx)

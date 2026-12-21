@@ -40,4 +40,4 @@ Flexdrum reads the scanner through the Linux SCSI generic driver (`/dev/sg*`). T
 2. In Flexdrum, select **Scanner > Find Scanners**, or click the scanner in the toolbar.
 3. Flexdrum sends the [firmware](help:firmware) and calibrates the scanner.
 
-Do not disconnect the scanner during a scan. The scan stops.
+Do not disconnect the scanner during a scan. The scan stops. If the connection to the scanner stops, the toolbar shows **Reconnect** and the scanner name with "(not responding)". Turn the scanner off and on if necessary, then click **Reconnect**. While Flexdrum waits for the scanner, **Use simulator** is only in the **Scanner** menu.
