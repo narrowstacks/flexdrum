@@ -50,6 +50,13 @@ expect selected=Some(
 click-id lib-rate-5
 expect lib 2: 2026-041 #1 | stock=Portra 400 film=ColorNegative rating=5
 shot library-detail.png
+# The whole file path, with Show in folder and Copy Path (issue 732).
+scroll-to lib-copy-path
+expect-visible lib-path
+expect-visible lib-reveal
+click-id lib-copy-path
+expect The file path is on the clipboard.
+shot library-detail-path.png
 click-id lib-open
 wait-for linked doc
 idle 30

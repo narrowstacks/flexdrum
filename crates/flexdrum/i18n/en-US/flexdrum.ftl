@@ -1086,9 +1086,9 @@ prefs-scanner-export-note = Exports contain all statistics. Serial numbers follo
 
 ## Library
 
-library-when-just-now = now
-library-when-minutes = { $minutes } min ago
-library-when-hours = { $hours } h ago
+# $time: the clock time (08:12).
+library-when-today = Today { $time }
+library-when-yesterday = Yesterday { $time }
 status-library-relinked = Library: found { $count ->
     [one] { $count } moved file
    *[other] { $count } moved files
@@ -1185,10 +1185,10 @@ library-missing-only = Missing files only
 library-archive-health = Archive health
 library-health-no-files = No files.
 library-health-not-checked = Not checked.
-# $oldest: a relative time such as "3 min ago".
-library-health-checked-oldest = { $verified } of { $files } files checked. The oldest check was { $oldest }.
+# $oldest: a date and time ("Today 08:12" or "2026-12-18 08:12").
+library-health-checked-oldest = { $verified } of { $files } files checked. Oldest check: { $oldest }.
 library-health-checked = { $verified } of { $files } files checked.
-library-health-last-run = Last full run { $when }.
+library-health-last-run = Last full run: { $when }.
 library-health-backups = Backup copies: { $none } none, { $one } one, { $more } more.
 library-health-fine = No problems found.
 library-health-problems = { $count ->
@@ -1244,6 +1244,8 @@ library-edits = { $count ->
    *[other] { $count } steps
 }
 library-field-file = File
+library-copy-path = Copy Path
+status-path-copied = The file path is on the clipboard.
 library-field-verified = Verified
 library-not-yet = not yet
 library-field-backups = Backups
