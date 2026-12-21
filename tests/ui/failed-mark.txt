@@ -1,0 +1,13 @@
+# A failed crop's filmstrip card shows the warning triangle, not an x like its close button
+# (issue 738).
+sim
+idle 60
+drag 400 90 710 240
+drag 400 290 710 440
+sim-fail 2
+keys secondary-r
+idle 300
+expect job 2:
+expect-visible job-ring-2
+expect-visible crop-cell-close-0-1
+shot failed-mark.png
