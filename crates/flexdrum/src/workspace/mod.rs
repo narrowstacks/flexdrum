@@ -810,6 +810,10 @@ impl Workspace {
                 }
             }
         }
+        if !settings.section_defaults_v3 {
+            settings.section_defaults_v3 = true;
+            settings.collapsed.retain(|c| c != "Info");
+        }
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
         session.send(Command::SetStateBackups(Some(config_dir().scanners())));
