@@ -125,7 +125,12 @@ impl Workspace {
             .map_or(0, |i| self.docs[i].crops().len());
         // No Done job, no planning: the usual case costs nothing. After a batch, the count is
         // the crops Scan still has to scan (issue 736).
-        let again = self.queue_has_done() && {
+        // Crops picked with Shift-click: Scan scans those (issue 787).
+        let picked = self.picked_crops().len();
+        if picked > 0 {
+            crops = picked;
+        }
+        let again = picked == 0 && self.queue_has_done() && {
             let jobs = self.jobs();
             let again = self.scan_is_again(&jobs);
             if crops > 0 && !again {

@@ -62,6 +62,7 @@ declare_actions! {
     "Edit" PasteSettingsSelectively crate::t!("action-paste-settings-selectively");
     "Edit" SyncSettings crate::t!("action-sync-settings");
     "Edit" SelectAllDocs crate::t!("action-select-all-docs");
+    "Edit" SelectAllCrops crate::t!("action-select-all-crops");
     "Edit" DeleteCrop crate::t!("action-delete-crop");
     "Edit" ClearCrops crate::t!("action-clear-crops");
     "Edit" DetectFrames crate::t!("action-detect-frames");
@@ -344,6 +345,7 @@ impl Workspace {
                 menu_item(SyncSettings).disabled(self.marked.len() < 2),
                 MenuItem::separator(),
                 menu_item(SelectAllDocs).disabled(self.docs.is_empty()),
+                menu_item(SelectAllCrops).disabled(self.picked_crops().is_empty()),
                 menu_item(DeleteCrop).disabled(self.crop_sel.is_none()),
                 menu_item(ClearCrops).disabled(!preview),
                 menu_item(DetectFrames).disabled(!preview),
@@ -559,6 +561,8 @@ impl Workspace {
         let d = on!(d, SyncSettings, |this, window, cx| this.sync_marked(cx));
         let d = on!(d, SelectAllDocs, |this, window, cx| this
             .select_all_docs(cx));
+        let d = on!(d, SelectAllCrops, |this, window, cx| this
+            .select_all_crops(cx));
         let d = on!(d, DeleteCrop, |this, window, cx| this.delete_crop(cx));
         let d = on!(d, ClearCrops, |this, window, cx| this.clear_crops(cx));
         let d = on!(d, DetectFrames, |this, window, cx| this

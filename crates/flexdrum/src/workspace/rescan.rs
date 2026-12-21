@@ -70,14 +70,23 @@ impl Workspace {
     /// 736). When every crop is scanned, all of them, and Scan says "again".
     /// When some crops stay out, the others are named again, so the roll frame and the counters
     /// in their names count only the jobs that run.
+    /// Crops picked with Shift-click (issue 787) win over both: Scan scans exactly those.
     pub(super) fn to_scan(&self, jobs: Vec<PlannedJob>) -> Vec<(usize, PlannedJob)> {
-        let scanned = self.crops_already_scanned(&jobs);
-        let again = !scanned.is_empty() && scanned.iter().all(|&s| s);
+        let picked = self.picked_crops();
         let total = jobs.len();
+        let keep: Vec<bool> = if picked.is_empty() {
+            let scanned = self.crops_already_scanned(&jobs);
+            let again = !scanned.is_empty() && scanned.iter().all(|&s| s);
+            (0..total)
+                .map(|i| again || !scanned.get(i).copied().unwrap_or(false))
+                .collect()
+        } else {
+            (0..total).map(|i| picked.contains(&i)).collect()
+        };
         let (crops, mut run): (Vec<usize>, Vec<PlannedJob>) = jobs
             .into_iter()
             .enumerate()
-            .filter(|(i, _)| again || !scanned.get(*i).copied().unwrap_or(false))
+            .filter(|(i, _)| keep[*i])
             .unzip();
         if run.len() < total {
             self.name_jobs_of(&mut run, &crops, None, crate::clock::now());
@@ -94,7 +103,11 @@ impl Workspace {
     }
 
     /// Every crop of `jobs` is already scanned with these settings: Scan says "again".
+    /// Picked crops are scanned as picked, so Scan does not say "again" then.
     pub(super) fn scan_is_again(&self, jobs: &[PlannedJob]) -> bool {
+        if !self.picked_crops().is_empty() {
+            return false;
+        }
         let scanned = self.crops_already_scanned(jobs);
         !scanned.is_empty() && scanned.iter().all(|&s| s)
     }

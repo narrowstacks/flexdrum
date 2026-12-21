@@ -497,23 +497,32 @@ impl Workspace {
                 ),
             None => div().w_full().h(px(64.)).rounded(px(4.)).bg(p.raised),
         };
-        let thumb = thumb.relative().child(
-            div()
-                .absolute()
-                .left(px(4.))
-                .top(px(4.))
-                .size(px(16.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(p.fg)
-                .text_color(p.panel)
-                .text_role(TextRole::Caption, cx)
-                .numeric()
-                .font_weight(FontWeight::BOLD)
-                .child(format!("{}", n + 1)),
-        );
+        // Picked for Scan (issue 787): the crop number shows in the accent color.
+        let picked = self.docs[i].is_preview()
+            && self
+                .crop_pick
+                .of(self.docs[i].id, self.docs[i].crops().len())
+                .contains(&n);
+        let number = div()
+            .absolute()
+            .left(px(4.))
+            .top(px(4.))
+            .size(px(16.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(if picked { p.accent } else { p.fg })
+            .text_color(if picked { p.accent_fg } else { p.panel })
+            .text_role(TextRole::Caption, cx)
+            .numeric()
+            .font_weight(FontWeight::BOLD)
+            .child(format!("{}", n + 1));
+        let thumb = thumb.relative().child(if picked {
+            tid(format_args!("crop-cell-pick-{i}-{n}"), number).into_any_element()
+        } else {
+            number.into_any_element()
+        });
         let thumb = thumb.children(self.job_ring(d.id, Some(c), cx));
         let crop_no = n + 1;
         let cell = div()
@@ -528,8 +537,15 @@ impl Workspace {
             .selected_row(selected, cx)
             .when(!selected, |d| d.border_dashed().border_color(p.border))
             .hover(|d| d.bg(p.hover))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.click_crop(i, n, cx);
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                if super::crop_pick::adds(&ev.modifiers()) {
+                    if this.selected != Some(i) {
+                        this.select(Some(i), cx);
+                    }
+                    this.pick_crop(n, cx);
+                } else {
+                    this.click_crop(i, n, cx);
+                }
                 this.sync_sliders(window, cx);
             }))
             .child(thumb)

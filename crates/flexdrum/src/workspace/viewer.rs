@@ -391,6 +391,7 @@ impl Workspace {
             return;
         }
         self.docs[i].remove_crop(ci);
+        self.crop_pick.removed(self.docs[i].id, ci);
         self.crop_sel = None;
         self.status = t!(
             "status-crop-removed",
@@ -549,6 +550,10 @@ impl Workspace {
         } else if let Some(index) = self.crop_at(p)
             && let Some(orig) = self.view_crop(index)
         {
+            // Shift- or Cmd/Ctrl-click: add the crop to the crops to scan, or take it away.
+            if super::crop_pick::adds(&ev.modifiers) {
+                return self.pick_crop(index, cx);
+            }
             self.crop_sel = Some(index);
             if ev.click_count >= 2 {
                 // Double-click: zoom onto the crop.
@@ -976,6 +981,7 @@ impl Workspace {
 
         if d.is_preview() {
             let (light, dark) = crop_ink();
+            let picked = self.picked_crops();
             let display = d.orientation();
             // A small crop's label goes outside it, where it covers no other crop, handle or
             // "up" tab and stays in the viewer (issue 718). Only the number, or the full label
@@ -1036,6 +1042,7 @@ impl Workspace {
             // `c` is the crop as shown, with the orientation of its scan.
             let draw = |c: Crop, idx: Option<usize>, cx: &mut Context<Self>| {
                 let selected = idx.is_some() && idx == self.crop_sel;
+                let pick = idx.filter(|n| picked.contains(n));
                 let (cxp, cyp, cw, ch) = (x + c.x * w, y + c.y * h, c.w * w, c.h * h);
                 let mut b = div()
                     .absolute()
@@ -1061,6 +1068,24 @@ impl Workspace {
                             .border_color(light)
                             .map(|b| if selected { b.border_2() } else { b.border_1() }),
                     );
+                // A crop picked for Scan (issue 787) gets a check in its bottom left corner,
+                // clear of the label at the top.
+                if let Some(n) = pick {
+                    b = b.child(tid(
+                        format_args!("crop-pick-{n}"),
+                        div()
+                            .absolute()
+                            .left(px(4.))
+                            .bottom(px(4.))
+                            .size(px(18.))
+                            .rounded_full()
+                            .bg(p.accent)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon(IconName::Check).xsmall().text_color(p.accent_fg)),
+                    ));
+                }
                 let label_w = (cw - 30.0 - GRAB).max(18.0);
                 // A crop too small on screen for its label inside gets only its number, above
                 // its top edge, so the label covers nothing of the frame (issue 718).

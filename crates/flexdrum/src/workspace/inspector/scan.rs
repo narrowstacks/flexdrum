@@ -638,6 +638,47 @@ impl Workspace {
                 }
                 let aspects = div().v_flex().child(aspects).child(orient_row);
                 panel = panel.child(aspects).child(self.detect_row(cx));
+                // Crops picked with Shift-click (issue 787): how many Scan scans, and a button
+                // to scan all of them again.
+                let picked = self.picked_crops();
+                if !picked.is_empty() {
+                    panel = panel.child(
+                        div()
+                            .h_flex()
+                            .gap_2()
+                            .items_center()
+                            .pt_1()
+                            .child(tid(
+                                "crops-picked",
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_role(TextRole::Caption, cx)
+                                    .text_color(p.muted)
+                                    .child(t!(
+                                        "crops-picked",
+                                        count = picked.len(),
+                                        total = crops.len()
+                                    )),
+                            ))
+                            .child(tid(
+                                "crops-select-all",
+                                button(
+                                    "crops-select-all",
+                                    ButtonKind::Ghost,
+                                    ButtonSize::XSmall,
+                                    cx,
+                                )
+                                .label(t!("crops-select-all"))
+                                .tooltip(shortcuts::with_hint(
+                                    &t!("action-select-all-crops"),
+                                    "SelectAllCrops",
+                                    cx,
+                                ))
+                                .on_click(cx.listener(|this, _, _, cx| this.select_all_crops(cx))),
+                            )),
+                    );
+                }
                 if !crops.is_empty() {
                     let (wcm, hcm) = self.docs[i].size_cm();
                     for (n, c) in crops.iter().enumerate() {
