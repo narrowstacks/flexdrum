@@ -105,6 +105,7 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Holder List**: `⌥⌘L` on macOS, `Ctrl+Alt+L` on Windows and Linux
 - **Adjustments Panel**: `⌥⌘I` on macOS, `Ctrl+Alt+I` on Windows and Linux
 - **Filmstrip**: `⌥⌘F` on macOS, `Ctrl+Alt+F` on Windows and Linux
+- **Hide Panels**: `⇥` on macOS, `Tab` on Windows and Linux
 - **Next Document**: `⌘→` on macOS, `Ctrl+Right` on Windows and Linux
 - **Previous Document**: `⌘←` on macOS, `Ctrl+Left` on Windows and Linux
 

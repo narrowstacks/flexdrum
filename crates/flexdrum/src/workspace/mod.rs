@@ -40,6 +40,7 @@ mod grid;
 mod help_panel;
 mod help_topics;
 mod help_window;
+pub(crate) mod hide_panels;
 mod holder_popover;
 mod holders;
 mod host_compat;
@@ -560,6 +561,9 @@ pub struct Workspace {
     /// The scanner's progress report, which the progress readouts observe.
     progress: Entity<scan_progress::ScannerProgress>,
     status: String,
+    /// The "Panels are hidden" status as it was set, so it is cleared only while it still shows
+    /// (`hide_panels`), without matching on display text.
+    panels_status: Option<String>,
     updates: updates::UpdateState,
     devices: Vec<flextight::Candidate>,
     frame: Frame,
@@ -913,6 +917,7 @@ impl Workspace {
             busy: false,
             progress: cx.new(|_| Default::default()),
             status: crate::t!("scanner-looking"),
+            panels_status: None,
             updates: Default::default(),
             devices: Vec::new(),
             frame: standard_frame(1),

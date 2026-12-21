@@ -166,6 +166,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("alt-secondary-l", "ToggleLeftPanel"),
     ("alt-secondary-i", "ToggleRightPanel"),
     ("alt-secondary-f", "ToggleFilmstrip"),
+    ("tab", "HidePanels"),
     ("secondary-right", "NextDocument"),
     ("secondary-left", "PreviousDocument"),
     ("secondary-m", "Minimize"),
@@ -538,6 +539,11 @@ pub fn is_plain(keys: &str) -> bool {
 pub fn context(action: &str, keys: &str) -> Option<&'static str> {
     if GLOBAL.contains(&action) {
         return None;
+    }
+    // A plain key (Tab) hides the panels only while no field or control has the focus; the
+    // menu item works always (issue 758).
+    if action == "HidePanels" && is_plain(keys) {
+        return Some("Workspace && Idle && !Input");
     }
     Some(match (is_plain(keys), library_scope(action)) {
         (true, None) => "Workspace && !Input",

@@ -17,13 +17,22 @@ use crate::workspace::testid::tid;
 
 impl Workspace {
     /// Preview and Scan side by side, with what a scan makes under them. While a scan runs,
-    /// Cancel takes Preview's place.
+    /// Cancel takes Preview's place. With the inspector hidden, the column is narrow: Preview
+    /// (or Cancel) sits above Scan, and the caption wraps.
     pub(in crate::workspace) fn scan_footer(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
+        let stacked = !self.settings.show_right;
         let can_scan = self.can_scan();
         // Preview and Cancel may shrink below their text (min_w_0) so they never push Scan;
         // Scan's own width is fixed by its widest label (see `scan_button_content`).
-        let big = |b: Button| b.flex_1().min_w_0();
+        // Stacked, each button takes the column's width.
+        let big = |b: Button| {
+            if stacked {
+                b.w_full()
+            } else {
+                b.flex_1().min_w_0()
+            }
+        };
         let left = if self.busy {
             tid(
                 "cancel",
@@ -85,27 +94,34 @@ impl Workspace {
             g.update(cx, |g, cx| g.set(glow, cycles, cx));
             g.cached(ScanGlow::layout())
         });
-        let scan = div().relative().flex_1().children(glow_view).child(scan);
+        let scan = div()
+            .relative()
+            .map(|d| if stacked { d.w_full() } else { d.flex_1() })
+            .children(glow_view)
+            .child(scan);
+        let buttons = if stacked {
+            div().v_flex()
+        } else {
+            div().h_flex()
+        };
+        let caption = div()
+            .text_role(TextRole::Caption, cx)
+            .numeric()
+            .text_color(p.muted)
+            .map(|d| {
+                if stacked {
+                    d.line_clamp(2)
+                } else {
+                    d.truncate()
+                }
+            })
+            .child(self.scan_footer_caption(cx));
         div()
             .v_flex()
             .gap_1p5()
             .p_3()
-            .child(
-                div()
-                    .h_flex()
-                    .gap(px(density(cx).gap))
-                    .child(left)
-                    .child(scan),
-            )
-            .child(tid(
-                "scan-caption",
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .numeric()
-                    .text_color(p.muted)
-                    .truncate()
-                    .child(self.scan_footer_caption(cx)),
-            ))
+            .child(buttons.gap(px(density(cx).gap)).child(left).child(scan))
+            .child(tid("scan-caption", caption))
     }
 
     /// How the Scan button glows: a ring that breathes while a batch scans, else none.
