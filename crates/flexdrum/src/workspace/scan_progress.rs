@@ -396,8 +396,13 @@ impl Workspace {
                 ),
             ),
             JobPhase::Done => (0.0, mark(IconName::Check, p.ok, gpui_kit::black())),
-            JobPhase::Failed => (0.25, mark(IconName::X, p.danger, gpui_kit::white())),
-            JobPhase::Canceled => (0.25, mark(IconName::X, p.raised, p.muted)),
+            // Not an x, which the card's close button uses (issue 738): the warning triangle of
+            // the preview's "1 failed" badge, and a dash for a canceled scan.
+            JobPhase::Failed => (
+                0.25,
+                mark(IconName::TriangleAlert, p.danger, gpui_kit::white()),
+            ),
+            JobPhase::Canceled => (0.25, mark(IconName::Minus, p.raised, p.muted)),
         };
         let done = phase == JobPhase::Done;
         Some(
