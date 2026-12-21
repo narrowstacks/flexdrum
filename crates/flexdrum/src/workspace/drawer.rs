@@ -25,9 +25,8 @@ use crate::widgets::{
 
 /// Width of the queue popover.
 const POPOVER_W: Pixels = px(420.);
-/// Height of the status bar and of the filmstrip card (see `regions`), and the gutter.
+/// Height of the status bar (the filmstrip card's is `regions::strip_height`), and the gutter.
 const STATUS_H: Pixels = px(24.);
-const STRIP_H: Pixels = px(128.);
 /// Width of the right column (inspector and scan footer).
 /// How long the popover stays open on its own when a scan starts.
 const AUTO_OPEN: Duration = Duration::from_secs(4);
@@ -89,6 +88,22 @@ impl Workspace {
         job_line(&q.job, self.output_format(), took)
     }
 
+    /// The crops Scan would scan that are not scanned yet with these settings: the popover's
+    /// Ready group and its count. A crop that a finished job already made is under Done, not
+    /// here, so a batch with one failed crop shows that one crop as ready (issue 736).
+    pub(super) fn ready_jobs(&self) -> Vec<PlannedJob> {
+        if !self.is_preview_selected() || self.busy {
+            return Vec::new();
+        }
+        // When every crop is already scanned, none is ready: they are under Done, and Scan
+        // says "again".
+        let jobs = self.jobs();
+        if self.scan_is_again(&jobs) {
+            return Vec::new();
+        }
+        self.to_scan(jobs).into_iter().map(|(_, j)| j).collect()
+    }
+
     /// Queued, running and unfinished jobs.
     fn active_jobs(&self, cx: &App) -> usize {
         self.queue
@@ -105,18 +120,7 @@ impl Workspace {
     ) -> AnyElement {
         let p = palette(cx);
         let tnum = crate::theme::type_scale::tabular_figures();
-        // When every crop is already scanned with these settings, none is ready: they are under
-        // Done. Otherwise Scan scans them all, so all are listed.
-        let ready: Vec<PlannedJob> = if self.is_preview_selected() && !self.busy {
-            let jobs = self.jobs();
-            if self.scan_is_again(&jobs) {
-                Vec::new()
-            } else {
-                jobs
-            }
-        } else {
-            Vec::new()
-        };
+        let ready = self.ready_jobs();
         let finished = self.queue.iter().any(|q| self.phase(q, cx) == Phase::Done)
             || self.bx.items.len() > self.exports_active();
         let failed = self.failed_jobs().len();
@@ -173,41 +177,53 @@ impl Workspace {
             .child(tasks_tab);
         // The Queue tab's own buttons.
         let queue_tab = !show_log && !show_tasks;
-        let header = div()
+        // What the tab holds, on its own line under the tabs, so it is not cut off (issue 736).
+        let summary: String = {
+            if show_tasks {
+                self.tasks_summary(cx)
+            } else if show_log {
+                t!("drawer-jobs", count = self.joblog.records.len())
+            } else {
+                let n = |ph| {
+                    self.queue
+                        .iter()
+                        .filter(|q| self.phase(q, cx) == ph)
+                        .count()
+                };
+                // Done and failed apart, so a mixed batch says "1 done · 1 failed" (issue
+                // 736); a canceled or removed job is in neither.
+                let ended = |want: JobPhase| {
+                    self.queue
+                        .iter()
+                        .filter(|q| self.job_phase(q.id, cx) == Some(want))
+                        .count()
+                };
+                let exports = self.exports_active();
+                let parts: Vec<String> = [
+                    (n(Phase::Running), "running"),
+                    (n(Phase::Queued), "queued"),
+                    (ready.len(), "ready"),
+                    (ended(JobPhase::Done), "done"),
+                    (ended(JobPhase::Failed), "failed"),
+                    (exports, "exporting"),
+                ]
+                .into_iter()
+                .filter(|(c, _)| *c > 0)
+                .map(|(c, w)| t!("drawer-count", count = c, what = w))
+                .collect();
+                parts.join(" \u{b7} ")
+            }
+        };
+        let tab_row = div()
             .h_flex()
             .gap_2()
             .px_3()
-            .py_2()
+            .pt_2()
+            .pb_1()
             .text_role(TextRole::Caption, cx)
             .numeric()
             .child(tabs)
-            .child(div().flex_1().min_w_0().truncate().font_semibold().child({
-                if show_tasks {
-                    self.tasks_summary(cx)
-                } else if show_log {
-                    t!("drawer-jobs", count = self.joblog.records.len())
-                } else {
-                    let n = |ph| {
-                        self.queue
-                            .iter()
-                            .filter(|q| self.phase(q, cx) == ph)
-                            .count()
-                    };
-                    let exports = self.exports_active();
-                    let parts: Vec<String> = [
-                        (n(Phase::Running), "running"),
-                        (n(Phase::Queued), "queued"),
-                        (ready.len(), "ready"),
-                        (n(Phase::Done), "done"),
-                        (exports, "exporting"),
-                    ]
-                    .into_iter()
-                    .filter(|(c, _)| *c > 0)
-                    .map(|(c, w)| t!("drawer-count", count = c, what = w))
-                    .collect();
-                    parts.join(" \u{b7} ")
-                }
-            }))
+            .child(div().flex_1())
             .when(queue_tab && failed > 0, |d| {
                 d.child(tid(
                     "queue-retry-failed",
@@ -240,6 +256,20 @@ impl Workspace {
                         .label(t!("drawer-clear-finished"))
                         .on_click(cx.listener(|this, _, _, cx| this.clear_finished_jobs(cx))),
                 ))
+            });
+        let header = div()
+            .v_flex()
+            .child(tab_row)
+            .when(!summary.is_empty(), |d| {
+                d.child(
+                    div()
+                        .px_3()
+                        .pb_2()
+                        .text_role(TextRole::Caption, cx)
+                        .numeric()
+                        .font_semibold()
+                        .child(summary),
+                )
             });
         let group = |title: &str| {
             div()
@@ -520,21 +550,16 @@ impl Workspace {
         let bottom = STATUS_H
             + GAP * 2.
             + if self.settings.show_filmstrip {
-                STRIP_H + GAP
+                super::regions::strip_height(self.strip_is_empty()) + GAP
             } else {
                 px(0.)
             };
-        let right = if self.editor.is_none() {
-            // Clear of the History panel too, when it is open beside the inspector.
-            let history = if self.settings.show_history && self.mode().shows_history() {
-                HISTORY_W + GAP
-            } else {
-                px(0.)
-            };
-            inspector_reach() + GAP + history
-        } else {
-            GAP * 2.
-        };
+        let right = popover_right(
+            self.editor.is_none(),
+            self.settings.show_history && self.mode().shows_history(),
+            self.help_docked(),
+            window.viewport_size().width,
+        );
         // Half the window, and never above the viewer's top (under the 34 px toolbar).
         let max_h = (window.viewport_size().height * 0.5)
             .min(window.viewport_size().height - bottom - px(34.) - GAP * 2.);
@@ -591,14 +616,9 @@ impl Workspace {
         .detach();
     }
 
-    /// "Batch 2 · Queue 1 to go" in the status bar; opens and closes the popover.
+    /// "Queue · 1 to go" in the status bar; opens and closes the popover.
     pub(in crate::workspace) fn drawer_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
-        let jobs = if self.is_preview_selected() {
-            self.jobs().len()
-        } else {
-            0
-        };
         let active = self.active_jobs(cx) + self.exports_active();
         let run = self.batch_progress(cx);
         // While a batch runs the chip says which job, not what the next batch would be; the
@@ -608,8 +628,11 @@ impl Workspace {
                 t!("drawer-chip-scanning-of", index = b.index, total = b.total)
             }
             Some(_) => t!("drawer-chip-scanning"),
-            None if active > 0 => t!("drawer-chip-to-go", jobs = jobs, active = active),
-            None => t!("drawer-chip", jobs = jobs, queue = self.queue.len()),
+            None if active > 0 => t!("drawer-chip-to-go", active = active),
+            None => match self.ready_jobs().len() {
+                0 => t!("drawer-chip"),
+                ready => t!("drawer-chip-ready", ready = ready),
+            },
         };
         tid(
             "drawer-toggle",
@@ -640,5 +663,52 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx))),
         )
         .into_any_element()
+    }
+}
+
+/// How far from the window's right edge the popover sits: left of the inspector (when the
+/// viewer shows), of the History panel when it is open, and of docked Help (issue 737), so it
+/// covers only the picture. In a window too narrow for that, it moves right, over the panels,
+/// rather than past the window's left edge.
+fn popover_right(inspector: bool, history: bool, help: bool, window_w: Pixels) -> Pixels {
+    let mut right = if inspector {
+        inspector_reach() + GAP
+    } else {
+        GAP * 2.
+    };
+    if inspector && history {
+        right += HISTORY_W + GAP;
+    }
+    if help {
+        right += super::help_panel::HELP_W + GAP;
+    }
+    right.min(window_w - POPOVER_W - GAP * 2.).max(GAP * 2.)
+}
+
+#[cfg(test)]
+mod place_tests {
+    // Not `super::*`: GPUI's `test` attribute would come with it.
+    use super::super::help_panel::HELP_W;
+    use super::{GAP, HISTORY_W, POPOVER_W, popover_right};
+    use gpui_kit::px;
+
+    #[test]
+    fn the_popover_stays_left_of_every_docked_panel() {
+        let wide = px(3000.);
+        let base = popover_right(true, false, false, wide);
+        assert_eq!(
+            popover_right(true, true, false, wide),
+            base + HISTORY_W + GAP
+        );
+        assert_eq!(
+            popover_right(true, true, true, wide),
+            base + HISTORY_W + HELP_W + GAP * 2.
+        );
+        // The editor: no inspector, but Help still docks.
+        assert_eq!(popover_right(false, true, true, wide), GAP * 3. + HELP_W);
+        // A narrow window keeps the popover inside it.
+        let narrow = px(1280.);
+        let r = popover_right(true, true, true, narrow);
+        assert!(r + POPOVER_W <= narrow - GAP * 2.);
     }
 }

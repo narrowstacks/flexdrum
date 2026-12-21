@@ -14,6 +14,7 @@ mod batch_roll;
 mod batch_start;
 mod contact_sheet;
 mod crop_entry;
+mod crop_pick;
 mod debug_state;
 mod densitometer;
 mod detail;
@@ -501,6 +502,13 @@ impl Sheet {
     }
 }
 
+/// The sentence a finished preview starts the status line with. While the line still starts
+/// with it (notes may follow), the line names the crops instead of it.
+#[derive(Clone, Debug)]
+pub(crate) struct PreviewStatus {
+    base: String,
+}
+
 pub struct Workspace {
     session: Session,
     connected: Option<(String, String)>,
@@ -625,6 +633,8 @@ pub struct Workspace {
     marked: BTreeSet<u64>,
     /// The filmstrip's sideways scroll: it shows the selected document and follows new scans.
     filmstrip_scroll: ScrollHandle,
+    /// The status line a preview left, while it may still follow the crops (issue 714).
+    preview_status: Option<PreviewStatus>,
     /// The inspector's scroll area, and where its section headers were drawn (issue 727).
     inspector_scroll: ScrollHandle,
     inspector_pins: inspector::pinned::Pins,
@@ -664,6 +674,8 @@ pub struct Workspace {
     // Viewer.
     gesture: Option<Gesture>,
     crop_sel: Option<usize>,
+    /// The crops picked for Scan (issue 787); none picked means every crop.
+    crop_pick: crop_pick::CropPick,
     /// The Check focus popover's state; None when closed.
     focus_check: Option<focus_check::FocusCheck>,
     /// The Detail view's scan over a preview; None when there is none.
@@ -800,6 +812,10 @@ impl Workspace {
                     settings.collapsed.push(c.into());
                 }
             }
+        }
+        if !settings.section_defaults_v3 {
+            settings.section_defaults_v3 = true;
+            settings.collapsed.retain(|c| c != "Info");
         }
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
@@ -942,6 +958,7 @@ impl Workspace {
             selected: None,
             marked: BTreeSet::new(),
             filmstrip_scroll: ScrollHandle::new(),
+            preview_status: None,
             inspector_scroll: ScrollHandle::new(),
             inspector_pins: Default::default(),
             clipboard: None,
@@ -966,6 +983,7 @@ impl Workspace {
             focus,
             gesture: None,
             crop_sel: None,
+            crop_pick: Default::default(),
             focus_check: None,
             detail: None,
             aspect: Aspect::Free,

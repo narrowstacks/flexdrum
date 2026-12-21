@@ -10,7 +10,7 @@ In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum
 The tools are in four groups. Click a group above the tools to show it:
 
 - **Basic**: Film, Conversion and Adjust.
-- **Tone**: Levels and Curves.
+- **Tone**: Levels (only with the **FlexColor** conversion) and Curves.
 - **Color**: Color and, for negatives, Negative.
 - **Detail**: Sharpening and Dust.
 
@@ -49,17 +49,19 @@ With **Print** and **Flat**, these sliders also change the color:
 - **Saturation** makes the colors stronger or weaker. At 100 % you get the colors of the film. At 0 % the picture is gray. Grays and whites do not change.
 - **Temperature** is the color of the light, in kelvin. The fit starts at 5500 K, the daylight that color film is made for. If the light was warm, for example a tungsten lamp at about 3200 K, set a lower value to make the picture cooler. Set a higher value to make the picture warmer.
 - **Tint** corrects a green or magenta cast. If the light was green, for example from fluorescent tubes, set a positive value to add magenta. Set a negative value to add green.
-- **Cyan / Red**, **Magenta / Green** and **Yellow / Blue** set the balance of each color. They change the same balance as Temperature and Tint, so all five sliders move together. Use them for a cast that Temperature and Tint do not correct.
+- The three color sliders (**Red** to **Cyan**, **Green** to **Magenta** and **Blue** to **Yellow**) set the balance of each color. The two colors show at the two ends of each slider, and the slider shows the colors from one end to the other. Move it toward the color that you want more of. The **Temperature** slider goes from blue to amber and the **Tint** slider from green to magenta. They change the same balance as Temperature and Tint, so all five sliders move together. Use them for a cast that Temperature and Tint do not correct.
 
 The fit already balances the colors of each frame, so a fitted picture shows 5500 K, whatever the light was. Temperature and Tint are corrections from the fit, not measurements of the light. **Sample neutral** also moves Temperature and Tint.
 
 ## Levels
 
+Levels shows only when **Conversion** is **FlexColor**. The **Print** and **Flat** conversions use Curves for the tone.
+
 **Shadow** and **Highlight** are the input levels that become black and white, on the FlexColor scale of 0 to 255. **Auto** sets them from the histogram of the selected crop.
 
 ## Curves
 
-The FlexColor gradation curves, from 0 to 255.
+The FlexColor gradation curves, from 0 to 255. The histogram of the picture shows behind the curve. R, G and B show the histogram of their channel. C, M and Y show the histogram of the opposite channel. When you move the pointer over the curve, the input and the output show below it.
 
 1. Click the curve to add a point. A curve can have up to 10 points.
 2. Drag a point to move it.

@@ -167,7 +167,11 @@ impl Render for Workspace {
                     .pb(GAP)
                     .child(main)
                     .when(self.settings.show_filmstrip && !in_library, |d| {
-                        d.child(card(r.filmstrip()).w_full().flex_shrink_0())
+                        d.child(
+                            card(r.filmstrip(self.strip_is_empty()))
+                                .w_full()
+                                .flex_shrink_0(),
+                        )
                     }),
             )
             .children(self.cleaning_notice(cx))

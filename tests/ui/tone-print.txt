@@ -1,0 +1,25 @@
+# On a Print negative the Tone group says why Levels is not there, the curve has the picture's
+# histogram behind it, and the value under the pointer shows under the curve (issue 723).
+sim
+idle 60
+click-id mode-edit
+click-id tab-develop
+click-id film-neg
+click-id eng-print
+idle 30
+expect engine: Print
+click-id devgroup-tone
+expect-visible levels-unavailable
+scroll-to curve-editor
+expect hover=None
+hover-id curve-editor
+idle 5
+expect-not hover=None
+expect-visible curve-readout
+shot tone-print.png
+# FlexColor (classic) has Levels and no note.
+click-id devgroup-basic
+click-id eng-classic
+idle 30
+click-id devgroup-tone
+expect-hidden levels-unavailable

@@ -41,6 +41,13 @@ pub(in crate::workspace) struct Readout {
 }
 
 impl Workspace {
+    /// Whether the scan settings describe a real holder: a scanner is connected or there is a
+    /// preview to scan from (the one the footer's Scan button uses). Else the Scan section and
+    /// the footer show no holder, resolution, size or time (issue 708).
+    pub(in crate::workspace) fn scan_settings_known(&self) -> bool {
+        self.connected.is_some() || self.target_preview().is_some()
+    }
+
     /// The holder, resolution and zoom.
     pub(in crate::workspace) fn scan_section(
         &self,
@@ -51,12 +58,28 @@ impl Workspace {
         let (head, open) = self.header("Scan", IconName::ScanLine, None, cx);
         panel = panel.child(head);
         if open {
-            panel = panel.child(div().pb_1p5().child(self.holder_pill(cx)));
-            let res = self.resolution_dropdown(cx);
+            // With no scanner and no preview, the holder, resolution, size and time would
+            // describe a holder that nobody put in (issue 708): one line says what comes first.
+            // The saved settings under it (size limit, zoom, autofocus) stay.
+            panel = if self.scan_settings_known() {
+                panel
+                    .child(div().pb_1p5().child(self.holder_pill(cx)))
+                    .child(self.resolution_dropdown(cx))
+                    .child(self.size_limit_dropdown(cx))
+                    .child(self.scan_readout(cx))
+            } else {
+                panel
+                    .child(tid(
+                        "scan-no-scanner",
+                        div()
+                            .pb_1p5()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(palette(cx).muted)
+                            .child(crate::t!("scan-connect-first")),
+                    ))
+                    .child(self.size_limit_dropdown(cx))
+            };
             panel = panel
-                .child(res)
-                .child(self.size_limit_dropdown(cx))
-                .child(self.scan_readout(cx))
                 .child(
                     div().pt_1p5().child(tid(
                         "zoom",
@@ -81,21 +104,37 @@ impl Workspace {
                             })),
                     )),
                 );
-            panel = panel.child(div().pt_1p5().child(self.check_focus_button(cx)));
-            panel = panel.child(div().pt_1().child(self.scan_detail_button(cx)));
+            // Framed buttons, so they read as actions and not as labels (issue 713).
+            panel = panel.child(
+                div()
+                    .pt_1p5()
+                    .h_flex()
+                    .gap_1()
+                    .child(self.check_focus_button(cx))
+                    .child(self.scan_detail_button(cx)),
+            );
             panel = panel.child(
                 div().pt_1().child(tid(
                     "preview-and-scan",
-                    button("preview-and-scan", ButtonKind::Ghost, ButtonSize::Small, cx)
-                        .icon(icon(IconName::ScanLine))
-                        .label(crate::t!("scan-preview-and-scan"))
-                        .tooltip(shortcuts::with_hint(
+                    button(
+                        "preview-and-scan",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .w_full()
+                    .icon(icon(IconName::ScanLine))
+                    .label(crate::t!("scan-preview-and-scan"))
+                    .tooltip(super::tip_with_reason(
+                        shortcuts::with_hint(
                             &crate::t!("scan-preview-and-scan-tooltip"),
                             "PreviewAndScan",
                             cx,
-                        ))
-                        .unavailable(!self.can_scan())
-                        .on_click(cx.listener(|this, _, _, cx| this.preview_and_scan(cx))),
+                        ),
+                        self.scan_unavailable(false),
+                    ))
+                    .unavailable(!self.can_scan())
+                    .on_click(cx.listener(|this, _, _, cx| this.preview_and_scan(cx))),
                 )),
             );
         }
@@ -383,7 +422,7 @@ impl Workspace {
     /// asked for.
     pub(in crate::workspace) fn resolution_readout(&self) -> Readout {
         let out = self.output_format();
-        let jobs = self.jobs();
+        let jobs = self.scan_jobs();
         let total = self.batch_estimate(&jobs, out);
         let mut hint = match (&self.resolution_note, self.zoom) {
             (Some(n), _) => Some((n.clone(), true)),
@@ -537,7 +576,7 @@ impl Workspace {
                 d.child(div().when(warn, |d| d.text_color(p.warn)).child(text))
             })
             .when_some(r.sizes, |d, s| d.child(s));
-        let total = batch::estimate_batch(&self.jobs(), self.output_format());
+        let total = batch::estimate_batch(&self.scan_jobs(), self.output_format());
         for w in &total.warnings {
             d = d.child(div().text_color(p.warn).child(w.text()));
         }
@@ -638,6 +677,47 @@ impl Workspace {
                 }
                 let aspects = div().v_flex().child(aspects).child(orient_row);
                 panel = panel.child(aspects).child(self.detect_row(cx));
+                // Crops picked with Shift-click (issue 787): how many Scan scans, and a button
+                // to scan all of them again.
+                let picked = self.picked_crops();
+                if !picked.is_empty() {
+                    panel = panel.child(
+                        div()
+                            .h_flex()
+                            .gap_2()
+                            .items_center()
+                            .pt_1()
+                            .child(tid(
+                                "crops-picked",
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_role(TextRole::Caption, cx)
+                                    .text_color(p.muted)
+                                    .child(t!(
+                                        "crops-picked",
+                                        count = picked.len(),
+                                        total = crops.len()
+                                    )),
+                            ))
+                            .child(tid(
+                                "crops-select-all",
+                                button(
+                                    "crops-select-all",
+                                    ButtonKind::Ghost,
+                                    ButtonSize::XSmall,
+                                    cx,
+                                )
+                                .label(t!("crops-select-all"))
+                                .tooltip(shortcuts::with_hint(
+                                    &t!("action-select-all-crops"),
+                                    "SelectAllCrops",
+                                    cx,
+                                ))
+                                .on_click(cx.listener(|this, _, _, cx| this.select_all_crops(cx))),
+                            )),
+                    );
+                }
                 if !crops.is_empty() {
                     let (wcm, hcm) = self.docs[i].size_cm();
                     for (n, c) in crops.iter().enumerate() {

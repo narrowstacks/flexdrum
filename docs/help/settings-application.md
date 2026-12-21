@@ -25,3 +25,7 @@ Go to **Settings > Application**.
 - **Effects quality**: Reduced sets Light, which has no blurred glows and runs at 30 fps. The same setting is in Viewer > Live scan.
 - **Scan line**: Reduced turns off the glow.
 - **Preview color accuracy**: Both profiles set Standard, which is faster. The same setting is in Viewer > Color.
+
+## Help
+
+- **Welcome guide**: The welcome guide asks for the scanner connection, the firmware, the output folder and the application for 3F files, one question at a time.

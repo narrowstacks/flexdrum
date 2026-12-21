@@ -18,9 +18,8 @@ use crate::widgets::{
 
 /// Width of the card.
 const CARD_W: Pixels = px(440.);
-/// Height of the status bar (see `regions`) and of the filmstrip card.
+/// Height of the status bar (see `regions`; the filmstrip card's is `regions::strip_height`).
 const STATUS_H: Pixels = px(24.);
-const STRIP_H: Pixels = px(128.);
 /// Average width of one caption character, for the status bar's guess at whether its text fits.
 const CAPTION_CHAR_W: f32 = 6.0;
 /// What the status bar keeps for the scanner, the queue chip and its gaps, beside the text.
@@ -88,7 +87,7 @@ impl Workspace {
     pub(super) fn status_details(&self) -> Details {
         Details {
             title: t!("details-status-title"),
-            message: self.status.clone(),
+            message: self.status_line(),
             facts: vec![
                 self.scanner_fact(),
                 t!("details-holder", holder = self.frame.name),
@@ -199,7 +198,7 @@ impl Workspace {
         let bottom = STATUS_H
             + GAP * 2.
             + if self.settings.show_filmstrip && !self.in_library() {
-                STRIP_H + GAP
+                super::regions::strip_height(self.strip_is_empty()) + GAP
             } else {
                 px(0.)
             };

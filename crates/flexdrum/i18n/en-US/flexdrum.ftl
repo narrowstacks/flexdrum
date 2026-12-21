@@ -95,6 +95,12 @@ action-paste-settings = Paste Adjustments
 action-paste-settings-selectively = Paste Some Adjustments
 action-sync-settings = Apply Adjustments to Selected
 action-select-all-docs = Select All Documents
+# Scan works from all crops of the preview again, not only the crops selected with Shift-click.
+action-select-all-crops = Select All Crops
+status-all-crops-selected = All crops are selected. Scan scans all of them.
+# Crops section, when some crops are selected with Shift-click. $count: selected, $total: all.
+crops-picked = Scan: { $count } of { $total } crops
+crops-select-all = Select All
 action-delete-crop = Delete Crop
 action-clear-crops = Remove All Crops
 action-detect-frames = Detect Frames
@@ -223,7 +229,7 @@ section-dust = Dust
 section-history = History
 section-setups = Setups
 section-densitometer = Densitometer
-section-info = Info
+section-info = Scan details
 section-roll = Roll
 develop-group-basic = Basic
 develop-group-tone = Tone
@@ -250,6 +256,7 @@ footer-scanned-already = { $count ->
 }
 # What a scan makes. $frame: the holder frame (35 mm strip); $dpi: whole number (3200);
 # $size: the 3F files' total size, already formatted (689 MB).
+footer-no-scanner = No scanner connected.
 footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
 
 ## Status line
@@ -334,6 +341,8 @@ adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop 
 adjust-copy = Copy
 adjust-copy-tooltip = Copy adjustments
 adjust-paste = Paste
+# Why Paste and Paste some are not available, after their tooltips.
+adjust-paste-unavailable = Not available: copy the adjustments of a picture first.
 adjust-paste-tooltip = Paste adjustments to the selected documents
 adjust-paste-some = Paste some...
 adjust-paste-some-tooltip = Select the groups of adjustments to paste
@@ -353,10 +362,19 @@ fade-yellow = The yellow dye looks faded. About { $percent } % of its density is
 
 ## Scan section
 
+scan-connect-first = Connect a scanner to set the holder and the resolution.
 scan-zoom-lens = Zoom lens to crop (true resolution)
 scan-autofocus = Autofocus before each scan
 scan-autofocus-tooltip = Finds the best focus on the line of the crop with the most detail, as the { -flexcolor } autofocus does. Each scan takes a few seconds longer. Not tested on a real 848 yet.
 scan-preview-and-scan = Preview and scan
+# Why Check focus, Scan detail or Preview and scan is not available, after its tooltip.
+scan-unavailable-no-scanner = Not available: connect a scanner first.
+scan-unavailable-busy = Not available: wait until the scanner stops.
+scan-unavailable-firmware = Not available: import the scanner firmware from { -flexcolor } first.
+scan-unavailable-host-firmware-send = Not available: the scanner host has no firmware. Send it from Settings > Connect.
+scan-unavailable-host-firmware = Not available: the scanner host has no firmware. Import the firmware from { -flexcolor }, then send it to the host.
+scan-unavailable-host-firmware-refused = Not available: the scanner host has no firmware. On the scanner host, import it with flexctl firmware import.
+scan-unavailable-no-preview = Not available: make a preview first.
 scan-preview-and-scan-tooltip = Make a preview, then scan its crops immediately. Use it to scan one holder after another.
 scan-size-limit-none = No size limit
 # $size: the largest 3F a scan may write, formatted (500 MB).
@@ -525,6 +543,7 @@ prefs-pane-application = Application
 prefs-section-workflow = Workflow
 prefs-section-other = Other
 prefs-group-appearance = Appearance
+prefs-group-help = Help
 prefs-search-placeholder = Search settings
 prefs-search-none = No settings match.
 prefs-pane-notifications = Notifications
@@ -969,6 +988,8 @@ prefs-scanner-counters-error = Cannot read the counters: { $error }
 prefs-scanner-counters-reading = Reading...
 prefs-scanner-counters-reading-note = Read when the scanner connects and when this pane opens.
 # Holder counts. $film, $reflective, $custom: numbers of holders.
+prefs-scanner-holders-show = Show list
+prefs-scanner-holders-hide = Hide list
 prefs-scanner-holders-count = { $film } film, { $reflective } reflective
 prefs-scanner-holders-count-custom = { $film } film, { $reflective } reflective, { $custom } custom
 # $low, $high: whole dpi (100, 8000).
@@ -1086,9 +1107,9 @@ prefs-scanner-export-note = Exports contain all statistics. Serial numbers follo
 
 ## Library
 
-library-when-just-now = now
-library-when-minutes = { $minutes } min ago
-library-when-hours = { $hours } h ago
+# $time: the clock time (08:12).
+library-when-today = Today { $time }
+library-when-yesterday = Yesterday { $time }
 status-library-relinked = Library: found { $count ->
     [one] { $count } moved file
    *[other] { $count } moved files
@@ -1185,10 +1206,10 @@ library-missing-only = Missing files only
 library-archive-health = Archive health
 library-health-no-files = No files.
 library-health-not-checked = Not checked.
-# $oldest: a relative time such as "3 min ago".
-library-health-checked-oldest = { $verified } of { $files } files checked. The oldest check was { $oldest }.
+# $oldest: a date and time ("Today 08:12" or "2026-12-18 08:12").
+library-health-checked-oldest = { $verified } of { $files } files checked. Oldest check: { $oldest }.
 library-health-checked = { $verified } of { $files } files checked.
-library-health-last-run = Last full run { $when }.
+library-health-last-run = Last full run: { $when }.
 library-health-backups = Backup copies: { $none } none, { $one } one, { $more } more.
 library-health-fine = No problems found.
 library-health-problems = { $count ->
@@ -1244,6 +1265,8 @@ library-edits = { $count ->
    *[other] { $count } steps
 }
 library-field-file = File
+library-copy-path = Copy Path
+status-path-copied = The file path is on the clipboard.
 library-field-verified = Verified
 library-not-yet = not yet
 library-field-backups = Backups
@@ -1331,7 +1354,7 @@ export-name-empty = Type a name.
 export-name-builtin = A built-in preset has this name. Type a different name.
 export-lossless = Lossless
 # The first preset: the export choices in Settings > Export as they are.
-export-preset-settings = Settings
+export-preset-settings = Default (from Settings)
 # The settings of the last export that used no saved preset as it is. Not a preset.
 export-preset-last-used = Last used
 export-preset-last-used-tip = The settings of the last export. They are not a preset. To keep them, use Save as Preset.
@@ -1356,6 +1379,13 @@ export-raw-note = { -app-name } inverts a negative into a linear positive. Slide
 export-raw-negative-note = The negative as scanned. { -app-name } does not invert it. Use this file in Negative Lab Pro or a raw editor.
 export-file-type = File type
 export-result = Result
+# $size: such as "340 MB". The size of the pixels without compression. Compression makes the file smaller.
+export-size-bound = File size: about { $size } without compression
+# $folder: such as ~/Pictures/Flexdrum/2026-043; $file: such as 2026-043_03.tif
+export-dest = To { $folder } as { $file }
+export-dest-change = Change...
+export-dest-change-tip = Set the folder that the Save dialog opens in.
+export-dest-prompt = Select a folder
 export-cancel = Cancel
 export-export = Export...
 export-changed-not-saved = Changed, not saved
@@ -1535,8 +1565,8 @@ prefs-firmware-group = Scanner firmware
 
 ## Welcome guide (one question at a time)
 
-# $step: 1 to 4. $name: the question, by its key.
-setup-kicker = Step { $step } of 5 · { $name ->
+# $step: 1 to 5. $steps: 5 with a scanner, 4 with no scanner. $name: the question, by its key.
+setup-kicker = Step { $step } of { $steps } · { $name ->
     [connection] Connection
     [firmware] Firmware
     [pairing] Pairing
@@ -1591,6 +1621,7 @@ setup-look-theme-note = System uses Dark or Light, as your computer does.
 # $effect: the selected effect (Aurora or Embers); $light: the effect shown in its place.
 setup-look-effect-light = { $effect } needs full effects. This computer shows { $light } in its place.
 setup-done-title = Ready to scan.
+setup-done-title-files = Ready to open files.
 setup-done-scanner = Put a holder in the scanner and make a preview.
 setup-done-no-scanner = Open a 3F or TIFF file. You can connect a scanner from the toolbar at any time.
 setup-notify = Notify me when a batch ends
@@ -1840,8 +1871,10 @@ curves-add-point = Add point
 curves-add-point-tip = Add a point on the curve at the marked tone
 curves-reset = Reset
 curves-reset-tip = Make this curve straight again
-curves-points-marked = { $count } points. Marked tone: { $tone }.
-curves-points = { $count } points.
+curves-marked = Marked tone: { $tone }.
+# $input and $output: 0 to 255 on the curve, under the pointer.
+curves-readout = Input { $input }, output { $output }
+levels-flexcolor-only = Levels is available only with the { -flexcolor } conversion. Print and Flat use Curves.
 # The default name of a saved neutral; it is saved in Settings.
 neutral-preset-name = Neutral of { $name }
 status-preset-saved = Saved "{ $name }".
@@ -2449,6 +2482,11 @@ holder-unknown-hint = { $what }. Add the holder as a custom holder, or turn off 
 holder-changed = The holder changed. { $message }
 doc-preview-name = Preview { $frame }
 status-preview-ready = Preview ready. Drag on the image to add crops, then click Scan.
+# After a preview, once it has crops. $button: the Scan button's label, as it shows (Scan 2 crops).
+status-crops-ready = { $count ->
+    [one] { $count } crop. Click { $button }.
+   *[other] { $count } crops. Click { $button }.
+}
 job-warning-recalibrated = recalibrated
 job-warning-no-focus-peak = autofocus found no detail, planned focus used
 scan-collected = finished on the scanner host while the network was down
@@ -2701,13 +2739,14 @@ drawer-jobs =
         [one] { $count } job
        *[other] { $count } jobs
     }
-# $what: running, queued, ready, done or exporting.
+# $what: running, queued, ready, done, failed or exporting.
 drawer-count =
     { $what ->
         [running] { $count } running
         [queued] { $count } queued
         [ready] { $count } ready
         [done] { $count } done
+        [failed] { $count } failed
        *[exporting] { $count } exporting
     }
 drawer-retry-failed = Retry failed ({ $count })
@@ -2741,8 +2780,11 @@ details-close = Close
 drawer-empty = Nothing to scan. Make a preview. The batch and the queue then show here.
 drawer-chip-scanning-of = Scanning { $index }/{ $total }
 drawer-chip-scanning = Scanning
-drawer-chip-to-go = Batch { $jobs } · Queue { $active } to go
-drawer-chip = Batch { $jobs } · Queue { $queue }
+# The status bar's queue button. $active: jobs that are queued or running.
+drawer-chip-to-go = Queue · { $active } to go
+# $ready: crops that are ready to scan and not scanned yet.
+drawer-chip-ready = Queue · { $ready } ready
+drawer-chip = Queue
 
 ## Background tasks and quitting
 
@@ -2846,7 +2888,9 @@ keys-used-by = { $keys } is used by { $actions }.
 keys-reserved = Possibly { $keys } never gets to { -app-name }: { $why }.
 keys-use-anyway = Use Anyway
 keys-replace = Replace
-keys-change-in-settings = To change shortcuts, go to Settings > Shortcuts.
+keys-sheet-search-placeholder = Search actions, menus or keys
+keys-customize = Customize...
+keys-customize-tip = Change the keys in Settings > Shortcuts.
 
 ## Status line odds and ends
 

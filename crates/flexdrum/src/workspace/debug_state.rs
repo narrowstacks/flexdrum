@@ -17,7 +17,7 @@ impl Workspace {
                 .map(|(n, s)| format!("{n} {s}"))
                 .unwrap_or_else(|| "no".into()),
             self.busy,
-            self.status,
+            self.status_line(),
             self.frame.name,
             self.film,
             self.engine,
@@ -235,6 +235,7 @@ impl Workspace {
         if let Some(line) = self.crop_entry_state() {
             out += &line;
         }
+        out += &self.setup_state();
         if let Some(c) = self.selected.and_then(|i| self.docs[i].clipping.as_ref()) {
             out += &format!(
                 "clip overlays: shadows={} highlights={} pixels_gone={}\n",
@@ -338,6 +339,8 @@ impl Workspace {
             }
             out += "\n";
         }
+        out += &format!("queue ready: {}\n", self.ready_jobs().len());
+        out += &self.crop_pick_state();
         out += &self.notify_state();
         out += &self.open_state();
         out += &self.grid_state();
@@ -502,6 +505,7 @@ impl Workspace {
         out += &self.dx_state();
         out += &self.names_state();
         out += &self.shortcuts_state(cx);
+        out += &self.shortcuts_sheet_state(cx);
         for h in &self.profiles.read(cx).store.holders {
             let aps: Vec<String> = h
                 .apertures

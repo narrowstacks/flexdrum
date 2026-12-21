@@ -347,6 +347,12 @@ impl PlannedJob {
     /// The label's pieces (size, resolution, pixel count, rotation), in the orientation of the
     /// finished scan, so a narrow crop can wrap them.
     pub fn label_parts(&self) -> Vec<String> {
+        self.label_parts_with(true)
+    }
+
+    /// The label's pieces, with the pixel count only when `pixels` (the selected crop shows
+    /// it; the others keep their label short, issue 719).
+    pub fn label_parts_with(&self, pixels: bool) -> Vec<String> {
         match &self.plan {
             Ok(p) => {
                 let (cw, ch) = (self.request.crop_width, self.request.crop_height);
@@ -359,8 +365,10 @@ impl PlannedJob {
                 let mut parts = vec![
                     format!("{wcm:.1} x {hcm:.1} cm"),
                     format!("{:.0} dpi", p.dpi),
-                    format!("{w} x {h}"),
                 ];
+                if pixels {
+                    parts.push(format!("{w} x {h}"));
+                }
                 let turn = crate::labels::orient(self.orient);
                 if !turn.is_empty() {
                     parts.push(turn);

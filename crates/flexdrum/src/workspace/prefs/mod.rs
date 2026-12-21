@@ -44,6 +44,8 @@ pub(in crate::workspace) struct SettingsSearch {
     input: Option<Entity<InputState>>,
     query: String,
     scrolls: HashMap<SettingsPane, ScrollHandle>,
+    /// Settings > Connect: the list of holder names is open.
+    pub(in crate::workspace) holders_open: bool,
 }
 
 actions!(settings_sheet, [PreviousPane, NextPane]);
@@ -247,11 +249,7 @@ impl Workspace {
                 self.setup_sheet(cx).into_any_element(),
                 760.,
             ),
-            Sheet::Shortcuts => (
-                t!("sheet-shortcuts"),
-                scrolled(self.shortcuts_sheet(cx)),
-                600.,
-            ),
+            Sheet::Shortcuts => (t!("sheet-shortcuts"), self.shortcuts_sheet(cx), 600.),
             Sheet::PasteSelected => (
                 t!("sheet-paste-adjustments"),
                 scrolled(self.paste_sheet(cx)),
@@ -436,7 +434,8 @@ impl Workspace {
                     .v_flex()
                     .child(Self::pref_group(&t!("prefs-group-appearance"), cx))
                     .child(self.appearance_pane(cx))
-                    .child(self.performance_pane(cx)),
+                    .child(self.performance_pane(cx))
+                    .child(self.welcome_guide_rows(cx)),
             ),
             SettingsPane::Notifications => (None, self.notifications_pane(cx)),
             SettingsPane::Shortcuts => (Some(self.shortcut_toolbar(cx)), self.shortcut_list(cx)),

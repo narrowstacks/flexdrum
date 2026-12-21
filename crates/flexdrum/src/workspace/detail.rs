@@ -269,10 +269,15 @@ impl Workspace {
     pub(super) fn scan_detail_button(&self, cx: &mut Context<Self>) -> AnyElement {
         tid(
             "scan-detail",
-            button("scan-detail", ButtonKind::Ghost, ButtonSize::Small, cx)
+            button("scan-detail", ButtonKind::Secondary, ButtonSize::Small, cx)
+                .flex_1()
+                .min_w_0()
                 .icon(icon(IconName::ZoomIn))
                 .label(t!("detail-scan"))
-                .tooltip(t!("detail-scan-tip"))
+                .tooltip(super::inspector::tip_with_reason(
+                    t!("detail-scan-tip"),
+                    self.scan_unavailable(true),
+                ))
                 .unavailable(!self.can_scan_detail())
                 .on_click(cx.listener(|this, _, _, cx| this.scan_detail(cx))),
         )

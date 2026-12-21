@@ -6,7 +6,21 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- **Check focus**, **Scan detail** and **Preview and scan** look like buttons now. When one of them or **Paste** is not available, it is clearly dimmer, and its tooltip tells you why ([#713](https://github.com/narrowstacks/flexdrum/issues/713)).
+- Crop labels show on one line next to the crop, not inside it, and the turn and flip buttons stay outside the selected crop, so they cover none of the picture in the crop. Only the selected crop's label shows its size in pixels ([#719](https://github.com/narrowstacks/flexdrum/issues/719)).
+- Edit shows the crops of a preview only as thin lines, with no handles, labels or crop tools, and a drag there no longer adds a crop ([#720](https://github.com/narrowstacks/flexdrum/issues/720)).
+- With the Print and Flat conversions, the Tone group says that Levels is only for the FlexColor conversion. The curve shows the histogram of the picture behind it and the input and output values under the pointer ([#723](https://github.com/narrowstacks/flexdrum/issues/723)).
+- The Info tab opens with its first section, now called Scan details, open, so the tab no longer looks empty ([#726](https://github.com/narrowstacks/flexdrum/issues/726)).
+- With no scanner connected and no preview, the Scan panel shows one line instead of a holder, size and time that nobody set ([#708](https://github.com/narrowstacks/flexdrum/issues/708)).
+- The Export window shows the folder and file name before you click **Export...**, with **Change...** to use a different folder, shows about how large TIFF, PNG and raw files are without compression, shows preset notes in full on two lines, and calls the first preset **Default (from Settings)** ([#740](https://github.com/narrowstacks/flexdrum/issues/740)).
+- **Open Welcome Guide** moved from **Settings > Connect** to **Settings > Application**, and **Connect** shows the holders as a count with **Show list** instead of one long line of names ([#742](https://github.com/narrowstacks/flexdrum/issues/742)).
 - Switches are easier to read: a switch that is on is bright with a dark knob, and a switch that is off is a dark groove, in every theme ([#744](https://github.com/narrowstacks/flexdrum/issues/744)).
+- An empty filmstrip is now a thin bar with its hint in the center, so the viewer gets more space ([#711](https://github.com/narrowstacks/flexdrum/issues/711)).
+- The Library shows the full path of the selected scan with **Show in Finder** and **Copy Path** buttons, and shows times as a clock time ("Today 08:12") instead of "now" ([#732](https://github.com/narrowstacks/flexdrum/issues/732)).
+- The queue counts are correct after a batch with a failed scan: crops that are already scanned are no longer counted as ready, failed scans are counted, **Scan** scans only the crops that do not have a scan yet, and the status bar button is named **Queue** ([#736](https://github.com/narrowstacks/flexdrum/issues/736)).
+- The queue popover no longer covers docked Help: it opens over the viewer, left of Help and the History panel ([#737](https://github.com/narrowstacks/flexdrum/issues/737)).
+- A crop whose scan failed now shows a warning triangle in the filmstrip, so it no longer looks like the close button ([#738](https://github.com/narrowstacks/flexdrum/issues/738)).
+- When the connection to the scanner is lost, the toolbar no longer shows **Use simulator** next to **Reconnect** ([#739](https://github.com/narrowstacks/flexdrum/issues/739)).
 - A crop that is small on screen, such as a frame of a 35 mm strip, shows only its number, next to the crop, so the label does not cover the frame ([#718](https://github.com/narrowstacks/flexdrum/issues/718)).
 - The film type shortcuts moved to Ctrl+Cmd+1 to 5 on a Mac and Ctrl+Shift+1 to 5 on Windows and Linux, because Cmd+1, 2 and 3 now select the modes ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).
 - The Develop tab now shows one group of tools at a time (Basic, Tone, Color, Detail), puts each slider on one row, keeps Setups, History and Copy / Paste in a bar at the bottom, and shows History in its own panel ([#686](https://github.com/narrowstacks/flexdrum/pull/686)).
@@ -14,6 +28,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- You can select which crops to scan: Shift-click crops on the preview, or Cmd/Ctrl-click them in the filmstrip, and **Select All Crops** (Shift+Cmd/Ctrl+A) selects them all again ([#787](https://github.com/narrowstacks/flexdrum/issues/787)).
+- **Help > Keyboard Shortcuts** has a search field that finds actions by name, menu or keys, and a **Customize...** button that opens **Settings > Shortcuts** with the same search ([#741](https://github.com/narrowstacks/flexdrum/issues/741)).
 - When you scroll the inspector, the name of the section at the top stays in view, so you can see which tool a slider is for. Click it to go back to the start of the section ([#727](https://github.com/narrowstacks/flexdrum/issues/727)).
 - You can type an exact value for a slider: click its value, type the number and press Enter ([#749](https://github.com/narrowstacks/flexdrum/issues/749)).
 - Press Z to zoom to the selected crop, and ] or [ to go to the next or previous crop at the same zoom. The small map shows the crops ([#750](https://github.com/narrowstacks/flexdrum/issues/750)).
@@ -34,6 +50,11 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- After a preview, once you draw crops, the status line names the Scan button (for example "2 crops. Click Scan 2 crops.") and no longer tells you to draw crops ([#714](https://github.com/narrowstacks/flexdrum/issues/714)).
+- The color balance sliders show their two colors at the two ends of the track, so "Magenta / Green" no longer wraps and pushes the last slider out of view. These sliders, Temperature and Tint show their colors on the track ([#722](https://github.com/narrowstacks/flexdrum/issues/722)).
+- In Scan, a line under the histogram now ends it, so the controls that scroll up under it no longer look half drawn under the card ([#728](https://github.com/narrowstacks/flexdrum/issues/728)).
+- After No Scanner Now, the Welcome Guide ends with "Ready to open files." and shows a dash, not an open circle, for the steps that path does not need ([#709](https://github.com/narrowstacks/flexdrum/issues/709)).
+- The Welcome Guide counts 4 steps after No Scanner Now, and Use This Folder is at the bottom right with the other step buttons ([#710](https://github.com/narrowstacks/flexdrum/issues/710)).
 - **Edit** with no picture open shows **Go to Library** and **Open...**, not the scanner start card, and the Develop tools are disabled until a picture is open ([#707](https://github.com/narrowstacks/flexdrum/issues/707)).
 - When a scanner error stops a scan, the queue and the status line show what to do first and the error code last, so a short line still shows the instruction. The status line names the crop, for example "Crop 1 (60x60-60x45 1) not scanned", not a job number ([#734](https://github.com/narrowstacks/flexdrum/issues/734), [#735](https://github.com/narrowstacks/flexdrum/issues/735)).
 - The **Resolution** menu no longer shows the same dpi two times. It has two groups, **Fixed resolution** and **Percent of native**, and the line under it no longer breaks in the middle of a value ([#715](https://github.com/narrowstacks/flexdrum/issues/715), [#716](https://github.com/narrowstacks/flexdrum/issues/716)).

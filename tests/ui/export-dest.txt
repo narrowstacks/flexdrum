@@ -1,0 +1,24 @@
+# Export sheet (#740): the Result shows the most bytes a lossless file can take, and a line
+# with the folder and file name that the Save dialog opens on. Change... sets the folder.
+# Lossy formats show no size, because it depends on the picture.
+sim
+idle 60
+expect preview 60x60
+keys secondary-e
+expect sheet: Some(Export)
+expect export sheet: preset=Settings
+expect-visible ex-bytes
+expect-visible ex-dest
+expect-not bytes=None
+shot out/export-dest.png
+click-id ex-preset-web-jpeg
+expect bytes=None
+expect-hidden ex-bytes
+expect-visible ex-dest
+expect .jpg bytes
+answer out:elsewhere
+click-id ex-dest-change
+expect elsewhere
+shot out/export-dest-changed.png
+keys escape
+expect sheet: None

@@ -300,6 +300,10 @@ impl Workspace {
     /// Copy, Paste and Paste some of the selected document's adjustments.
     fn copy_paste_row(&self, cx: &mut Context<Self>) -> Div {
         let copy = self.selected.is_some();
+        let paste_reason = self
+            .clipboard
+            .is_none()
+            .then(|| crate::t!("adjust-paste-unavailable"));
         div()
             .h_flex()
             .gap_1()
@@ -321,10 +325,13 @@ impl Workspace {
                 button("paste-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::ClipboardPaste))
                     .label(crate::t!("adjust-paste"))
-                    .tooltip(shortcuts::with_hint(
-                        &crate::t!("adjust-paste-tooltip"),
-                        "PasteSettings",
-                        cx,
+                    .tooltip(super::tip_with_reason(
+                        shortcuts::with_hint(
+                            &crate::t!("adjust-paste-tooltip"),
+                            "PasteSettings",
+                            cx,
+                        ),
+                        paste_reason.clone(),
                     ))
                     .disabled(self.clipboard.is_none())
                     .on_click(cx.listener(|this, _, _, cx| this.paste_settings(cx))),
@@ -333,10 +340,13 @@ impl Workspace {
                 "paste-some",
                 button("paste-some", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .label(crate::t!("adjust-paste-some"))
-                    .tooltip(shortcuts::with_hint(
-                        &crate::t!("adjust-paste-some-tooltip"),
-                        "PasteSettingsSelectively",
-                        cx,
+                    .tooltip(super::tip_with_reason(
+                        shortcuts::with_hint(
+                            &crate::t!("adjust-paste-some-tooltip"),
+                            "PasteSettingsSelectively",
+                            cx,
+                        ),
+                        paste_reason.clone(),
                     ))
                     .disabled(self.clipboard.is_none())
                     .on_click(cx.listener(|this, _, window, cx| this.open_paste_sheet(window, cx))),

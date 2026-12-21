@@ -62,6 +62,7 @@ declare_actions! {
     "Edit" PasteSettingsSelectively crate::t!("action-paste-settings-selectively");
     "Edit" SyncSettings crate::t!("action-sync-settings");
     "Edit" SelectAllDocs crate::t!("action-select-all-docs");
+    "Edit" SelectAllCrops crate::t!("action-select-all-crops");
     "Edit" DeleteCrop crate::t!("action-delete-crop");
     "Edit" ClearCrops crate::t!("action-clear-crops");
     "Edit" DetectFrames crate::t!("action-detect-frames");
@@ -344,10 +345,12 @@ impl Workspace {
                 menu_item(SyncSettings).disabled(self.marked.len() < 2),
                 MenuItem::separator(),
                 menu_item(SelectAllDocs).disabled(self.docs.is_empty()),
-                menu_item(DeleteCrop).disabled(self.crop_sel.is_none()),
-                menu_item(ClearCrops).disabled(!preview),
-                menu_item(DetectFrames).disabled(!preview),
-                menu_item(AddDetectedFrames).disabled(!preview),
+                // Crops change only in Scan (issue 720).
+                menu_item(SelectAllCrops).disabled(self.picked_crops().is_empty()),
+                menu_item(DeleteCrop).disabled(self.crop_sel.is_none() || !self.crops_editable()),
+                menu_item(ClearCrops).disabled(!preview || !self.crops_editable()),
+                menu_item(DetectFrames).disabled(!preview || !self.crops_editable()),
+                menu_item(AddDetectedFrames).disabled(!preview || !self.crops_editable()),
                 menu_item(CycleAspect),
                 menu_item(SwapCropOrientation),
             ],
@@ -459,7 +462,9 @@ impl Workspace {
                 menu_item(ToggleCropLabels).checked(s.show_crop_labels),
                 menu_item(ToggleGrid).checked(s.show_grid).disabled(!doc),
                 MenuItem::separator(),
-                menu_item(ToggleLeftPanel).checked(self.holder_open),
+                menu_item(ToggleLeftPanel)
+                    .checked(self.holder_open)
+                    .disabled(!self.scan_settings_known()),
                 menu_item(ToggleRightPanel).checked(s.show_right),
                 menu_item(ToggleFilmstrip).checked(s.show_filmstrip),
                 menu_item(ToggleHistory).checked(s.show_history),
@@ -521,11 +526,8 @@ impl Workspace {
             window,
             cx
         ));
-        let d = on!(d, ShowShortcuts, |this, window, cx| this.open_sheet(
-            Sheet::Shortcuts,
-            window,
-            cx
-        ));
+        let d = on!(d, ShowShortcuts, |this, window, cx| this
+            .open_shortcuts_sheet(window, cx));
         let d = on!(d, ToggleHelp, |this, window, cx| this
             .toggle_help(window, cx));
         let d = on!(d, ShowWelcomeGuide, |this, window, cx| this
@@ -559,6 +561,8 @@ impl Workspace {
         let d = on!(d, SyncSettings, |this, window, cx| this.sync_marked(cx));
         let d = on!(d, SelectAllDocs, |this, window, cx| this
             .select_all_docs(cx));
+        let d = on!(d, SelectAllCrops, |this, window, cx| this
+            .select_all_crops(cx));
         let d = on!(d, DeleteCrop, |this, window, cx| this.delete_crop(cx));
         let d = on!(d, ClearCrops, |this, window, cx| this.clear_crops(cx));
         let d = on!(d, DetectFrames, |this, window, cx| this

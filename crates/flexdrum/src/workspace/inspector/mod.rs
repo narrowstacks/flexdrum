@@ -18,11 +18,15 @@ use super::shortcuts;
 use super::testid::tid;
 use crate::batch::OutputFormat;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
     self, ButtonKind, ButtonSize, Fill, button, info_button, section_header, slider_row, tabs,
     tool_button,
 };
+
+/// The warm end of the Temperature slider's track, as RGBA: amber light.
+const WARM_INK: u32 = 0xe8a33dff;
 
 /// The inspector's tabs: capture, develop, and what is known about the picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -98,6 +102,15 @@ impl DevelopGroup {
             DevelopGroup::Color => crate::t!("develop-group-color"),
             DevelopGroup::Detail => crate::t!("develop-group-detail"),
         }
+    }
+}
+
+/// A button's tooltip with the reason it is not available now, when there is one (issue 713):
+/// disabled looks dimmer, and the tooltip says why.
+pub(in crate::workspace) fn tip_with_reason(tip: String, reason: Option<String>) -> String {
+    match reason {
+        Some(r) => format!("{tip}\n{r}"),
+        None => tip,
     }
 }
 
@@ -248,8 +261,35 @@ impl Workspace {
             Fill::Left
         };
         let reset = cx.listener(move |this, _, window, cx| this.reset_knob(id, window, cx));
+        // The color sliders show their colors on the track, low end to high end (issue 722).
+        // A higher balance is less of its channel (`NegativeParams::place`), so the channel's
+        // color is at the low end and its opposite at the high end; the color balance knobs
+        // also name the two colors at the two ends. A higher temperature is warmer, a higher
+        // tint more magenta (`white_balance`).
+        let ink = |n: usize| -> Hsla { rgba(super::tone::CHANNEL_INK[n]).into() };
+        let (ends, tint) = match id {
+            KnobId::Red => (
+                Some((t!("hue-red"), t!("hue-cyan"))),
+                Some((ink(0), ink(3))),
+            ),
+            KnobId::Green => (
+                Some((t!("hue-green"), t!("hue-magenta"))),
+                Some((ink(1), ink(4))),
+            ),
+            KnobId::Blue => (
+                Some((t!("hue-blue"), t!("hue-yellow"))),
+                Some((ink(2), ink(5))),
+            ),
+            KnobId::Temperature => (None, Some((ink(2), rgba(WARM_INK).into()))),
+            KnobId::Tint => (None, Some((ink(1), ink(4)))),
+            _ => (None, None),
+        };
+        let lead = match &ends {
+            Some((low, high)) => widgets::Lead::Ends(low, high),
+            None => widgets::Lead::Label(k.label),
+        };
         Some(slider_row(
-            k.test_id, k.label, value, s, k.neutral, fill, reset, cx,
+            k.test_id, lead, tint, value, s, k.neutral, fill, reset, cx,
         ))
     }
 
@@ -375,6 +415,8 @@ impl Workspace {
         };
         let panel = panel.child(self.end_marker(cx));
         let pinned = self.pinned_header(cx);
+        // A pinned header has its own line under it: then the histogram needs none.
+        let edge = mode.inspector_tabs().is_empty() && pinned.is_none();
         let panel = div()
             .relative()
             .v_flex()
@@ -388,7 +430,7 @@ impl Workspace {
             .w(px(300.))
             .flex_shrink_0()
             .h_full()
-            .children(self.histogram_section(cx))
+            .children(self.histogram_section(edge, cx))
             .when(!mode.inspector_tabs().is_empty(), |d| {
                 d.child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
             })
@@ -402,19 +444,30 @@ impl Workspace {
             })
     }
 
-    /// The selected document's histogram, pinned above the tabs so every tab shows it.
-    fn histogram_section(&self, cx: &mut Context<Self>) -> Option<Div> {
+    /// The selected document's histogram, pinned above the tabs so every tab shows it. With
+    /// `edge` (Scan, which has no tabs under it, and no pinned section header), a gap and a
+    /// line end it, so the scrolled controls under it clip at a clear edge and do not look
+    /// drawn under the card (issue 728).
+    fn histogram_section(&self, edge: bool, cx: &mut Context<Self>) -> Option<Div> {
         if !self.settings.show_histogram {
             return None;
         }
         let hist = self.histogram_data()?;
         let (head, open) = self.header("Histogram", IconName::ChartColumn, None, cx);
-        Some(div().flex_shrink_0().px_3().child(head).when(open, |d| {
-            d.child(tid(
-                "histogram-pinned",
-                div().child(self.histogram_view(hist, cx)),
-            ))
-        }))
+        let line = palette(cx).border;
+        Some(
+            div()
+                .flex_shrink_0()
+                .px_3()
+                .child(head)
+                .when(open, |d| {
+                    d.child(tid(
+                        "histogram-pinned",
+                        div().child(self.histogram_view(hist, cx)),
+                    ))
+                })
+                .when(edge, |d| d.child(div().mt_2().mb_1().h(px(1.)).bg(line))),
+        )
     }
 
     /// Samples and depth of what this scan will be exported as (the app exports 16-bit TIFFs).

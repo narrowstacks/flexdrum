@@ -27,7 +27,6 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Connect, Group, "prefs-firmware-group"),
     (Connect, Row, "prefs-scanner-firmware"),
     (Connect, Row, "prefs-host-firmware"),
-    (Connect, Row, "prefs-welcome-guide"),
     (Connect, Group, "prefs-scanner-group-scanner"),
     (Connect, Row, "prefs-scanner-model"),
     (Connect, Row, "prefs-scanner-model-2"),
@@ -136,6 +135,8 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Application, Row, "prefs-performance-effects-quality"),
     (Application, Row, "prefs-performance-scan-line"),
     (Application, Row, "prefs-performance-preview-color-accuracy"),
+    (Application, Group, "prefs-group-help"),
+    (Application, Row, "prefs-welcome-guide"),
     (
         Notifications,
         Group,

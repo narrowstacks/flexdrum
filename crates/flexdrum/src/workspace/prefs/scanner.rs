@@ -9,11 +9,12 @@ use flexdrum_library::stats::{
 use flextight::frames::FRAMES_848;
 use flextight::model::f848;
 use gpui_kit::component::StyledExt;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::icons::IconName;
 use crate::t;
-use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
     ButtonKind, ButtonSize, Unavailable, button, segment, segmented, tool_button,
 };
@@ -283,6 +284,54 @@ impl Workspace {
         ))
     }
 
+    /// Show List / Hide List, and the film holder names in columns when open.
+    fn holder_list(&self, film: &[&str], cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let open = self.settings_search.holders_open;
+        let toggle = tid(
+            "pref-holders-list",
+            div()
+                .id("pref-holders-list")
+                .h_flex()
+                .gap_1()
+                .text_role(TextRole::Caption, cx)
+                .text_color(p.accent_text)
+                .cursor_pointer()
+                .hover(|d| d.underline())
+                .child(
+                    icon(if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .size(px(11.)),
+                )
+                .child(if open {
+                    t!("prefs-scanner-holders-hide")
+                } else {
+                    t!("prefs-scanner-holders-show")
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.settings_search.holders_open = !this.settings_search.holders_open;
+                    cx.notify();
+                })),
+        );
+        let names = film.iter().fold(div().h_flex().flex_wrap().pt_1(), |d, n| {
+            d.child(
+                div()
+                    .w(px(150.))
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .truncate()
+                    .child(n.to_string()),
+            )
+        });
+        div()
+            .v_flex()
+            .child(div().h_flex().child(toggle))
+            .when(open, |d| d.child(tid("pref-holder-names", names)))
+    }
+
     /// Holders and resolutions: the same with or without a scanner (the driver knows the 848).
     fn holder_rows(&self, cx: &mut Context<Self>) -> Div {
         let film: Vec<&str> = FRAMES_848
@@ -311,7 +360,7 @@ impl Workspace {
             .child(Self::pref_row(
                 &t!("prefs-scanner-holders"),
                 Self::text(holders, cx),
-                Some(Self::note(film.join(", "), cx)),
+                Some(self.holder_list(&film, cx).into_any_element()),
                 cx,
             ))
             .child(Self::pref_row(

@@ -116,12 +116,18 @@ impl Workspace {
     pub(super) fn check_focus_button(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .relative()
+            .flex_1()
+            .min_w_0()
             .child(tid(
                 "check-focus",
-                button("check-focus", ButtonKind::Ghost, ButtonSize::Small, cx)
+                button("check-focus", ButtonKind::Secondary, ButtonSize::Small, cx)
+                    .w_full()
                     .icon(icon(IconName::Aperture))
                     .label(t!("focus-check"))
-                    .tooltip(t!("focus-check-tip"))
+                    .tooltip(super::inspector::tip_with_reason(
+                        t!("focus-check-tip"),
+                        self.scan_unavailable(true),
+                    ))
                     .unavailable(!self.can_check_focus())
                     .on_click(cx.listener(|this, _, _, cx| this.check_focus(cx))),
             ))

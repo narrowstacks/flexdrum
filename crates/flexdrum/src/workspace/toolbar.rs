@@ -215,9 +215,11 @@ impl Workspace {
                 }
                 // Scanner hosts on the network, paired or not, and the host in Settings.
                 bar = bar.children(self.network_toolbar_buttons(cx));
-                // The start card has its own, bigger "Use simulator".
+                // The start card has its own, bigger "Use simulator". While a lost scanner is
+                // waited for, it stays in the Scanner menu only, so a click meant for Reconnect
+                // does not connect the simulator (issue 739).
                 bar = bar
-                    .when(!self.shows_start_card(), |b| {
+                    .when(!self.shows_start_card() && self.lost.is_none(), |b| {
                         b.child(control(
                             "sim",
                             button("sim", ButtonKind::Secondary, ButtonSize::Small, cx)
@@ -360,6 +362,29 @@ impl Workspace {
         }
     }
 
+    /// The status line as shown. Right after a preview it says to draw crops; once the preview
+    /// has crops, it names the Scan button instead, until another message takes the line
+    /// (issue 714).
+    pub(in crate::workspace) fn status_line(&self) -> String {
+        // The sentence the preview set, still first: detection or any other message that
+        // replaced the line does not start with it.
+        let Some(notes) = self
+            .preview_status
+            .as_ref()
+            .and_then(|ps| self.status.strip_prefix(ps.base.as_str()))
+        else {
+            return self.status.clone();
+        };
+        let crops = self
+            .target_preview()
+            .map_or(0, |i| self.docs[i].crops().len());
+        if crops == 0 || self.busy {
+            return self.status.clone();
+        }
+        let button = self.footer_scan_label();
+        t!("status-crops-ready", count = crops, button = button) + notes
+    }
+
     pub(in crate::workspace) fn status_bar(
         &self,
         window: &Window,
@@ -369,8 +394,9 @@ impl Workspace {
         let progress = self.progress(cx);
         // The Details link shows when the text is probably cut short; a click on the text
         // opens the same card either way (issue 755).
+        let status = self.status_line();
         let cut = super::message_details::status_cut(
-            &self.status,
+            &status,
             f32::from(window.viewport_size().width),
             progress.is_some() && self.batch_progress(cx).is_none(),
         );
@@ -413,7 +439,7 @@ impl Workspace {
                     .text_color(p.muted)
                     .cursor_pointer()
                     .hover(|d| d.text_color(p.fg))
-                    .child(self.status.clone())
+                    .child(status)
                     .on_click(cx.listener(|this, _, _, cx| this.open_status_details(cx))),
             ))
             .when(cut, |bar| {

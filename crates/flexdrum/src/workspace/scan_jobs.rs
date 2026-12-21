@@ -27,9 +27,13 @@ impl Workspace {
     }
 
     pub(super) fn scan_label(&self) -> String {
-        let crops = self
+        let mut crops = self
             .target_preview()
             .map_or(0, |i| self.docs[i].crops().len());
+        // After a batch, the crops Scan still has to scan, as the Scan button says (issue 736).
+        if crops > 0 && (self.queue_has_done() || !self.picked_crops().is_empty()) {
+            crops = self.scan_jobs().len();
+        }
         match crops {
             0 => crate::t!("scan-whole-frame", frame = self.frame.name),
             n => crate::t!("scan-crops", count = n),
@@ -72,9 +76,35 @@ impl Workspace {
                 crate::i18n::decimal(f64::from(d), 0),
                 crate::i18n::decimal(f64::from(native), 0),
             );
-            self.resolution_note = Some(t!("scan-needs-zoom", dpi = dpi, native = native));
+            self.resolution_note = Some(crate::t!("scan-needs-zoom", dpi = dpi, native = native));
         }
         self.resolution = r;
+    }
+
+    /// Why a scanner action is not available now, for its tooltip (issue 713), or None when it
+    /// is. `needs_preview`: the action works on a preview (Check focus, Scan detail).
+    pub(super) fn scan_unavailable(&self, needs_preview: bool) -> Option<String> {
+        if self.connected.is_none() {
+            Some(crate::t!("scan-unavailable-no-scanner"))
+        } else if self.busy {
+            Some(crate::t!("scan-unavailable-busy"))
+        } else if !(self.simulated || self.fw.usable(self.session.is_remote())) {
+            // A scanner host keeps its own firmware: say what gets it there.
+            let host_refuses = self.fw.host.as_ref().is_some_and(|h| !h.accepts);
+            Some(if !self.session.is_remote() {
+                crate::t!("scan-unavailable-firmware")
+            } else if host_refuses {
+                crate::t!("scan-unavailable-host-firmware-refused")
+            } else if self.fw.ready() {
+                crate::t!("scan-unavailable-host-firmware-send")
+            } else {
+                crate::t!("scan-unavailable-host-firmware")
+            })
+        } else if needs_preview && self.target_preview().is_none() {
+            Some(crate::t!("scan-unavailable-no-preview"))
+        } else {
+            None
+        }
     }
 
     pub(super) fn can_scan(&self) -> bool {
@@ -193,15 +223,24 @@ impl Workspace {
         let target = self.batch_crops();
         let now = crate::clock::now();
         let out = self.output_format();
+        // The crops already scanned with these settings stay out, unless all of them are
+        // (issue 736); each job keeps its index among all the crops.
         let start = super::batch_start::plan(
-            self.jobs_at(now),
-            |job| self.skip_existing(job),
-            |job| job.estimate(out).map(|e| e.bytes_3f),
+            self.to_scan(self.jobs_at(now)),
+            |(_, job)| self.skip_existing(job),
+            |(_, job)| job.estimate(out).map(|e| e.bytes_3f),
         );
         if !self.disk_room_for(super::disk_space::DiskWhat::Scan, start.bytes_needed, cx) {
             return;
         }
-        let (planned, skipped) = (start.run, start.skipped);
+        let planned: Vec<(usize, batch::PlannedJob)> = start
+            .run
+            .into_iter()
+            .map(|(_, crop_job)| crop_job)
+            .collect();
+        let skipped = start.skipped;
+        // The picked crops are queued: the next Scan starts from all crops again (issue 787).
+        self.crop_pick.clear();
         let first_job = self.next_job;
         self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
         self.batch_film = self.film;
@@ -214,6 +253,30 @@ impl Workspace {
                 self.roll_for_batch(self.batch_film, sizes.collect::<Vec<_>>(), cx)
             })
             .flatten();
+        // A crop that failed before and is scanned now: its failed job goes, as Retry takes
+        // the old job away, so the queue does not count it as failed or offer to retry it.
+        if let Some((doc, crops)) = &target {
+            let now_scanned: Vec<_> = planned
+                .iter()
+                .filter_map(|(n, _)| crops.get(*n).map(|c| (*doc, *c)))
+                .collect();
+            let gone: Vec<u64> = self
+                .queue
+                .iter()
+                .filter(|q| matches!(q.state, JobState::Failed(_)))
+                .filter(|q| {
+                    self.job_crops
+                        .get(&q.id)
+                        .is_some_and(|dc| now_scanned.contains(dc))
+                })
+                .map(|q| q.id)
+                .collect();
+            self.queue.retain(|q| !gone.contains(&q.id));
+            for id in gone {
+                self.job_crops.remove(&id);
+                self.job_plans.clear(id);
+            }
+        }
         let jobs: Vec<ScanJob> = planned
             .into_iter()
             .map(|(n, job)| {

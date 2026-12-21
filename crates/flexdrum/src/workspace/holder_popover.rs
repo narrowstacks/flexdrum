@@ -253,7 +253,9 @@ impl Workspace {
     /// the top of the Scan tab into view; the Library and the holder editor have no pill.
     pub(in crate::workspace) fn toggle_holder_list(&mut self, cx: &mut Context<Self>) {
         if !self.holder_open {
-            if self.in_library() || self.editor.is_some() {
+            // No holder list with no scanner and no preview: the Scan panel has no pill for it
+            // (issue 708).
+            if self.in_library() || self.editor.is_some() || !self.scan_settings_known() {
                 return;
             }
             self.settings.show_right = true;

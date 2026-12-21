@@ -108,6 +108,38 @@ impl Workspace {
             .child(text)
     }
 
+    /// The one line an empty filmstrip shows, centered in its slim bar. A narrow window cuts
+    /// it, so its tooltip has all of it.
+    fn strip_hint(cx: &App) -> impl IntoElement {
+        let text: SharedString = t!("strip-empty", os = crate::i18n::os()).into();
+        let tip = text.clone();
+        tid(
+            "strip-empty",
+            div()
+                .id("strip-empty")
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_center()
+                .text_role(TextRole::Caption, cx)
+                .text_color(palette(cx).muted)
+                .px_4()
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .child(text),
+        )
+    }
+
+    /// Nothing to show in the filmstrip: no document in it, and in Edit with no document open,
+    /// no Library scan either. The region is then a slim bar with the hint (issue 711).
+    pub(in crate::workspace) fn strip_is_empty(&self) -> bool {
+        if self.docs.is_empty() && self.mode() == super::Mode::Edit {
+            return self.strip_scans().is_empty();
+        }
+        !(0..self.docs.len()).any(|i| self.in_strip(i))
+    }
+
     pub(in crate::workspace) fn filmstrip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         // The region's width, not its cells': the files scroll sideways in what is left after
@@ -115,7 +147,7 @@ impl Workspace {
         let row = div()
             .h_flex()
             .w_full()
-            .h(px(128.))
+            .h_full()
             .flex_shrink_0()
             .items_center()
             .bg(p.panel);
@@ -131,13 +163,7 @@ impl Workspace {
         if self.docs.is_empty() && edit {
             let library = self.library_strip(&mut placed, cx);
             if library.is_empty() {
-                return row.child(
-                    div()
-                        .text_role(TextRole::Caption, cx)
-                        .text_color(p.muted)
-                        .px_4()
-                        .child(t!("strip-empty", os = crate::i18n::os())),
-                );
+                return row.child(Self::strip_hint(cx));
             }
             return row.child(
                 div()
@@ -155,13 +181,7 @@ impl Workspace {
             );
         }
         if !(0..self.docs.len()).any(|i| self.in_strip(i)) {
-            return row.child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .px_4()
-                    .child(t!("strip-empty", os = crate::i18n::os())),
-            );
+            return row.child(Self::strip_hint(cx));
         }
         let mut pinned: Vec<AnyElement> = Vec::new();
         let mut files: Vec<AnyElement> = Vec::new();
@@ -497,23 +517,32 @@ impl Workspace {
                 ),
             None => div().w_full().h(px(64.)).rounded(px(4.)).bg(p.raised),
         };
-        let thumb = thumb.relative().child(
-            div()
-                .absolute()
-                .left(px(4.))
-                .top(px(4.))
-                .size(px(16.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(p.fg)
-                .text_color(p.panel)
-                .text_role(TextRole::Caption, cx)
-                .numeric()
-                .font_weight(FontWeight::BOLD)
-                .child(format!("{}", n + 1)),
-        );
+        // Picked for Scan (issue 787): the crop number shows in the accent color.
+        let picked = self.docs[i].is_preview()
+            && self
+                .crop_pick
+                .of(self.docs[i].id, self.docs[i].crops().len())
+                .contains(&n);
+        let number = div()
+            .absolute()
+            .left(px(4.))
+            .top(px(4.))
+            .size(px(16.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(if picked { p.accent } else { p.fg })
+            .text_color(if picked { p.accent_fg } else { p.panel })
+            .text_role(TextRole::Caption, cx)
+            .numeric()
+            .font_weight(FontWeight::BOLD)
+            .child(format!("{}", n + 1));
+        let thumb = thumb.relative().child(if picked {
+            tid(format_args!("crop-cell-pick-{i}-{n}"), number).into_any_element()
+        } else {
+            number.into_any_element()
+        });
         let thumb = thumb.children(self.job_ring(d.id, Some(c), cx));
         let crop_no = n + 1;
         let cell = div()
@@ -528,8 +557,16 @@ impl Workspace {
             .selected_row(selected, cx)
             .when(!selected, |d| d.border_dashed().border_color(p.border))
             .hover(|d| d.bg(p.hover))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.click_crop(i, n, cx);
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                let picked = super::crop_pick::adds(&ev.modifiers()) && {
+                    if this.selected != Some(i) {
+                        this.select(Some(i), cx);
+                    }
+                    this.pick_crop(n, cx)
+                };
+                if !picked {
+                    this.click_crop(i, n, cx);
+                }
                 this.sync_sliders(window, cx);
             }))
             .child(thumb)

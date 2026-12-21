@@ -1,0 +1,10 @@
+# The queue popover sits left of docked Help, not over it (issue 737).
+sim
+idle 60
+drag 400 120 650 370
+click-id toolbar-help
+expect-visible help-panel
+click-id drawer-toggle
+expect drawer=open
+expect-visible drawer
+shot queue-beside-help.png

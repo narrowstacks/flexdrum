@@ -44,6 +44,8 @@ struct Fact {
     label: String,
     note: String,
     ok: bool,
+    /// Not needed on the path the user took (no scanner): a neutral dash, not an open step.
+    skip: bool,
 }
 
 impl Workspace {
@@ -52,6 +54,17 @@ impl Workspace {
         self.setup = SetupUi::default();
         self.check_scan_default(cx);
         self.open_sheet(Sheet::Setup, window, cx);
+    }
+
+    /// The debug state line: the question and its step number on this path.
+    pub(super) fn setup_state(&self) -> String {
+        let f = &self.setup.flow;
+        format!(
+            "setup: q={:?} step={:?} of {}\n",
+            f.question(),
+            f.number(),
+            f.steps()
+        )
     }
 
     fn setup_flow(&mut self, f: impl FnOnce(&mut SetupFlow), cx: &mut Context<Self>) {
@@ -150,16 +163,19 @@ impl Workspace {
                 label: t!("setup-fact-firmware"),
                 note: t!("setup-fact-firmware-ok", status = i.manifest.status()),
                 ok: true,
+                skip: false,
             },
             (None, Some(Link::NoScanner)) => Fact {
                 label: t!("setup-fact-firmware"),
                 note: t!("setup-fact-firmware-not-needed"),
                 ok: false,
+                skip: true,
             },
             (None, _) => Fact {
                 label: t!("setup-fact-firmware"),
                 note: t!("setup-fact-not-set"),
                 ok: false,
+                skip: false,
             },
         };
         let scanner = Fact {
@@ -173,6 +189,7 @@ impl Workspace {
                 (None, _) => t!("setup-fact-scanner-not-connected"),
             },
             ok: self.connected.is_some(),
+            skip: self.connected.is_none() && link == Some(Link::NoScanner),
         };
         let folder = self.output_dir();
         let output = Fact {
@@ -182,6 +199,7 @@ impl Workspace {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| folder.display().to_string()),
             ok: self.setup.folder_set || self.settings.output_dir.is_some(),
+            skip: false,
         };
         let opens = self.scan_default.opens_here() == Some(true);
         let files = Fact {
@@ -194,6 +212,8 @@ impl Workspace {
                 t!("setup-fact-not-set")
             },
             ok: opens,
+            // "Not now" is an answer, not an open step.
+            skip: !opens && self.setup.files_declined,
         };
         let look = Fact {
             label: t!("setup-fact-look"),
@@ -203,6 +223,7 @@ impl Workspace {
                 style = self.settings.style.name()
             ),
             ok: self.setup.look_set,
+            skip: false,
         };
         [firmware, scanner, output, files, look]
     }
@@ -212,8 +233,13 @@ impl Workspace {
         let p = palette(cx);
         let flow = self.setup.flow.clone();
         let q = flow.question();
-        let kicker = match q.number() {
-            Some(n) => t!("setup-kicker", step = n, name = q.id()),
+        let kicker = match flow.number() {
+            Some(n) => t!(
+                "setup-kicker",
+                step = n,
+                steps = flow.steps(),
+                name = q.id()
+            ),
             None => t!("setup-kicker-done"),
         };
         let bars = div()
@@ -262,8 +288,8 @@ impl Workspace {
             Question::Appearance => self.setup_appearance(cx),
             Question::Done => self.setup_done(cx),
         };
-        // Continue shows once the question has its answer; the other questions go on by their
-        // own buttons.
+        // Continue shows once the question has its answer; Output has Use This Folder in its
+        // place, and the other questions go on by their own buttons.
         let can_continue = match q {
             Question::Firmware if self.setup.flow.link() == Some(Link::Network) => {
                 self.connected.is_some() && self.fw.usable(true) && !self.fw.sending
@@ -305,6 +331,9 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.setup_flow(|f| f.next(), cx))),
                 ))
             })
+            .when(q == Question::Output, |d| {
+                d.child(Self::setup_folder_use(cx))
+            })
             .when(can_continue, |d| d.child(Self::setup_continue(cx)));
         let main = div()
             .flex_1()
@@ -345,8 +374,15 @@ impl Workspace {
     /// The Status panel: one row for each thing the guide sets.
     fn setup_status(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
-        let rows = self.setup_facts(cx).into_iter().map(|f| {
-            div()
+        let rows = self.setup_facts(cx).into_iter().enumerate().map(|(n, f)| {
+            let mark = if f.skip {
+                format!("setup-fact-skip-{n}")
+            } else if f.ok {
+                format!("setup-fact-ok-{n}")
+            } else {
+                format!("setup-fact-open-{n}")
+            };
+            let row = div()
                 .h_flex()
                 .items_start()
                 .gap_2()
@@ -364,7 +400,10 @@ impl Workspace {
                             d.bg(p.ok)
                                 .child(icon(IconName::Check).size(px(11.)).text_color(p.app))
                         })
-                        .when(!f.ok, |d| d.border_1().border_color(p.border)),
+                        .when(!f.ok && f.skip, |d| {
+                            d.child(icon(IconName::Minus).size(px(12.)).text_color(p.muted))
+                        })
+                        .when(!f.ok && !f.skip, |d| d.border_1().border_color(p.border)),
                 )
                 .child(
                     div()
@@ -378,7 +417,8 @@ impl Workspace {
                                 .text_color(p.muted)
                                 .child(f.note),
                         ),
-                )
+                );
+            tid(mark, row)
         });
         tid(
             "setup-status",
@@ -888,22 +928,25 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.choose_output_dir(cx))),
                     )),
             )
-            .child(
-                div().h_flex().child(tid(
-                    "setup-folder-use",
-                    button(
-                        "setup-folder-use",
-                        ButtonKind::Primary,
-                        ButtonSize::Small,
-                        cx,
-                    )
-                    .label(t!("setup-folder-use"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.setup.folder_set = true;
-                        this.setup_flow(|f| f.next(), cx)
-                    })),
-                )),
+    }
+
+    /// The Output step's main button, at the bottom right where Continue shows on the other
+    /// steps.
+    fn setup_folder_use(cx: &mut Context<Self>) -> impl IntoElement {
+        tid(
+            "setup-folder-use",
+            button(
+                "setup-folder-use",
+                ButtonKind::Primary,
+                ButtonSize::Small,
+                cx,
             )
+            .label(t!("setup-folder-use"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.setup.folder_set = true;
+                this.setup_flow(|f| f.next(), cx)
+            })),
+        )
     }
 
     fn setup_files(&mut self, cx: &mut Context<Self>) -> Div {
@@ -992,7 +1035,12 @@ impl Workspace {
             .v_flex()
             .gap_4()
             .child(Self::setup_title(
-                t!("setup-done-title"),
+                // Say what the chosen path is ready for (issue 709).
+                if scanner {
+                    t!("setup-done-title")
+                } else {
+                    t!("setup-done-title-files")
+                },
                 Some(if scanner {
                     t!("setup-done-scanner")
                 } else {

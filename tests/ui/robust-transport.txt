@@ -25,6 +25,9 @@ expect notify 2: disconnected | Scanner disconnected | 2 frames were not scanned
 expect notify 3: done | Scan batch complete | 0 saved, 3 failed
 expect notifications: 3
 expect drawer=open
+# While the lost scanner is waited for, the toolbar offers Reconnect, not Use simulator (issue 739).
+expect-visible reconnect
+expect-hidden sim
 shot unplugged-batch.png
 # Still unplugged: connecting fails with the same plain message.
 sim
