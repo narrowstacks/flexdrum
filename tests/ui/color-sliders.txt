@@ -1,0 +1,11 @@
+# The color balance sliders name their two colors at the two ends of the track, so each row
+# stays one line high and the three tracks line up (issue 722).
+sim
+idle 60
+click-id mode-edit
+click-id tab-develop
+scroll-to slider-blue
+expect-same-size slider-red slider-green
+expect-same-size slider-green slider-blue
+expect-same-size reset-red reset-tint
+shot color-sliders.png

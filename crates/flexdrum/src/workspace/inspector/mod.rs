@@ -18,11 +18,15 @@ use super::shortcuts;
 use super::testid::tid;
 use crate::batch::OutputFormat;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
     self, ButtonKind, ButtonSize, Fill, button, info_button, section_header, slider_row, tabs,
     tool_button,
 };
+
+/// The warm end of the Temperature slider's track, as RGBA: amber light.
+const WARM_INK: u32 = 0xe8a33dff;
 
 /// The inspector's tabs: capture, develop, and what is known about the picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -257,8 +261,35 @@ impl Workspace {
             Fill::Left
         };
         let reset = cx.listener(move |this, _, window, cx| this.reset_knob(id, window, cx));
+        // The color sliders show their colors on the track, low end to high end (issue 722).
+        // A higher balance is less of its channel (`NegativeParams::place`), so the channel's
+        // color is at the low end and its opposite at the high end; the color balance knobs
+        // also name the two colors at the two ends. A higher temperature is warmer, a higher
+        // tint more magenta (`white_balance`).
+        let ink = |n: usize| -> Hsla { rgba(super::tone::CHANNEL_INK[n]).into() };
+        let (ends, tint) = match id {
+            KnobId::Red => (
+                Some((t!("hue-red"), t!("hue-cyan"))),
+                Some((ink(0), ink(3))),
+            ),
+            KnobId::Green => (
+                Some((t!("hue-green"), t!("hue-magenta"))),
+                Some((ink(1), ink(4))),
+            ),
+            KnobId::Blue => (
+                Some((t!("hue-blue"), t!("hue-yellow"))),
+                Some((ink(2), ink(5))),
+            ),
+            KnobId::Temperature => (None, Some((ink(2), rgba(WARM_INK).into()))),
+            KnobId::Tint => (None, Some((ink(1), ink(4)))),
+            _ => (None, None),
+        };
+        let lead = match &ends {
+            Some((low, high)) => widgets::Lead::Ends(low, high),
+            None => widgets::Lead::Label(k.label),
+        };
         Some(slider_row(
-            k.test_id, k.label, value, s, k.neutral, fill, reset, cx,
+            k.test_id, lead, tint, value, s, k.neutral, fill, reset, cx,
         ))
     }
 

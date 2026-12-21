@@ -101,6 +101,12 @@ pub(super) struct ToneUi {
     samples: RefCell<Option<CurveSamples>>,
 }
 
+/// The colors of the channels, as RGBA: red, green, blue, then cyan, magenta and yellow. The
+/// curves and the color balance sliders draw with them.
+pub(in crate::workspace) const CHANNEL_INK: [u32; 6] = [
+    0xff5a5aff, 0x3fbf55ff, 0x5a8cffff, 0x2fc4d0ff, 0xd05ad0ff, 0xd8b82aff,
+];
+
 impl Workspace {
     /// The area Auto fits: the selected crop of a preview, else the whole image.
     pub(super) fn auto_region(&self, i: usize) -> Option<(f32, f32, f32, f32)> {
@@ -710,12 +716,7 @@ impl Workspace {
         let pts = tone::curve(&setting.correction, k);
         let samples = self.curve_samples(&pts, &setting);
         let color: Hsla = match k {
-            1 => rgba(0xff5a5aff).into(),
-            2 => rgba(0x3fbf55ff).into(),
-            3 => rgba(0x5a8cffff).into(),
-            4 => rgba(0x2fc4d0ff).into(),
-            5 => rgba(0xd05ad0ff).into(),
-            6 => rgba(0xd8b82aff).into(),
+            1..=6 => rgba(CHANNEL_INK[k - 1]).into(),
             _ => p.fg,
         };
         let (grid, faint) = (p.border, p.muted.opacity(0.5));
