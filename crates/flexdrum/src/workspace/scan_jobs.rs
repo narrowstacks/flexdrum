@@ -225,6 +225,30 @@ impl Workspace {
                 self.roll_for_batch(self.batch_film, sizes.collect::<Vec<_>>(), cx)
             })
             .flatten();
+        // A crop that failed before and is scanned now: its failed job goes, as Retry takes
+        // the old job away, so the queue does not count it as failed or offer to retry it.
+        if let Some((doc, crops)) = &target {
+            let now_scanned: Vec<_> = planned
+                .iter()
+                .filter_map(|(n, _)| crops.get(*n).map(|c| (*doc, *c)))
+                .collect();
+            let gone: Vec<u64> = self
+                .queue
+                .iter()
+                .filter(|q| matches!(q.state, JobState::Failed(_)))
+                .filter(|q| {
+                    self.job_crops
+                        .get(&q.id)
+                        .is_some_and(|dc| now_scanned.contains(dc))
+                })
+                .map(|q| q.id)
+                .collect();
+            self.queue.retain(|q| !gone.contains(&q.id));
+            for id in gone {
+                self.job_crops.remove(&id);
+                self.job_plans.clear(id);
+            }
+        }
         let jobs: Vec<ScanJob> = planned
             .into_iter()
             .map(|(n, job)| {

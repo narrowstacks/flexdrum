@@ -21,3 +21,4 @@ keys secondary-r
 idle 300
 expect queue ready: 0
 expect scan button: Scan 2 crops again
+expect-not Failed(

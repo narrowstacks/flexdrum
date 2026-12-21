@@ -68,13 +68,21 @@ impl Workspace {
     /// with its index among `jobs` (its crop and name): the crops not scanned yet with these
     /// settings, so a batch with one failed crop does not scan the saved ones again (issue
     /// 736). When every crop is scanned, all of them, and Scan says "again".
+    /// When some crops stay out, the others are named again, so the roll frame and the counters
+    /// in their names count only the jobs that run.
     pub(super) fn to_scan(&self, jobs: Vec<PlannedJob>) -> Vec<(usize, PlannedJob)> {
         let scanned = self.crops_already_scanned(&jobs);
         let again = !scanned.is_empty() && scanned.iter().all(|&s| s);
-        jobs.into_iter()
+        let total = jobs.len();
+        let (crops, mut run): (Vec<usize>, Vec<PlannedJob>) = jobs
+            .into_iter()
             .enumerate()
             .filter(|(i, _)| again || !scanned.get(*i).copied().unwrap_or(false))
-            .collect()
+            .unzip();
+        if run.len() < total {
+            self.name_jobs_of(&mut run, &crops, None, crate::clock::now());
+        }
+        crops.into_iter().zip(run).collect()
     }
 
     /// The jobs a click on Scan would queue now: [`Workspace::to_scan`] of all the crops.
