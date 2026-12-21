@@ -74,6 +74,11 @@ action-quit = Quit { -app-name }
 
 # File menu.
 action-open = Open
+action-clear-recent = Clear Menu
+menu-open-recent = Open Recent
+menu-recent-item = { $name } ({ $folder })
+menu-recent-missing = { $name } (not found)
+menu-recent-none = No recent files
 action-save = Save
 action-save-as = Save As 3F
 action-save-for-flex-color = Save for { -flexcolor } 4.8
@@ -101,6 +106,12 @@ status-all-crops-selected = All crops are selected. Scan scans all of them.
 # Crops section, when some crops are selected with Shift-click. $count: selected, $total: all.
 crops-picked = Scan: { $count } of { $total } crops
 crops-select-all = Select All
+crops-use-last = Use Last Crops ({ $count })
+crops-use-last-tip = Put the crops of the last scanned preview on this preview. The two previews have the same holder.
+crops-used-last = { $count ->
+    [one] 1 crop from the last preview. Click Scan.
+   *[other] { $count } crops from the last preview. Click Scan.
+}
 action-delete-crop = Delete Crop
 action-clear-crops = Remove All Crops
 action-detect-frames = Detect Frames
@@ -172,6 +183,8 @@ action-toggle-left-panel = Holder List
 action-toggle-right-panel = Adjustments Panel
 action-toggle-filmstrip = Filmstrip
 action-toggle-history = History
+action-hide-panels = Hide Panels
+status-panels-hidden = Panels are hidden. Press { $key } to show them.
 action-mode-scan = Scan
 action-mode-library = Library
 action-mode-edit = Edit
@@ -1225,6 +1238,8 @@ library-remove = Remove
 library-add-backup = Add backup folder...
 library-add-backup-tip = A folder with copies of the scans. Matching files count as backups.
 library-showing = { $shown } of { $total } scans shown. Search or filter to see fewer.
+library-cells-smaller = Smaller thumbnails
+library-cells-larger = Larger thumbnails
 library-scan-count =
     { $count ->
         [one] { $count } scan
@@ -1819,9 +1834,9 @@ viewer-hist-output = Output
 viewer-hist-raw = Raw
 viewer-hist-linear-saturated = Linear scan data, saturated
 viewer-hist-linear = Linear scan data
-viewer-hist-shadows-clipped = Shadows clipped
+viewer-hist-shadows-clipped = Shadows { $percent } %
 viewer-hist-shadows = Shadows
-viewer-hist-highlights-clipped = Highlights clipped
+viewer-hist-highlights-clipped = Highlights { $percent } %
 viewer-hist-highlights = Highlights
 
 ## Levels and curves

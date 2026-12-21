@@ -221,6 +221,7 @@ impl Workspace {
                     if flavor == Flavor::Flexdrum {
                         w.mark_saved(id, cx);
                     }
+                    w.remember_recent(path.clone(), cx);
                 }
                 w.status = match result {
                     Ok(_) => t!("status-saved", path = path.display().to_string()),

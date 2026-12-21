@@ -292,7 +292,9 @@ impl Workspace {
                         cx,
                     ))
                     .toggle_on(self.settings.show_history, IconName::Clock, cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_history_panel(cx))),
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.toggle_history_panel(window, cx)),
+                    ),
             ));
         shelf.child(toggles).child(self.copy_paste_row(cx))
     }

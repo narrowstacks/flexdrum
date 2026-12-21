@@ -1814,7 +1814,8 @@ impl Workspace {
                                 .text_color(p.muted)
                                 .child(t!("viewer-no-picture-hint")),
                         )
-                        .child(buttons),
+                        .child(buttons)
+                        .children(self.recent_rows(cx)),
                 ),
         )
     }
@@ -1888,7 +1889,10 @@ impl Workspace {
                         .text_color(p.fg)
                     })
                     .hover(|d| d.bg(p.hover))
-                    .child(icon(IconName::TriangleAlert).xsmall())
+                    // On a narrow card the row wraps, and Highlights stays at the right.
+                    .when(highlights, |d| d.ml_auto())
+                    // The triangle only when that end clips, so it means something (issue 745).
+                    .when(clipped, |d| d.child(icon(IconName::TriangleAlert).xsmall()))
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_clipping(Some(highlights), cx)
@@ -1896,8 +1900,11 @@ impl Workspace {
             )
         };
         let (lo, hi) = hist.clipped();
-        let warn = |v: Vec<f32>| v.iter().any(|x| *x > 0.005);
-        let (clip_lo, clip_hi) = (warn(lo), warn(hi));
+        let (share_lo, share_hi) = (clip_share(&lo), clip_share(&hi));
+        let (clip_lo, clip_hi) = (share_lo.is_some(), share_hi.is_some());
+        // Gray documents have one luminance channel, drawn in the theme's text color so it
+        // shows on light and dark cards (issue 746).
+        let gray_fill: Hsla = p.fg.opacity(0.55);
         let raw = self.hist_source == HistSource::Raw;
         let mut source_chips = segmented(cx).w(px(112.));
         for (id, label, source) in [
@@ -1938,10 +1945,14 @@ impl Workspace {
                     |_, _, _| {},
                     move |bounds, _, window, _| {
                         // Gray documents have one luminance channel, drawn neutral.
-                        let colors: &[_] = if hist.gray {
-                            &[rgba(0xd2d2d2a6)]
+                        let colors: &[Hsla] = if hist.gray {
+                            &[gray_fill]
                         } else {
-                            &[rgba(0xff5a5a8c), rgba(0x5adc6e8c), rgba(0x5a8cff8c)]
+                            &[
+                                rgba(0xff5a5a8c).into(),
+                                rgba(0x5adc6e8c).into(),
+                                rgba(0x5a8cff8c).into(),
+                            ]
                         };
                         // Scale by the interior so a spike at either end doesn't flatten the rest.
                         let peak = hist
@@ -1978,6 +1989,9 @@ impl Workspace {
             .child(
                 div()
                     .h_flex()
+                    .flex_wrap()
+                    .gap_x_2()
+                    .gap_y_0p5()
                     .justify_between()
                     .text_role(TextRole::Caption, cx)
                     .numeric()
@@ -1996,8 +2010,8 @@ impl Workspace {
                     .when(!raw, |d| {
                         d.child(corner(
                             "hist-lo",
-                            if clip_lo {
-                                t!("viewer-hist-shadows-clipped")
+                            if let Some(share) = share_lo {
+                                t!("viewer-hist-shadows-clipped", percent = clip_percent(share))
                             } else {
                                 t!("viewer-hist-shadows")
                             },
@@ -2008,8 +2022,11 @@ impl Workspace {
                         ))
                         .child(corner(
                             "hist-hi",
-                            if clip_hi {
-                                t!("viewer-hist-highlights-clipped")
+                            if let Some(share) = share_hi {
+                                t!(
+                                    "viewer-hist-highlights-clipped",
+                                    percent = clip_percent(share)
+                                )
                             } else {
                                 t!("viewer-hist-highlights")
                             },
@@ -2021,6 +2038,18 @@ impl Workspace {
                     }),
             )
     }
+}
+
+/// The share of pixels clipped at one end, the largest of the channels, when it is enough to warn
+/// about: more than 0.5 %.
+fn clip_share(per_channel: &[f32]) -> Option<f32> {
+    let most = per_channel.iter().copied().fold(0.0_f32, f32::max);
+    (most > 0.005).then_some(most)
+}
+
+/// A clipped share as a percent with one decimal, for the histogram corner.
+fn clip_percent(share: f32) -> String {
+    crate::i18n::decimal(f64::from(share) * 100.0, 1)
 }
 
 /// Average advance of the small label font, in points, measured at about 5.1 and kept generous so a chosen
@@ -2504,5 +2533,18 @@ mod grab_tests {
         let r = (100.0, 100.0, 112.0, 112.0);
         assert_eq!(grab_edges((106.0, 106.0), r), [false; 4]);
         assert_eq!(grab_edges((101.0, 106.0), r), [true, false, false, false]);
+    }
+}
+
+#[cfg(test)]
+mod clip_corner_tests {
+    use super::{clip_percent, clip_share};
+
+    #[test]
+    fn a_corner_warns_only_above_half_a_percent_and_shows_the_largest_channel() {
+        assert_eq!(clip_share(&[0.0, 0.002, 0.005]), None);
+        assert_eq!(clip_share(&[0.001, 0.012, 0.006]), Some(0.012));
+        assert_eq!(clip_percent(0.012), "1.2");
+        assert_eq!(clip_percent(0.4), "40.0");
     }
 }

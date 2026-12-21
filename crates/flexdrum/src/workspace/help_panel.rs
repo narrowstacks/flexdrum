@@ -242,6 +242,13 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Closes docked Help (History opens in a narrow window).
+    pub(super) fn close_docked_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.help.open = false;
+        window.focus(&self.focus, cx);
+        self.remember_help_open(cx);
+    }
+
     /// Opens help at topic `id` (an info card's "More in Help"), docked or in its window.
     pub(super) fn show_help_topic(
         &mut self,
@@ -268,6 +275,30 @@ impl Workspace {
         self.remember_help_open(cx);
         help_window::open(cx.entity(), cx);
         cx.notify();
+    }
+
+    /// Opens or closes docked help (Tab hides and shows the panels). Help in its own window
+    /// stays as it is.
+    pub(super) fn set_docked_help(
+        &mut self,
+        open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.help_window || self.help.open == open {
+            return;
+        }
+        if open {
+            if self.help.topic.is_none() {
+                self.help.topic = Some(help::HOME);
+            }
+            self.ensure_help_search(window, cx);
+        } else {
+            // The search field leaves with the panel: give the keys back to the window.
+            window.focus(&self.focus, cx);
+        }
+        self.help.open = open;
+        self.remember_help_open(cx);
     }
 
     /// Keeps whether help is open, so it opens again at the next start.
@@ -552,7 +583,13 @@ impl Workspace {
                         this.go_to_topic(None, cx);
                     })),
             ))
-            .child(div().flex_1())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .px_1()
+                    .children(self.docked_title(cx)),
+            )
             .child(tid(
                 "help-pop-out",
                 tool_button(
@@ -601,6 +638,32 @@ impl Workspace {
                     .track_scroll(&self.help.scroll)
                     .child(body),
             )
+    }
+
+    /// The docked toolbar's title: the shown topic, or "Help topics" on the list. None while a
+    /// search shows its matches.
+    fn docked_title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.help.query.trim().is_empty() {
+            return None;
+        }
+        let p = palette(cx);
+        let title = match self.help.topic.and_then(help::topic) {
+            Some(t) => SharedString::from(t.title),
+            None => crate::t!("help-topics").into(),
+        };
+        Some(
+            tid(
+                "help-title",
+                div()
+                    .text_role(TextRole::Label, cx)
+                    .font_semibold()
+                    .text_color(p.fg)
+                    .text_ellipsis()
+                    .line_clamp(2)
+                    .child(title),
+            )
+            .into_any_element(),
+        )
     }
 
     /// The help window's sidebar: the search field, then the matches or every topic by
@@ -787,15 +850,18 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(s.title.to_uppercase())
             }))
-            .child(tid(
-                "help-title",
-                div()
-                    .pb_1()
-                    .text_role(title_role, cx)
-                    .font_semibold()
-                    .text_color(p.fg)
-                    .child(t.title),
-            ));
+            // Docked, the toolbar shows the title, so it stays in view (issue 743).
+            .when(place == Place::Window, |d| {
+                d.child(tid(
+                    "help-title",
+                    div()
+                        .pb_1()
+                        .text_role(title_role, cx)
+                        .font_semibold()
+                        .text_color(p.fg)
+                        .child(t.title),
+                ))
+            });
         for (n, block) in t.blocks().iter().enumerate() {
             page = page.child(self.help_block(n, block, cx));
         }

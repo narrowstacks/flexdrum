@@ -349,6 +349,7 @@ impl Workspace {
         out += &self.value_entry_state(cx);
         out += &self.stats_state();
         out += &self.help_state();
+        out += &self.recent_state();
         out += &format!(
             "inspector pinned: {}\n",
             self.inspector_pins.borrow().shown.unwrap_or("none")

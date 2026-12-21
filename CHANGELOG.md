@@ -6,6 +6,9 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- Help in the main window shows the topic title at its top, also when you scroll the topic. In a narrow window, Help and History do not show together: when you open one of them, the other closes, so the picture keeps its space ([#743](https://github.com/narrowstacks/flexdrum/issues/743)).
+- The histogram corners show a warning sign only when that end is clipped, with the percentage of clipped pixels, such as "Shadows 0.6 %" ([#745](https://github.com/narrowstacks/flexdrum/issues/745)).
+- In light themes, the gray histogram of B&W film is dark enough to see ([#746](https://github.com/narrowstacks/flexdrum/issues/746)).
 - **Check focus**, **Scan detail** and **Preview and scan** look like buttons now. When one of them or **Paste** is not available, it is clearly dimmer, and its tooltip tells you why ([#713](https://github.com/narrowstacks/flexdrum/issues/713)).
 - Crop labels show on one line next to the crop, not inside it, and the turn and flip buttons stay outside the selected crop, so they cover none of the picture in the crop. Only the selected crop's label shows its size in pixels ([#719](https://github.com/narrowstacks/flexdrum/issues/719)).
 - Edit shows the crops of a preview only as thin lines, with no handles, labels or crop tools, and a drag there no longer adds a crop ([#720](https://github.com/narrowstacks/flexdrum/issues/720)).
@@ -28,6 +31,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- **Use Last Crops** in the Crops section puts the crops of your last scan on the preview of the next holder of the same type ([#753](https://github.com/narrowstacks/flexdrum/issues/753)).
+- **File > Open Recent** lists the last 10 files that you opened or saved, with **Clear Menu**. Edit with no picture open lists them too, to open again with one click ([#754](https://github.com/narrowstacks/flexdrum/issues/754)).
+- The Library thumbnails have four sizes. Change them with the minus and plus buttons above the grid or with the zoom keys. Flexdrum keeps the size ([#756](https://github.com/narrowstacks/flexdrum/issues/756)).
+- Tab (or **View > Hide Panels**) hides the inspector, filmstrip, History, help and histogram together, and Tab again shows them, to see the picture at full size. In Scan mode, Preview and Scan float at the bottom right of the picture ([#758](https://github.com/narrowstacks/flexdrum/issues/758)).
 - You can select which crops to scan: Shift-click crops on the preview, or Cmd/Ctrl-click them in the filmstrip, and **Select All Crops** (Shift+Cmd/Ctrl+A) selects them all again ([#787](https://github.com/narrowstacks/flexdrum/issues/787)).
 - **Help > Keyboard Shortcuts** has a search field that finds actions by name, menu or keys, and a **Customize...** button that opens **Settings > Shortcuts** with the same search ([#741](https://github.com/narrowstacks/flexdrum/issues/741)).
 - When you scroll the inspector, the name of the section at the top stays in view, so you can see which tool a slider is for. Click it to go back to the start of the section ([#727](https://github.com/narrowstacks/flexdrum/issues/727)).

@@ -43,6 +43,7 @@ declare_actions! {
     "Flexdrum" ShowAll crate::t!("action-show-all");
     "Flexdrum" Quit crate::t!("action-quit");
     "File" Open crate::t!("action-open");
+    "File" ClearRecent crate::t!("action-clear-recent");
     "File" Save crate::t!("action-save");
     "File" SaveAs crate::t!("action-save-as");
     "File" SaveForFlexColor crate::t!("action-save-for-flex-color");
@@ -135,6 +136,7 @@ declare_actions! {
     "View" ToggleRightPanel crate::t!("action-toggle-right-panel");
     "View" ToggleFilmstrip crate::t!("action-toggle-filmstrip");
     "View" ToggleHistory crate::t!("action-toggle-history");
+    "View" HidePanels crate::t!("action-hide-panels");
     "View" NextDocument crate::t!("action-next-document");
     "View" PreviousDocument crate::t!("action-previous-document");
     "Window" Minimize crate::t!("action-minimize");
@@ -314,6 +316,7 @@ impl Workspace {
             "File",
             vec![
                 dialog_item(Open),
+                MenuItem::submenu(self.open_recent_menu()),
                 MenuItem::separator(),
                 menu_item(Save).disabled(!doc),
                 dialog_item(SaveAs).disabled(!doc),
@@ -439,8 +442,8 @@ impl Workspace {
                 menu_item(ModeLibrary).checked(self.mode() == super::Mode::Library),
                 menu_item(ModeEdit).checked(self.mode() == super::Mode::Edit),
                 MenuItem::separator(),
-                menu_item(ZoomIn).disabled(!doc),
-                menu_item(ZoomOut).disabled(!doc),
+                menu_item(ZoomIn).disabled(!doc && !self.in_library()),
+                menu_item(ZoomOut).disabled(!doc && !self.in_library()),
                 menu_item(ZoomFit).disabled(!doc),
                 menu_item(ZoomActual).disabled(!doc),
                 menu_item(ZoomToCrop)
@@ -468,6 +471,7 @@ impl Workspace {
                 menu_item(ToggleRightPanel).checked(s.show_right),
                 menu_item(ToggleFilmstrip).checked(s.show_filmstrip),
                 menu_item(ToggleHistory).checked(s.show_history),
+                menu_item(HidePanels).checked(s.hidden_panels.is_some()),
                 MenuItem::separator(),
                 menu_item(NextDocument).disabled(self.docs.is_empty()),
                 menu_item(PreviousDocument).disabled(self.docs.is_empty()),
@@ -533,6 +537,12 @@ impl Workspace {
         let d = on!(d, ShowWelcomeGuide, |this, window, cx| this
             .open_setup(window, cx));
         let d = on!(d, Open, |this, window, cx| this.open_files(cx));
+        let d = on!(d, ClearRecent, |this, window, cx| this.clear_recent(cx));
+        let d = d.on_action(
+            cx.listener(|this, a: &super::recent::OpenRecentFile, _, cx| {
+                this.open_recent(a.path.clone(), cx)
+            }),
+        );
         let d = on!(d, Save, |this, window, cx| this.save(cx));
         let d = on!(d, SaveAs, |this, window, cx| this
             .save_selected(Flavor::Flexdrum, cx));
@@ -645,16 +655,17 @@ impl Workspace {
         let d = on!(d, RotateAllRight, |this, window, cx| this.orient_all(1, cx));
         let d = on!(d, FlipHorizontal, |this, window, cx| this
             .orient(0, true, cx));
-        let d = on!(d, ZoomIn, |this, window, cx| this.zoom_by(
-            2f32.sqrt(),
-            None,
-            cx
-        ));
-        let d = on!(d, ZoomOut, |this, window, cx| this.zoom_by(
-            1.0 / 2f32.sqrt(),
-            None,
-            cx
-        ));
+        // In the Library, the zoom keys change the size of the grid's cells (issue 756).
+        let d = on!(d, ZoomIn, |this, window, cx| if this.in_library() {
+            this.step_library_cell(1, cx)
+        } else {
+            this.zoom_by(2f32.sqrt(), None, cx)
+        });
+        let d = on!(d, ZoomOut, |this, window, cx| if this.in_library() {
+            this.step_library_cell(-1, cx)
+        } else {
+            this.zoom_by(1.0 / 2f32.sqrt(), None, cx)
+        });
         let d = on!(d, ZoomFit, |this, window, cx| this.zoom_fit(cx));
         let d = on!(d, ZoomActual, |this, window, cx| this.zoom_actual(cx));
         let d = on!(d, ZoomToCrop, |this, window, cx| this.toggle_crop_zoom(cx));
@@ -719,7 +730,10 @@ impl Workspace {
             this.save_settings(cx)
         });
         let d = on!(d, ToggleHistory, |this, window, cx| this
-            .toggle_history_panel(cx));
+            .toggle_history_panel(window, cx));
+        // Tab's binding is active only while nothing else has the focus (`shortcuts::context`).
+        let d = on!(d, HidePanels, |this, window, cx| this
+            .toggle_hidden_panels(window, cx));
         let d = on!(d, Minimize, |this, window, cx| window.minimize_window());
         let d = on!(d, ZoomWindow, |this, window, cx| window.zoom_window());
         on!(d, ToggleFullScreen, |this, window, cx| window

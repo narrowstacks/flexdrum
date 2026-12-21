@@ -25,6 +25,8 @@ Drag on the preview to add a crop. If there are no crops, Flexdrum scans the ful
 
 To scan only some of the crops, hold Shift and click each crop on the preview. You can also hold Cmd (on a Mac) or Ctrl (on Windows and Linux) and click a crop in the filmstrip. A selected crop shows a check on the preview and its number in the accent color in the filmstrip. The **Scan** button then counts only the selected crops, and the **Crops** section shows, for example, "Scan: 2 of 3 crops". Click a selected crop again with Shift to remove it. To select all crops again, click **Select All** in the **Crops** section, or press Shift+Cmd+A on a Mac or Ctrl+Shift+A on Windows and Linux. After you click **Scan**, all crops are selected again.
 
+When you make a preview of the next holder of the same type, the **Crops** section shows **Use Last Crops** with the number of crops. Click it to put the crops of your last scan on the new preview. Press Cmd+Z on a Mac or Ctrl+Z on Windows and Linux to remove them again.
+
 ## Settings for the scan
 
 - **Resolution** shows the optical steps of the scanner. **Fixed resolution** gives the same dpi in all holders. **Percent of native** changes with the native dpi of the holder. The line under it shows the size of the file and the time for the scan.

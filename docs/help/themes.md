@@ -26,7 +26,7 @@ A theme never changes how your pictures look. This is important when you judge c
 
 - The area around the picture in the viewer comes from **Viewer surround**, not from the theme. Use **18% gray** when you judge color.
 - The area behind thumbnails and the densitometer loupe stays neutral gray in all included themes.
-- The histogram, the densitometer values and the clipping overlays use fixed colors in all themes.
+- The color histogram, the densitometer values and the clipping overlays use fixed colors in all themes. The gray histogram of B&W film uses the text color of the theme, so you can see it on light and dark themes.
 - Slider tracks stay neutral gray in all included themes.
 
 A theme with a strong color in the panels can change how your eyes see the colors in the picture. Before you make color decisions, use a built-in theme.

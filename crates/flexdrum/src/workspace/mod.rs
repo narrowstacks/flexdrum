@@ -15,6 +15,7 @@ mod batch_start;
 mod contact_sheet;
 mod crop_entry;
 mod crop_pick;
+pub(crate) use library::cell_size::default as library_cell_default;
 mod debug_state;
 mod densitometer;
 mod detail;
@@ -39,6 +40,7 @@ mod grid;
 mod help_panel;
 mod help_topics;
 mod help_window;
+pub(crate) mod hide_panels;
 mod holder_popover;
 mod holders;
 mod host_compat;
@@ -48,6 +50,7 @@ mod job_failure;
 mod job_log;
 mod job_pill;
 mod job_plan;
+mod last_crops;
 mod library;
 mod live;
 mod live_view;
@@ -71,6 +74,7 @@ mod paste_sheet;
 mod perf_overlay;
 pub mod pick;
 mod prefs;
+mod recent;
 mod regions;
 mod rendering;
 mod rescan;
@@ -557,6 +561,9 @@ pub struct Workspace {
     /// The scanner's progress report, which the progress readouts observe.
     progress: Entity<scan_progress::ScannerProgress>,
     status: String,
+    /// The "Panels are hidden" status as it was set, so it is cleared only while it still shows
+    /// (`hide_panels`), without matching on display text.
+    panels_status: Option<String>,
     updates: updates::UpdateState,
     devices: Vec<flextight::Candidate>,
     frame: Frame,
@@ -676,6 +683,10 @@ pub struct Workspace {
     crop_sel: Option<usize>,
     /// The crops picked for Scan (issue 787); none picked means every crop.
     crop_pick: crop_pick::CropPick,
+    /// The crops of the last scanned preview, for Use Last Crops (issue 753).
+    last_crops: Option<last_crops::LastCrops>,
+    /// Open Recent's files that were not found at the last check (issue 754).
+    recent_missing: std::collections::HashSet<PathBuf>,
     /// The Check focus popover's state; None when closed.
     focus_check: Option<focus_check::FocusCheck>,
     /// The Detail view's scan over a preview; None when there is none.
@@ -906,6 +917,7 @@ impl Workspace {
             busy: false,
             progress: cx.new(|_| Default::default()),
             status: crate::t!("scanner-looking"),
+            panels_status: None,
             updates: Default::default(),
             devices: Vec::new(),
             frame: standard_frame(1),
@@ -984,6 +996,8 @@ impl Workspace {
             gesture: None,
             crop_sel: None,
             crop_pick: Default::default(),
+            last_crops: None,
+            recent_missing: Default::default(),
             focus_check: None,
             detail: None,
             aspect: Aspect::Free,
@@ -1037,6 +1051,7 @@ impl Workspace {
         // Look for scanner hosts on the network from the start, for the toolbar.
         ws.ensure_network_inputs(window, cx);
         ws.restore_help(window, cx);
+        ws.check_recent_files(cx);
         ws
     }
 

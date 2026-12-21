@@ -289,6 +289,7 @@ impl Workspace {
                             w.set_mode(super::mode::OPENED, cx);
                             w.select(Some(i), cx);
                             w.library_attach(id, path.clone(), crate::clock::now(), None, cx);
+                            w.remember_recent(path.clone(), cx);
                         }
                         Err(e) => {
                             w.status = t!(

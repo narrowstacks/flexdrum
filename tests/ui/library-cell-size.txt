@@ -1,0 +1,23 @@
+# Library thumbnail size (issue 756): minus and plus above the grid, or the zoom keys, change
+# the cells in four steps, and Settings keeps the size.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
+expect cell=1
+expect-visible lib-cells-smaller
+click-id lib-cells-smaller
+expect cell=0
+shot library-cells-small.png
+keys secondary-=
+keys secondary-=
+expect cell=2
+keys secondary-=
+keys secondary-=
+expect cell=3
+shot library-cells-large.png
+keys secondary--
+expect cell=2
+restart
+expect cell=2
