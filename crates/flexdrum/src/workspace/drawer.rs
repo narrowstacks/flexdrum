@@ -554,17 +554,12 @@ impl Workspace {
             } else {
                 px(0.)
             };
-        let right = if self.editor.is_none() {
-            // Clear of the History panel too, when it is open beside the inspector.
-            let history = if self.settings.show_history && self.mode().shows_history() {
-                HISTORY_W + GAP
-            } else {
-                px(0.)
-            };
-            inspector_reach() + GAP + history
-        } else {
-            GAP * 2.
-        };
+        let right = popover_right(
+            self.editor.is_none(),
+            self.settings.show_history && self.mode().shows_history(),
+            self.help_docked(),
+            window.viewport_size().width,
+        );
         // Half the window, and never above the viewer's top (under the 34 px toolbar).
         let max_h = (window.viewport_size().height * 0.5)
             .min(window.viewport_size().height - bottom - px(34.) - GAP * 2.);
@@ -668,5 +663,52 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx))),
         )
         .into_any_element()
+    }
+}
+
+/// How far from the window's right edge the popover sits: left of the inspector (when the
+/// viewer shows), of the History panel when it is open, and of docked Help (issue 737), so it
+/// covers only the picture. In a window too narrow for that, it moves right, over the panels,
+/// rather than past the window's left edge.
+fn popover_right(inspector: bool, history: bool, help: bool, window_w: Pixels) -> Pixels {
+    let mut right = if inspector {
+        inspector_reach() + GAP
+    } else {
+        GAP * 2.
+    };
+    if inspector && history {
+        right += HISTORY_W + GAP;
+    }
+    if help {
+        right += super::help_panel::HELP_W + GAP;
+    }
+    right.min(window_w - POPOVER_W - GAP * 2.).max(GAP * 2.)
+}
+
+#[cfg(test)]
+mod place_tests {
+    // Not `super::*`: GPUI's `test` attribute would come with it.
+    use super::super::help_panel::HELP_W;
+    use super::{GAP, HISTORY_W, POPOVER_W, popover_right};
+    use gpui_kit::px;
+
+    #[test]
+    fn the_popover_stays_left_of_every_docked_panel() {
+        let wide = px(3000.);
+        let base = popover_right(true, false, false, wide);
+        assert_eq!(
+            popover_right(true, true, false, wide),
+            base + HISTORY_W + GAP
+        );
+        assert_eq!(
+            popover_right(true, true, true, wide),
+            base + HISTORY_W + HELP_W + GAP * 2.
+        );
+        // The editor: no inspector, but Help still docks.
+        assert_eq!(popover_right(false, true, true, wide), GAP * 3. + HELP_W);
+        // A narrow window keeps the popover inside it.
+        let narrow = px(1280.);
+        let r = popover_right(true, true, true, narrow);
+        assert!(r + POPOVER_W <= narrow - GAP * 2.);
     }
 }
