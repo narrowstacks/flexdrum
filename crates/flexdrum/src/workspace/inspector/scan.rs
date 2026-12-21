@@ -677,6 +677,9 @@ impl Workspace {
                 }
                 let aspects = div().v_flex().child(aspects).child(orient_row);
                 panel = panel.child(aspects).child(self.detect_row(cx));
+                if let Some(row) = self.use_last_crops_row(cx) {
+                    panel = panel.child(row);
+                }
                 // Crops picked with Shift-click (issue 787): how many Scan scans, and a button
                 // to scan all of them again.
                 let picked = self.picked_crops();
