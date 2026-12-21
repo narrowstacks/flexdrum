@@ -161,9 +161,20 @@ impl Workspace {
         self.save_settings(cx);
     }
 
-    /// Opens or closes the History panel beside the inspector.
-    pub(in crate::workspace) fn toggle_history_panel(&mut self, cx: &mut Context<Self>) {
+    /// Opens or closes the History panel beside the inspector. In a narrow window, opening it
+    /// closes docked Help, so the viewer keeps its room (issue 743).
+    pub(in crate::workspace) fn toggle_history_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.settings.show_history = !self.settings.show_history;
+        if self.settings.show_history
+            && self.help_docked()
+            && !crate::workspace::panels::viewer_fits(window.viewport_size().width, true, true)
+        {
+            self.close_docked_help(window, cx);
+        }
         self.save_settings(cx);
     }
 

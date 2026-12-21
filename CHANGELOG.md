@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- Help in the main window shows the topic title at its top, also when you scroll the topic. In a narrow window, Help and History do not show together: when you open one of them, the other closes, so the picture keeps its space ([#743](https://github.com/narrowstacks/flexdrum/issues/743)).
 - **Check focus**, **Scan detail** and **Preview and scan** look like buttons now. When one of them or **Paste** is not available, it is clearly dimmer, and its tooltip tells you why ([#713](https://github.com/narrowstacks/flexdrum/issues/713)).
 - Crop labels show on one line next to the crop, not inside it, and the turn and flip buttons stay outside the selected crop, so they cover none of the picture in the crop. Only the selected crop's label shows its size in pixels ([#719](https://github.com/narrowstacks/flexdrum/issues/719)).
 - Edit shows the crops of a preview only as thin lines, with no handles, labels or crop tools, and a drag there no longer adds a crop ([#720](https://github.com/narrowstacks/flexdrum/issues/720)).

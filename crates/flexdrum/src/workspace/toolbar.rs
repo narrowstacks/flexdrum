@@ -301,7 +301,11 @@ impl Workspace {
                             shortcuts::with_hint(&t!("toolbar-history"), "ToggleHistory", cx),
                         )
                         .toggle_on(self.settings.show_history, IconName::Clock, cx)
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_history_panel(cx))),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.toggle_history_panel(window, cx)
+                            }),
+                        ),
                     ))
                     .child(control(
                         "toggle-right",

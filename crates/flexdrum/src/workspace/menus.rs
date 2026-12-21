@@ -719,7 +719,7 @@ impl Workspace {
             this.save_settings(cx)
         });
         let d = on!(d, ToggleHistory, |this, window, cx| this
-            .toggle_history_panel(cx));
+            .toggle_history_panel(window, cx));
         let d = on!(d, Minimize, |this, window, cx| window.minimize_window());
         let d = on!(d, ZoomWindow, |this, window, cx| window.zoom_window());
         on!(d, ToggleFullScreen, |this, window, cx| window

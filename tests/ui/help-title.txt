@@ -1,0 +1,21 @@
+# Docked Help shows the topic title in its toolbar, so it stays in view when the topic scrolls.
+# In a narrow window, History and docked Help do not both open: the newest one closes the
+# other, so the viewer keeps its room (issue 743). The harness window is 1440 px wide.
+sim
+idle 60
+click-id mode-edit
+click-id toggle-history
+expect-visible history
+click-id toolbar-help
+expect help: open=true topic=Some("welcome")
+expect-visible help-title
+expect-hidden history
+shot help-title-docked.png
+scroll-to help-open-web
+expect-visible help-title
+click-id help-topics
+expect-visible help-title
+click-id toggle-history
+expect-visible history
+expect help: open=false
+expect-hidden help-panel

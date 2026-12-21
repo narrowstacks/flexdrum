@@ -16,6 +16,23 @@ pub(super) const GAP: Pixels = px(8.);
 pub(super) const RIGHT_W: Pixels = px(300.);
 /// The History panel's width.
 pub(super) const HISTORY_W: Pixels = px(240.);
+/// The narrowest viewer that a side panel can leave. Below it, the newest side panel closes
+/// the other one (History or docked Help).
+pub(super) const MIN_VIEWER_W: Pixels = px(600.);
+
+/// Whether the viewer keeps `MIN_VIEWER_W` in a window `window_w` wide, beside the inspector
+/// and the side panels that are open.
+pub(super) fn viewer_fits(window_w: Pixels, history: bool, help: bool) -> bool {
+    let mut used = GAP + inspector_reach();
+    if history {
+        used += HISTORY_W + GAP;
+    }
+    if help {
+        used += super::help_panel::HELP_W + GAP;
+    }
+    window_w - used >= MIN_VIEWER_W
+}
+
 /// From the window's right edge to the inspector's left edge, the window margin included.
 pub(super) fn inspector_reach() -> Pixels {
     GAP * 2. + RIGHT_W
@@ -188,5 +205,19 @@ impl Render for Workspace {
             .children(file_drop);
         let body = self.file_drop_target(body, cx);
         self.action_handlers(body, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::viewer_fits;
+    use gpui_kit::px;
+
+    #[test]
+    fn history_and_help_fit_only_in_a_wide_window() {
+        assert!(viewer_fits(px(1440.), true, false));
+        assert!(viewer_fits(px(1440.), false, true));
+        assert!(!viewer_fits(px(1440.), true, true));
+        assert!(viewer_fits(px(1920.), true, true));
     }
 }

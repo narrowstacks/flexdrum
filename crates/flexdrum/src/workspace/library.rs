@@ -1148,7 +1148,9 @@ impl Workspace {
                         "history-close",
                         tool_button("history-close", IconName::X, t!("history-close-tip"))
                             .xsmall()
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_history_panel(cx))),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_history_panel(window, cx)
+                            })),
                     )),
             );
         let linked = self

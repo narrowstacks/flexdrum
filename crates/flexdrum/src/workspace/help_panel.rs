@@ -237,9 +237,27 @@ impl Workspace {
             window.focus(&self.focus, cx);
         } else {
             h.open = true;
+            self.make_room_for_help(window, cx);
         }
         self.remember_help_open(cx);
         cx.notify();
+    }
+
+    /// Docked Help opens: in a narrow window, close History, so the viewer keeps its room
+    /// (issue 743).
+    fn make_room_for_help(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let history = self.settings.show_history && self.mode().shows_history();
+        if history && !super::panels::viewer_fits(window.viewport_size().width, true, true) {
+            self.settings.show_history = false;
+            self.save_settings(cx);
+        }
+    }
+
+    /// Closes docked Help (History opens in a narrow window).
+    pub(super) fn close_docked_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.help.open = false;
+        window.focus(&self.focus, cx);
+        self.remember_help_open(cx);
     }
 
     /// Opens help at topic `id` (an info card's "More in Help"), docked or in its window.
@@ -258,6 +276,7 @@ impl Workspace {
         } else {
             self.ensure_help_search(window, cx);
             self.help.open = true;
+            self.make_room_for_help(window, cx);
             self.remember_help_open(cx);
             cx.notify();
         }
@@ -552,7 +571,13 @@ impl Workspace {
                         this.go_to_topic(None, cx);
                     })),
             ))
-            .child(div().flex_1())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .px_1()
+                    .children(self.docked_title(cx)),
+            )
             .child(tid(
                 "help-pop-out",
                 tool_button(
@@ -601,6 +626,32 @@ impl Workspace {
                     .track_scroll(&self.help.scroll)
                     .child(body),
             )
+    }
+
+    /// The docked toolbar's title: the shown topic, or "Help topics" on the list. None while a
+    /// search shows its matches.
+    fn docked_title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.help.query.trim().is_empty() {
+            return None;
+        }
+        let p = palette(cx);
+        let title = match self.help.topic.and_then(help::topic) {
+            Some(t) => SharedString::from(t.title),
+            None => crate::t!("help-topics").into(),
+        };
+        Some(
+            tid(
+                "help-title",
+                div()
+                    .text_role(TextRole::Label, cx)
+                    .font_semibold()
+                    .text_color(p.fg)
+                    .text_ellipsis()
+                    .line_clamp(2)
+                    .child(title),
+            )
+            .into_any_element(),
+        )
     }
 
     /// The help window's sidebar: the search field, then the matches or every topic by
@@ -787,15 +838,18 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(s.title.to_uppercase())
             }))
-            .child(tid(
-                "help-title",
-                div()
-                    .pb_1()
-                    .text_role(title_role, cx)
-                    .font_semibold()
-                    .text_color(p.fg)
-                    .child(t.title),
-            ));
+            // Docked, the toolbar shows the title, so it stays in view (issue 743).
+            .when(place == Place::Window, |d| {
+                d.child(tid(
+                    "help-title",
+                    div()
+                        .pb_1()
+                        .text_role(title_role, cx)
+                        .font_semibold()
+                        .text_color(p.fg)
+                        .child(t.title),
+                ))
+            });
         for (n, block) in t.blocks().iter().enumerate() {
             page = page.child(self.help_block(n, block, cx));
         }
