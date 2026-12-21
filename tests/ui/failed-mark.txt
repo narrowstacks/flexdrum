@@ -7,7 +7,7 @@ drag 400 290 710 440
 sim-fail 2
 keys secondary-r
 idle 300
-expect job 2:
+expect job phase 2: Failed
 expect-visible job-ring-2
 expect-visible crop-cell-close-0-1
 shot failed-mark.png
