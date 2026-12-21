@@ -16,9 +16,24 @@ pub(super) const GAP: Pixels = px(8.);
 pub(super) const RIGHT_W: Pixels = px(300.);
 /// The History panel's width.
 pub(super) const HISTORY_W: Pixels = px(240.);
-/// From the window's right edge to the inspector's left edge, the window margin included.
-pub(super) fn inspector_reach() -> Pixels {
-    GAP * 2. + RIGHT_W
+/// The right column's width while the inspector is hidden in Scan mode: Preview and Scan only,
+/// one above the other.
+pub(super) const FOOTER_ONLY_W: Pixels = px(184.);
+/// From the window's right edge to the right column's left edge, the window margin included.
+pub(super) fn inspector_reach(column_w: Pixels) -> Pixels {
+    GAP * 2. + column_w
+}
+
+/// How wide the right column is, or `None` when there is none: the full inspector when it
+/// shows, Preview and Scan alone (narrow) when it is hidden in Scan mode, and nothing when it
+/// is hidden in a mode without them or the viewer is not on screen.
+pub(super) fn right_column_w(viewer: bool, show_right: bool, scan_footer: bool) -> Option<Pixels> {
+    match (viewer, show_right, scan_footer) {
+        (false, _, _) => None,
+        (true, true, _) => Some(RIGHT_W),
+        (true, false, true) => Some(FOOTER_ONLY_W),
+        (true, false, false) => None,
+    }
 }
 
 impl Render for Workspace {
@@ -82,22 +97,31 @@ impl Render for Workspace {
         };
         let mode = self.mode();
         let inspector = mode.shows_viewer() && self.editor.is_none();
-        let column = inspector.then(|| {
-            // Preview and Scan sit under the inspector in Scan mode only.
-            let footer = mode
-                .shows_scan_footer()
-                .then(|| side_card(r.scan_footer()).flex_shrink_0());
+        let column_w = right_column_w(
+            inspector,
+            self.settings.show_right,
+            mode.shows_scan_footer(),
+        );
+        let column = column_w.map(|w| {
             let col = if self.settings.show_right {
+                // Preview and Scan sit under the inspector in Scan mode only.
+                let footer = mode
+                    .shows_scan_footer()
+                    .then(|| side_card(r.scan_footer()).flex_shrink_0());
                 div()
                     .v_flex()
                     .gap(GAP)
                     .child(side_card(r.right()).flex_1().min_h_0())
                     .children(footer)
             } else {
-                // Hiding the inspector keeps Preview and Scan.
-                div().v_flex().justify_end().children(footer)
+                // Hiding the inspector keeps Preview and Scan, one above the other in a narrow
+                // column, so the picture gets the room.
+                div()
+                    .v_flex()
+                    .justify_end()
+                    .child(side_card(r.scan_footer()).flex_shrink_0())
             };
-            let col = col.w(RIGHT_W).flex_shrink_0().h_full();
+            let col = col.w(w).flex_shrink_0().h_full();
             tid("inspector", help_id("inspector", col.id("inspector-help")))
         });
         // The History panel, left of the inspector; closed until the user opens it.
@@ -191,5 +215,21 @@ impl Render for Workspace {
             .children(file_drop);
         let body = self.file_drop_target(body, cx);
         self.action_handlers(body, cx)
+    }
+}
+
+#[cfg(test)]
+mod column_tests {
+    use super::{FOOTER_ONLY_W, RIGHT_W, right_column_w};
+
+    #[test]
+    fn the_right_column_shrinks_to_preview_and_scan_or_goes() {
+        assert_eq!(right_column_w(true, true, true), Some(RIGHT_W));
+        assert_eq!(right_column_w(true, true, false), Some(RIGHT_W));
+        // Hidden in Scan: Preview and Scan stay, in a narrow column.
+        assert_eq!(right_column_w(true, false, true), Some(FOOTER_ONLY_W));
+        // Hidden in Edit: nothing is left, so the picture takes the room.
+        assert_eq!(right_column_w(true, false, false), None);
+        assert_eq!(right_column_w(false, true, true), None);
     }
 }

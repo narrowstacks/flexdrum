@@ -555,7 +555,11 @@ impl Workspace {
                 px(0.)
             };
         let right = popover_right(
-            self.editor.is_none(),
+            super::panels::right_column_w(
+                self.mode().shows_viewer() && self.editor.is_none(),
+                self.settings.show_right,
+                self.mode().shows_scan_footer(),
+            ),
             self.settings.show_history && self.mode().shows_history(),
             self.help_docked(),
             window.viewport_size().width,
@@ -666,17 +670,16 @@ impl Workspace {
     }
 }
 
-/// How far from the window's right edge the popover sits: left of the inspector (when the
-/// viewer shows), of the History panel when it is open, and of docked Help (issue 737), so it
+/// How far from the window's right edge the popover sits: left of the right column (`column`,
+/// its width, when there is one), of the History panel when it is open, and of docked Help (issue 737), so it
 /// covers only the picture. In a window too narrow for that, it moves right, over the panels,
 /// rather than past the window's left edge.
-fn popover_right(inspector: bool, history: bool, help: bool, window_w: Pixels) -> Pixels {
-    let mut right = if inspector {
-        inspector_reach() + GAP
-    } else {
-        GAP * 2.
+fn popover_right(column: Option<Pixels>, history: bool, help: bool, window_w: Pixels) -> Pixels {
+    let mut right = match column {
+        Some(w) => inspector_reach(w) + GAP,
+        None => GAP * 2.,
     };
-    if inspector && history {
+    if column.is_some() && history {
         right += HISTORY_W + GAP;
     }
     if help {
@@ -689,26 +692,32 @@ fn popover_right(inspector: bool, history: bool, help: bool, window_w: Pixels) -
 mod place_tests {
     // Not `super::*`: GPUI's `test` attribute would come with it.
     use super::super::help_panel::HELP_W;
+    use super::super::panels::{FOOTER_ONLY_W, RIGHT_W};
     use super::{GAP, HISTORY_W, POPOVER_W, popover_right};
     use gpui_kit::px;
 
     #[test]
     fn the_popover_stays_left_of_every_docked_panel() {
         let wide = px(3000.);
-        let base = popover_right(true, false, false, wide);
+        let base = popover_right(Some(RIGHT_W), false, false, wide);
         assert_eq!(
-            popover_right(true, true, false, wide),
+            popover_right(Some(RIGHT_W), true, false, wide),
             base + HISTORY_W + GAP
         );
         assert_eq!(
-            popover_right(true, true, true, wide),
+            popover_right(Some(RIGHT_W), true, true, wide),
             base + HISTORY_W + HELP_W + GAP * 2.
         );
         // The editor: no inspector, but Help still docks.
-        assert_eq!(popover_right(false, true, true, wide), GAP * 3. + HELP_W);
+        assert_eq!(popover_right(None, true, true, wide), GAP * 3. + HELP_W);
         // A narrow window keeps the popover inside it.
         let narrow = px(1280.);
-        let r = popover_right(true, true, true, narrow);
+        let r = popover_right(Some(RIGHT_W), true, true, narrow);
         assert!(r + POPOVER_W <= narrow - GAP * 2.);
+        // With the inspector hidden, the narrow Preview and Scan column moves it right.
+        assert_eq!(
+            base - popover_right(Some(FOOTER_ONLY_W), false, false, wide),
+            RIGHT_W - FOOTER_ONLY_W
+        );
     }
 }

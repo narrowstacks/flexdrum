@@ -7,7 +7,15 @@ expect right=true filmstrip=true histogram=true
 keys tab
 expect right=false filmstrip=false histogram=false
 expect Panels are hidden.
+# Preview and Scan stay, one above the other in a narrow column.
+expect-visible preview
+expect-visible scan
 shot hide-panels-hidden.png
+# Edit has no Preview and Scan, so no right column is left.
+click-id mode-edit
+expect-hidden inspector
+click-id mode-scan
+expect-visible scan
 keys tab
 expect right=true filmstrip=true histogram=true
 expect-not Panels are hidden.
