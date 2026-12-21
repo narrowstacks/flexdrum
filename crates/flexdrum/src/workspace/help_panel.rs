@@ -270,6 +270,27 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Opens or closes docked help (Tab hides and shows the panels). Help in its own window
+    /// stays as it is.
+    pub(super) fn set_docked_help(
+        &mut self,
+        open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.help_window || self.help.open == open {
+            return;
+        }
+        if open {
+            if self.help.topic.is_none() {
+                self.help.topic = Some(help::HOME);
+            }
+            self.ensure_help_search(window, cx);
+        }
+        self.help.open = open;
+        self.remember_help_open(cx);
+    }
+
     /// Keeps whether help is open, so it opens again at the next start.
     fn remember_help_open(&mut self, cx: &mut Context<Self>) {
         if self.settings.help_open != self.help.open {

@@ -166,6 +166,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("alt-secondary-l", "ToggleLeftPanel"),
     ("alt-secondary-i", "ToggleRightPanel"),
     ("alt-secondary-f", "ToggleFilmstrip"),
+    ("tab", "HidePanels"),
     ("secondary-right", "NextDocument"),
     ("secondary-left", "PreviousDocument"),
     ("secondary-m", "Minimize"),
