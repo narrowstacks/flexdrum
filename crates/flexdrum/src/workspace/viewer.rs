@@ -1888,6 +1888,8 @@ impl Workspace {
                         .text_color(p.fg)
                     })
                     .hover(|d| d.bg(p.hover))
+                    // On a narrow card the row wraps, and Highlights stays at the right.
+                    .when(highlights, |d| d.ml_auto())
                     // The triangle only when that end clips, so it means something (issue 745).
                     .when(clipped, |d| d.child(icon(IconName::TriangleAlert).xsmall()))
                     .child(label)
@@ -1986,6 +1988,9 @@ impl Workspace {
             .child(
                 div()
                     .h_flex()
+                    .flex_wrap()
+                    .gap_x_2()
+                    .gap_y_0p5()
                     .justify_between()
                     .text_role(TextRole::Caption, cx)
                     .numeric()
@@ -2043,7 +2048,7 @@ fn clip_share(per_channel: &[f32]) -> Option<f32> {
 
 /// A clipped share as a percent with one decimal, for the histogram corner.
 fn clip_percent(share: f32) -> String {
-    format!("{:.1}", share * 100.0)
+    crate::i18n::decimal(f64::from(share) * 100.0, 1)
 }
 
 /// Average advance of the small label font, in points, measured at about 5.1 and kept generous so a chosen

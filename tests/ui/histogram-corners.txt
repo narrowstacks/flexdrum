@@ -25,3 +25,6 @@ click-id film-pos
 idle 60
 expect histogram=rgb
 shot histogram-corners-light-rgb.png
+click-id toggle-right
+expect-visible histogram-float
+shot histogram-corners-float.png
