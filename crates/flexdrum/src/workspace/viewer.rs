@@ -1902,9 +1902,6 @@ impl Workspace {
         let (lo, hi) = hist.clipped();
         let (share_lo, share_hi) = (clip_share(&lo), clip_share(&hi));
         let (clip_lo, clip_hi) = (share_lo.is_some(), share_hi.is_some());
-        // Gray documents have one luminance channel, drawn in the theme's text color so it
-        // shows on light and dark cards (issue 746).
-        let gray_fill: Hsla = p.fg.opacity(0.55);
         let raw = self.hist_source == HistSource::Raw;
         let mut source_chips = segmented(cx).w(px(112.));
         for (id, label, source) in [
@@ -1940,52 +1937,7 @@ impl Workspace {
                     )
                     .child(source_chips),
             )
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, _| {
-                        // Gray documents have one luminance channel, drawn neutral.
-                        let colors: &[Hsla] = if hist.gray {
-                            &[gray_fill]
-                        } else {
-                            &[
-                                rgba(0xff5a5a8c).into(),
-                                rgba(0x5adc6e8c).into(),
-                                rgba(0x5a8cff8c).into(),
-                            ]
-                        };
-                        // Scale by the interior so a spike at either end doesn't flatten the rest.
-                        let peak = hist
-                            .channels
-                            .iter()
-                            .flat_map(|c| c[1..BINS - 1].iter())
-                            .copied()
-                            .max()
-                            .unwrap_or(1)
-                            .max(1) as f32;
-                        let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-                        let bw = w / BINS as f32;
-                        for (bins, color) in hist.channels.iter().zip(colors) {
-                            for (b, &n) in bins.iter().enumerate() {
-                                let bh = (n as f32 / peak).min(1.0).sqrt() * h;
-                                if bh < 0.5 {
-                                    continue;
-                                }
-                                let origin = point(
-                                    bounds.origin.x + px(b as f32 * bw),
-                                    bounds.origin.y + px(h - bh),
-                                );
-                                window.paint_quad(fill(
-                                    Bounds::new(origin, size(px(bw.max(1.0)), px(bh))),
-                                    *color,
-                                ));
-                            }
-                        }
-                    },
-                )
-                .w_full()
-                .h(px(72.)),
-            )
+            .child(histogram_plot(hist, cx).w_full().h(px(72.)))
             .child(
                 div()
                     .h_flex()
@@ -2038,6 +1990,55 @@ impl Workspace {
                     }),
             )
     }
+}
+
+/// The histogram's bars alone, at the size the caller gives it: the card and the one-line strip
+/// of the folded section (issue 712) both draw it.
+pub(super) fn histogram_plot(hist: std::sync::Arc<Histogram>, cx: &App) -> Canvas<()> {
+    // Gray documents have one luminance channel, drawn in the theme's text color so it
+    // shows on light and dark cards (issue 746).
+    let gray_fill: Hsla = palette(cx).fg.opacity(0.55);
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let colors: &[Hsla] = if hist.gray {
+                &[gray_fill]
+            } else {
+                &[
+                    rgba(0xff5a5a8c).into(),
+                    rgba(0x5adc6e8c).into(),
+                    rgba(0x5a8cff8c).into(),
+                ]
+            };
+            // Scale by the interior so a spike at either end doesn't flatten the rest.
+            let peak = hist
+                .channels
+                .iter()
+                .flat_map(|c| c[1..BINS - 1].iter())
+                .copied()
+                .max()
+                .unwrap_or(1)
+                .max(1) as f32;
+            let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+            let bw = w / BINS as f32;
+            for (bins, color) in hist.channels.iter().zip(colors) {
+                for (b, &n) in bins.iter().enumerate() {
+                    let bh = (n as f32 / peak).min(1.0).sqrt() * h;
+                    if bh < 0.5 {
+                        continue;
+                    }
+                    let origin = point(
+                        bounds.origin.x + px(b as f32 * bw),
+                        bounds.origin.y + px(h - bh),
+                    );
+                    window.paint_quad(fill(
+                        Bounds::new(origin, size(px(bw.max(1.0)), px(bh))),
+                        *color,
+                    ));
+                }
+            }
+        },
+    )
 }
 
 /// The share of pixels clipped at one end, the largest of the channels, when it is enough to warn

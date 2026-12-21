@@ -1,0 +1,28 @@
+# The Scan panel (issue 712): the film, the crops and the roll come first, so they show with no
+# scrolling in a small window. The scan options follow. The View menu's holder list scrolls to
+# its pill when the pill is out of view.
+sim
+idle 60
+click-id preview
+idle 60
+expect-visible section-film
+expect-visible section-crops
+expect-visible roll-row
+shot scan-order.png
+# Out of view above.
+scroll 1290 600 2000
+idle 10
+keys alt-secondary-l
+idle 10
+expect-visible holder-pill
+expect-visible auto-holder
+shot scan-order-holder.png
+keys escape
+idle 10
+# Out of view below: the open histogram pushes the scan options down.
+scroll 1290 600 -2000
+click-id section-histogram
+idle 10
+keys alt-secondary-l
+idle 10
+expect-visible holder-pill

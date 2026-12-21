@@ -720,7 +720,7 @@ impl Workspace {
         let d = on!(d, OpenInApp, |this, window, cx| this
             .open_selected_in_app(cx));
         let d = on!(d, ToggleLeftPanel, |this, window, cx| this
-            .toggle_holder_list(cx));
+            .toggle_holder_list_from_menu(cx));
         let d = on!(d, ToggleRightPanel, |this, window, cx| {
             this.settings.show_right = !this.settings.show_right;
             this.save_settings(cx)

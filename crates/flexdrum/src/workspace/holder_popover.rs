@@ -249,8 +249,8 @@ impl Workspace {
             .child(list)
     }
 
-    /// Opens or closes the holder list. Opening it (also from the View menu) brings its pill at
-    /// the top of the Scan tab into view; the Library and the holder editor have no pill.
+    /// Opens or closes the holder list. Opening it opens the Scan
+    /// section, which holds its pill; the Library and the holder editor have no pill.
     pub(in crate::workspace) fn toggle_holder_list(&mut self, cx: &mut Context<Self>) {
         if !self.holder_open {
             // No holder list with no scanner and no preview: the Scan panel has no pill for it
@@ -268,7 +268,14 @@ impl Workspace {
         cx.notify();
     }
 
-    /// "Holder: 60x60 / 60x45 (auto)" at the top of the Scan tab; opens the holder and frame
+    /// [`Self::toggle_holder_list`] from a menu: the pill can be out of view, so the inspector
+    /// scrolls to it and the list opens where the user can see it.
+    pub(in crate::workspace) fn toggle_holder_list_from_menu(&mut self, cx: &mut Context<Self>) {
+        self.toggle_holder_list(cx);
+        self.inspector_pins.borrow_mut().reveal = self.holder_open.then_some("Scan");
+    }
+
+    /// "Holder: 60x60 / 60x45 (auto)" at the top of the Scan section; opens the holder and frame
     /// list.
     pub(in crate::workspace) fn holder_pill(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
