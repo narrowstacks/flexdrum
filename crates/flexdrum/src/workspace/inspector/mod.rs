@@ -169,7 +169,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.settings.show_history = !self.settings.show_history;
-        if self.settings.show_history
+        if self.history_shows()
             && self.help_docked()
             && !crate::workspace::panels::viewer_fits(window.viewport_size().width, true, true)
         {

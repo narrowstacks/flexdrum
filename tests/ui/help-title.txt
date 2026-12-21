@@ -19,3 +19,12 @@ click-id toggle-history
 expect-visible history
 expect help: open=false
 expect-hidden help-panel
+# History stays on in Scan, where it does not show. Docked Help opened there wins when Edit
+# would show both.
+click-id mode-scan
+click-id toolbar-help
+expect help: open=true
+click-id mode-edit
+wait 100
+expect-visible help-panel
+expect-hidden history

@@ -237,20 +237,9 @@ impl Workspace {
             window.focus(&self.focus, cx);
         } else {
             h.open = true;
-            self.make_room_for_help(window, cx);
         }
         self.remember_help_open(cx);
         cx.notify();
-    }
-
-    /// Docked Help opens: in a narrow window, close History, so the viewer keeps its room
-    /// (issue 743).
-    fn make_room_for_help(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let history = self.settings.show_history && self.mode().shows_history();
-        if history && !super::panels::viewer_fits(window.viewport_size().width, true, true) {
-            self.settings.show_history = false;
-            self.save_settings(cx);
-        }
     }
 
     /// Closes docked Help (History opens in a narrow window).
@@ -276,7 +265,6 @@ impl Workspace {
         } else {
             self.ensure_help_search(window, cx);
             self.help.open = true;
-            self.make_room_for_help(window, cx);
             self.remember_help_open(cx);
             cx.notify();
         }

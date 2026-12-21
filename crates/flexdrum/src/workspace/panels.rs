@@ -38,6 +38,30 @@ pub(super) fn inspector_reach() -> Pixels {
     GAP * 2. + RIGHT_W
 }
 
+impl Workspace {
+    /// The History panel shows: it is on, the mode has it, and the inspector shows.
+    pub(super) fn history_shows(&self) -> bool {
+        let mode = self.mode();
+        self.settings.show_history
+            && mode.shows_history()
+            && mode.shows_viewer()
+            && self.editor.is_none()
+    }
+
+    /// History and docked Help do not show together when the viewer would get narrower than
+    /// `MIN_VIEWER_W` (issue 743). Help is kept: opening History closes Help itself, so here
+    /// Help is the newer one (opened, docked, restored, a mode change or a smaller window).
+    fn keep_viewer_room(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.help_docked()
+            && self.history_shows()
+            && !viewer_fits(window.viewport_size().width, true, true)
+        {
+            self.settings.show_history = false;
+            self.save_settings(cx);
+        }
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::perf::count(crate::perf::Work::WorkspaceRender);
@@ -55,6 +79,7 @@ impl Render for Workspace {
         self.sync_roll_inputs(window, cx);
         self.sync_crop_inputs(window, cx);
         self.library_frame(window, cx);
+        self.keep_viewer_room(window, cx);
         self.setups_frame(window, cx);
         // Shortcuts need focus inside the window; nothing focused (at start, or after a field
         // went away) means the workspace takes it.
@@ -118,20 +143,19 @@ impl Render for Workspace {
             tid("inspector", help_id("inspector", col.id("inspector-help")))
         });
         // The History panel, left of the inspector; closed until the user opens it.
-        let history =
-            (inspector && mode.shows_history() && self.settings.show_history).then(|| {
-                tid(
+        let history = self.history_shows().then(|| {
+            tid(
+                "history",
+                help_id(
                     "history",
-                    help_id(
-                        "history",
-                        side_card(r.history())
-                            .id("history-help")
-                            .w(HISTORY_W)
-                            .flex_shrink_0()
-                            .h_full(),
-                    ),
-                )
-            });
+                    side_card(r.history())
+                        .id("history-help")
+                        .w(HISTORY_W)
+                        .flex_shrink_0()
+                        .h_full(),
+                ),
+            )
+        });
         let center = if self.in_library() {
             card(r.library())
         } else {
