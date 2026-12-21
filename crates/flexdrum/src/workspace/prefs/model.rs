@@ -382,6 +382,10 @@ pub struct AppSettings {
     /// The History panel beside the inspector. Closed until the user opens it.
     #[serde(default)]
     pub show_history: bool,
+    /// The panels that Tab hid, to show again with the next Tab, also after a restart
+    /// (issue 758). None while nothing is hidden.
+    #[serde(default)]
+    pub hidden_panels: Option<crate::workspace::hide_panels::Panels>,
     /// Sections were set once to the tabbed inspector's defaults: Adjust, Negative and
     /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
     #[serde(default)]
@@ -751,6 +755,7 @@ impl Default for AppSettings {
             inspector_tab: Default::default(),
             develop_group: Default::default(),
             show_history: false,
+            hidden_panels: None,
             section_defaults_v2: false,
             section_defaults_v3: false,
             notify: NotifySettings::default(),

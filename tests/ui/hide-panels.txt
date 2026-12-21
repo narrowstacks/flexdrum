@@ -1,6 +1,6 @@
 # Tab hides the inspector, filmstrip, History, docked Help and the histogram together, and the
-# next Tab shows the same panels again (issue 758). With a field focused, Tab is left to the
-# field.
+# next Tab shows the same panels again, also after a restart (issue 758). With a field
+# focused, Tab is left to the field.
 sim
 idle 60
 expect right=true filmstrip=true histogram=true
@@ -8,6 +8,13 @@ keys tab
 expect right=false filmstrip=false histogram=false
 expect Panels are hidden.
 shot hide-panels-hidden.png
+keys tab
+expect right=true filmstrip=true histogram=true
+expect-not Panels are hidden.
+keys tab
+expect right=false filmstrip=false
+restart
+idle 30
 keys tab
 expect right=true filmstrip=true histogram=true
 click-id library

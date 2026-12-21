@@ -7,8 +7,9 @@ use gpui_kit::*;
 use super::Workspace;
 
 /// Which panels show.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Panels {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Panels {
     pub right: bool,
     pub filmstrip: bool,
     pub history: bool,
@@ -27,19 +28,25 @@ impl Panels {
         }
     }
 
+    /// Every panel of `o` shows in `self`.
+    fn covers(self, o: Panels) -> bool {
+        self.or(o) == self
+    }
+
     fn any(self) -> bool {
         self.right || self.filmstrip || self.history || self.help || self.histogram
     }
 }
 
 /// What Tab does: with nothing kept, hide what shows and keep it; with panels kept, show them
-/// again, and keep any that the user opened since. Returns (the panels to show now, the
-/// panels to keep). When nothing shows, the first Tab does nothing.
+/// again, and keep any that the user opened since. If the user already opened all of them,
+/// Tab hides again. Returns (the panels to show now, the panels to keep). When nothing shows,
+/// Tab does nothing.
 pub(super) fn toggle(now: Panels, kept: Option<Panels>) -> (Panels, Option<Panels>) {
     match kept {
-        Some(k) => (k.or(now), None),
-        None if now.any() => (Panels::default(), Some(now)),
-        None => (now, None),
+        Some(k) if !now.covers(k) => (k.or(now), None),
+        _ if now.any() => (Panels::default(), Some(now)),
+        _ => (now, None),
     }
 }
 
@@ -57,17 +64,24 @@ impl Workspace {
 
     /// Tab: hides the panels, or shows again the ones it hid.
     pub(super) fn toggle_hidden_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (show, kept) = toggle(self.panels_now(), self.hidden_panels.take());
-        self.hidden_panels = kept;
+        let (show, kept) = toggle(self.panels_now(), self.settings.hidden_panels.take());
         let s = &mut self.settings;
+        s.hidden_panels = kept;
         s.show_right = show.right;
         s.show_filmstrip = show.filmstrip;
         s.show_history = show.history;
         s.show_histogram = show.histogram;
         self.set_docked_help(show.help, window, cx);
-        if self.hidden_panels.is_some() {
+        if self.settings.hidden_panels.is_some() {
             let key = super::shortcuts::shortcut_hint("HidePanels", cx);
             self.status = crate::t!("status-panels-hidden", key = key);
+        } else if self.status
+            == crate::t!(
+                "status-panels-hidden",
+                key = super::shortcuts::shortcut_hint("HidePanels", cx)
+            )
+        {
+            self.status.clear();
         }
         self.save_settings(cx);
         self.refresh_menus(cx);
@@ -98,6 +112,8 @@ mod tests {
             ..Panels::default()
         };
         assert!(toggle(filmstrip, kept).0.filmstrip);
+        // All kept panels opened again by hand: Tab hides them again.
+        assert_eq!(toggle(now, Some(now)), (Panels::default(), Some(now)));
         // Nothing showing and nothing kept: Tab does nothing.
         assert_eq!(toggle(Panels::default(), None), (Panels::default(), None));
     }

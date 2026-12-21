@@ -39,7 +39,7 @@ mod grid;
 mod help_panel;
 mod help_topics;
 mod help_window;
-mod hide_panels;
+pub(crate) mod hide_panels;
 mod holder_popover;
 mod holders;
 mod host_compat;
@@ -677,8 +677,6 @@ pub struct Workspace {
     crop_sel: Option<usize>,
     /// The crops picked for Scan (issue 787); none picked means every crop.
     crop_pick: crop_pick::CropPick,
-    /// The panels that Tab hid, to show again with the next Tab (issue 758).
-    hidden_panels: Option<hide_panels::Panels>,
     /// The Check focus popover's state; None when closed.
     focus_check: Option<focus_check::FocusCheck>,
     /// The Detail view's scan over a preview; None when there is none.
@@ -987,7 +985,6 @@ impl Workspace {
             gesture: None,
             crop_sel: None,
             crop_pick: Default::default(),
-            hidden_panels: None,
             focus_check: None,
             detail: None,
             aspect: Aspect::Free,

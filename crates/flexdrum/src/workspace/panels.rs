@@ -146,10 +146,13 @@ impl Render for Workspace {
         let body = div()
             .track_focus(&self.focus)
             // Library adds its own context, so X can reject there and turn the crop elsewhere.
-            .key_context(if in_library {
-                "Workspace Library"
-            } else {
-                "Workspace"
+            // Idle: the workspace itself has the focus, no field or control. Tab hides the
+            // panels only then, so it still moves the focus between controls (issue 758).
+            .key_context(match (in_library, self.focus.is_focused(window)) {
+                (true, true) => "Workspace Library Idle",
+                (true, false) => "Workspace Library",
+                (false, true) => "Workspace Idle",
+                (false, false) => "Workspace",
             })
             .relative()
             .v_flex()
