@@ -61,7 +61,8 @@ pub(super) enum Link {
     NoScanner,
 }
 
-/// The numbered questions (the progress bar's segments).
+/// The numbered questions (the progress bar's segments) with a scanner. Without one, step 2
+/// (firmware or pairing) is not in the guide, so it has one step less.
 pub(super) const STEPS: usize = 5;
 
 /// Where the user is in the guide.
@@ -134,14 +135,34 @@ impl SetupFlow {
         self.question != Question::Done
     }
 
-    /// The five segments of the progress bar: done, current, or to do.
-    pub(super) fn segments(&self) -> [Segment; STEPS] {
-        let at = self.question.number().map_or(STEPS, |n| n - 1);
-        std::array::from_fn(|i| match i.cmp(&at) {
-            std::cmp::Ordering::Less => Segment::Done,
-            std::cmp::Ordering::Equal => Segment::Current,
-            std::cmp::Ordering::Greater => Segment::ToDo,
-        })
+    /// No scanner: the guide has no step 2, so it counts one step less.
+    fn short(&self) -> bool {
+        self.link == Some(Link::NoScanner)
+    }
+
+    /// How many steps this path has: 5 with a scanner, 4 without.
+    pub(super) fn steps(&self) -> usize {
+        if self.short() { STEPS - 1 } else { STEPS }
+    }
+
+    /// The step number in "Step N of M" on this path, or `None` on the last page.
+    pub(super) fn number(&self) -> Option<usize> {
+        let n = self.question.number()?;
+        Some(if self.short() && n > 2 { n - 1 } else { n })
+    }
+
+    /// The segments of the progress bar, one for each step of this path: done, current, or
+    /// to do.
+    pub(super) fn segments(&self) -> Vec<Segment> {
+        let steps = self.steps();
+        let at = self.number().map_or(steps, |n| n - 1);
+        (0..steps)
+            .map(|i| match i.cmp(&at) {
+                std::cmp::Ordering::Less => Segment::Done,
+                std::cmp::Ordering::Equal => Segment::Current,
+                std::cmp::Ordering::Greater => Segment::ToDo,
+            })
+            .collect()
     }
 }
 
@@ -240,5 +261,27 @@ mod tests {
         assert_eq!(f.segments(), [Done; STEPS]);
         f.back();
         assert_eq!(f.question(), Question::Appearance);
+    }
+
+    #[test]
+    fn no_scanner_counts_four_steps() {
+        use Segment::*;
+        let mut f = SetupFlow::default();
+        assert_eq!((f.number(), f.steps()), (Some(1), 5));
+        f.choose(Link::NoScanner);
+        assert_eq!((f.number(), f.steps()), (Some(2), 4));
+        assert_eq!(f.segments(), [Done, Current, ToDo, ToDo]);
+        f.next();
+        f.next();
+        assert_eq!(f.question(), Question::Appearance);
+        assert_eq!(f.number(), Some(4));
+        f.next();
+        assert_eq!((f.number(), f.segments()), (None, vec![Done; 4]));
+        // Back to the first question and a scanner: five steps again.
+        let mut f = SetupFlow::default();
+        f.next();
+        f.back();
+        f.choose(Link::Local);
+        assert_eq!((f.number(), f.steps()), (Some(2), 5));
     }
 }

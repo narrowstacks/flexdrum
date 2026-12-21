@@ -235,6 +235,7 @@ impl Workspace {
         if let Some(line) = self.crop_entry_state() {
             out += &line;
         }
+        out += &self.setup_state();
         if let Some(c) = self.selected.and_then(|i| self.docs[i].clipping.as_ref()) {
             out += &format!(
                 "clip overlays: shadows={} highlights={} pixels_gone={}\n",

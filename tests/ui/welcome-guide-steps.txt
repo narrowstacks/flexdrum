@@ -1,0 +1,23 @@
+# The welcome guide counts the steps of the path it is on: No Scanner Now has no firmware or
+# pairing step, so it says "Step 2 of 4", not "Step 3 of 5". The main button of each step sits
+# at the bottom right: Use This Folder on Output, Continue on the others (issue 710).
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+expect sheet: Some(Setup)
+expect setup: q=Connection step=Some(1) of 5
+click-id setup-choice-local
+expect setup: q=Firmware step=Some(2) of 5
+click-id setup-back
+click-id setup-choice-none
+expect setup: q=Output step=Some(2) of 4
+expect-visible setup-folder-use
+expect-visible setup-skip
+shot welcome-guide-steps-output.png
+click-id setup-folder-use
+expect setup: q=Files step=Some(3) of 4
+shot welcome-guide-steps-files.png
+click-id setup-files-no
+expect setup: q=Appearance step=Some(4) of 4
+expect-visible setup-continue
+shot welcome-guide-steps-appearance.png
+click-id setup-continue
+expect setup: q=Done step=None of 4

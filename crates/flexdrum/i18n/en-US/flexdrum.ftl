@@ -1547,8 +1547,8 @@ prefs-firmware-group = Scanner firmware
 
 ## Welcome guide (one question at a time)
 
-# $step: 1 to 4. $name: the question, by its key.
-setup-kicker = Step { $step } of 5 · { $name ->
+# $step: 1 to 5. $steps: 5 with a scanner, 4 with no scanner. $name: the question, by its key.
+setup-kicker = Step { $step } of { $steps } · { $name ->
     [connection] Connection
     [firmware] Firmware
     [pairing] Pairing
