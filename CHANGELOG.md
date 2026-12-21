@@ -14,6 +14,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- **Help > Keyboard Shortcuts** has a search field that finds actions by name, menu or keys, and a **Customize...** button that opens **Settings > Shortcuts** with the same search ([#741](https://github.com/narrowstacks/flexdrum/issues/741)).
 - When you scroll the inspector, the name of the section at the top stays in view, so you can see which tool a slider is for. Click it to go back to the start of the section ([#727](https://github.com/narrowstacks/flexdrum/issues/727)).
 - You can type an exact value for a slider: click its value, type the number and press Enter ([#749](https://github.com/narrowstacks/flexdrum/issues/749)).
 - Press Z to zoom to the selected crop, and ] or [ to go to the next or previous crop at the same zoom. The small map shows the crops ([#750](https://github.com/narrowstacks/flexdrum/issues/750)).

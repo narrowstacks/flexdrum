@@ -502,6 +502,7 @@ impl Workspace {
         out += &self.dx_state();
         out += &self.names_state();
         out += &self.shortcuts_state(cx);
+        out += &self.shortcuts_sheet_state(cx);
         for h in &self.profiles.read(cx).store.holders {
             let aps: Vec<String> = h
                 .apertures

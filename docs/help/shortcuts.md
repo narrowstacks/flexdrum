@@ -4,7 +4,7 @@ description: All the keyboard shortcuts, and how to change them.
 section: scanners-help
 order: 30
 ---
-**Help > Keyboard Shortcuts** shows the shortcuts in the app. To change a shortcut, go to **Settings > Shortcuts**. This list shows the shortcuts that Flexdrum starts with.
+**Help > Keyboard Shortcuts** shows the shortcuts in the app. To find a shortcut, type part of its name, its menu or its keys in the search field. To change a shortcut, click **Customize...**, which opens **Settings > Shortcuts**. This list shows the shortcuts that Flexdrum starts with.
 
 On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key.
 
