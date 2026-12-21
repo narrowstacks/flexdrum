@@ -18,7 +18,7 @@ pub(super) const RIGHT_W: Pixels = px(300.);
 pub(super) const HISTORY_W: Pixels = px(240.);
 /// The right column's width while the inspector is hidden in Scan mode: Preview and Scan only,
 /// one above the other.
-pub(super) const FOOTER_ONLY_W: Pixels = px(184.);
+pub(super) const FOOTER_ONLY_W: Pixels = px(200.);
 /// From the window's right edge to the right column's left edge, the window margin included.
 pub(super) fn inspector_reach(column_w: Pixels) -> Pixels {
     GAP * 2. + column_w
@@ -43,6 +43,7 @@ impl Render for Workspace {
         self.ensure_clip_overlays(cx);
         self.ensure_pixels(cx);
         self.ensure_focus(cx);
+        self.settle_hidden_panels(cx);
         self.screen_scale = window.scale_factor();
         self.ensure_tiles(cx);
         // The frame can change from many places (holder detection, the frame list, a profile).
@@ -167,12 +168,14 @@ impl Render for Workspace {
             .children(column);
         let in_library = self.in_library();
         let holder = (self.holder_open && !in_library).then(|| self.holder_scrim(cx));
+        let idle = self.focus.is_focused(window) || window.focused(cx).is_none();
         let body = div()
             .track_focus(&self.focus)
             // Library adds its own context, so X can reject there and turn the crop elsewhere.
-            // Idle: the workspace itself has the focus, no field or control. Tab hides the
-            // panels only then, so it still moves the focus between controls (issue 758).
-            .key_context(match (in_library, self.focus.is_focused(window)) {
+            // Idle: the workspace itself has the focus, or nothing has, so no field or control.
+            // Tab hides the panels only then, so it still moves the focus between controls
+            // (issue 758).
+            .key_context(match (in_library, idle) {
                 (true, true) => "Workspace Library Idle",
                 (true, false) => "Workspace Library",
                 (false, true) => "Workspace Idle",

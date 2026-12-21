@@ -560,7 +560,10 @@ impl Workspace {
                 self.settings.show_right,
                 self.mode().shows_scan_footer(),
             ),
-            self.settings.show_history && self.mode().shows_history(),
+            self.mode().shows_viewer()
+                && self.editor.is_none()
+                && self.settings.show_history
+                && self.mode().shows_history(),
             self.help_docked(),
             window.viewport_size().width,
         );
@@ -679,7 +682,8 @@ fn popover_right(column: Option<Pixels>, history: bool, help: bool, window_w: Pi
         Some(w) => inspector_reach(w) + GAP,
         None => GAP * 2.,
     };
-    if column.is_some() && history {
+    // The History panel shows with the viewer, also when the inspector is hidden.
+    if history {
         right += HISTORY_W + GAP;
     }
     if help {
@@ -709,7 +713,9 @@ mod place_tests {
             base + HISTORY_W + HELP_W + GAP * 2.
         );
         // The editor: no inspector, but Help still docks.
-        assert_eq!(popover_right(None, true, true, wide), GAP * 3. + HELP_W);
+        assert_eq!(popover_right(None, false, true, wide), GAP * 3. + HELP_W);
+        // Inspector hidden in Edit with History open: still left of History.
+        assert_eq!(popover_right(None, true, false, wide), GAP * 3. + HISTORY_W);
         // A narrow window keeps the popover inside it.
         let narrow = px(1280.);
         let r = popover_right(Some(RIGHT_W), true, true, narrow);

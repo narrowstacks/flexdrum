@@ -62,6 +62,29 @@ impl Workspace {
         }
     }
 
+    /// Once the user has opened every hidden panel again by hand, nothing is hidden any more:
+    /// forget the kept set, so the status line and the View menu check stop saying so. Called
+    /// at render; only bool checks while nothing changes.
+    pub(super) fn settle_hidden_panels(&mut self, cx: &mut Context<Self>) {
+        let Some(kept) = self.settings.hidden_panels else {
+            return;
+        };
+        if !self.panels_now().covers(kept) {
+            return;
+        }
+        self.settings.hidden_panels = None;
+        self.clear_panels_status(cx);
+        self.save_settings(cx);
+        self.refresh_menus(cx);
+    }
+
+    fn clear_panels_status(&mut self, cx: &App) {
+        let key = super::shortcuts::shortcut_hint("HidePanels", cx);
+        if self.status == crate::t!("status-panels-hidden", key = key) {
+            self.status.clear();
+        }
+    }
+
     /// Tab: hides the panels, or shows again the ones it hid.
     pub(super) fn toggle_hidden_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (show, kept) = toggle(self.panels_now(), self.settings.hidden_panels.take());
@@ -75,13 +98,8 @@ impl Workspace {
         if self.settings.hidden_panels.is_some() {
             let key = super::shortcuts::shortcut_hint("HidePanels", cx);
             self.status = crate::t!("status-panels-hidden", key = key);
-        } else if self.status
-            == crate::t!(
-                "status-panels-hidden",
-                key = super::shortcuts::shortcut_hint("HidePanels", cx)
-            )
-        {
-            self.status.clear();
+        } else {
+            self.clear_panels_status(cx);
         }
         self.save_settings(cx);
         self.refresh_menus(cx);

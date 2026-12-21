@@ -16,7 +16,18 @@ click-id mode-edit
 expect-hidden inspector
 click-id mode-scan
 expect-visible scan
-keys tab
+# The widest Scan label and Cancel fit the narrow column.
+sim-hold
+click-id scan
+wait-for busy: true
+expect-visible cancel
+shot hide-panels-scanning.png
+click-id cancel
+wait-for busy: false
+# Opening every hidden panel by hand ends the hidden state, and the next Tab hides again.
+click-id toggle-right
+click-id toggle-strip
+click-id toggle-histogram
 expect right=true filmstrip=true histogram=true
 expect-not Panels are hidden.
 keys tab

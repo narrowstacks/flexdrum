@@ -286,6 +286,9 @@ impl Workspace {
                 self.help.topic = Some(help::HOME);
             }
             self.ensure_help_search(window, cx);
+        } else {
+            // The search field leaves with the panel: give the keys back to the window.
+            window.focus(&self.focus, cx);
         }
         self.help.open = open;
         self.remember_help_open(cx);
