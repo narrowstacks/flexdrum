@@ -1,0 +1,48 @@
+# Select which crops to scan (issue 787): Shift-click on crops in the preview, or Cmd/Ctrl-click
+# on their filmstrip cells, picks them; Scan and the queue then count only those crops. Select
+# All Crops (the button or Shift+Cmd/Ctrl+A) scans every crop again.
+sim
+idle 60
+drag 400 90 710 240
+drag 400 290 710 440
+drag 400 490 710 640
+expect 3 jobs
+expect scan button: Scan 3 crops
+expect crop pick: []
+# The last crop drawn is selected; Shift-click on the first picks both.
+click 555 165 shift
+expect crop pick: [1, 3]
+expect scan button: Scan 2 crops
+expect queue ready: 2
+expect-visible crop-pick-0
+expect-visible crop-pick-2
+expect-hidden crop-pick-1
+expect-visible crop-cell-pick-0-0
+expect-hidden crop-cell-pick-0-1
+scroll-to crops-picked
+expect-visible crops-picked
+expect-visible crops-select-all
+shot pick-crops.png
+# Cmd/Ctrl-click on a filmstrip cell takes a crop away.
+click-id crop-cell-0-2 secondary
+expect crop pick: [1]
+expect scan button: Scan 1 crop
+click-id crops-select-all
+expect crop pick: []
+expect scan button: Scan 3 crops
+expect-hidden crops-select-all
+# Shift-click on crop 2 picks it and the selected crop 3; scan: two jobs run.
+click 555 365 shift
+expect crop pick: [2, 3]
+keys secondary-r
+idle 300
+expect-not job 3:
+# Scan used the picked crops, so the set is empty again: crop 1 is the one still to scan.
+expect crop pick: []
+expect queue ready: 1
+expect scan button: Scan 1 crop
+# Shift+Cmd/Ctrl+A selects all crops.
+click 555 165 shift
+expect crop pick: [1, 2]
+keys shift-secondary-a
+expect crop pick: []

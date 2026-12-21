@@ -14,6 +14,7 @@ mod batch_roll;
 mod batch_start;
 mod contact_sheet;
 mod crop_entry;
+mod crop_pick;
 mod debug_state;
 mod densitometer;
 mod detail;
@@ -673,6 +674,8 @@ pub struct Workspace {
     // Viewer.
     gesture: Option<Gesture>,
     crop_sel: Option<usize>,
+    /// The crops picked for Scan (issue 787); none picked means every crop.
+    crop_pick: crop_pick::CropPick,
     /// The Check focus popover's state; None when closed.
     focus_check: Option<focus_check::FocusCheck>,
     /// The Detail view's scan over a preview; None when there is none.
@@ -980,6 +983,7 @@ impl Workspace {
             focus,
             gesture: None,
             crop_sel: None,
+            crop_pick: Default::default(),
             focus_check: None,
             detail: None,
             aspect: Aspect::Free,

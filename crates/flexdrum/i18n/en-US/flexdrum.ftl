@@ -95,6 +95,12 @@ action-paste-settings = Paste Adjustments
 action-paste-settings-selectively = Paste Some Adjustments
 action-sync-settings = Apply Adjustments to Selected
 action-select-all-docs = Select All Documents
+# Scan works from all crops of the preview again, not only the crops selected with Shift-click.
+action-select-all-crops = Select All Crops
+status-all-crops-selected = All crops are selected. Scan scans all of them.
+# Crops section, when some crops are selected with Shift-click. $count: selected, $total: all.
+crops-picked = Scan: { $count } of { $total } crops
+crops-select-all = Select All
 action-delete-crop = Delete Crop
 action-clear-crops = Remove All Crops
 action-detect-frames = Detect Frames

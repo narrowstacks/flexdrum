@@ -108,6 +108,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("shift-secondary-v", "PasteSettings"),
     ("alt-shift-secondary-v", "PasteSettingsSelectively"),
     ("secondary-a", "SelectAllDocs"),
+    ("shift-secondary-a", "SelectAllCrops"),
     ("backspace", "DeleteCrop"),
     ("delete", "DeleteCrop"),
     ("left", "NudgeLeft"),

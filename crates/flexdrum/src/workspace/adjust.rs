@@ -362,6 +362,8 @@ impl Workspace {
     }
 
     pub(super) fn after_restore(&mut self, i: usize, cx: &mut Context<Self>) {
+        // Undo and Redo can add or take away crops: the picked indices may name other crops.
+        self.crop_pick.clear();
         // The orientation may have changed: before/after renders again when shown.
         self.docs[i].before = None;
         if self.compare.is_some() {

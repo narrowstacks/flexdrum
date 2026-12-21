@@ -31,7 +31,7 @@ impl Workspace {
             .target_preview()
             .map_or(0, |i| self.docs[i].crops().len());
         // After a batch, the crops Scan still has to scan, as the Scan button says (issue 736).
-        if crops > 0 && self.queue_has_done() {
+        if crops > 0 && (self.queue_has_done() || !self.picked_crops().is_empty()) {
             crops = self.scan_jobs().len();
         }
         match crops {
@@ -239,6 +239,8 @@ impl Workspace {
             .map(|(_, crop_job)| crop_job)
             .collect();
         let skipped = start.skipped;
+        // The picked crops are queued: the next Scan starts from all crops again (issue 787).
+        self.crop_pick.clear();
         let first_job = self.next_job;
         self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
         self.batch_film = self.film;
