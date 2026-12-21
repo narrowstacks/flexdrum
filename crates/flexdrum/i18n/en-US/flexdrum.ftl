@@ -74,6 +74,11 @@ action-quit = Quit { -app-name }
 
 # File menu.
 action-open = Open
+action-clear-recent = Clear Menu
+menu-open-recent = Open Recent
+menu-recent-item = { $name } ({ $folder })
+menu-recent-missing = { $name } (not found)
+menu-recent-none = No recent files
 action-save = Save
 action-save-as = Save As 3F
 action-save-for-flex-color = Save for { -flexcolor } 4.8

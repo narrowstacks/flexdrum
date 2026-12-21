@@ -382,6 +382,9 @@ pub struct AppSettings {
     /// The History panel beside the inspector. Closed until the user opens it.
     #[serde(default)]
     pub show_history: bool,
+    /// File > Open Recent: the 3F files last opened or saved, newest first (issue 754).
+    #[serde(default)]
+    pub recent_files: Vec<std::path::PathBuf>,
     /// Sections were set once to the tabbed inspector's defaults: Adjust, Negative and
     /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
     #[serde(default)]
@@ -751,6 +754,7 @@ impl Default for AppSettings {
             inspector_tab: Default::default(),
             develop_group: Default::default(),
             show_history: false,
+            recent_files: Vec::new(),
             section_defaults_v2: false,
             section_defaults_v3: false,
             notify: NotifySettings::default(),

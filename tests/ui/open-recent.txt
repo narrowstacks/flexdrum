@@ -1,0 +1,24 @@
+# File > Open Recent (issue 754): files opened or saved go first in the list, once each, and
+# Edit with nothing open lists them to open again with one click.
+click-id mode-edit
+expect recent: [] missing=0
+expect-hidden empty-recent-0
+answer tests/ui/fixtures/imported.tif
+click-id empty-open
+wait-for doc 0: imported [scan tests/ui/fixtures/imported.tif]
+expect recent: [imported.tif]
+answer "tests/ui/fixtures/imported scan.tif"
+keys secondary-o
+wait-for doc 1: imported scan
+expect recent: [imported scan.tif, imported.tif]
+keys secondary-w
+keys secondary-w
+idle 30
+expect-not doc 0:
+expect-visible empty-recent-0
+expect-visible empty-recent-1
+shot open-recent-empty-edit.png
+click-id empty-recent-1
+wait-for doc 0: imported [scan 
+expect recent: [imported.tif, imported scan.tif]
+expect fixtures/imported.tif]

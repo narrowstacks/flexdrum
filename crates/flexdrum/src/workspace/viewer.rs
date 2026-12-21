@@ -1814,7 +1814,8 @@ impl Workspace {
                                 .text_color(p.muted)
                                 .child(t!("viewer-no-picture-hint")),
                         )
-                        .child(buttons),
+                        .child(buttons)
+                        .children(self.recent_rows(cx)),
                 ),
         )
     }
