@@ -1356,8 +1356,8 @@ export-raw-note = { -app-name } inverts a negative into a linear positive. Slide
 export-raw-negative-note = The negative as scanned. { -app-name } does not invert it. Use this file in Negative Lab Pro or a raw editor.
 export-file-type = File type
 export-result = Result
-# $size: such as "340 MB". The pixels without compression: the file is this size or smaller.
-export-size-bound = File size: { $size } or less
+# $size: such as "340 MB". The size of the pixels without compression. Compression makes the file smaller.
+export-size-bound = File size: about { $size } without compression
 # $folder: such as ~/Pictures/Flexdrum/2026-043; $file: such as 2026-043_03.tif
 export-dest = To { $folder } as { $file }
 export-dest-change = Change...

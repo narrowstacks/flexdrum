@@ -375,7 +375,7 @@ impl Workspace {
             d.summary(w, h),
             self.settings.export_presets.len(),
             dest.unwrap_or_default(),
-            d.size_bound(w, h),
+            d.size_uncompressed(w, h),
         )
     }
 
@@ -645,7 +645,7 @@ impl Workspace {
                             .numeric()
                             .child(d.summary(w, h)),
                     ))
-                    .when_some(d.size_bound(w, h), |b, n| {
+                    .when_some(d.size_uncompressed(w, h), |b, n| {
                         b.child(tid(
                             "ex-bytes",
                             div()

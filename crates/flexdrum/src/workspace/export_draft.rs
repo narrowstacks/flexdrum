@@ -323,10 +323,11 @@ impl ExportDraft {
         }
     }
 
-    /// The most bytes the export of a `w` x `h` scan can take: its pixels uncompressed, as RGB
-    /// (a gray scan or a compressed TIFF is smaller). `None` for lossy formats, whose size
+    /// About how many bytes the export of a `w` x `h` scan takes without compression: its
+    /// pixels as RGB. Headers, profiles and a DNG's preview add a little; compression or a gray
+    /// scan takes much off, so the sheet calls it "about" and "without compression". `None` for lossy formats, whose size
     /// depends on the picture, and for a 3F, which keeps the scan's own channels.
-    pub fn size_bound(&self, w: usize, h: usize) -> Option<u64> {
+    pub fn size_uncompressed(&self, w: usize, h: usize) -> Option<u64> {
         let spec = self.preset.spec()?;
         if spec.format.has_quality() && !(spec.format == Format::Jxl && spec.quality() >= 100) {
             return None;
@@ -494,17 +495,17 @@ mod tests {
     }
 
     #[test]
-    fn lossless_outputs_have_a_size_bound_and_lossy_ones_none() {
+    fn lossless_outputs_have_a_size_uncompressed_and_lossy_ones_none() {
         let (_, mut d) = draft(SETTINGS);
         d.set_kind(OutputKind::Edited);
         d.set_format(Format::Tiff);
         d.preset.spec.bits = 16;
         d.set_size_by(SizeBy::Full, 3000, 2000);
-        assert_eq!(d.size_bound(3000, 2000), Some(3000 * 2000 * 3 * 2));
+        assert_eq!(d.size_uncompressed(3000, 2000), Some(3000 * 2000 * 3 * 2));
         d.set_format(Format::Jpeg);
-        assert_eq!(d.size_bound(3000, 2000), None);
+        assert_eq!(d.size_uncompressed(3000, 2000), None);
         d.set_kind(OutputKind::File3F { flexcolor: false });
-        assert_eq!(d.size_bound(3000, 2000), None);
+        assert_eq!(d.size_uncompressed(3000, 2000), None);
     }
 
     #[test]
