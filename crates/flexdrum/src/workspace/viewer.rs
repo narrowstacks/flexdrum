@@ -372,7 +372,16 @@ impl Workspace {
     }
 
     /// Reshapes the selected crop to the aspect ratio around its center.
+    /// Whether the crops of a preview can change: only in Scan (issue 720). Edit shows them
+    /// as lines and selects one for the histogram, but never moves, adds or removes one.
+    pub(super) fn crops_editable(&self) -> bool {
+        self.mode() == super::Mode::Scan
+    }
+
     fn fit_selected_crop(&mut self, cx: &mut Context<Self>) {
+        if !self.crops_editable() {
+            return;
+        }
         if let (Some(ci), Some(i)) = (self.crop_sel, self.selected)
             && let Some(c) = self.view_crop(ci)
             && let Some(r) = self.aspect_ratio(c.relative_to(self.display()))
@@ -384,7 +393,8 @@ impl Workspace {
     }
 
     pub(super) fn delete_crop(&mut self, cx: &mut Context<Self>) {
-        let (Some(i), Some(ci)) = (self.selected, self.crop_sel) else {
+        let (Some(i), Some(ci), true) = (self.selected, self.crop_sel, self.crops_editable())
+        else {
             return;
         };
         if ci >= self.docs[i].crops().len() {
@@ -406,7 +416,9 @@ impl Workspace {
     }
 
     pub(super) fn clear_crops(&mut self, cx: &mut Context<Self>) {
-        let Some(i) = self.selected else { return };
+        let (Some(i), true) = (self.selected, self.crops_editable()) else {
+            return;
+        };
         if self.docs[i].crops().is_empty() {
             return;
         }
@@ -417,7 +429,9 @@ impl Workspace {
 
     /// Moves the selected crop by `dx`, `dy` screen points.
     pub(super) fn nudge(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
-        let (Some(ci), Some((_, _, w, h))) = (self.crop_sel, self.selected_rect()) else {
+        let (Some(ci), Some((_, _, w, h)), true) =
+            (self.crop_sel, self.selected_rect(), self.crops_editable())
+        else {
             return;
         };
         let Some(c) = self.view_crop(ci) else {
@@ -468,7 +482,9 @@ impl Workspace {
             return;
         };
         self.docs[i].end_step();
-        let grab = (ev.button == MouseButton::Left && self.docs[i].is_preview())
+        // Crops change only in Scan: in Edit a preview pans like any picture (issue 720).
+        let crops = self.docs[i].is_preview() && self.crops_editable();
+        let grab = (ev.button == MouseButton::Left && crops)
             .then(|| self.grab_edges(local))
             .flatten();
         // Alt on a handle resizes from the center; anywhere else it pans.
@@ -517,20 +533,32 @@ impl Workspace {
             }
             return cx.notify();
         }
-        if !pan && ev.click_count >= 2 && !self.docs[i].is_preview() {
+        if !pan
+            && let Some(split) = self.compare
+            && (local.0 - (x + split * w)).abs() < GRAB
+        {
+            self.gesture = Some(Gesture::Split);
+            return cx.notify();
+        }
+        // In Edit a click on a preview's crop selects it (the histogram and auto adjust use
+        // it), and a click off the crops clears it; nothing moves.
+        if !pan && !crops && self.docs[i].is_preview() && ev.button == MouseButton::Left {
+            let hit = self
+                .to_image_coords(ev.position)
+                .and_then(|p| self.crop_at(p));
+            if self.crop_sel != hit {
+                self.crop_sel = hit;
+                self.refresh_menus(cx);
+            }
+        }
+        if !pan && ev.click_count >= 2 && !crops {
             return self.toggle_zoom(local, cx);
         }
-        if pan || !self.docs[i].is_preview() {
+        if pan || !crops {
             self.gesture = Some(Gesture::Pan {
                 start: local,
                 orig: self.pan,
             });
-            return cx.notify();
-        }
-        if let Some(split) = self.compare
-            && (local.0 - (x + split * w)).abs() < GRAB
-        {
-            self.gesture = Some(Gesture::Split);
             return cx.notify();
         }
         let Some(p) = self.to_image_coords(ev.position) else {
@@ -916,7 +944,8 @@ impl Workspace {
         v = self.tile_layer(v, (x, y, w, h));
         v = self.tile_bounds_layer(v, (x, y, w, h), cx);
         v = self.focus_layer(v, d, (x, y, w, h), cx);
-        if d.is_preview() {
+        let scan_mode = self.mode() == super::Mode::Scan;
+        if d.is_preview() && scan_mode {
             v = self.detail_layer(v, d.id, d.orientation(), (x, y, w, h), cx);
         }
         v = self.grid_layer(v, d, (x, y, w, h));
@@ -986,7 +1015,35 @@ impl Workspace {
                 );
         }
 
-        if d.is_preview() {
+        if d.is_preview() && !scan_mode {
+            // Crops are a Scan task: Edit shows them only as thin lines, with no handles,
+            // labels or tools (issue 720). The selected one, which the histogram measures, is
+            // in the accent color.
+            let accent = palette(cx).accent;
+            for n in 0..d.crops().len() {
+                if let Some(c) = self.view_crop(n) {
+                    let light = if self.crop_sel == Some(n) {
+                        accent
+                    } else {
+                        crop_ink().0
+                    };
+                    v = v.child(
+                        div()
+                            .absolute()
+                            .left(px(x + c.x * w))
+                            .top(px(y + c.y * h))
+                            .w(px(c.w * w))
+                            .h(px(c.h * h))
+                            .border_1()
+                            .border_color(crop_ink().1)
+                            .child(div().size_full().border_1().border_color(light)),
+                    );
+                }
+            }
+            if self.view_zoom > 1.0 {
+                v = v.cursor_grab();
+            }
+        } else if d.is_preview() {
             let (light, dark) = crop_ink();
             let display = d.orientation();
             // A crop's label goes outside it, on one line, where it covers no other crop, handle
