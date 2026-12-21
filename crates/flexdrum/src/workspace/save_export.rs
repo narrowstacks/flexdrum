@@ -157,7 +157,6 @@ impl Workspace {
                 w.trim_pixels();
                 if result.is_ok() {
                     w.mark_saved(id, cx);
-                    w.remember_recent(path.clone(), cx);
                 }
                 w.status = match result {
                     Ok(hashes) => {

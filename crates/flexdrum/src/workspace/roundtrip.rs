@@ -395,6 +395,7 @@ impl Workspace {
                         let i = w.docs.len() - 1;
                         w.select(Some(i), cx);
                         w.attach_export(id, link, cx);
+                        w.remember_recent(path.clone(), cx);
                     }
                     Err(e) => {
                         w.status = t!(

@@ -1,9 +1,9 @@
 //! File > Open Recent (issue 754): the 3F files last opened or saved, newest first, kept in
-//! Settings. A file that is no longer there shows dimmed.
+//! Settings. A file that was not found at the last check says so; clicking it checks again.
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::{Disableable, StyledExt};
+use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use super::Workspace;
@@ -18,15 +18,20 @@ const EMPTY_STATE_ROWS: usize = 5;
 /// How many files Open Recent keeps.
 pub(super) const MAX_RECENT: usize = 10;
 
-/// Open Recent's item `index`: opens that file.
+/// An Open Recent item: opens its file. It carries the path, not a place in the list, as the
+/// list can change between the menu and the click.
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = flexdrum, no_json)]
 pub(super) struct OpenRecentFile {
-    pub index: usize,
+    pub path: PathBuf,
 }
 
-/// `list` with `path` first: once, and at most `MAX_RECENT` files.
+/// `list` with `path` first: once, and at most `MAX_RECENT` files. A path that is not UTF-8 is
+/// left out, as Settings (JSON) cannot keep it.
 pub(super) fn push_recent(list: &mut Vec<PathBuf>, path: PathBuf) {
+    if path.to_str().is_none() {
+        return;
+    }
     list.retain(|p| p != &path);
     list.insert(0, path);
     list.truncate(MAX_RECENT);
@@ -53,17 +58,22 @@ impl Workspace {
     pub(super) fn remember_recent(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         // A full path, so it still opens if the working folder changes.
         let path = std::path::absolute(&path).unwrap_or(path);
+        let was_missing = self.recent_missing.remove(&path);
         if self.settings.recent_files.first() == Some(&path) {
+            if was_missing {
+                self.refresh_menus(cx);
+                cx.notify();
+            }
             return;
         }
-        self.recent_missing.remove(&path);
         push_recent(&mut self.settings.recent_files, path);
         self.save_settings(cx);
         self.refresh_menus(cx);
     }
 
     /// Finds which recent files are gone, off the main thread (a file can be on a slow or
-    /// disconnected drive), then dims them in the menu. At start and before each open.
+    /// disconnected drive), then marks them in the menu and the empty Edit view. At start and
+    /// after each click on a recent file.
     pub(super) fn check_recent_files(&mut self, cx: &mut Context<Self>) {
         let files = self.settings.recent_files.clone();
         if files.is_empty() {
@@ -83,6 +93,7 @@ impl Workspace {
                 if w.recent_missing != missing {
                     w.recent_missing = missing;
                     w.refresh_menus(cx);
+                    cx.notify();
                 }
             });
         })
@@ -97,29 +108,25 @@ impl Workspace {
         self.refresh_menus(cx);
     }
 
-    /// Opens Open Recent's file `index`.
-    pub(super) fn open_recent(&mut self, index: usize, cx: &mut Context<Self>) {
-        if let Some(path) = self.settings.recent_files.get(index).cloned() {
-            self.open_paths(vec![path], cx);
-        }
+    /// Opens a recent file. One that was not found is tried again (its drive can be back), and
+    /// the list is checked again.
+    pub(super) fn open_recent(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.open_paths(vec![path], cx);
         self.check_recent_files(cx);
     }
 
-    /// The Open Recent submenu: each file with its folder (a missing one dimmed), then Clear
-    /// Menu.
+    /// The Open Recent submenu: each file with its folder (or "not found"), then Clear Menu.
     pub(super) fn open_recent_menu(&self) -> Menu {
         let home = dirs::home_dir();
         let files = &self.settings.recent_files;
         let mut items: Vec<MenuItem> = files
             .iter()
-            .enumerate()
-            .map(|(index, path)| {
+            .map(|path| {
                 let exists = !self.recent_missing.contains(path);
                 MenuItem::action(
                     recent_label(path, home.as_deref(), exists),
-                    OpenRecentFile { index },
+                    OpenRecentFile { path: path.clone() },
                 )
-                .disabled(!exists)
             })
             .collect();
         if items.is_empty() {
@@ -157,12 +164,14 @@ impl Workspace {
         for (index, path) in files.iter().take(EMPTY_STATE_ROWS).enumerate() {
             let exists = !self.recent_missing.contains(path);
             let id = SharedString::from(format!("empty-recent-{index}"));
+            let path = path.clone();
             list = list.child(tid(
                 id.clone(),
                 button(id, ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                    .label(recent_label(path, home.as_deref(), exists))
-                    .disabled(!exists)
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_recent(index, cx))),
+                    .label(recent_label(&path, home.as_deref(), exists))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.open_recent(path.clone(), cx)),
+                    ),
             ));
         }
         Some(list)
@@ -205,5 +214,15 @@ mod tests {
         }
         assert_eq!(list.len(), MAX_RECENT);
         assert_eq!(list[0], PathBuf::from("19.fff"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_is_not_utf8_stays_out_so_settings_can_save() {
+        use std::os::unix::ffi::OsStrExt;
+        let mut list = Vec::new();
+        let odd = PathBuf::from(std::ffi::OsStr::from_bytes(b"/scans/caf\xe9.fff"));
+        push_recent(&mut list, odd);
+        assert!(list.is_empty());
     }
 }

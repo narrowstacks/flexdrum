@@ -538,7 +538,7 @@ impl Workspace {
         let d = on!(d, ClearRecent, |this, window, cx| this.clear_recent(cx));
         let d = d.on_action(
             cx.listener(|this, a: &super::recent::OpenRecentFile, _, cx| {
-                this.open_recent(a.index, cx)
+                this.open_recent(a.path.clone(), cx)
             }),
         );
         let d = on!(d, Save, |this, window, cx| this.save(cx));
