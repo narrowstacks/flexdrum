@@ -2138,7 +2138,7 @@ impl Workspace {
                 .absolute()
                 .left(px(4. * n))
                 .top(px(4. * n))
-                .w(px(168.))
+                .w(px(cell_w))
                 .h_full()
                 .rounded(px(6.))
                 .border_1()

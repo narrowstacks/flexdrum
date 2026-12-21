@@ -1,4 +1,4 @@
-//! The Library grid's cell size (issue 756): five steps, changed with the minus and plus
+//! The Library grid's cell size (issue 756): four steps, changed with the minus and plus
 //! buttons above the grid or the zoom keys, and kept in Settings.
 
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
@@ -10,8 +10,10 @@ use crate::icons::IconName;
 use crate::t;
 use crate::widgets::tool_button;
 
-/// The cell widths, points: small to check a roll at a glance, large to judge frames.
-pub(crate) const SIZES: [f32; 5] = [120.0, 168.0, 216.0, 272.0, 336.0];
+/// The cell widths, points: small to check a roll at a glance, large to judge frames. The
+/// largest matches the stored thumbnail (`flexdrum_library::THUMB_SIDE`, 256 px), so no step
+/// stretches it further than the default already does on a 2x display.
+pub(crate) const SIZES: [f32; 4] = [120.0, 168.0, 216.0, 256.0];
 
 /// The step the grid starts at: the size it always had.
 pub(crate) fn default() -> usize {
