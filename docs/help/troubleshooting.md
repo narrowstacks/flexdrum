@@ -22,7 +22,7 @@ Remove the holder carefully and make sure that its code strip is clean. Put the 
 
 ## A scan fails with a scanner error
 
-The queue and the status line show what to do first. The name and the code of the error come last, for example "Switch error (scanner error 0931)". The status line names the scan by its crop, for example "Crop 1 (60x60-60x45 1)". Do the step, then click **Retry** in the queue.
+The queue and the status line show what to do first. The name and the code of the error come last, for example "Switch error (scanner error 0931)". The status line names the scan by its crop, for example "Crop 1 (60x60-60x45 1)". Do the step, then click **Retry** in the queue. To open the queue, click **Queue** at the right end of the status bar. The line under the tabs counts the scans, for example "1 ready · 1 done · 1 failed". A crop that already has a scan with these settings is under **Done**, not under **Ready to scan**.
 
 Sometimes a message is too long for its line. To see all of it, click the status line, or click **Details** on the failed scan in the queue. A card shows all of the message, the scanner, the holder and the time. **Copy details** puts the text on the clipboard, for a bug report. **Show log** opens the batch log, and **Retry** scans the crop again.
 

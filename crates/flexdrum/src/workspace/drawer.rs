@@ -89,6 +89,18 @@ impl Workspace {
         job_line(&q.job, self.output_format(), took)
     }
 
+    /// The crops Scan would scan that are not scanned yet with these settings: the popover's
+    /// Ready group and its count. A crop that a finished job already made is under Done, not
+    /// here, so a batch with one failed crop shows that one crop as ready (issue 736).
+    pub(super) fn ready_jobs(&self) -> Vec<PlannedJob> {
+        if !self.is_preview_selected() || self.busy {
+            return Vec::new();
+        }
+        let jobs = self.jobs();
+        let scanned = self.crops_already_scanned(&jobs);
+        not_scanned(jobs, &scanned)
+    }
+
     /// Queued, running and unfinished jobs.
     fn active_jobs(&self, cx: &App) -> usize {
         self.queue
@@ -105,18 +117,7 @@ impl Workspace {
     ) -> AnyElement {
         let p = palette(cx);
         let tnum = crate::theme::type_scale::tabular_figures();
-        // When every crop is already scanned with these settings, none is ready: they are under
-        // Done. Otherwise Scan scans them all, so all are listed.
-        let ready: Vec<PlannedJob> = if self.is_preview_selected() && !self.busy {
-            let jobs = self.jobs();
-            if self.scan_is_again(&jobs) {
-                Vec::new()
-            } else {
-                jobs
-            }
-        } else {
-            Vec::new()
-        };
+        let ready = self.ready_jobs();
         let finished = self.queue.iter().any(|q| self.phase(q, cx) == Phase::Done)
             || self.bx.items.len() > self.exports_active();
         let failed = self.failed_jobs().len();
@@ -173,41 +174,53 @@ impl Workspace {
             .child(tasks_tab);
         // The Queue tab's own buttons.
         let queue_tab = !show_log && !show_tasks;
-        let header = div()
+        // What the tab holds, on its own line under the tabs, so it is not cut off (issue 736).
+        let summary: String = {
+            if show_tasks {
+                self.tasks_summary(cx)
+            } else if show_log {
+                t!("drawer-jobs", count = self.joblog.records.len())
+            } else {
+                let n = |ph| {
+                    self.queue
+                        .iter()
+                        .filter(|q| self.phase(q, cx) == ph)
+                        .count()
+                };
+                // Done and failed apart, so a mixed batch says "1 done · 1 failed" (issue
+                // 736); a canceled or removed job is in neither.
+                let ended = |want: JobPhase| {
+                    self.queue
+                        .iter()
+                        .filter(|q| self.job_phase(q.id, cx) == Some(want))
+                        .count()
+                };
+                let exports = self.exports_active();
+                let parts: Vec<String> = [
+                    (n(Phase::Running), "running"),
+                    (n(Phase::Queued), "queued"),
+                    (ready.len(), "ready"),
+                    (ended(JobPhase::Done), "done"),
+                    (ended(JobPhase::Failed), "failed"),
+                    (exports, "exporting"),
+                ]
+                .into_iter()
+                .filter(|(c, _)| *c > 0)
+                .map(|(c, w)| t!("drawer-count", count = c, what = w))
+                .collect();
+                parts.join(" \u{b7} ")
+            }
+        };
+        let tab_row = div()
             .h_flex()
             .gap_2()
             .px_3()
-            .py_2()
+            .pt_2()
+            .pb_1()
             .text_role(TextRole::Caption, cx)
             .numeric()
             .child(tabs)
-            .child(div().flex_1().min_w_0().truncate().font_semibold().child({
-                if show_tasks {
-                    self.tasks_summary(cx)
-                } else if show_log {
-                    t!("drawer-jobs", count = self.joblog.records.len())
-                } else {
-                    let n = |ph| {
-                        self.queue
-                            .iter()
-                            .filter(|q| self.phase(q, cx) == ph)
-                            .count()
-                    };
-                    let exports = self.exports_active();
-                    let parts: Vec<String> = [
-                        (n(Phase::Running), "running"),
-                        (n(Phase::Queued), "queued"),
-                        (ready.len(), "ready"),
-                        (n(Phase::Done), "done"),
-                        (exports, "exporting"),
-                    ]
-                    .into_iter()
-                    .filter(|(c, _)| *c > 0)
-                    .map(|(c, w)| t!("drawer-count", count = c, what = w))
-                    .collect();
-                    parts.join(" \u{b7} ")
-                }
-            }))
+            .child(div().flex_1())
             .when(queue_tab && failed > 0, |d| {
                 d.child(tid(
                     "queue-retry-failed",
@@ -240,6 +253,20 @@ impl Workspace {
                         .label(t!("drawer-clear-finished"))
                         .on_click(cx.listener(|this, _, _, cx| this.clear_finished_jobs(cx))),
                 ))
+            });
+        let header = div()
+            .v_flex()
+            .child(tab_row)
+            .when(!summary.is_empty(), |d| {
+                d.child(
+                    div()
+                        .px_3()
+                        .pb_2()
+                        .text_role(TextRole::Caption, cx)
+                        .numeric()
+                        .font_semibold()
+                        .child(summary),
+                )
             });
         let group = |title: &str| {
             div()
@@ -591,14 +618,9 @@ impl Workspace {
         .detach();
     }
 
-    /// "Batch 2 · Queue 1 to go" in the status bar; opens and closes the popover.
+    /// "Queue · 1 to go" in the status bar; opens and closes the popover.
     pub(in crate::workspace) fn drawer_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
-        let jobs = if self.is_preview_selected() {
-            self.jobs().len()
-        } else {
-            0
-        };
         let active = self.active_jobs(cx) + self.exports_active();
         let run = self.batch_progress(cx);
         // While a batch runs the chip says which job, not what the next batch would be; the
@@ -608,8 +630,11 @@ impl Workspace {
                 t!("drawer-chip-scanning-of", index = b.index, total = b.total)
             }
             Some(_) => t!("drawer-chip-scanning"),
-            None if active > 0 => t!("drawer-chip-to-go", jobs = jobs, active = active),
-            None => t!("drawer-chip", jobs = jobs, queue = self.queue.len()),
+            None if active > 0 => t!("drawer-chip-to-go", active = active),
+            None => match self.ready_jobs().len() {
+                0 => t!("drawer-chip"),
+                ready => t!("drawer-chip-ready", ready = ready),
+            },
         };
         tid(
             "drawer-toggle",
@@ -640,5 +665,26 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx))),
         )
         .into_any_element()
+    }
+}
+
+/// The items of `jobs` whose flag in `scanned` is not set; a missing flag counts as not scanned.
+fn not_scanned<T>(jobs: Vec<T>, scanned: &[bool]) -> Vec<T> {
+    jobs.into_iter()
+        .enumerate()
+        .filter(|(i, _)| !scanned.get(*i).copied().unwrap_or(false))
+        .map(|(_, j)| j)
+        .collect()
+}
+
+#[cfg(test)]
+mod ready_tests {
+    use super::not_scanned;
+
+    #[test]
+    fn finished_crops_are_not_ready() {
+        assert_eq!(not_scanned(vec![1, 2, 3], &[true, false, true]), [2]);
+        assert_eq!(not_scanned(vec![1, 2], &[]), [1, 2]);
+        assert!(not_scanned(vec![1, 2], &[true, true]).is_empty());
     }
 }

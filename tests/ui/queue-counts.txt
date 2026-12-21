@@ -1,0 +1,16 @@
+# After a batch with one failed crop, the queue counts only that crop as ready, not the one
+# that saved, and says "1 done · 1 failed"; the status bar button says "Queue" (issue 736).
+sim
+idle 60
+drag 400 90 710 240
+drag 400 290 710 440
+expect 2 jobs
+expect queue ready: 2
+sim-fail 2
+keys secondary-r
+idle 300
+expect queue ready: 1
+notify-click 1
+expect drawer=open
+expect-visible queue-retry-failed
+shot queue-counts.png
