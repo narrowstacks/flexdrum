@@ -16,23 +16,30 @@ pub(super) const GAP: Pixels = px(8.);
 pub(super) const RIGHT_W: Pixels = px(300.);
 /// The History panel's width.
 pub(super) const HISTORY_W: Pixels = px(240.);
-/// The right column's width while the inspector is hidden in Scan mode: Preview and Scan only,
-/// one above the other.
-pub(super) const FOOTER_ONLY_W: Pixels = px(200.);
-/// From the window's right edge to the right column's left edge, the window margin included.
-pub(super) fn inspector_reach(column_w: Pixels) -> Pixels {
-    GAP * 2. + column_w
+/// The floating Preview and Scan card's width, at the viewer's bottom right while the
+/// inspector is hidden in Scan mode.
+pub(super) const SCAN_FLOAT_W: Pixels = px(200.);
+/// From the viewer card's edges to the floating Preview and Scan card: the docked bar's.
+pub(super) const SCAN_FLOAT_INSET: Pixels = crate::widgets::dock::INSET;
+/// From the window's right edge to the inspector's left edge, the window margin included.
+pub(super) fn inspector_reach() -> Pixels {
+    GAP * 2. + RIGHT_W
 }
 
-/// How wide the right column is, or `None` when there is none: the full inspector when it
-/// shows, Preview and Scan alone (narrow) when it is hidden in Scan mode, and nothing when it
-/// is hidden in a mode without them or the viewer is not on screen.
-pub(super) fn right_column_w(viewer: bool, show_right: bool, scan_footer: bool) -> Option<Pixels> {
-    match (viewer, show_right, scan_footer) {
-        (false, _, _) => None,
-        (true, true, _) => Some(RIGHT_W),
-        (true, false, true) => Some(FOOTER_ONLY_W),
-        (true, false, false) => None,
+/// Where Preview and Scan go: under the inspector when it shows, in a floating card over the
+/// viewer when it is hidden, so no empty column is left. Only in Scan mode, with the viewer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum ScanButtons {
+    None,
+    UnderInspector,
+    Floating,
+}
+
+pub(super) fn scan_buttons(viewer: bool, show_right: bool, scan_mode: bool) -> ScanButtons {
+    match (viewer && scan_mode, show_right) {
+        (false, _) => ScanButtons::None,
+        (true, true) => ScanButtons::UnderInspector,
+        (true, false) => ScanButtons::Floating,
     }
 }
 
@@ -98,32 +105,41 @@ impl Render for Workspace {
         };
         let mode = self.mode();
         let inspector = mode.shows_viewer() && self.editor.is_none();
-        let column_w = right_column_w(
+        let buttons = scan_buttons(
             inspector,
             self.settings.show_right,
             mode.shows_scan_footer(),
         );
-        let column = column_w.map(|w| {
-            let col = if self.settings.show_right {
-                // Preview and Scan sit under the inspector in Scan mode only.
-                let footer = mode
-                    .shows_scan_footer()
-                    .then(|| side_card(r.scan_footer()).flex_shrink_0());
-                div()
-                    .v_flex()
-                    .gap(GAP)
-                    .child(side_card(r.right()).flex_1().min_h_0())
-                    .children(footer)
-            } else {
-                // Hiding the inspector keeps Preview and Scan, one above the other in a narrow
-                // column, so the picture gets the room.
-                div()
-                    .v_flex()
-                    .justify_end()
-                    .child(side_card(r.scan_footer()).flex_shrink_0())
-            };
-            let col = col.w(w).flex_shrink_0().h_full();
+        let column = (inspector && self.settings.show_right).then(|| {
+            let footer = (buttons == ScanButtons::UnderInspector)
+                .then(|| side_card(r.scan_footer()).flex_shrink_0());
+            let col = div()
+                .v_flex()
+                .gap(GAP)
+                .child(side_card(r.right()).flex_1().min_h_0())
+                .children(footer)
+                .w(RIGHT_W)
+                .flex_shrink_0()
+                .h_full();
             tid("inspector", help_id("inspector", col.id("inspector-help")))
+        });
+        // With the inspector hidden, Preview and Scan float at the viewer's bottom right.
+        let scan_float = (buttons == ScanButtons::Floating).then(|| {
+            tid(
+                "scan-float",
+                // The docked bar's look: a solid panel with a 1 px border.
+                div()
+                    .absolute()
+                    .right(SCAN_FLOAT_INSET)
+                    .bottom(SCAN_FLOAT_INSET)
+                    .w(SCAN_FLOAT_W)
+                    .rounded(px(p.radius.card))
+                    .overflow_hidden()
+                    .bg(p.panel)
+                    .border_1()
+                    .border_color(p.border)
+                    .child(r.scan_footer()),
+            )
         });
         // The History panel, left of the inspector; closed until the user opens it.
         let history =
@@ -155,6 +171,13 @@ impl Render for Workspace {
         } else {
             center
         };
+        let center = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(center.size_full())
+            .children(scan_float);
         let help = self.help_column(cx);
         let main = div()
             .relative()
@@ -162,7 +185,7 @@ impl Render for Workspace {
             .flex_1()
             .min_h_0()
             .gap(GAP)
-            .child(center.flex_1().min_w_0().h_full())
+            .child(center)
             .children(help)
             .children(history)
             .children(column);
@@ -223,16 +246,14 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod column_tests {
-    use super::{FOOTER_ONLY_W, RIGHT_W, right_column_w};
+    use super::{ScanButtons, scan_buttons};
 
     #[test]
-    fn the_right_column_shrinks_to_preview_and_scan_or_goes() {
-        assert_eq!(right_column_w(true, true, true), Some(RIGHT_W));
-        assert_eq!(right_column_w(true, true, false), Some(RIGHT_W));
-        // Hidden in Scan: Preview and Scan stay, in a narrow column.
-        assert_eq!(right_column_w(true, false, true), Some(FOOTER_ONLY_W));
-        // Hidden in Edit: nothing is left, so the picture takes the room.
-        assert_eq!(right_column_w(true, false, false), None);
-        assert_eq!(right_column_w(false, true, true), None);
+    fn preview_and_scan_float_when_the_inspector_is_hidden() {
+        assert_eq!(scan_buttons(true, true, true), ScanButtons::UnderInspector);
+        assert_eq!(scan_buttons(true, false, true), ScanButtons::Floating);
+        // Edit has no Preview and Scan.
+        assert_eq!(scan_buttons(true, false, false), ScanButtons::None);
+        assert_eq!(scan_buttons(false, false, true), ScanButtons::None);
     }
 }
