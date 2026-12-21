@@ -1819,9 +1819,9 @@ viewer-hist-output = Output
 viewer-hist-raw = Raw
 viewer-hist-linear-saturated = Linear scan data, saturated
 viewer-hist-linear = Linear scan data
-viewer-hist-shadows-clipped = Shadows clipped
+viewer-hist-shadows-clipped = Shadows { $percent } %
 viewer-hist-shadows = Shadows
-viewer-hist-highlights-clipped = Highlights clipped
+viewer-hist-highlights-clipped = Highlights { $percent } %
 viewer-hist-highlights = Highlights
 
 ## Levels and curves

@@ -1,0 +1,30 @@
+# The histogram corners show a warning triangle and the share of clipped pixels only when that
+# end clips (issue 745). In the Light theme the gray histogram of B&W film is dark enough to
+# read (issue 746).
+sim
+idle 60
+click-id film-bw
+idle 60
+keys alt-secondary-2
+idle 60
+expect histogram=gray
+click-id mode-edit
+click-id tab-develop
+expect-visible hist-lo
+expect-visible hist-hi
+shot histogram-corners-dark.png
+keys secondary-,
+click-id pref-pane-application
+click-id pref-theme
+click-id pref-bright-light
+expect look: Light Amber Normal
+keys escape
+idle 30
+shot histogram-corners-light.png
+click-id film-pos
+idle 60
+expect histogram=rgb
+shot histogram-corners-light-rgb.png
+click-id toggle-right
+expect-visible histogram-float
+shot histogram-corners-float.png

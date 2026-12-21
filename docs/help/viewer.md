@@ -14,6 +14,6 @@ Previews stay at the left end of the filmstrip, so you can always select a previ
 - Drag on a preview to add a crop. Each crop's number, size and resolution show next to the crop, not on the picture. The selected crop also shows its size in pixels, and its turn and flip buttons.
 - Press Z to zoom to the selected crop, and Z again to see all of the picture. Press ] or [ to go to the next or previous crop at the same zoom.
 
-Use the **View** menu to show the histogram and the clipping overlays.
+Use the **View** menu to show the histogram and the clipping overlays. The corners under the histogram show **Shadows** and **Highlights**. When more than 0.5 % of the pixels are clipped at one end, its corner shows a warning sign and the percentage of clipped pixels. Click a corner to show or hide its clipping overlay.
 
 This topic is not complete.
