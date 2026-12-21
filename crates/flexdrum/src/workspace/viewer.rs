@@ -1538,17 +1538,21 @@ impl Workspace {
         };
         let mut buttons = div().h_flex().gap_2().pt_2();
         if self.connected.is_none() {
+            // While a lost scanner is waited for, Reconnect in the toolbar is the way on: no
+            // Use simulator to click by mistake (issue 739).
             buttons = buttons
-                .child(tid(
-                    "empty-sim",
-                    button("empty-sim", ButtonKind::Primary, ButtonSize::Small, cx)
-                        .icon(icon(IconName::Cpu))
-                        .label(t!("toolbar-use-simulator"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.session.send(Command::Connect(Source::Simulator));
-                            cx.notify();
-                        })),
-                ))
+                .when(self.lost.is_none(), |b| {
+                    b.child(tid(
+                        "empty-sim",
+                        button("empty-sim", ButtonKind::Primary, ButtonSize::Small, cx)
+                            .icon(icon(IconName::Cpu))
+                            .label(t!("toolbar-use-simulator"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.session.send(Command::Connect(Source::Simulator));
+                                cx.notify();
+                            })),
+                    ))
+                })
                 .child(tid(
                     "empty-find",
                     button("empty-find", ButtonKind::Secondary, ButtonSize::Small, cx)
