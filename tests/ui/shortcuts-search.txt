@@ -1,0 +1,23 @@
+# Help > Keyboard Shortcuts (#741): a search field at the top narrows the list by action name,
+# menu or key, and keeps the menu headings. Customize... opens Settings > Shortcuts searched for
+# the same text.
+keys secondary-/
+expect sheet: Some(Shortcuts)
+expect-visible keys-sheet-search
+expect-visible keys-customize
+expect-not shortcuts sheet rows: 0
+type export
+expect-not shortcuts sheet rows: 0
+shot out/shortcuts-search.png
+type zzqq
+expect shortcuts sheet rows: 0
+shot out/shortcuts-search-none.png
+keys secondary-a
+type rotate
+expect-not shortcuts sheet rows: 0
+click-id keys-customize
+expect sheet: Some(Preferences)
+expect settings pane: Shortcuts
+shot out/shortcuts-customize.png
+keys escape
+expect sheet: None

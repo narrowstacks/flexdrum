@@ -2885,7 +2885,9 @@ keys-used-by = { $keys } is used by { $actions }.
 keys-reserved = Possibly { $keys } never gets to { -app-name }: { $why }.
 keys-use-anyway = Use Anyway
 keys-replace = Replace
-keys-change-in-settings = To change shortcuts, go to Settings > Shortcuts.
+keys-sheet-search-placeholder = Search actions, menus or keys
+keys-customize = Customize...
+keys-customize-tip = Change the keys in Settings > Shortcuts.
 
 ## Status line odds and ends
 

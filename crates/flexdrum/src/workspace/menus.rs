@@ -526,11 +526,8 @@ impl Workspace {
             window,
             cx
         ));
-        let d = on!(d, ShowShortcuts, |this, window, cx| this.open_sheet(
-            Sheet::Shortcuts,
-            window,
-            cx
-        ));
+        let d = on!(d, ShowShortcuts, |this, window, cx| this
+            .open_shortcuts_sheet(window, cx));
         let d = on!(d, ToggleHelp, |this, window, cx| this
             .toggle_help(window, cx));
         let d = on!(d, ShowWelcomeGuide, |this, window, cx| this

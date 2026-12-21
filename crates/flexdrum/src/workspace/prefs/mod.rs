@@ -247,11 +247,7 @@ impl Workspace {
                 self.setup_sheet(cx).into_any_element(),
                 760.,
             ),
-            Sheet::Shortcuts => (
-                t!("sheet-shortcuts"),
-                scrolled(self.shortcuts_sheet(cx)),
-                600.,
-            ),
+            Sheet::Shortcuts => (t!("sheet-shortcuts"), self.shortcuts_sheet(cx), 600.),
             Sheet::PasteSelected => (
                 t!("sheet-paste-adjustments"),
                 scrolled(self.paste_sheet(cx)),

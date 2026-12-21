@@ -6,10 +6,11 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::Workspace;
 use super::pick::{PickKind, pick_new_path, pick_path};
+use super::prefs::SettingsPane;
 use super::shortcuts::{self, Bind};
 use super::testid::tid;
+use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -22,10 +23,32 @@ pub(super) struct KeyEditor {
     recording: Option<(String, Option<String>)>,
     pending: Option<Pending>,
     search: Option<Entity<InputState>>,
+    /// The search field of the Keyboard Shortcuts sheet (Help), apart from the Settings one.
+    sheet_search: Option<Entity<InputState>>,
     /// The outcome of the last import or export.
     notice: Option<String>,
     /// The last keystroke went to the recorder rather than to the app.
     took_last_key: bool,
+}
+
+/// Whether an action shows for the search `query` (lowercase, trimmed): it matches the action's
+/// name, its menu, or one of its keys as shown. An empty query shows all.
+pub(super) fn shortcut_matches(query: &str, menu: &str, label: &str, keys: &[String]) -> bool {
+    query.is_empty()
+        || label.to_lowercase().contains(query)
+        || menu.to_lowercase().contains(query)
+        || keys.iter().any(|k| k.to_lowercase().contains(query))
+}
+
+/// A row of the Keyboard Shortcuts sheet: the action's name and its keys as shown.
+type SheetRow = (String, Vec<String>);
+
+/// The keys of `action` as the lists show them ("⌘E", "Ctrl+E").
+fn shown_keys(binds: &[Bind], action: &str) -> Vec<String> {
+    shortcuts::keys_for(binds, action)
+        .iter()
+        .map(|k| shortcuts::display(k))
+        .collect()
 }
 
 /// Keys that were pressed but need a decision: they belong to other actions or the system.
@@ -312,14 +335,7 @@ impl Workspace {
             let rows: Vec<_> = shortcuts::ACTIONS
                 .iter()
                 .filter(|(g, _, _)| g == group)
-                .filter(|(_, a, l)| {
-                    query.is_empty()
-                        || l.to_lowercase().contains(&query)
-                        || title.to_lowercase().contains(&query)
-                        || shortcuts::keys_for(&binds, a)
-                            .iter()
-                            .any(|k| shortcuts::display(k).to_lowercase().contains(&query))
-                })
+                .filter(|(_, a, l)| shortcut_matches(&query, &title, l, &shown_keys(&binds, a)))
                 .collect();
             if rows.is_empty() {
                 continue;
@@ -578,20 +594,92 @@ impl Workspace {
             })
     }
 
-    /// The read-only list in Help > Keyboard Shortcuts, from the current bindings.
-    pub(super) fn shortcuts_sheet(&self, cx: &App) -> Div {
-        let p = palette(cx);
+    /// Help > Keyboard Shortcuts: the sheet, with an empty search field that has the focus.
+    pub(super) fn open_shortcuts_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = match self.key_edit.sheet_search.clone() {
+            Some(i) => i,
+            None => {
+                let i = cx.new(|cx| {
+                    InputState::new(window, cx).placeholder(t!("keys-sheet-search-placeholder"))
+                });
+                let sub = cx.subscribe(&i, |_, _, ev: &InputEvent, cx| {
+                    if let InputEvent::Change = ev {
+                        cx.notify();
+                    }
+                });
+                self._subscriptions.push(sub);
+                self.key_edit.sheet_search = Some(i.clone());
+                i
+            }
+        };
+        self.open_sheet(Sheet::Shortcuts, window, cx);
+        input.update(cx, |st, cx| {
+            st.set_value("", window, cx);
+            st.focus(window, cx);
+        });
+    }
+
+    /// The sheet's search text, lowercase and trimmed.
+    fn sheet_query(&self, cx: &App) -> String {
+        self.key_edit
+            .sheet_search
+            .as_ref()
+            .map(|s| s.read(cx).value().trim().to_lowercase())
+            .unwrap_or_default()
+    }
+
+    /// Customize...: Settings > Shortcuts, searched for what the sheet was searched for, so the
+    /// same actions show there with their keys to change.
+    fn customize_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self
+            .key_edit
+            .sheet_search
+            .as_ref()
+            .map(|s| s.read(cx).value().trim().to_string())
+            .unwrap_or_default();
+        self.open_settings_on(SettingsPane::Shortcuts, window, cx);
+        if let Some(s) = self.key_edit.search.clone() {
+            s.update(cx, |st, cx| st.set_value(query, window, cx));
+        }
+    }
+
+    /// The actions that have keys, grouped like the menus and narrowed by `query`, as
+    /// (menu title, [(label, keys)]).
+    fn sheet_rows(&self, query: &str) -> Vec<(String, Vec<SheetRow>)> {
         let binds = self.key_binds();
-        let mut list = div().v_flex().pt_2();
+        let mut out = Vec::new();
         for group in shortcuts::GROUPS {
             let title = super::menus::menu_title(group);
             let rows: Vec<_> = shortcuts::ACTIONS
                 .iter()
-                .filter(|(g, a, _)| g == group && !shortcuts::keys_for(&binds, a).is_empty())
+                .filter(|(g, _, _)| g == group)
+                .map(|(_, a, l)| (l.to_string(), shown_keys(&binds, a)))
+                .filter(|(l, keys)| !keys.is_empty() && shortcut_matches(query, &title, l, keys))
                 .collect();
-            if rows.is_empty() {
-                continue;
+            if !rows.is_empty() {
+                out.push((title, rows));
             }
+        }
+        out
+    }
+
+    /// The read-only list in Help > Keyboard Shortcuts, from the current bindings: a search
+    /// field and Customize... at the top, which stay in view while the list scrolls.
+    pub(super) fn shortcuts_sheet(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = palette(cx);
+        let query = self.sheet_query(cx);
+        let groups = self.sheet_rows(&query);
+        let mut list = div().v_flex();
+        if groups.is_empty() {
+            list = list.child(
+                div()
+                    .pt_3()
+                    .text_role(TextRole::Body, cx)
+                    .text_color(p.muted)
+                    .child(t!("keys-no-match")),
+            );
+        }
+        for (title, rows) in groups {
             list = list.child(
                 div()
                     .pt_2()
@@ -601,21 +689,19 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(title.to_uppercase()),
             );
-            for (_, action, label) in rows {
-                let keys: Vec<String> = shortcuts::keys_for(&binds, action)
-                    .iter()
-                    .map(|k| shortcuts::display(k))
-                    .collect();
+            for (label, keys) in rows {
                 list = list.child(
                     div()
                         .h_flex()
                         .justify_between()
+                        .gap_3()
                         .py_0p5()
                         .border_b_1()
                         .border_color(p.border.opacity(0.5))
-                        .child(div().text_role(TextRole::Body, cx).child(label.to_string()))
+                        .child(div().text_role(TextRole::Body, cx).child(label))
                         .child(
                             div()
+                                .flex_shrink_0()
                                 .text_role(TextRole::Caption, cx)
                                 .text_color(p.muted)
                                 .child(keys.join("  ")),
@@ -623,13 +709,61 @@ impl Workspace {
                 );
             }
         }
-        list.child(
-            div()
-                .pt_3()
-                .text_role(TextRole::Caption, cx)
-                .text_color(p.muted)
-                .child(t!("keys-change-in-settings")),
-        )
+        let top = div()
+            .flex_shrink_0()
+            .h_flex()
+            .gap_2()
+            .px_4()
+            .pt_1()
+            .pb_2()
+            .when_some(self.key_edit.sheet_search.clone(), |d, s| {
+                d.child(div().flex_1().child(tid(
+                    "keys-sheet-search",
+                    Input::new(&s).small().cleanable(true),
+                )))
+            })
+            .child(tid(
+                "keys-customize",
+                button(
+                    "keys-customize",
+                    ButtonKind::Secondary,
+                    ButtonSize::Small,
+                    cx,
+                )
+                .icon(icon(IconName::Settings))
+                .label(t!("keys-customize"))
+                .tooltip(t!("keys-customize-tip"))
+                .on_click(cx.listener(|this, _, window, cx| this.customize_shortcuts(window, cx))),
+            ));
+        div()
+            .flex_1()
+            .min_h_0()
+            .v_flex()
+            .child(top)
+            .child(
+                div()
+                    .id("sheet-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_4()
+                    .pb_4()
+                    .child(list),
+            )
+            .into_any_element()
+    }
+
+    /// How many actions the Keyboard Shortcuts sheet lists now, for the UI test harness.
+    pub(super) fn shortcuts_sheet_state(&self, cx: &App) -> String {
+        if self.key_edit.sheet_search.is_none() {
+            return String::new();
+        }
+        let n: usize = self
+            .sheet_rows(&self.sheet_query(cx))
+            .iter()
+            .map(|(_, r)| r.len())
+            .sum();
+        format!("shortcuts sheet rows: {n}\n")
     }
 
     /// The shortcuts for the UI test harness's state text.
@@ -671,5 +805,20 @@ impl Workspace {
                 .map(|p| (&p.action, &p.keys, &p.taken_by, &p.reserved)),
         );
         out
+    }
+}
+
+#[cfg(test)]
+mod sheet_tests {
+    use super::shortcut_matches;
+
+    #[test]
+    fn search_matches_names_menus_and_keys() {
+        let keys = vec!["⌘E".to_string()];
+        assert!(shortcut_matches("", "File", "Export...", &keys));
+        assert!(shortcut_matches("expo", "File", "Export...", &keys));
+        assert!(shortcut_matches("file", "File", "Export...", &keys));
+        assert!(shortcut_matches("⌘e", "File", "Export...", &keys));
+        assert!(!shortcut_matches("rotate", "File", "Export...", &keys));
     }
 }
