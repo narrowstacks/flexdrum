@@ -517,7 +517,10 @@ mod tests {
             short_dir(&home.join("Scans"), Some(home)),
             format!("~{sep}Scans")
         );
-        assert_eq!(short_dir(Path::new("/mnt/x"), Some(home)), "/mnt/x");
+        // Outside home the path shows as it is, with the platform's separators.
+        let other = Path::new("/mnt/x");
+        let shown: std::path::PathBuf = other.components().collect();
+        assert_eq!(short_dir(other, Some(home)), shown.display().to_string());
     }
 
     #[test]
