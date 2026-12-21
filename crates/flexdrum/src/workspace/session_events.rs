@@ -15,7 +15,7 @@ use super::job_failure::{Failure, job_failed};
 use super::job_plan::JobPlan;
 use super::one_preview;
 use super::partial_scan::{Received, collected, collected_note};
-use super::{Doc, JobState, SaveState, Workspace, notifications};
+use super::{Doc, JobState, PreviewStatus, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
 use crate::session::{Event, LiveTarget};
@@ -264,6 +264,11 @@ impl Workspace {
                     None => self.select(Some(0), cx),
                 }
                 self.status = t!("status-preview-ready");
+                // Until something else takes the line, it follows the crops (issue 714). Notes
+                // added after it (film guess, lost connection, DX code) stay.
+                self.preview_status = Some(PreviewStatus {
+                    base: self.status.clone(),
+                });
                 self.read_dx(id, None, cx);
                 if self.settings.batch.detect_after_preview {
                     self.detect_after_preview(0, cx);

@@ -17,7 +17,7 @@ impl Workspace {
                 .map(|(n, s)| format!("{n} {s}"))
                 .unwrap_or_else(|| "no".into()),
             self.busy,
-            self.status,
+            self.status_line(),
             self.frame.name,
             self.film,
             self.engine,

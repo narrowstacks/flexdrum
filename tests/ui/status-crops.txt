@@ -1,0 +1,17 @@
+# After a preview the status line says to draw crops; once there are crops it names the Scan
+# button, so the hint matches the screen (issue 714).
+sim
+idle 60
+expect status: Preview ready.
+drag 400 120 650 370
+idle 10
+expect status: 1 crop. Click Scan 1 crop.
+drag 700 418 980 708
+idle 10
+expect status: 2 crops. Click Scan 2 crops.
+expect scan button: Scan 2 crops
+shot status-crops.png
+# Another message takes the line, and the crops no longer change it.
+keys secondary-r
+wait-for live: Job(1) partial
+expect-not status: 2 crops. Click
