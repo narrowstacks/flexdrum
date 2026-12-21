@@ -12,6 +12,7 @@ Flexdrum opens the 3F files (.fff and .3f) that FlexColor makes. It reads the Fl
 - Select **File > Open** and select a .fff or .3f file.
 - Drag a 3F file onto the Flexdrum window.
 - Double-click a 3F file, if Flexdrum is the default application for 3F files.
+- Select **File > Open Recent** and select one of the last 10 files that you opened or saved. A file that Flexdrum cannot find shows in gray. **Clear Menu** removes all files from the list. In **Edit** with no picture open, the newest files show under **Open Recent**. Click one to open it.
 
 ## Make Flexdrum the default application
 

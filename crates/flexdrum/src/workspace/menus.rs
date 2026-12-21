@@ -43,6 +43,7 @@ declare_actions! {
     "Flexdrum" ShowAll crate::t!("action-show-all");
     "Flexdrum" Quit crate::t!("action-quit");
     "File" Open crate::t!("action-open");
+    "File" ClearRecent crate::t!("action-clear-recent");
     "File" Save crate::t!("action-save");
     "File" SaveAs crate::t!("action-save-as");
     "File" SaveForFlexColor crate::t!("action-save-for-flex-color");
@@ -314,6 +315,7 @@ impl Workspace {
             "File",
             vec![
                 dialog_item(Open),
+                MenuItem::submenu(self.open_recent_menu()),
                 MenuItem::separator(),
                 menu_item(Save).disabled(!doc),
                 dialog_item(SaveAs).disabled(!doc),
@@ -533,6 +535,12 @@ impl Workspace {
         let d = on!(d, ShowWelcomeGuide, |this, window, cx| this
             .open_setup(window, cx));
         let d = on!(d, Open, |this, window, cx| this.open_files(cx));
+        let d = on!(d, ClearRecent, |this, window, cx| this.clear_recent(cx));
+        let d = d.on_action(
+            cx.listener(|this, a: &super::recent::OpenRecentFile, _, cx| {
+                this.open_recent(a.index, cx)
+            }),
+        );
         let d = on!(d, Save, |this, window, cx| this.save(cx));
         let d = on!(d, SaveAs, |this, window, cx| this
             .save_selected(Flavor::Flexdrum, cx));
