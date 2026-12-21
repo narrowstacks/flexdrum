@@ -460,9 +460,14 @@ impl Workspace {
         }
     }
 
+    /// Help shows docked beside the inspector (open, and not in its own window).
+    pub(super) fn help_docked(&self) -> bool {
+        self.help.open && !self.settings.help_window
+    }
+
     /// The docked help panel, when help is open and not in its own window.
     pub(super) fn help_column(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.help.open || self.settings.help_window {
+        if !self.help_docked() {
             return None;
         }
         let p = palette(cx);
