@@ -128,7 +128,11 @@ impl Render for Workspace {
             tid(
                 "scan-float",
                 // The docked bar's look: a solid panel with a 1 px border.
+                // It takes its own clicks and scrolls, so none starts a crop or zooms the
+                // picture under it.
                 div()
+                    .id("scan-float-card")
+                    .occlude()
                     .absolute()
                     .right(SCAN_FLOAT_INSET)
                     .bottom(SCAN_FLOAT_INSET)

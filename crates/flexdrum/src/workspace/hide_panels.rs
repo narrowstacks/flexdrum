@@ -73,14 +73,15 @@ impl Workspace {
             return;
         }
         self.settings.hidden_panels = None;
-        self.clear_panels_status(cx);
+        self.clear_panels_status();
         self.save_settings(cx);
         self.refresh_menus(cx);
     }
 
-    fn clear_panels_status(&mut self, cx: &App) {
-        let key = super::shortcuts::shortcut_hint("HidePanels", cx);
-        if self.status == crate::t!("status-panels-hidden", key = key) {
+    fn clear_panels_status(&mut self) {
+        if let Some(shown) = self.panels_status.take()
+            && self.status == shown
+        {
             self.status.clear();
         }
     }
@@ -98,8 +99,9 @@ impl Workspace {
         if self.settings.hidden_panels.is_some() {
             let key = super::shortcuts::shortcut_hint("HidePanels", cx);
             self.status = crate::t!("status-panels-hidden", key = key);
+            self.panels_status = Some(self.status.clone());
         } else {
-            self.clear_panels_status(cx);
+            self.clear_panels_status();
         }
         self.save_settings(cx);
         self.refresh_menus(cx);
