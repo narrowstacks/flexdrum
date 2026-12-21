@@ -666,6 +666,13 @@ impl Workspace {
             .when_some(host, |d, status| {
                 d.child(Self::pref_row(&t!("prefs-host-firmware"), status, send, cx))
             })
+    }
+
+    /// Settings > Application > Help: opens the Welcome guide again.
+    pub(super) fn welcome_guide_rows(&mut self, cx: &mut Context<Self>) -> Div {
+        div()
+            .v_flex()
+            .child(Self::pref_group(&t!("prefs-group-help"), cx))
             .child(Self::pref_row_info(
                 &t!("prefs-welcome-guide"),
                 Some(t!("prefs-welcome-guide", "info")),

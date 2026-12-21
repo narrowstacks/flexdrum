@@ -1,0 +1,25 @@
+# Settings > Connect (#742): Open Welcome Guide moved to Application > Help, and the holder
+# names are behind Show list instead of one long paragraph.
+sim
+idle 60
+keys secondary-,
+expect sheet: Some(Preferences)
+expect settings pane: Connect
+expect-hidden pref-welcome-guide
+scroll-to pref-holders-list
+expect-hidden pref-holder-names
+shot out/connect-holders-closed.png
+click-id pref-holders-list
+scroll-to pref-holder-names
+expect-visible pref-holder-names
+shot out/connect-holders-open.png
+scroll-to pref-holders-list
+click-id pref-holders-list
+expect-hidden pref-holder-names
+click-id pref-pane-application
+expect settings pane: Application
+scroll-to pref-welcome-guide
+expect-visible pref-welcome-guide
+shot out/application-welcome-guide.png
+click-id pref-welcome-guide
+expect sheet: Some(Setup)
