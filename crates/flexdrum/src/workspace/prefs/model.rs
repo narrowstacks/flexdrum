@@ -385,6 +385,9 @@ pub struct AppSettings {
     /// File > Open Recent: the 3F files last opened or saved, newest first (issue 754).
     #[serde(default)]
     pub recent_files: Vec<std::path::PathBuf>,
+    /// The Library grid's cell size, a step of `library::cell_size::SIZES` (issue 756).
+    #[serde(default = "crate::workspace::library_cell_default")]
+    pub library_cell: usize,
     /// Sections were set once to the tabbed inspector's defaults: Adjust, Negative and
     /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
     #[serde(default)]
@@ -755,6 +758,7 @@ impl Default for AppSettings {
             develop_group: Default::default(),
             show_history: false,
             recent_files: Vec::new(),
+            library_cell: crate::workspace::library_cell_default(),
             section_defaults_v2: false,
             section_defaults_v3: false,
             notify: NotifySettings::default(),

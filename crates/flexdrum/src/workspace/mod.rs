@@ -15,6 +15,7 @@ mod batch_start;
 mod contact_sheet;
 mod crop_entry;
 mod crop_pick;
+pub(crate) use library::cell_size::default as library_cell_default;
 mod debug_state;
 mod densitometer;
 mod detail;

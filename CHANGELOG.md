@@ -33,6 +33,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 - **Use Last Crops** in the Crops section puts the crops of your last scan on the preview of the next holder of the same type ([#753](https://github.com/narrowstacks/flexdrum/issues/753)).
 - **File > Open Recent** lists the last 10 files that you opened or saved, with **Clear Menu**. Edit with no picture open lists them too, to open again with one click ([#754](https://github.com/narrowstacks/flexdrum/issues/754)).
+- The Library thumbnails have four sizes. Change them with the minus and plus buttons above the grid or with the zoom keys. Flexdrum keeps the size ([#756](https://github.com/narrowstacks/flexdrum/issues/756)).
 - You can select which crops to scan: Shift-click crops on the preview, or Cmd/Ctrl-click them in the filmstrip, and **Select All Crops** (Shift+Cmd/Ctrl+A) selects them all again ([#787](https://github.com/narrowstacks/flexdrum/issues/787)).
 - **Help > Keyboard Shortcuts** has a search field that finds actions by name, menu or keys, and a **Customize...** button that opens **Settings > Shortcuts** with the same search ([#741](https://github.com/narrowstacks/flexdrum/issues/741)).
 - When you scroll the inspector, the name of the section at the top stays in view, so you can see which tool a slider is for. Click it to go back to the start of the section ([#727](https://github.com/narrowstacks/flexdrum/issues/727)).
