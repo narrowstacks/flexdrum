@@ -120,11 +120,19 @@ impl Workspace {
     /// "Scan 2 crops", or "Scan frame" with no crops (the caption names the frame). "Again"
     /// when every one of them is already scanned with these settings.
     pub(in crate::workspace) fn footer_scan_label(&self) -> String {
-        let crops = self
+        let mut crops = self
             .target_preview()
             .map_or(0, |i| self.docs[i].crops().len());
-        // No Done job, no planning: the usual case costs nothing.
-        let again = self.queue_has_done() && self.scan_is_again(&self.jobs());
+        // No Done job, no planning: the usual case costs nothing. After a batch, the count is
+        // the crops Scan still has to scan (issue 736).
+        let again = self.queue_has_done() && {
+            let jobs = self.jobs();
+            let again = self.scan_is_again(&jobs);
+            if crops > 0 && !again {
+                crops = self.to_scan(jobs).len();
+            }
+            again
+        };
         match (crops, again) {
             (0, false) => crate::t!("footer-scan-frame"),
             (0, true) => crate::t!("footer-scan-frame-again"),
@@ -139,13 +147,14 @@ impl Workspace {
         if let Some(run) = self.batch_progress(cx) {
             return run.caption();
         }
-        let jobs = self.jobs();
+        let all = self.jobs();
+        if self.scan_is_again(&all) {
+            return crate::t!("footer-scanned-already", count = all.len());
+        }
+        let jobs: Vec<_> = self.to_scan(all).into_iter().map(|(_, j)| j).collect();
         let total = batch::estimate_batch(&jobs, self.output_format());
         if total.jobs == 0 {
             return self.frame.name.to_string();
-        }
-        if self.scan_is_again(&jobs) {
-            return crate::t!("footer-scanned-already", count = total.jobs);
         }
         let dpi = jobs
             .iter()

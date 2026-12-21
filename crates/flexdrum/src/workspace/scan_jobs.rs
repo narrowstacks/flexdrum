@@ -27,9 +27,13 @@ impl Workspace {
     }
 
     pub(super) fn scan_label(&self) -> String {
-        let crops = self
+        let mut crops = self
             .target_preview()
             .map_or(0, |i| self.docs[i].crops().len());
+        // After a batch, the crops Scan still has to scan, as the Scan button says (issue 736).
+        if crops > 0 && self.queue_has_done() {
+            crops = self.scan_jobs().len();
+        }
         match crops {
             0 => crate::t!("scan-whole-frame", frame = self.frame.name),
             n => crate::t!("scan-crops", count = n),
@@ -193,15 +197,22 @@ impl Workspace {
         let target = self.batch_crops();
         let now = crate::clock::now();
         let out = self.output_format();
+        // The crops already scanned with these settings stay out, unless all of them are
+        // (issue 736); each job keeps its index among all the crops.
         let start = super::batch_start::plan(
-            self.jobs_at(now),
-            |job| self.skip_existing(job),
-            |job| job.estimate(out).map(|e| e.bytes_3f),
+            self.to_scan(self.jobs_at(now)),
+            |(_, job)| self.skip_existing(job),
+            |(_, job)| job.estimate(out).map(|e| e.bytes_3f),
         );
         if !self.disk_room_for(super::disk_space::DiskWhat::Scan, start.bytes_needed, cx) {
             return;
         }
-        let (planned, skipped) = (start.run, start.skipped);
+        let planned: Vec<(usize, batch::PlannedJob)> = start
+            .run
+            .into_iter()
+            .map(|(_, crop_job)| crop_job)
+            .collect();
+        let skipped = start.skipped;
         let first_job = self.next_job;
         self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
         self.batch_film = self.film;

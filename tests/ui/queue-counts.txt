@@ -1,5 +1,6 @@
 # After a batch with one failed crop, the queue counts only that crop as ready, not the one
-# that saved, and says "1 done · 1 failed"; the status bar button says "Queue" (issue 736).
+# that saved, and says "1 done · 1 failed"; the status bar button says "Queue". Scan then
+# scans only the crop that failed, not the saved one again (issue 736).
 sim
 idle 60
 drag 400 90 710 240
@@ -14,3 +15,9 @@ notify-click 1
 expect drawer=open
 expect-visible queue-retry-failed
 shot queue-counts.png
+expect scan button: Scan 1 crop
+keys escape
+keys secondary-r
+idle 300
+expect queue ready: 0
+expect scan button: Scan 2 crops again

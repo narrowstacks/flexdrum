@@ -96,9 +96,13 @@ impl Workspace {
         if !self.is_preview_selected() || self.busy {
             return Vec::new();
         }
+        // When every crop is already scanned, none is ready: they are under Done, and Scan
+        // says "again".
         let jobs = self.jobs();
-        let scanned = self.crops_already_scanned(&jobs);
-        not_scanned(jobs, &scanned)
+        if self.scan_is_again(&jobs) {
+            return Vec::new();
+        }
+        self.to_scan(jobs).into_iter().map(|(_, j)| j).collect()
     }
 
     /// Queued, running and unfinished jobs.
@@ -665,26 +669,5 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx))),
         )
         .into_any_element()
-    }
-}
-
-/// The items of `jobs` whose flag in `scanned` is not set; a missing flag counts as not scanned.
-fn not_scanned<T>(jobs: Vec<T>, scanned: &[bool]) -> Vec<T> {
-    jobs.into_iter()
-        .enumerate()
-        .filter(|(i, _)| !scanned.get(*i).copied().unwrap_or(false))
-        .map(|(_, j)| j)
-        .collect()
-}
-
-#[cfg(test)]
-mod ready_tests {
-    use super::not_scanned;
-
-    #[test]
-    fn finished_crops_are_not_ready() {
-        assert_eq!(not_scanned(vec![1, 2, 3], &[true, false, true]), [2]);
-        assert_eq!(not_scanned(vec![1, 2], &[]), [1, 2]);
-        assert!(not_scanned(vec![1, 2], &[true, true]).is_empty());
     }
 }
