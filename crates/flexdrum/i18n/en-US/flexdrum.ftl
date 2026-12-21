@@ -1331,7 +1331,7 @@ export-name-empty = Type a name.
 export-name-builtin = A built-in preset has this name. Type a different name.
 export-lossless = Lossless
 # The first preset: the export choices in Settings > Export as they are.
-export-preset-settings = Settings
+export-preset-settings = Default (from Settings)
 # The settings of the last export that used no saved preset as it is. Not a preset.
 export-preset-last-used = Last used
 export-preset-last-used-tip = The settings of the last export. They are not a preset. To keep them, use Save as Preset.
@@ -1356,6 +1356,13 @@ export-raw-note = { -app-name } inverts a negative into a linear positive. Slide
 export-raw-negative-note = The negative as scanned. { -app-name } does not invert it. Use this file in Negative Lab Pro or a raw editor.
 export-file-type = File type
 export-result = Result
+# $size: such as "340 MB". The pixels without compression: the file is this size or smaller.
+export-size-bound = File size: { $size } or less
+# $folder: such as ~/Pictures/Flexdrum/2026-043; $file: such as 2026-043_03.tif
+export-dest = To { $folder } as { $file }
+export-dest-change = Change...
+export-dest-change-tip = Set the folder that the Save dialog opens in.
+export-dest-prompt = Select a folder
 export-cancel = Cancel
 export-export = Export...
 export-changed-not-saved = Changed, not saved

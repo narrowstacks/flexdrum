@@ -402,10 +402,16 @@ impl Workspace {
 
     /// The folder and file name the Export and Save As dialogs suggest for document `i`.
     pub(super) fn suggested(&self, i: usize, suffix: &str, ext: &str) -> (PathBuf, String) {
-        let (e, _) = self.export_name(i, clock::now());
-        let dir = self.output_dir().join(e.folder());
+        let (dir, stem) = self.suggested_place(i);
         let _ = std::fs::create_dir_all(&dir);
-        (dir, format!("{}{suffix}.{ext}", e.stem()))
+        (dir, format!("{stem}{suffix}.{ext}"))
+    }
+
+    /// The folder and file stem (no suffix or extension) suggested for document `i`. Makes no
+    /// folder.
+    pub(super) fn suggested_place(&self, i: usize) -> (PathBuf, String) {
+        let (e, _) = self.export_name(i, clock::now());
+        (self.output_dir().join(e.folder()), e.stem().to_string())
     }
 
     /// Exports the selected document straight into the output folder, named by the exports'

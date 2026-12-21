@@ -14,9 +14,10 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::export_draft::{self, ExportDraft, LAST_USED, SETTINGS, SizeBy};
-use super::pick::pick_new_path;
+use super::pick::{PickKind, pick_new_path, pick_path};
 use super::testid::tid;
 use super::{Sheet, Workspace};
+use crate::batch;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
@@ -71,6 +72,9 @@ pub(super) struct ExportUi {
     naming: bool,
     /// The result of the last save or delete, or why it failed.
     notice: Option<String>,
+    /// Where Export... starts the Save dialog: the folder and the file stem (no suffix or
+    /// extension). Found once when the sheet opens; Change... sets the folder.
+    dest: Option<(std::path::PathBuf, String)>,
 }
 
 #[derive(Clone, Copy)]
@@ -141,6 +145,7 @@ impl Workspace {
         self.ex.draft = Some(ExportDraft::of(p));
         self.ex.naming = false;
         self.ex.notice = None;
+        self.ex.dest = self.selected.map(|i| self.suggested_place(i));
         self.sync_export_inputs(window, cx);
         self.open_sheet(Sheet::Export, window, cx);
     }
@@ -283,6 +288,21 @@ impl Workspace {
         }
     }
 
+    /// Change...: asks for the folder Export... starts in.
+    fn change_export_folder(&mut self, cx: &mut Context<Self>) {
+        pick_path(
+            cx,
+            PickKind::Folders,
+            &t!("export-dest-prompt"),
+            |w, dir, cx| {
+                if let Some((d, _)) = w.ex.dest.as_mut() {
+                    *d = dir;
+                    cx.notify();
+                }
+            },
+        );
+    }
+
     /// Export...: closes the sheet and asks where to write the draft's file.
     fn export_from_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(i), Some(d)) = (self.selected, self.ex.draft.clone()) else {
@@ -295,7 +315,13 @@ impl Workspace {
             self.settings.export_last_used = last_used;
             self.save_settings(cx);
         }
-        let (dir, name) = self.suggested(i, &d.preset.suffix, d.extension());
+        let (dir, name) = match self.ex.dest.clone() {
+            Some((dir, stem)) => {
+                let _ = std::fs::create_dir_all(&dir);
+                (dir, export_draft::file_name(&stem, &d))
+            }
+            None => self.suggested(i, &d.preset.suffix, d.extension()),
+        };
         self.close_sheet(window, cx);
         pick_new_path(cx, &dir, Some(&name), move |w, path, cx| {
             w.export_draft_to(&d, path, cx)
@@ -334,14 +360,22 @@ impl Workspace {
             return String::new();
         };
         let (w, h) = self.export_scan_size();
+        let dest = self.ex.dest.as_ref().map(|(dir, stem)| {
+            dir.join(export_draft::file_name(stem, d))
+                .display()
+                .to_string()
+        });
         format!(
-            "export sheet: preset={} changed={} kind={} size_by={:?} result={} presets={}\n",
+            "export sheet: preset={} changed={} kind={} size_by={:?} result={} presets={}\n\
+             export dest: {} bytes={:?}\n",
             d.from,
             d.changed(&self.export_list()),
             d.kind().label(),
             d.size_by(),
             d.summary(w, h),
             self.settings.export_presets.len(),
+            dest.unwrap_or_default(),
+            d.size_bound(w, h),
         )
     }
 
@@ -551,6 +585,39 @@ impl Workspace {
 
         // The result, and the buttons.
         let problem = d.problem(w, h);
+        // Where the Save dialog opens, on a full-width line so the file name has room.
+        let dest = self.ex.dest.clone().map(|(dir, stem)| {
+            let folder = export_draft::short_dir(&dir, dirs::home_dir().as_deref());
+            let file = export_draft::file_name(&stem, &d);
+            div()
+                .flex_shrink_0()
+                .h_flex()
+                .min_w_0()
+                .gap_2()
+                .px_5()
+                .pt_2()
+                .border_t_1()
+                .border_color(p.border)
+                .child(tid(
+                    "ex-dest",
+                    div()
+                        .id("ex-dest")
+                        .flex_1()
+                        .min_w_0()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .truncate()
+                        .tooltip(tip(dir.join(&file).display().to_string()))
+                        .child(t!("export-dest", folder = folder, file = file)),
+                ))
+                .child(tid(
+                    "ex-dest-change",
+                    button("ex-dest-change", ButtonKind::Ghost, ButtonSize::Small, cx)
+                        .label(t!("export-dest-change"))
+                        .tooltip(t!("export-dest-change-tip"))
+                        .on_click(cx.listener(|this, _, _, cx| this.change_export_folder(cx))),
+                ))
+        });
         let footer = div()
             .flex_shrink_0()
             .h_flex()
@@ -558,8 +625,7 @@ impl Workspace {
             .gap_2()
             .px_5()
             .py_3()
-            .border_t_1()
-            .border_color(p.border)
+            .when(dest.is_none(), |f| f.border_t_1().border_color(p.border))
             .child(
                 div()
                     .flex_1()
@@ -579,6 +645,16 @@ impl Workspace {
                             .numeric()
                             .child(d.summary(w, h)),
                     ))
+                    .when_some(d.size_bound(w, h), |b, n| {
+                        b.child(tid(
+                            "ex-bytes",
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.muted)
+                                .numeric()
+                                .child(t!("export-size-bound", size = batch::format_bytes(n))),
+                        ))
+                    })
                     .when_some(problem.clone(), |b, t| {
                         b.child(
                             div()
@@ -620,6 +696,7 @@ impl Workspace {
                     .pb_4()
                     .child(body),
             )
+            .children(dest)
             .child(footer);
         div()
             .flex_1()
@@ -702,7 +779,8 @@ impl Workspace {
                                 } else {
                                     row_muted(&p)
                                 })
-                                .truncate()
+                                .text_ellipsis()
+                                .line_clamp(2)
                                 .child(what),
                         )
                         .on_click(cx.listener(move |this, _, window, cx| {
