@@ -94,6 +94,7 @@ mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
 mod stats;
+mod strip_view;
 mod tasks;
 pub mod testid;
 mod tile_view;
@@ -189,6 +190,8 @@ struct Doc {
     /// Pictures of a preview's crops for the filmstrip, cut from `rendered`: per crop, what
     /// it was cut from and how, and the picture.
     crop_thumbs: RefCell<Vec<Option<CropThumb>>>,
+    /// See [`Doc::film_image`]: the render it was made from, and the picture.
+    film_image: RefCell<Option<(Arc<RenderImage>, Arc<RenderImage>)>>,
     /// Full-resolution tiles for zoom past the view's resolution.
     tiles: crate::tiles::Tiles,
     /// Full-resolution tiles of `before`, and what they render: `before`'s key (its setting's
@@ -271,6 +274,7 @@ impl Doc {
             save: SaveState::None,
             written: None,
             crop_thumbs: RefCell::new(Vec::new()),
+            film_image: RefCell::new(None),
             tiles: crate::tiles::Tiles::default(),
             before_tiles: crate::tiles::Tiles::bare(),
             before_setting: None,
@@ -340,6 +344,26 @@ impl Doc {
             } else {
                 Flavor::FlexColor
             }))
+    }
+
+    /// The render turned back to film orientation, for the holder editor; kept until the next
+    /// render.
+    fn film_image(&self) -> Option<Arc<RenderImage>> {
+        let rendered = self.rendered.as_ref()?;
+        let o = self.orientation();
+        if o == Orient::IDENTITY {
+            return Some(rendered.clone());
+        }
+        let mut kept = self.film_image.borrow_mut();
+        if let Some((from, img)) = &*kept
+            && Arc::ptr_eq(from, rendered)
+        {
+            return Some(img.clone());
+        }
+        let whole = (0.0, 0.0, 1.0, 1.0);
+        let img = render::crop_thumbnail(rendered, whole, 0.0, o.inverse(), u32::MAX)?;
+        *kept = Some((rendered.clone(), img.clone()));
+        Some(img)
     }
 
     /// A picture of crop `n` as its scan will come out, at most `side` pixels across; cut

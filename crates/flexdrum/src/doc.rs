@@ -79,6 +79,21 @@ pub fn frame_aspect(name: &str) -> Option<(f32, f32)> {
     }
 }
 
+/// How a strip lies down: a quarter turn counterclockwise, so its first frame is on the left.
+pub const LYING: Orient = Orient {
+    turns: 3,
+    mirror: false,
+};
+
+/// Whether a holder frame's preview is a film strip: a standard frame of several pictures
+/// ("24x36x6 HiRes"), or a holder of the user's own at least three times as long as it is wide.
+pub fn is_strip(frame: &Frame) -> bool {
+    let several = (frame.name.split(' ').next())
+        .and_then(|size| size.split('x').nth(2)?.parse::<u32>().ok())
+        .is_some_and(|n| n >= 2);
+    !frame.reflective && (several || frame.height >= 3.0 * frame.width_mode1)
+}
+
 pub enum Kind {
     Preview {
         frame: Frame,
@@ -150,6 +165,9 @@ pub struct OpenDoc {
     view: Arc<Image>,
     /// Settings changed since the document was last written.
     dirty: bool,
+    /// A preview of a film strip is shown lying down ([`LYING`], issue 751). Only the view:
+    /// not an undo step, and new crops do not inherit it.
+    lying: bool,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     /// The setting when the `Step::Continue` gesture under way recorded its undo step.
@@ -169,6 +187,7 @@ impl OpenDoc {
             doc: Arc::new(doc),
             view,
             dirty: false,
+            lying: false,
             undo: Vec::new(),
             redo: Vec::new(),
             gesture: None,
@@ -380,12 +399,34 @@ impl OpenDoc {
         out
     }
 
-    /// How the document is shown: a scan as its setting asks, a preview as turned for display.
+    /// How the document is shown: a scan as its setting asks, a preview as turned for display,
+    /// and then laid down when it is a strip shown across ([`OpenDoc::lie_down`]).
     pub fn orientation(&self) -> Orient {
+        let o = self.output_orientation();
+        if self.lying && self.is_preview() {
+            LYING.after(o)
+        } else {
+            o
+        }
+    }
+
+    /// The orientation new crops of a preview come out in: as it is turned, whether or not the
+    /// strip is shown lying down. A scan's is the one it is shown in.
+    pub fn output_orientation(&self) -> Orient {
         match &self.kind {
             Kind::Preview { display, .. } => *display,
             Kind::Scan { .. } => Orient::of_setting(&self.setting()),
         }
+    }
+
+    /// Shows a preview so that its long side goes across the screen (`across`) or up it, without
+    /// a change to its crops, their orientation or its display turn. False when it already is.
+    pub fn lie_down(&mut self, across: bool) -> bool {
+        if !self.is_preview() || self.orientation().swaps() == across {
+            return false;
+        }
+        self.lying = !self.lying;
+        true
     }
 
     /// The setting to render the document with: a preview's display orientation goes in here
@@ -410,7 +451,7 @@ impl OpenDoc {
 
     fn oriented(&self, s: ImageSetting) -> ImageSetting {
         match &self.kind {
-            Kind::Preview { display, .. } => display.apply_to(s),
+            Kind::Preview { .. } => self.orientation().apply_to(s),
             Kind::Scan { .. } => s,
         }
     }
@@ -428,7 +469,12 @@ impl OpenDoc {
             if mirror { o.flipped() } else { o }
         };
         if let Kind::Preview { display, .. } = &self.kind {
-            let new = turn(*display);
+            // Turned as it is on screen, so a flip of a strip lying down is left to right there.
+            let new = if self.lying {
+                LYING.inverse().after(turn(self.orientation()))
+            } else {
+                turn(*display)
+            };
             if new == *display {
                 return;
             }
@@ -484,10 +530,10 @@ impl OpenDoc {
     }
 
     /// Adds a crop drawn on the preview as shown. It comes out the way it was drawn: the scan
-    /// inherits the display orientation.
+    /// inherits the display orientation (but not a strip's lying view).
     pub fn add_view_crop(&mut self, c: Crop) -> Option<usize> {
-        let o = self.orientation();
-        self.add_crop(Crop { orient: o, ..c }.from_view(o))
+        let orient = self.output_orientation();
+        self.add_crop(Crop { orient, ..c }.from_view(self.orientation()))
     }
 
     /// Changes crop `i` to a rectangle on the preview as shown, keeping its orientation.
@@ -1339,6 +1385,44 @@ mod tests {
         assert_eq!(p.orientation(), Orient::IDENTITY);
         assert!(p.redo());
         assert_eq!(p.orientation().turns, 1);
+    }
+
+    #[test]
+    fn a_strip_lying_down_changes_only_the_view() {
+        let drawn = |lying: bool| {
+            let mut p = preview();
+            if lying {
+                assert!(p.lie_down(true));
+                assert!(!p.lie_down(true));
+            }
+            let film = Crop {
+                w: 0.5,
+                h: 0.125,
+                ..crop(0.25)
+            };
+            let shown = film.to_view(p.orientation());
+            p.add_view_crop(shown).unwrap();
+            assert_eq!(p.view_crops()[0], p.crops()[0].to_view(p.orientation()));
+            p
+        };
+        let (up, mut lying) = (drawn(false), drawn(true));
+        assert_eq!(lying.orientation(), LYING);
+        assert_eq!(lying.output_orientation(), Orient::IDENTITY);
+        // The same pixels, turned the same way in the file.
+        let (a, b) = (up.crops()[0], lying.crops()[0]);
+        assert_eq!(a.orient, b.orient);
+        for (a, b) in [(a.x, b.x), (a.y, b.y), (a.w, b.w), (a.h, b.h)] {
+            assert!((a - b).abs() < 1e-6, "{a} {b}");
+        }
+        // Only the crop is an undo step, and standing it up again leaves the crop.
+        assert_eq!(lying.history_len(), (1, 0));
+        assert!(lying.lie_down(false));
+        assert_eq!(lying.crops(), &[b]);
+        // A flip is left to right as shown.
+        lying.lie_down(true);
+        let before = lying.orientation();
+        lying.rotate(0, true);
+        assert_eq!(lying.orientation(), before.flipped());
     }
 
     #[test]

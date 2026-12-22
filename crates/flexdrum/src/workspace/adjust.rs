@@ -284,6 +284,11 @@ impl Workspace {
     pub(super) fn orient_doc(&mut self, turns: i64, mirror: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         self.docs[i].rotate(turns, mirror);
+        self.view_turned(i, cx);
+    }
+
+    /// Draws document `i`, the selected one, again after it turned on screen.
+    pub(super) fn view_turned(&mut self, i: usize, cx: &mut Context<Self>) {
         self.gesture = None;
         self.view_zoom = 1.0;
         self.end_crop_zoom(cx);

@@ -1822,6 +1822,11 @@ viewer-clip-shadows = Show clipped shadows in blue (J: both)
 viewer-clip-highlights = Show clipped highlights in red (J: both)
 # The button at the end of the viewer's bar. It opens a menu of more view tools.
 viewer-more = More view tools
+# The switch in the viewer's bar for a preview of a film strip: "Strip", then two options.
+viewer-strip = Strip
+viewer-strip-vertical = Vertical
+viewer-strip-horizontal = Horizontal
+viewer-strip-tip = Show the strip from top to bottom, or from left to right. The crops and the files do not change.
 viewer-focus-map = Focus map
 viewer-grid = Grid
 viewer-histogram = Histogram

@@ -142,11 +142,14 @@ impl Workspace {
                             format!("({:.3},{:.3} {:.3}x{:.3}{o})", c.x, c.y, c.w, c.h)
                         })
                         .collect();
-                    let view = if *display == Orient::IDENTITY {
+                    let mut view = if *display == Orient::IDENTITY {
                         String::new()
                     } else {
                         format!(" view={}", display.code())
                     };
+                    if d.orientation() != *display {
+                        view += " lying";
+                    }
                     format!("preview {} crops=[{}]{view}", frame.name, c.join(" "))
                 }
                 Kind::Scan { path } => format!(

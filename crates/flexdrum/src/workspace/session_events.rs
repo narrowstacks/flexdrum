@@ -258,6 +258,7 @@ impl Workspace {
                     doc,
                     view,
                 );
+                self.lay_strip(&mut d);
                 // The finished live frame stands in until the real render lands (no blank flash).
                 if let Some(l) = self.live.take().filter(|l| l.received >= l.total) {
                     d.rendered = l.frame.map(|f| f.image);

@@ -1,0 +1,14 @@
+# The preview of a film strip lies down, so its frames go across the viewer, first frame on the
+# left (issue 751). Only the view turns: the crops and their orientation stay the same.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+expect preview 24x36x6
+expect lying
+click-id detect-frames
+expect Found 6 frames
+shot strip-horizontal.png
+click-id strip-vertical
+idle 20
+expect-not lying
+shot strip-vertical.png

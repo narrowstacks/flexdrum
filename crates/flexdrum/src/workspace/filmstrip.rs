@@ -501,7 +501,7 @@ impl Workspace {
             .is_some_and(|(doc, lc)| doc == d.id && lc == c);
         let (wcm, hcm) = d.size_cm();
         let (ow, oh) = c.output_cm((wcm, hcm));
-        let turn = crate::labels::orient(c.relative_to(d.orientation()));
+        let turn = crate::labels::orient(c.relative_to(d.output_orientation()));
         let thumb = match d.crop_thumb(n, 220) {
             Some(r) => div()
                 .w_full()
