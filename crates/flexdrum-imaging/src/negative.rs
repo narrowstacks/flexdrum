@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::GrayMix;
 use crate::density::{DensityScale, density_cutoff};
+use crate::gray_axis::GrayAxis;
 use crate::helpers::percentile_rank_pct;
 use crate::image::Image;
 use crate::pipeline::{Engine, band_rows, par_bands};
@@ -189,6 +190,26 @@ fn density(v: u16, base: f32) -> f32 {
     DensityScale::full_scale().net_density(f32::from(v), base)
 }
 
+/// Net density up to which film counts as clear (the rebate, not picture).
+const CLEAR_FILM: f32 = 0.06;
+
+/// About how many pixels [`NegativeParams::level_grays`] reads, over all regions.
+const GRAY_SAMPLES: usize = 4000;
+
+/// The pixels of all regions, each strided down to about the size of the smallest one (kept
+/// within `least` and `most`), so every region weighs about the same.
+fn pool(regions: &[Vec<[u16; 3]>], least: usize, most: usize) -> Vec<[u16; 3]> {
+    let smallest = regions.iter().map(Vec::len).filter(|&n| n > 0).min();
+    let per = smallest.unwrap_or(0).clamp(least, most.max(least));
+    regions
+        .iter()
+        .flat_map(|r| {
+            let step = r.len().div_ceil(per).max(1);
+            r.iter().step_by(step).copied()
+        })
+        .collect()
+}
+
 /// The pixels of a linear image.
 pub fn pixels(image: &Image) -> Vec<[u16; 3]> {
     image.data.as_chunks::<3>().0.to_vec()
@@ -242,25 +263,11 @@ impl NegativeParams {
         output: NegOutput,
         clip: f32,
     ) -> NegativeParams {
-        // Equal weight per region: each is strided down to about the smallest one's size.
-        let per = regions
-            .iter()
-            .map(Vec::len)
-            .filter(|&n| n > 0)
-            .min()
-            .unwrap_or(0)
-            .clamp(20_000, 400_000);
-        let pool: Vec<[u16; 3]> = regions
-            .iter()
-            .flat_map(|r| {
-                let step = r.len().div_ceil(per).max(1);
-                r.iter().step_by(step).copied()
-            })
-            .collect();
+        let pool = pool(regions, 20_000, 400_000);
         let base = base.unwrap_or_else(|| NegativeParams::estimate_base(&pool));
         // Range fit on image pixels only: the rebate and other clear film (density near 0 in every
         // channel) would pin all three black points to the base and leave the shadows unbalanced.
-        let cutoff = base.map(|b| density_cutoff(|v| density(v, b) > 0.06));
+        let cutoff = base.map(|b| density_cutoff(|v| density(v, b) > CLEAR_FILM));
         let (hist, count) = histograms(
             &pool,
             |p| (0..3).any(|c| u32::from(p[c]) < cutoff[c]),
@@ -294,6 +301,21 @@ impl NegativeParams {
             saturation: 1.0,
             rebate_base: false,
             roll: None,
+        }
+    }
+
+    /// Moves the red and blue density ranges of a color negative's fit onto the film's grays
+    /// ([`GrayAxis`]), found in the `regions` it was fitted to. The green range stays, so the
+    /// brightness does too. Without enough picture to tell, the ranges stay as they are.
+    pub fn level_grays(&mut self, regions: &[Vec<[u16; 3]>]) {
+        let densities: Vec<[f32; 3]> = pool(regions, 1, GRAY_SAMPLES / regions.len().max(1))
+            .into_iter()
+            .map(|p| std::array::from_fn(|c| density(p[c], self.base[c])))
+            .filter(|d: &[f32; 3]| d.iter().any(|&v| v > CLEAR_FILM))
+            .collect();
+        if let Some(grays) = GrayAxis::fit(&densities) {
+            self.d_min = grays.at(self.d_min[1]);
+            self.d_max = grays.at(self.d_max[1]);
         }
     }
 

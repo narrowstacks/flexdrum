@@ -189,10 +189,11 @@ impl Workspace {
     /// gets the same film base and ranges and keeps its own adjustments; one undo step each.
     fn fit_roll(&mut self, cx: &mut Context<Self>) {
         let Some(sel) = self.selected else { return };
-        let Some(p) = develop::negative_params(&self.docs[sel].setting()) else {
+        let setting = self.docs[sel].setting();
+        let Some(p) = develop::negative_params(&setting) else {
             return;
         };
-        let output = p.output;
+        let (film, output) = (develop::film(&setting), p.output);
         let crops = self.docs[sel].crops().to_vec();
         let (members, fit) = if self.docs[sel].is_preview() {
             if crops.is_empty() {
@@ -209,7 +210,7 @@ impl Workspace {
                     rect: Some((c.x, c.y, c.w, c.h)),
                 })
                 .collect();
-            (vec![sel], roll::fit(&frames, output))
+            (vec![sel], roll::fit(&frames, film, output))
         } else {
             let members: Vec<usize> = (0..self.docs.len())
                 .filter(|&i| {
@@ -229,7 +230,7 @@ impl Workspace {
             let scans: Vec<(&Image, (f32, f32))> =
                 views.iter().map(|(v, cm)| (v.as_ref(), *cm)).collect();
             // The selected scan's output, as for a preview's crops (#442).
-            let fit = roll::fit_scans(&scans, output);
+            let fit = roll::fit_scans(&scans, film, output);
             (members, fit)
         };
         // A cataloged roll's frames share its id; otherwise the fit gets one of its own.

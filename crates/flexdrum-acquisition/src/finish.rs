@@ -105,6 +105,7 @@ pub fn batch_roll(
     frames: &[BatchFrame<'_>],
     alone: bool,
 ) -> Option<NegativeParams> {
+    let film = develop::film(look);
     let look = develop::negative_params(look)?;
     let scans: Vec<(&Image, (f32, f32))> = frames
         .iter()
@@ -115,7 +116,7 @@ pub fn batch_roll(
         return None;
     }
     // The batch's own output, not whichever frame came first (#442).
-    Some(roll::fit_scans(&scans, look.output))
+    Some(roll::fit_scans(&scans, film, look.output))
 }
 
 /// `s` fitted to `image` with auto levels (positives get the classic engine), or `s` unchanged
@@ -507,7 +508,11 @@ mod tests {
                 rect: None,
             })
             .collect();
-        assert_eq!(fit, roll::fit(&roll_frames, a.output), "the Fit roll fit");
+        assert_eq!(
+            fit,
+            roll::fit(&roll_frames, develop::film(&look), a.output),
+            "the Fit roll fit"
+        );
         let wanted = develop::negative_params(&look).unwrap();
         for (mut s, img) in frames {
             assert!(develop::join_roll(&mut s, "R9", 2, &fit, false));
@@ -544,7 +549,7 @@ mod tests {
             .map(|(_, img)| (img, size_cm(img, details().dpi as f32)))
             .collect();
         let fit = batch_roll(&look, &batch(&frames), false).expect("a batch roll");
-        assert_eq!(fit, roll::fit_scans(&scans, wanted));
+        assert_eq!(fit, roll::fit_scans(&scans, develop::film(&look), wanted));
     }
 
     /// A batch of one frame keeps its per-scan fit.

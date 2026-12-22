@@ -342,8 +342,8 @@ fn picture_pixels(preview: &Image, hints: FitHints<'_>) -> Option<Vec<[u16; 3]>>
 }
 
 /// The negative fit of one image: base from the rebate and ranges on the pictures when the film
-/// size is known and they show, else from the whole image. Color negatives start with the default
-/// crosstalk correction.
+/// size is known and they show, else from the whole image. Color negatives get their red and blue
+/// ranges from the film's grays and start with the default crosstalk correction.
 fn fit_negative(
     preview: &Image,
     film: Film,
@@ -354,17 +354,22 @@ fn fit_negative(
     let clip = output.fit_clip();
     let sample = film_sample(preview, hints);
     let given = base.or(sample.base);
-    let mut p = if sample.pictures.is_empty() {
-        NegativeParams::analyze(preview, given, output, clip)
+    let whole;
+    let (mut p, regions) = if sample.pictures.is_empty() {
+        whole = [negative::pixels(preview)];
+        let p = NegativeParams::analyze_regions(&whole, given, output, clip);
+        (p, &whole[..])
     } else {
         // Without a rebate sample the base is still estimated over all the film: the pictures
         // alone rarely hold clear film.
         let base =
             given.unwrap_or_else(|| NegativeParams::estimate_base(&negative::pixels(preview)));
-        NegativeParams::analyze_regions(&sample.pictures, Some(base), output, clip)
+        let p = NegativeParams::analyze_regions(&sample.pictures, Some(base), output, clip);
+        (p, &sample.pictures[..])
     };
     p.rebate_base = sample.base.is_some();
     if film == Film::ColorNegative {
+        p.level_grays(regions);
         p.crosstalk = DEFAULT_CROSSTALK;
     }
     // A strip: the fit covers all its frames. Nobody asked for it, so scans refit (#319).

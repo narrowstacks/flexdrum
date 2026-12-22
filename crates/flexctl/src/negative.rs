@@ -133,7 +133,7 @@ pub fn run(a: NegativeArgs) -> Result<()> {
                 rect: None,
             })
             .collect();
-        roll::fit(&frames, output)
+        roll::fit(&frames, Film::ColorNegative, output)
     });
     let roll_id = roll::new_id();
     for (name, doc, size_cm, small) in &mut docs {
