@@ -24,3 +24,14 @@ shot view-more-on.png
 click-id view-more
 click-id grid
 expect grid: on=false
+# A click on the picture closes the menu and does nothing else. The next click pins a point.
+click-id view-more
+click-id densitometer
+expect densitometer: on=true pins=0
+click-id view-more
+expect-visible grid
+click 550 300
+expect-hidden grid
+expect densitometer: on=true pins=0
+click 550 300
+expect densitometer: on=true pins=1

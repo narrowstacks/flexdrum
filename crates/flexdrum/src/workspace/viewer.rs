@@ -478,6 +478,10 @@ impl Workspace {
     }
 
     fn on_down(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
+        // This click only closes the More menu.
+        if std::mem::take(&mut self.view_more_open) {
+            return;
+        }
         let Some(i) = self.selected else { return };
         let local = self.local(ev.position);
         let Some((x, _, w, _)) = self.selected_rect() else {

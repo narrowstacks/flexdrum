@@ -32,6 +32,7 @@ impl Workspace {
         let on = tools.iter().any(|r| r.on && r.id != "histogram");
         let this = cx.entity().downgrade();
         let groups = std::rc::Rc::new([turn, tools]);
+        let opened = this.clone();
         let button = tool_button("view-more", IconName::Ellipsis, t!("viewer-more"))
             .xsmall()
             .toggle_on(on, IconName::Ellipsis, cx)
@@ -64,6 +65,12 @@ impl Workspace {
                     }
                 }
                 menu
+            })
+            // Closing the menu with a click on the picture must not also pin a point or start
+            // a crop: `on_down` checks this.
+            .on_open_change(move |open, _, cx| {
+                let open = *open;
+                opened.update(cx, |this, _| this.view_more_open = open).ok();
             });
         tid("view-more", div().child(button))
     }

@@ -645,6 +645,8 @@ pub struct Workspace {
     preview_status: Option<PreviewStatus>,
     /// The inspector's scroll area, and where its section headers were drawn (issue 727).
     inspector_scroll: ScrollHandle,
+    /// The viewer bar's More menu is open.
+    view_more_open: bool,
     inspector_pins: inspector::pinned::Pins,
     /// Copied adjustments, for Paste Settings, and the name of the document they came from.
     clipboard: Option<(String, Clip)>,
@@ -973,6 +975,7 @@ impl Workspace {
             filmstrip_scroll: ScrollHandle::new(),
             preview_status: None,
             inspector_scroll: ScrollHandle::new(),
+            view_more_open: false,
             inspector_pins: Default::default(),
             clipboard: None,
             paste_groups: PasteGroups::look(),
