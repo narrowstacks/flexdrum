@@ -459,6 +459,7 @@ impl Workspace {
         panel = match tab {
             InspectorTab::Scan => {
                 // What changes with every holder comes first, then the scan options (issue 712).
+                // The holder and the resolution are above, outside the scroll area.
                 // The film type, so a preview shows as a positive; the rest of the look is Edit's.
                 let panel = self.film_section(panel, cx);
                 let panel = self.crops_section(panel, cx);
@@ -502,6 +503,9 @@ impl Workspace {
         let pinned = self.pinned_header(cx);
         // A pinned header has its own line under it: then the histogram needs none.
         let edge = mode.inspector_tabs().is_empty() && pinned.is_none();
+        let histogram = self.histogram_section(edge, cx);
+        let core =
+            (tab == InspectorTab::Scan).then(|| self.scan_core(edge && histogram.is_none(), cx));
         let panel = div()
             .relative()
             .v_flex()
@@ -515,7 +519,8 @@ impl Workspace {
             .w(px(300.))
             .flex_shrink_0()
             .h_full()
-            .children(self.histogram_section(edge, cx))
+            .children(core)
+            .children(histogram)
             .when(!mode.inspector_tabs().is_empty(), |d| {
                 d.child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
             })

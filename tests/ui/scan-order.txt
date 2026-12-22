@@ -1,28 +1,39 @@
-# The Scan panel (issue 712): the film, the crops and the roll come first, so they show with no
-# scrolling in a small window. The scan options follow. The View menu's holder list scrolls to
-# its pill when the pill is out of view.
+# The Scan panel (issue 712): the holder and the resolution are fixed at its top, so no scroll,
+# open histogram or closed section hides them. The film, the crops and the roll come next, and
+# the other scan options follow.
 sim
 idle 60
 click-id preview
 idle 60
+expect-visible holder-pill
+expect-visible res-dropdown
 expect-visible section-film
 expect-visible section-crops
-expect-visible roll-row
 shot scan-order.png
-# Out of view above.
-scroll 1290 600 2000
+save-bounds holder-pill res-dropdown
+# Scrolled to the end.
+scroll 1290 500 2000
 idle 10
+expect-bounds-same holder-pill res-dropdown
+shot scan-order-scrolled.png
+# The holder list opens at its button.
 keys alt-secondary-l
 idle 10
-expect-visible holder-pill
 expect-visible auto-holder
 shot scan-order-holder.png
 keys escape
 idle 10
-# Out of view below: the open histogram pushes the scan options down.
-scroll 1290 600 -2000
+# The full histogram opens below them.
+scroll 1290 500 -2000
 click-id section-histogram
 idle 10
-keys alt-secondary-l
+expect-visible histogram-pinned
+expect-bounds-same holder-pill res-dropdown
+shot scan-order-histogram.png
+click-id section-histogram
+# A closed Scan section does not hide them.
+click-id section-scan
 idle 10
+expect-hidden size-limit
 expect-visible holder-pill
+expect-visible res-dropdown

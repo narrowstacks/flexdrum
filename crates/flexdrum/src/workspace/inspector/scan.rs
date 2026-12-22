@@ -48,38 +48,48 @@ impl Workspace {
         self.connected.is_some() || self.target_preview().is_some()
     }
 
-    /// The holder, resolution and zoom.
+    /// The holder and the resolution, fixed at the top of the Scan panel: every scan needs
+    /// them, so no scroll and no closed section hides them (issue 712). With no scanner and no
+    /// preview they would describe a holder that nobody put in (issue 708): one line says what
+    /// comes first. `line` ends the block when no histogram follows it.
+    pub(in crate::workspace) fn scan_core(&self, line: bool, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let block = div().v_flex().flex_shrink_0().px_3().pt_3();
+        let block = if self.scan_settings_known() {
+            block
+                .gap_1p5()
+                .child(self.holder_pill(cx))
+                .child(self.resolution_dropdown(cx))
+        } else {
+            block.child(tid(
+                "scan-no-scanner",
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(crate::t!("scan-connect-first")),
+            ))
+        };
+        block.when(line, |d| {
+            d.child(div().mt_2().mb_1().h(px(1.)).bg(p.border))
+        })
+    }
+
+    /// The scan options used less than the holder and the resolution (`scan_core`): the size
+    /// that they give, the size limit, zoom, autofocus and the test scans.
     pub(in crate::workspace) fn scan_section(
         &self,
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        // Scan settings, kept near the top so the resolution is always in view.
         let (head, open) = self.header("Scan", IconName::ScanLine, None, cx);
         panel = panel.child(head);
         if open {
-            // With no scanner and no preview, the holder, resolution, size and time would
-            // describe a holder that nobody put in (issue 708): one line says what comes first.
-            // The saved settings under it (size limit, zoom, autofocus) stay.
-            panel = if self.scan_settings_known() {
-                panel
-                    .child(div().pb_1p5().child(self.holder_pill(cx)))
-                    .child(self.resolution_dropdown(cx))
-                    .child(self.size_limit_dropdown(cx))
-                    .child(self.scan_readout(cx))
-            } else {
-                panel
-                    .child(tid(
-                        "scan-no-scanner",
-                        div()
-                            .pb_1p5()
-                            .text_role(TextRole::Caption, cx)
-                            .text_color(palette(cx).muted)
-                            .child(crate::t!("scan-connect-first")),
-                    ))
-                    .child(self.size_limit_dropdown(cx))
-            };
+            // The saved settings show also with no scanner; the size and time need one.
             panel = panel
+                .child(self.size_limit_dropdown(cx))
+                .when(self.scan_settings_known(), |d| {
+                    d.child(self.scan_readout(cx))
+                })
                 .child(
                     div().pt_1p5().child(tid(
                         "zoom",
@@ -347,7 +357,8 @@ impl Workspace {
         )
         .child(select_content(
             IconName::ScanLine,
-            false,
+            // The readout that explains the warning can be out of view.
+            self.resolution_readout().warn,
             crate::t!("resolution-button", resolution = label),
             cx,
         ))

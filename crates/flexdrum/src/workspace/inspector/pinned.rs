@@ -35,8 +35,6 @@ pub(in crate::workspace) struct PinState {
     headers: Vec<PinHeader>,
     /// The section whose header the inspector draws at the top now.
     pub shown: Option<&'static str>,
-    /// A section to scroll to once it is drawn, for a command that opens something in it.
-    pub reveal: Option<&'static str>,
 }
 
 pub(in crate::workspace) type Pins = Rc<RefCell<PinState>>;
@@ -56,15 +54,6 @@ pub(in crate::workspace) fn pinned(headers: &[PinHeader], scroll_y: f32) -> Opti
         return None;
     }
     Some(i)
-}
-
-/// The space a section needs in view to show its first control (the header and one row).
-const REVEAL_H: f32 = 80.0;
-
-/// Where to scroll so the section at `y` shows, or `None` when its first control already does.
-fn reveal_y(y: f32, scroll_y: f32, view_h: f32) -> Option<f32> {
-    let shows = y >= scroll_y && y + REVEAL_H <= scroll_y + view_h;
-    (!shows).then_some(y)
 }
 
 impl PinState {
@@ -141,24 +130,7 @@ impl Workspace {
         let ws = cx.entity().downgrade();
         canvas(
             move |_, window, cx| {
-                let mut s = pins.borrow_mut();
-                let target = s
-                    .reveal
-                    .and_then(|t| s.headers.iter().find(|h| h.title == t))
-                    .map(|h| h.y);
-                if let Some(y) = target {
-                    s.reveal = None;
-                    let offset = scroll.offset();
-                    let view_h = scroll.bounds().size.height.as_f32();
-                    if let Some(y) = reveal_y(y, -offset.y.as_f32(), view_h) {
-                        let (ws, scroll) = (ws.clone(), scroll.clone());
-                        window.defer(cx, move |_, cx| {
-                            scroll.set_offset(point(offset.x, px(-y)));
-                            ws.update(cx, |ws, cx| ws.notify_right(cx)).ok();
-                        });
-                        return;
-                    }
-                }
+                let s = pins.borrow();
                 let now = s.current(-scroll.offset().y.as_f32()).map(|h| h.title);
                 if now != s.shown {
                     let ws = ws.clone();
@@ -231,7 +203,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{IconName, PinHeader, pinned, reveal_y};
+    use super::{IconName, PinHeader, pinned};
 
     fn h(y: f32) -> PinHeader {
         PinHeader {
@@ -240,13 +212,6 @@ mod tests {
             y,
             h: 30.0,
         }
-    }
-
-    #[test]
-    fn a_section_scrolls_in_only_when_it_is_out_of_view() {
-        assert_eq!(reveal_y(300.0, 0.0, 500.0), None);
-        assert_eq!(reveal_y(450.0, 0.0, 500.0), Some(450.0));
-        assert_eq!(reveal_y(100.0, 200.0, 500.0), Some(100.0));
     }
 
     #[test]
