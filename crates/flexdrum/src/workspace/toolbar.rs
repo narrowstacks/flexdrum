@@ -285,7 +285,7 @@ impl Workspace {
                         tool_button(
                             "toggle-strip",
                             IconName::PanelBottom,
-                            t!("toolbar-filmstrip"),
+                            shortcuts::with_hint(&t!("toolbar-filmstrip"), "ToggleFilmstrip", cx),
                         )
                         .toggle_on(self.settings.show_filmstrip, IconName::PanelBottom, cx)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -312,7 +312,11 @@ impl Workspace {
                         tool_button(
                             "toggle-right",
                             IconName::PanelRight,
-                            t!("toolbar-adjustments-panel"),
+                            shortcuts::with_hint(
+                                &t!("toolbar-adjustments-panel"),
+                                "ToggleRightPanel",
+                                cx,
+                            ),
                         )
                         .toggle_on(self.settings.show_right, IconName::PanelRight, cx)
                         .on_click(cx.listener(|this, _, _, cx| {
