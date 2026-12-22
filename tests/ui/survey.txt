@@ -1,0 +1,69 @@
+# N shows the selected Library scans side by side; ratings and flags go to the outlined one
+# (issue 759).
+library-fixture scans
+sim
+idle 60
+click-id library
+library-import scans
+wait-for Library: 6 added
+wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
+# One scan is not enough.
+click-id lib-scan-2
+expect survey: none
+keys n
+expect survey: none
+expect 2 to 4 scans
+# Shift selects the range; the flag keys act on all of it.
+click-id lib-scan-4 shift
+expect library selection: 3
+expect-visible lib-survey
+shot survey-selected.png
+keys p
+expect 3 scans flagged
+keys u
+expect Flags of 3 scans removed
+keys n
+expect survey: 3 scans outlined=2
+wait-for ready=3
+# The arrows and a click move the outline; the keys act on that scan alone.
+keys left
+expect outlined=1
+keys 4
+expect lib 3: 2026-041 #2
+expect rating=4
+click-id survey-tile-0
+expect outlined=0
+keys x
+expect Scan rejected.
+idle 60
+shot survey.png
+keys escape
+expect survey: none
+expect library selection: 3
+# A plain click selects one scan again.
+click-id lib-scan-0
+expect-not library selection
+# The survey also compares the pictures selected in the Edit filmstrip.
+click-id mode-edit
+click-id strip-lib-0
+idle 60
+click-id strip-lib-1
+idle 60
+click 297 821 shift
+keys n
+expect survey: 2 scans outlined=0 ready=2
+keys right
+expect outlined=1
+# X rejects here too, and leaves the crop orientation as it was.
+keys x
+expect Scan rejected.
+expect portrait=false
+idle 60
+shot survey-edit.png
+keys n
+expect survey: none
+# Another mode closes it.
+keys n
+expect survey: 2 scans
+click-id library
+expect survey: none

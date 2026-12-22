@@ -171,6 +171,7 @@ action-zoom-to-crop = Zoom to Crop
 action-next-crop = Next Crop
 action-previous-crop = Previous Crop
 action-zoom-actual = Actual Pixels
+action-toggle-survey = Survey
 action-toggle-compare = Before / After
 action-toggle-histogram = Histogram
 action-toggle-clipping = Clipping Overlays
@@ -1139,9 +1140,19 @@ status-rating-cleared = { $count ->
    *[other] Rating of { $count } scans removed.
 }
 status-rating-not-in-library = This picture is not in the library, so it cannot have a rating.
-status-flag-picked = Scan flagged.
-status-flag-rejected = Scan rejected.
-status-flag-cleared = Flag removed.
+status-flag-picked = { $count ->
+    [one] Scan flagged.
+   *[other] { $count } scans flagged.
+}
+status-flag-rejected = { $count ->
+    [one] Scan rejected.
+   *[other] { $count } scans rejected.
+}
+status-flag-cleared = { $count ->
+    [one] Flag removed.
+   *[other] Flags of { $count } scans removed.
+}
+status-survey-select = Select { $min } to { $max } scans to compare them side by side.
 status-library-unavailable = The library is not available: { $error }
 library-importing = Importing...
 status-library-importing = Importing into the library...
@@ -1273,6 +1284,15 @@ library-stack-unstack = Show in grid
 library-stack-unstack-tip = Show the copies of this scan as separate scans in the grid.
 library-stack-close = Close
 library-detail-hint = Click a scan to see its details. Double-click to open it.
+# The scans shown side by side.
+survey-title = { $count ->
+    [one] Survey · { $count } scan
+   *[other] Survey · { $count } scans
+}
+survey-keys = Click a scan, then press 1 to 5 to rate it, P to flag it or X to reject it.
+survey-close = Close
+survey-open = Survey { $count } scans
+survey-open-tip = Show the selected scans side by side (N)
 library-scan = Scan
 library-field-roll = Roll
 library-field-frame = Frame

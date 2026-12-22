@@ -47,6 +47,7 @@ use flexdrum_imaging::ScanDocumentExt;
 
 pub(super) mod cell_size;
 mod roll_report;
+mod selection;
 mod stack;
 
 /// Scans the grid shows at most; the count above it says how many matched.
@@ -72,6 +73,10 @@ pub(super) struct LibraryUi {
     /// Thumbnails asked for (loaded, loading, or none stored).
     requested: HashSet<i64>,
     selected: Option<i64>,
+    /// The scans selected together with it, itself included; empty or one while only one is.
+    picked: HashSet<i64>,
+    /// The scans shown side by side, while the survey is open.
+    pub(super) survey: Option<super::survey::Survey>,
     search: Option<Entity<InputState>>,
     snap_name: Option<Entity<InputState>>,
     /// An import or relink in progress.
@@ -152,6 +157,8 @@ impl LibraryUi {
             thumbs: HashMap::new(),
             requested: HashSet::new(),
             selected: None,
+            picked: HashSet::new(),
+            survey: None,
             search: None,
             snap_name: None,
             busy: None,
@@ -192,6 +199,9 @@ impl LibraryUi {
     fn forget_thumb(&mut self, scan: i64) {
         self.thumbs.remove(&scan);
         self.requested.remove(&scan);
+        if let Some(s) = &mut self.survey {
+            s.forget(scan);
+        }
     }
 }
 
@@ -270,6 +280,7 @@ impl Workspace {
         if self.settings.mode == mode {
             return;
         }
+        self.close_survey(cx);
         let was_scan = self.settings.mode == super::Mode::Scan;
         self.settings.mode = mode;
         let to_scan = mode == super::Mode::Scan;
@@ -379,6 +390,10 @@ impl Workspace {
             .is_some_and(|s| !ui.results.iter().any(|r| r.id == s))
         {
             ui.selected = None;
+        }
+        (ui.picked).retain(|s| ui.results.iter().any(|r| r.id == *s));
+        if ui.survey.as_mut().is_some_and(|s| !s.refresh(&lib)) {
+            ui.survey = None;
         }
         if let Some(s) = ui.selected {
             ui.snapshots.insert(s, lib.snapshots(s).unwrap_or_default());
@@ -695,11 +710,11 @@ impl Workspace {
     }
 
     fn select_library_scan(&mut self, scan: i64, open: bool, cx: &mut Context<Self>) {
-        self.library.selected = Some(scan);
-        if let Some(lib) = &self.library.lib {
-            self.library
-                .snapshots
-                .insert(scan, lib.snapshots(scan).unwrap_or_default());
+        let several = self.library.picked.len() > 1;
+        self.library.picked.clear();
+        self.library.keep_selected(scan);
+        if several {
+            self.refresh_menus(cx);
         }
         if open {
             self.library_open(scan, cx);
@@ -715,31 +730,37 @@ impl Workspace {
         self.refresh_library(cx);
     }
 
-    /// P, X and U: picks, rejects or clears the flag of the selected scan (issue 757). Only in
-    /// Library; the menu items do nothing elsewhere.
+    /// P, X and U: picks, rejects or clears the flag of the selected scans (issue 757). Only in
+    /// Library and in a survey; the menu items do nothing elsewhere.
     pub(super) fn flag_library_scan(&mut self, flag: Flag, cx: &mut Context<Self>) {
-        if !self.in_library() {
+        if !self.flags_scans() {
             return;
         }
-        let (Some(lib), Some(scan)) = (&self.library.lib, self.library.selected) else {
+        let scans = self.rating_targets();
+        let Some(lib) = self.library.lib.as_ref().filter(|_| !scans.is_empty()) else {
             return;
         };
-        self.status = match lib.set_flag(scan, flag) {
+        let count = scans.len();
+        self.status = match scans.iter().try_for_each(|&s| lib.set_flag(s, flag)) {
             Ok(()) => match flag {
-                Flag::Picked => t!("status-flag-picked"),
-                Flag::Rejected => t!("status-flag-rejected"),
-                Flag::None => t!("status-flag-cleared"),
+                Flag::Picked => t!("status-flag-picked", count = count),
+                Flag::Rejected => t!("status-flag-rejected", count = count),
+                Flag::None => t!("status-flag-cleared", count = count),
             },
             Err(e) => t!("status-library-error", error = e.to_string()),
         };
         self.refresh_library(cx);
     }
 
-    /// The library scans that 0 to 5 rate (issue 730): in Library the selected scan; in Edit
+    /// The library scans that 0 to 5 rate (issue 730) and P, X and U flag: in a survey the
+    /// outlined scan; in Library the selected scans; in Edit
     /// the picked pictures in the filmstrip, or the selected one, that are in the library.
     fn rating_targets(&self) -> Vec<i64> {
+        if let Some(s) = &self.library.survey {
+            return s.outlined().into_iter().collect();
+        }
         match self.mode() {
-            super::Mode::Library => self.library.selected.into_iter().collect(),
+            super::Mode::Library => self.library_selection(),
             super::Mode::Edit => {
                 let Some(i) = self.selected else {
                     return Vec::new();
@@ -796,6 +817,7 @@ impl Workspace {
             Ok(id) => {
                 self.status = t!("status-library-copy-made", n = n);
                 self.library.selected = Some(id);
+                self.library.picked.clear();
                 self.refresh_library(cx);
             }
             Err(e) => self.status = t!("status-library-error", error = e.to_string()),
@@ -815,6 +837,7 @@ impl Workspace {
         link: Option<super::roundtrip::ExportLink>,
         cx: &mut Context<Self>,
     ) {
+        self.close_survey(cx);
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
@@ -1098,6 +1121,7 @@ impl Workspace {
 
     /// Creates the text fields once (they need the window), then writes finished edits.
     pub(super) fn library_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.survey_frame(cx);
         if self.library.search.is_none() {
             let search = cx.new(|cx| {
                 InputState::new(window, cx).placeholder(t!("library-search-placeholder"))
@@ -1289,6 +1313,9 @@ impl Workspace {
                     error = ui.error.clone().unwrap_or_default()
                 ));
         };
+        if let Some(s) = &ui.survey {
+            return div().size_full().child(self.survey_view(s, cx));
+        }
         div()
             .h_flex()
             .size_full()
@@ -1982,6 +2009,12 @@ impl Workspace {
                     .h_flex()
                     .gap_2()
                     .items_center()
+                    // An open stack covers this row and has the button itself.
+                    .children(
+                        (ui.stack.open.is_none())
+                            .then(|| self.survey_button(cx))
+                            .flatten(),
+                    )
                     .child(self.cell_size_buttons(cx))
                     .children(self.roll_report_button(cx)),
             );
@@ -2022,7 +2055,7 @@ impl Workspace {
     ) -> AnyElement {
         let p = palette(cx);
         let ui = &self.library;
-        let selected = ui.selected == Some(r.id);
+        let selected = ui.is_selected(r.id);
         let scan = r.id;
         let (cell_w, pic_h) = cell_size::size(self.settings.library_cell);
         let pic = match ui.thumbs.get(&r.id) {
@@ -2058,6 +2091,9 @@ impl Workspace {
             .cursor_pointer()
             .hover(|d| d.bg(p.hover))
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                if this.extend_library_selection(scan, ev.modifiers(), cx) {
+                    return;
+                }
                 let open = ev.click_count() >= 2;
                 if copies > 0 && !open {
                     this.open_stack(scan, cx)
@@ -2427,6 +2463,10 @@ impl Workspace {
             ui.selected,
             self.settings.library_cell,
         );
+        if ui.picked.len() > 1 {
+            out += &format!("library selection: {}\n", self.library_selection().len());
+        }
+        out += &self.survey_state();
         let f = &ui.fixity;
         out += &format!(
             "archive: files={} checked={} ok={} damaged={} metadata={} changed={} missing={} \

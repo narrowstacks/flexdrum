@@ -11,7 +11,7 @@ The tabs at the left of the toolbar change the mode of the window. Each mode sho
 - **Library** (Cmd+2 or Ctrl+2): all the scans in your library. Search, filter, rate and open them. To make the thumbnails smaller or larger, click the minus and plus buttons above them. You can also press Cmd+minus and Cmd+plus on a Mac, or Ctrl+minus and Ctrl+plus on Windows and Linux. Flexdrum keeps the size. The panel at the right shows the selected scan, with the full path of its file. Click **Show in Finder** (**Show in folder** on Windows and Linux) to find the file, or **Copy Path** to put the path on the clipboard. Times from today and yesterday show as **Today** or **Yesterday** with the clock time. At the bottom of the left panel, **Contact sheet...** (also **File > Contact Sheet...**) puts small pictures of all the scans shown on a PDF or JPEG page. The **Archive** line below it shows how many files are correct. Click it to check the files and to add backup folders.
 - **Edit** (Cmd+3 or Ctrl+3): the viewer with the **Develop**, **Info** and **History** tabs. In **Edit**, the crops of a preview show only as thin lines. Click a crop to show its histogram. To add, move or remove a crop, go to **Scan**. If no picture is open, Edit shows **Go to Library** and **Open...**. The filmstrip shows the previews and the other open files first, then the scans of the Library in the Library order. Click a Library scan in the filmstrip to open it. The scan stays in its position in the filmstrip. The **Info** tab shows **Scan details** (the scanner, its firmware, the resolution and the calibration of the scan) and **Roll**. Flexdrum keeps each section open or closed as you set it. When you open an export that has a link to its scan, the **Info** tab shows the link and **Update Export**.
 
-To give a rating, press 1 to 5. Press 0 to remove the rating. In **Library**, the keys rate the selected scan. In **Edit**, they rate the selected pictures that are in the library. The **Image > Rating** menu has the same commands.
+To give a rating, press 1 to 5. Press 0 to remove the rating. In **Library**, the keys rate the selected scans. In **Edit**, they rate the selected pictures that are in the library. The **Image > Rating** menu has the same commands.
 
 You can also select a mode in the **View** menu. When you open a file or a Library scan, Flexdrum goes to **Edit**.
 
@@ -34,6 +34,20 @@ A stack opens with a short animation. To stop all animations in Flexdrum, set **
 
 ## Flag and reject scans
 
-In **Library**, a flag shows which scans to keep and which not to keep. Select a scan, then press P to flag it, X to reject it or U to remove the flag. The **Image** menu has the same commands. A rejected scan shows dark in the grid. To show only the flagged scans or only the rejected scans, use **Flag** in the sidebar.
+In **Library**, a flag shows which scans to keep and which not to keep. Select one or more scans, then press P to flag them, X to reject them or U to remove the flag. The **Image** menu has the same commands. A rejected scan shows dark in the grid. To show only the flagged scans or only the rejected scans, use **Flag** in the sidebar.
 
-X rejects a scan only in **Library**. In **Scan** and **Edit**, X changes the orientation of the crop.
+X rejects a scan only in **Library** and in a survey. In **Scan** and **Edit**, X changes the orientation of the crop.
+
+## Compare scans side by side
+
+A survey shows 2 to 4 scans side by side at the same size. Use it to compare the frames of a roll or the virtual copies of a scan.
+
+1. In **Library**, click the first scan. Then hold Cmd on a Mac, or Ctrl on Windows and Linux, and click each of the other scans. To select a range of scans, hold Shift and click the last scan.
+2. Press N, or click **Survey** above the thumbnails. The **View** menu has the same command.
+3. Click a scan to put the outline around it. The arrow keys also move the outline.
+4. Press 1 to 5 to rate the scan with the outline. Press P to flag it, X to reject it or U to remove the flag. A rejected scan becomes darker.
+5. Press N or Esc to go back.
+
+Double-click a scan to open it in **Edit**. In **Edit**, select 2 to 4 open pictures in the filmstrip in the same way, then press N. The survey shows only the pictures that are in the library.
+
+When more than one scan is selected in **Library**, the rating keys and the flag keys change all of them.

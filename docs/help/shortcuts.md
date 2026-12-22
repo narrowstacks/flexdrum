@@ -97,6 +97,7 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Zoom to Crop**: `Z`
 - **Next Crop**: `]`
 - **Previous Crop**: `[`
+- **Survey**: `N`
 - **Before / After**: `\`
 - **Histogram**: `⌥⌘H` on macOS, `Ctrl+Alt+H` on Windows and Linux
 - **Clipping Overlays**: `J`
