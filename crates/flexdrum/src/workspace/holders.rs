@@ -13,6 +13,7 @@ impl Workspace {
     // ---- custom holders --------------------------------------------------------------------
 
     pub(super) fn open_editor(&mut self, holder: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_survey(cx);
         let profiles = self.profiles.clone();
         let editor = cx.new(|cx| HolderEditor::new(profiles, holder, window, cx));
         let sub = cx.subscribe_in(

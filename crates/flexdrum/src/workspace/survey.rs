@@ -6,7 +6,7 @@
 //! developed with the library's setting, made off the main thread; until that is ready it shows
 //! the Library's thumbnail.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -33,8 +33,11 @@ pub(super) struct Survey {
     at: usize,
     /// Developed pictures of the scans that are not open, by scan.
     images: HashMap<i64, Arc<RenderImage>>,
-    /// Scans whose picture was asked for (made, being made, or not readable).
-    asked: HashSet<i64>,
+    /// Scans whose picture was asked for (made, being made, or not readable), with the number
+    /// of that request.
+    asked: HashMap<i64, u64>,
+    /// The number of the newest request, so an older one that ends later is dropped.
+    request: u64,
 }
 
 impl Survey {
@@ -43,7 +46,8 @@ impl Survey {
             at: at.min(tiles.len().saturating_sub(1)),
             tiles,
             images: HashMap::new(),
-            asked: HashSet::new(),
+            asked: HashMap::new(),
+            request: 0,
         }
     }
 
@@ -172,6 +176,8 @@ impl Workspace {
             .position(|r| Some(r.id) == current)
             .unwrap_or(0);
         self.library.survey = Some(Survey::new(tiles, at));
+        // In Edit the outlined picture is the one that the inspector changes.
+        self.outline_tile(at, cx);
         self.render_survey_docs(cx);
         self.refresh_menus(cx);
         cx.notify();
@@ -253,7 +259,7 @@ impl Workspace {
             return;
         };
         let want: Vec<(i64, std::path::PathBuf)> = (s.tiles.iter())
-            .filter(|r| !r.missing && !s.asked.contains(&r.id))
+            .filter(|r| !r.missing && !s.asked.contains_key(&r.id))
             .filter(|r| self.doc_of_scan(r.id).is_none())
             .map(|r| (r.id, r.path.clone()))
             .collect();
@@ -264,9 +270,12 @@ impl Workspace {
         let side = self.settings.performance.working_side();
         let color = self.view_color();
         let key = color.key();
-        if let Some(s) = &mut self.library.survey {
-            s.asked.extend(want.iter().map(|(id, _)| *id));
-        }
+        let Some(s) = &mut self.library.survey else {
+            return;
+        };
+        s.request += 1;
+        let request = s.request;
+        s.asked.extend(want.iter().map(|(id, _)| (*id, request)));
         cx.spawn(async move |this, cx| {
             for (scan, path) in want {
                 let (lib, store, color) = (lib.clone(), store.clone(), color.clone());
@@ -282,7 +291,8 @@ impl Workspace {
                         return false;
                     };
                     // Asked for again since (its setting changed): that picture is on its way.
-                    if let (Some(image), true) = (image, s.asked.contains(&scan)) {
+                    let newest = s.asked.get(&scan) == Some(&request);
+                    if let (Some(image), true) = (image, newest) {
                         s.images.insert(scan, image);
                         cx.notify();
                     }

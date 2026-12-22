@@ -67,3 +67,21 @@ keys n
 expect survey: 2 scans
 click-id library
 expect survey: none
+# A scan that leaves the results leaves the selection, and the rest stays selected.
+click-id lib-scan-3
+keys p
+click-id lib-scan-4
+keys p
+click-id lib-flag-picked
+expect shown=2
+click-id lib-scan-0
+click-id lib-scan-1 shift
+keys n
+expect survey: 2 scans outlined=1
+keys x
+expect shown=1
+keys escape
+expect survey: none
+expect selected=Some(
+keys 5
+expect rating=5

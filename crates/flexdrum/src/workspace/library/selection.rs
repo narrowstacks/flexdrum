@@ -53,6 +53,24 @@ impl LibraryUi {
         self.selected = Some(scan);
     }
 
+    /// After the results changed: a stack whose scan left them closes, and of several selected
+    /// scans only those that still show stay, one of them the current one, so the keys never
+    /// act on a scan that is not in sight.
+    pub(super) fn keep_shown(&mut self) {
+        if (self.stack.open).is_some_and(|m| !self.results.iter().any(|r| r.id == m)) {
+            self.stack.open = None;
+            self.stack.reveal = None;
+        }
+        if self.picked.is_empty() {
+            return;
+        }
+        let order = self.shown_scans();
+        self.picked.retain(|s| order.contains(s));
+        if self.selected.is_none_or(|s| !self.picked.contains(&s)) {
+            self.selected = order.into_iter().find(|s| self.picked.contains(s));
+        }
+    }
+
     /// Whether `scan` shows as selected in the grid.
     pub(super) fn is_selected(&self, scan: i64) -> bool {
         self.selected == Some(scan) || self.picked.contains(&scan)

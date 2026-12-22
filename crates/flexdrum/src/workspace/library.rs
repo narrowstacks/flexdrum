@@ -368,6 +368,7 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
+        let survey_before = (self.in_survey(), self.survey_offered());
         let ui = &mut self.library;
         let f = Filter {
             limit: Some(SHOWN),
@@ -391,12 +392,15 @@ impl Workspace {
         {
             ui.selected = None;
         }
-        (ui.picked).retain(|s| ui.results.iter().any(|r| r.id == *s));
+        ui.keep_shown();
         if ui.survey.as_mut().is_some_and(|s| !s.refresh(&lib)) {
             ui.survey = None;
         }
         if let Some(s) = ui.selected {
             ui.snapshots.insert(s, lib.snapshots(s).unwrap_or_default());
+        }
+        if survey_before != (self.in_survey(), self.survey_offered()) {
+            self.refresh_menus(cx);
         }
         self.load_thumbs(cx);
         cx.notify();
@@ -957,6 +961,8 @@ impl Workspace {
                         if w.selected == Some(i) {
                             w.after_restore(i, cx);
                         }
+                        // A survey of the marked pictures may be possible now.
+                        w.refresh_menus(cx);
                     }
                     w.library.forget_thumb(scan);
                     if w.in_library() {
