@@ -41,7 +41,7 @@ use crate::widgets::ToggleOn;
 use crate::widgets::tone::{row_muted, selection_fill, selection_ring};
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, section_header, segment,
-    segmented, tool_button,
+    segmented,
 };
 use flexdrum_imaging::ScanDocumentExt;
 
@@ -1120,41 +1120,11 @@ impl Workspace {
 
     // ---- drawing ---------------------------------------------------------------------------
 
-    /// The History panel beside the inspector: the selected library picture's steps, its
-    /// snapshots and Virtual copy. A picture that is not in the library has no history.
-    pub(super) fn history_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The inspector's History tab: the selected library picture's steps, its snapshots and
+    /// Virtual copy. A picture that is not in the library has no history.
+    pub(super) fn history_tab(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let mut panel = div()
-            .id("history-panel")
-            .v_flex()
-            .w(super::panels::HISTORY_W)
-            .flex_shrink_0()
-            .h_full()
-            .gap_1()
-            .p_3()
-            .overflow_y_scroll()
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .pb_1()
-                    .child(icon(IconName::Clock).small().text_color(p.muted))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_role(TextRole::Header, cx)
-                            .child(t!("section-history")),
-                    )
-                    .child(tid(
-                        "history-close",
-                        tool_button("history-close", IconName::X, t!("history-close-tip"))
-                            .xsmall()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_history_panel(window, cx)
-                            })),
-                    )),
-            );
+        let mut panel = div().v_flex().w_full().gap_1().pt_2();
         let linked = self
             .selected
             .and_then(|i| self.library.linked.get(&self.docs[i].id).map(|l| (i, l)));

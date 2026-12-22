@@ -39,12 +39,16 @@ impl Mode {
         self != Mode::Library
     }
 
-    /// The inspector tabs this mode shows: none in Scan (the scan controls only), Develop and
-    /// Info in Edit.
+    /// The inspector tabs this mode shows: none in Scan (the scan controls only), Develop, Info
+    /// and History in Edit.
     pub fn inspector_tabs(self) -> &'static [InspectorTab] {
         match self {
             Mode::Scan | Mode::Library => &[],
-            Mode::Edit => &[InspectorTab::Develop, InspectorTab::Info],
+            Mode::Edit => &[
+                InspectorTab::Develop,
+                InspectorTab::Info,
+                InspectorTab::History,
+            ],
         }
     }
 
@@ -62,9 +66,9 @@ impl Mode {
         self == Mode::Scan
     }
 
-    /// The History panel can show beside the inspector.
+    /// The inspector has the History tab.
     pub fn shows_history(self) -> bool {
-        self == Mode::Edit
+        self.inspector_tabs().contains(&InspectorTab::History)
     }
 }
 
@@ -89,10 +93,14 @@ mod tests {
     }
 
     #[test]
-    fn edit_shows_develop_and_info() {
+    fn edit_shows_develop_info_and_history() {
         assert_eq!(
             Mode::Edit.inspector_tabs(),
-            &[InspectorTab::Develop, InspectorTab::Info]
+            &[
+                InspectorTab::Develop,
+                InspectorTab::Info,
+                InspectorTab::History
+            ]
         );
         assert_eq!(
             Mode::Edit.inspector_tab(InspectorTab::Scan),

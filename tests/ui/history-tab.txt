@@ -1,0 +1,56 @@
+# History is a tab of the inspector in Edit (issue 725), so it takes no room from the viewer. The
+# toolbar button and the View menu's key show it, and go back to the tab that showed before.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+click-id lib-scan-2
+click-id lib-open
+wait-for linked doc
+idle 30
+click-id mode-edit
+click-id tab-info
+expect tab=Info
+click-id toggle-history
+expect tab=History
+expect-visible history
+expect-visible snap-add
+shot history-tab.png
+click-id toggle-history
+expect tab=Info
+expect-hidden history
+# With the inspector hidden, the button opens it on History.
+click-id toggle-right
+click-id toggle-history
+expect tab=History
+expect-visible history
+# Pressed again, it hides the inspector again.
+click-id toggle-history
+expect-hidden inspector
+click-id toggle-history
+expect-visible history
+# Docked Help shows beside it.
+click-id toolbar-help
+expect-visible help-panel
+expect-visible history
+shot history-tab-help.png
+# Each tab keeps its scroll position, so History opens at its top.
+click-id tab-develop
+click-id devgroup-detail
+click-id dust-on
+idle 30
+scroll 1290 500 120
+idle 10
+expect inspector pinned: Sharpening
+click-id toggle-history
+expect-visible hist-step-0
+click-id toggle-history
+idle 10
+expect inspector pinned: Sharpening
+# Scan has no history: the button is gray and the key does nothing.
+click-id mode-scan
+click-id toggle-history
+expect mode=Scan
+expect-hidden history
+click-id mode-edit
+expect tab=Develop

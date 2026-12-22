@@ -647,6 +647,9 @@ pub struct Workspace {
     inspector_scroll: ScrollHandle,
     /// The viewer bar's More menu is open.
     view_more_open: bool,
+    before_history: inspector::BeforeHistory,
+    /// Where each inspector tab not shown now was scrolled to.
+    tab_scroll: std::collections::HashMap<inspector::InspectorTab, Point<Pixels>>,
     inspector_pins: inspector::pinned::Pins,
     /// Copied adjustments, for Paste Settings, and the name of the document they came from.
     clipboard: Option<(String, Clip)>,
@@ -976,6 +979,8 @@ impl Workspace {
             preview_status: None,
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
+            before_history: Default::default(),
+            tab_scroll: Default::default(),
             inspector_pins: Default::default(),
             clipboard: None,
             paste_groups: PasteGroups::look(),

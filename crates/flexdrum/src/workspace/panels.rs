@@ -14,25 +14,6 @@ use crate::widgets::{card, inspector_card};
 pub(super) const GAP: Pixels = px(8.);
 /// The inspector's width (its cards').
 pub(super) const RIGHT_W: Pixels = px(300.);
-/// The History panel's width.
-pub(super) const HISTORY_W: Pixels = px(240.);
-/// The narrowest viewer that a side panel can leave. Below it, the newest side panel closes
-/// the other one (History or docked Help).
-pub(super) const MIN_VIEWER_W: Pixels = px(600.);
-
-/// Whether the viewer keeps `MIN_VIEWER_W` in a window `window_w` wide, beside the inspector
-/// and the side panels that are open.
-pub(super) fn viewer_fits(window_w: Pixels, history: bool, help: bool) -> bool {
-    let mut used = GAP + inspector_reach();
-    if history {
-        used += HISTORY_W + GAP;
-    }
-    if help {
-        used += super::help_panel::HELP_W + GAP;
-    }
-    window_w - used >= MIN_VIEWER_W
-}
-
 /// The floating Preview and Scan card's width, at the viewer's bottom right while the
 /// inspector is hidden in Scan mode.
 pub(super) const SCAN_FLOAT_W: Pixels = px(200.);
@@ -41,30 +22,6 @@ pub(super) const SCAN_FLOAT_INSET: Pixels = crate::widgets::dock::INSET;
 /// From the window's right edge to the inspector's left edge, the window margin included.
 pub(super) fn inspector_reach() -> Pixels {
     GAP * 2. + RIGHT_W
-}
-
-impl Workspace {
-    /// The History panel shows: it is on, the mode has it, and the inspector shows.
-    pub(super) fn history_shows(&self) -> bool {
-        let mode = self.mode();
-        self.settings.show_history
-            && mode.shows_history()
-            && mode.shows_viewer()
-            && self.editor.is_none()
-    }
-
-    /// History and docked Help do not show together when the viewer would get narrower than
-    /// `MIN_VIEWER_W` (issue 743). Help is kept: opening History closes Help itself, so here
-    /// Help is the newer one (opened, docked, restored, a mode change or a smaller window).
-    fn keep_viewer_room(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.help_docked()
-            && self.history_shows()
-            && !viewer_fits(window.viewport_size().width, true, true)
-        {
-            self.settings.show_history = false;
-            self.save_settings(cx);
-        }
-    }
 }
 
 /// Where Preview and Scan go: under the inspector when it shows, in a floating card over the
@@ -102,7 +59,6 @@ impl Render for Workspace {
         self.sync_roll_inputs(window, cx);
         self.sync_crop_inputs(window, cx);
         self.library_frame(window, cx);
-        self.keep_viewer_room(window, cx);
         self.setups_frame(window, cx);
         // Shortcuts need focus inside the window; nothing focused (at start, or after a field
         // went away) means the workspace takes it.
@@ -187,20 +143,6 @@ impl Render for Workspace {
                     .child(r.scan_footer()),
             )
         });
-        // The History panel, left of the inspector; closed until the user opens it.
-        let history = self.history_shows().then(|| {
-            tid(
-                "history",
-                help_id(
-                    "history",
-                    side_card(r.history())
-                        .id("history-help")
-                        .w(HISTORY_W)
-                        .flex_shrink_0()
-                        .h_full(),
-                ),
-            )
-        });
         let center = if self.in_library() {
             card(r.library())
         } else {
@@ -232,7 +174,6 @@ impl Render for Workspace {
             .gap(GAP)
             .child(center)
             .children(help)
-            .children(history)
             .children(column);
         let in_library = self.in_library();
         let holder = (self.holder_open && !in_library).then(|| self.holder_scrim(cx));
@@ -286,20 +227,6 @@ impl Render for Workspace {
             .children(file_drop);
         let body = self.file_drop_target(body, cx);
         self.action_handlers(body, cx)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::viewer_fits;
-    use gpui_kit::px;
-
-    #[test]
-    fn history_and_help_fit_only_in_a_wide_window() {
-        assert!(viewer_fits(px(1440.), true, false));
-        assert!(viewer_fits(px(1440.), false, true));
-        assert!(!viewer_fits(px(1440.), true, true));
-        assert!(viewer_fits(px(1920.), true, true));
     }
 }
 
