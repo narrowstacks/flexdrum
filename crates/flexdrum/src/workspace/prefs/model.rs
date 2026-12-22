@@ -292,6 +292,8 @@ pub struct AppSettings {
     pub show_filmstrip: bool,
     pub show_histogram: bool,
     pub show_crop_labels: bool,
+    /// Show the preview of a film strip lying down, first frame on the left (issue 751).
+    pub strip_across: bool,
     /// Unit of the crop place and size fields, the grid spacing and print sizes.
     pub units: Units,
     /// The UI language as a locale ("de", "pt-BR"); None follows the system. Read once at
@@ -720,6 +722,7 @@ impl Default for AppSettings {
             show_filmstrip: true,
             show_histogram: true,
             show_crop_labels: true,
+            strip_across: true,
             units: Units::default(),
             language: None,
             show_grid: false,

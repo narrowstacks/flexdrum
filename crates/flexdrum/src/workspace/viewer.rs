@@ -322,6 +322,16 @@ impl Workspace {
         doc::constrain(anchor, to, self.aspect_ratio(rel), self.selected_cm())
     }
 
+    /// The new crop spanned from `anchor` toward `to` on screen. Its output is turned against
+    /// the screen when the preview is a strip lying down.
+    fn drawn(&self, anchor: (f32, f32), to: (f32, f32)) -> Crop {
+        let rel = self.selected.map_or(Orient::IDENTITY, |i| {
+            let d = &self.docs[i];
+            d.output_orientation().after(d.orientation().inverse())
+        });
+        self.constrained(anchor, to, rel)
+    }
+
     fn min_crop(&self) -> (f32, f32) {
         doc::min_crop(self.selected_cm())
     }
@@ -748,7 +758,7 @@ impl Workspace {
             self.dens_sample(anchor, to, click);
         }
         if let (Gesture::Draw { anchor, to }, Some(i)) = (g, self.selected) {
-            let c = self.constrained(anchor, to, Orient::IDENTITY);
+            let c = self.drawn(anchor, to);
             let min = self.min_crop();
             if c.w >= min.0 && c.h >= min.1 {
                 if let Some(n) = self.docs[i].add_view_crop(c) {
@@ -1119,7 +1129,7 @@ impl Workspace {
                 })
                 .collect();
             if let Some(Gesture::Draw { anchor, to }) = self.gesture {
-                let c = self.constrained(anchor, to, Orient::IDENTITY);
+                let c = self.drawn(anchor, to);
                 fixed.push(rect(&c));
             }
             // The selected crop's tool bar, under the crop or above it: no label there.
@@ -1399,8 +1409,8 @@ impl Workspace {
             }
             if let Some(Gesture::Draw { anchor, to }) = self.gesture {
                 let c = Crop {
-                    orient: display,
-                    ..self.constrained(anchor, to, Orient::IDENTITY)
+                    orient: d.output_orientation(),
+                    ..self.drawn(anchor, to)
                 };
                 overlays.push(draw(c, None, cx));
             }
@@ -1572,6 +1582,7 @@ impl Workspace {
             ))
             .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
             .child(self.view_more(cx))
+            .children(self.strip_switch(cx))
     }
 
     fn empty_state(&self, cx: &mut Context<Self>) -> AnyElement {

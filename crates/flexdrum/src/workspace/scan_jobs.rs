@@ -123,7 +123,7 @@ impl Workspace {
             d.id,
             if crops.is_empty() {
                 vec![Crop {
-                    orient: d.orientation(),
+                    orient: d.output_orientation(),
                     ..Crop::WHOLE
                 }]
             } else {

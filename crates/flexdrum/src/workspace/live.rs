@@ -615,7 +615,10 @@ impl Workspace {
                     engine: self.engine,
                 },
                 None,
-                self.preview_display(self.frame.id),
+                {
+                    let (display, view_turns) = self.preview_display(&self.frame);
+                    display.rotated(i64::from(view_turns))
+                },
             ),
             LiveTarget::Job(job) => (
                 {

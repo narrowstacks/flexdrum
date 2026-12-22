@@ -115,7 +115,7 @@ impl Workspace {
             size_cm,
             self.settings.frame_margin_mm,
             self.settings.straighten_frames,
-            d.orientation(),
+            d.output_orientation(),
         );
         Some((crops, found))
     }
