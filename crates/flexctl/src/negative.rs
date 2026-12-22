@@ -247,6 +247,7 @@ mod tests {
             crosstalk: 0.7,
             saturation: 1.0,
             rebate_base: true,
+            gray_line: false,
             roll: None,
         };
         let fit = p.clone();

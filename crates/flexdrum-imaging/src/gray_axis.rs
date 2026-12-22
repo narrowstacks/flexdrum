@@ -104,6 +104,17 @@ impl GrayAxis {
             .filter(|a| a.slope.iter().all(|s| (0.5..2.0).contains(s)))
     }
 
+    /// The green densities between which the line's grays take in the density ranges `min` to
+    /// `max` of all three channels.
+    pub fn green_covering(&self, min: [f32; 3], max: [f32; 3]) -> [f32; 2] {
+        let green =
+            |d: [f32; 3], i: usize| ((f64::from(d[i * 2]) - self.offset[i]) / self.slope[i]) as f32;
+        [
+            min[1].min(green(min, 0)).min(green(min, 1)),
+            max[1].max(green(max, 0)).max(green(max, 1)),
+        ]
+    }
+
     /// The densities (R, G, B) of the gray with green density `green`.
     pub fn at(&self, green: f32) -> [f32; 3] {
         let g = f64::from(green);

@@ -423,9 +423,11 @@ pub fn auto_correct(
             };
             let mut p = fit_negative(&preview, film(s), old.output, hints, None);
             p.exposure = old.exposure;
-            p.balance = old.balance;
             p.crosstalk = old.crosstalk;
             p.saturation = old.saturation;
+            let mut adjusted = old;
+            adjusted.take_ranges(p.d_min, p.d_max, p.gray_line);
+            p.balance = adjusted.balance;
             let _ = set_choice(&mut out, &EngineChoice::Modern(p));
         }
         EngineChoice::Slide(old) => {

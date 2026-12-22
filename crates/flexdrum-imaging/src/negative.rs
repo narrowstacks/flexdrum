@@ -74,6 +74,14 @@ pub struct NegativeParams {
     /// not estimated from the clearest pixels.
     #[serde(rename = "BaseFromRebate", default)]
     pub rebate_base: bool,
+    /// The density ranges follow the film's grays ([`NegativeParams::level_grays`]). False for
+    /// each channel's own thinnest and densest areas, as all fits were up to 0.1.2.
+    #[serde(
+        rename = "GrayLine",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub gray_line: bool,
     /// The roll this frame's fit is shared with, when it came from a roll fit.
     #[serde(rename = "Roll", default, skip_serializing_if = "Option::is_none")]
     pub roll: Option<Roll>,
@@ -98,6 +106,13 @@ pub struct Roll {
     pub d_max: [f32; 3],
     #[serde(rename = "RebateBase", default)]
     pub rebate_base: bool,
+    /// As [`NegativeParams::gray_line`], for the roll's ranges.
+    #[serde(
+        rename = "GrayLine",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub gray_line: bool,
     /// This frame develops with the roll's fit; false when it was fitted on its own.
     #[serde(rename = "Follow")]
     pub follow: bool,
@@ -196,18 +211,27 @@ const CLEAR_FILM: f32 = 0.06;
 /// About how many pixels [`NegativeParams::level_grays`] reads, over all regions.
 const GRAY_SAMPLES: usize = 4000;
 
-/// The pixels of all regions, each strided down to about the size of the smallest one (kept
-/// within `least` and `most`), so every region weighs about the same.
-fn pool(regions: &[Vec<[u16; 3]>], least: usize, most: usize) -> Vec<[u16; 3]> {
-    let smallest = regions.iter().map(Vec::len).filter(|&n| n > 0).min();
-    let per = smallest.unwrap_or(0).clamp(least, most.max(least));
-    regions
-        .iter()
-        .flat_map(|r| {
-            let step = r.len().div_ceil(per).max(1);
-            r.iter().step_by(step).copied()
-        })
-        .collect()
+/// About [`GRAY_SAMPLES`] pixels, as many from each region (all of a smaller one). Picked at
+/// scattered places, the same ones every time: even steps through the rows of a picture can land
+/// on a few columns only.
+fn scattered(regions: &[Vec<[u16; 3]>]) -> Vec<[u16; 3]> {
+    let share = GRAY_SAMPLES / regions.len().max(1);
+    let mut out = Vec::with_capacity(GRAY_SAMPLES);
+    for r in regions {
+        if r.len() <= share {
+            out.extend_from_slice(r);
+            continue;
+        }
+        // Knuth's 64-bit linear congruential generator; its high bits are the scattered ones.
+        let mut state = 0u64;
+        out.extend((0..share).map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            r[(state >> 32) as usize % r.len()]
+        }));
+    }
+    out
 }
 
 /// The pixels of a linear image.
@@ -263,7 +287,15 @@ impl NegativeParams {
         output: NegOutput,
         clip: f32,
     ) -> NegativeParams {
-        let pool = pool(regions, 20_000, 400_000);
+        let smallest = regions.iter().map(Vec::len).filter(|&n| n > 0).min();
+        let per = smallest.unwrap_or(0).clamp(20_000, 400_000);
+        let pool: Vec<[u16; 3]> = regions
+            .iter()
+            .flat_map(|r| {
+                let step = r.len().div_ceil(per).max(1);
+                r.iter().step_by(step).copied()
+            })
+            .collect();
         let base = base.unwrap_or_else(|| NegativeParams::estimate_base(&pool));
         // Range fit on image pixels only: the rebate and other clear film (density near 0 in every
         // channel) would pin all three black points to the base and leave the shadows unbalanced.
@@ -300,23 +332,52 @@ impl NegativeParams {
             crosstalk: 0.0,
             saturation: 1.0,
             rebate_base: false,
+            gray_line: false,
             roll: None,
         }
     }
 
-    /// Moves the red and blue density ranges of a color negative's fit onto the film's grays
-    /// ([`GrayAxis`]), found in the `regions` it was fitted to. The green range stays, so the
-    /// brightness does too. Without enough picture to tell, the ranges stay as they are.
+    /// Moves the density ranges of a color negative's fit onto the film's grays ([`GrayAxis`]),
+    /// found in the `regions` it was fitted to. Print keeps its green range, and so its
+    /// brightness. Flat keeps the whole picture, so its ranges only grow: each takes in the one it
+    /// had. Without enough picture to tell, the ranges stay as they are.
     pub fn level_grays(&mut self, regions: &[Vec<[u16; 3]>]) {
-        let densities: Vec<[f32; 3]> = pool(regions, 1, GRAY_SAMPLES / regions.len().max(1))
+        // The holder and other opaque areas are not picture: too dense in every channel.
+        let opaque = density_cutoff(|v| density(v, 1.0) > rebate::MAX_D);
+        let densities: Vec<[f32; 3]> = scattered(regions)
             .into_iter()
+            .filter(|p| p.iter().any(|&v| u32::from(v) >= opaque))
             .map(|p| std::array::from_fn(|c| density(p[c], self.base[c])))
             .filter(|d: &[f32; 3]| d.iter().any(|&v| v > CLEAR_FILM))
             .collect();
-        if let Some(grays) = GrayAxis::fit(&densities) {
-            self.d_min = grays.at(self.d_min[1]);
-            self.d_max = grays.at(self.d_max[1]);
+        let Some(grays) = GrayAxis::fit(&densities) else {
+            return;
+        };
+        let [min, max] = match self.output {
+            NegOutput::Flat => grays.green_covering(self.d_min, self.d_max),
+            NegOutput::Print { .. } => [self.d_min[1], self.d_max[1]],
+        };
+        self.d_min = grays.at(min);
+        self.d_max = grays.at(max);
+        self.gray_line = true;
+    }
+
+    /// Takes other density ranges. When one of the two fits follows the gray line and the other
+    /// does not, a balance set over the old ranges also holds the cast that only they had, so it
+    /// is converted: the film density that came out as a middle gray still does. No balance stays
+    /// none, and between fits of one kind it stays as it is.
+    pub(crate) fn take_ranges(&mut self, d_min: [f32; 3], d_max: [f32; 3], gray_line: bool) {
+        if self.gray_line != gray_line && self.balance.iter().any(|&b| b != 0.0) {
+            let gray: [f32; 3] =
+                std::array::from_fn(|c| (self.d_min[c] + self.d_max[c]) / 2.0 + self.balance[c]);
+            let place = (gray[1] - self.balance[1] - d_min[1]) / (d_max[1] - d_min[1]);
+            for c in [0, 2] {
+                self.balance[c] = gray[c] - d_min[c] - place * (d_max[c] - d_min[c]);
+            }
         }
+        self.d_min = d_min;
+        self.d_max = d_max;
+        self.gray_line = gray_line;
     }
 
     /// Film base estimated from pixels: the clearest part of the negative, per channel. The
@@ -341,8 +402,7 @@ impl NegativeParams {
     /// (exposure, balance, contrast, crosstalk) stay the frame's own.
     pub fn join_roll(&mut self, id: &str, frames: u32, fit: &NegativeParams, explicit: bool) {
         self.base = fit.base;
-        self.d_min = fit.d_min;
-        self.d_max = fit.d_max;
+        self.take_ranges(fit.d_min, fit.d_max, fit.gray_line);
         self.rebate_base = fit.rebate_base;
         self.roll = Some(Roll {
             id: id.to_string(),
@@ -351,6 +411,7 @@ impl NegativeParams {
             d_min: fit.d_min,
             d_max: fit.d_max,
             rebate_base: fit.rebate_base,
+            gray_line: fit.gray_line,
             follow: true,
             explicit,
         });
@@ -366,13 +427,12 @@ impl NegativeParams {
         roll.follow = follow;
         self.base = roll.base;
         self.rebate_base = roll.rebate_base;
-        if follow {
-            self.d_min = roll.d_min;
-            self.d_max = roll.d_max;
+        let (d_min, d_max, gray_line) = if follow {
+            (roll.d_min, roll.d_max, roll.gray_line)
         } else {
-            self.d_min = own.d_min;
-            self.d_max = own.d_max;
-        }
+            (own.d_min, own.d_max, own.gray_line)
+        };
+        self.take_ranges(d_min, d_max, gray_line);
     }
 
     /// Balance offsets that make a patch with mean linear values `patch` come out neutral:
@@ -1408,5 +1468,121 @@ mod tests {
         assert_eq!(NegOutput::Flat.fit_clip(), 0.1);
         assert_eq!(NegOutput::Print { contrast: 1.0 }.fit_clip(), 0.5);
         assert_eq!(NegOutput::Print { contrast: 2.0 }.fit_clip(), 0.5);
+    }
+
+    /// Net densities of a scene on the film's gray line, with a blue sky at its dense end, as
+    /// linear samples over [`LEVEL_BASE`]. Rows of 100, 70 of them gray.
+    fn sky_scene() -> Vec<[u16; 3]> {
+        let mut px = Vec::new();
+        for y in 0..100 {
+            for x in 0..100 {
+                let d = if x < 70 {
+                    let g = 0.1 + (x * 100 + y) as f32 / 7000.0;
+                    [0.90 * g, g, 1.15 * g - 0.04]
+                } else {
+                    let g = 1.0 + 0.1 * y as f32 / 100.0;
+                    [0.90 * g - 0.16, g, 1.15 * g + 0.10]
+                };
+                px.push(linear(d));
+            }
+        }
+        px
+    }
+
+    const LEVEL_BASE: [f32; 3] = [0.70, 0.45, 0.22];
+
+    fn linear(net: [f32; 3]) -> [u16; 3] {
+        std::array::from_fn(|c| (LEVEL_BASE[c] * 10f32.powf(-net[c]) * 16383.0).round() as u16)
+    }
+
+    fn leveled(regions: &[Vec<[u16; 3]>], output: NegOutput) -> (NegativeParams, NegativeParams) {
+        let clip = output.fit_clip();
+        let before = NegativeParams::analyze_regions(regions, Some(LEVEL_BASE), output, clip);
+        let mut after = before.clone();
+        after.level_grays(regions);
+        assert!(after.gray_line);
+        (before, after)
+    }
+
+    fn tint(p: &NegativeParams, net: [f32; 3]) -> f32 {
+        let px = linear(net);
+        let n: [f32; 3] = std::array::from_fn(|c| p.place(px[c], c));
+        (n[0] - n[1]).abs().max((n[2] - n[1]).abs())
+    }
+
+    const PRINT: NegOutput = NegOutput::Print { contrast: 1.0 };
+    const MIDDLE_GRAY: [f32; 3] = [0.54, 0.60, 0.65];
+
+    #[test]
+    fn flat_ranges_only_grow_onto_the_gray_line() {
+        let regions = [sky_scene()];
+        let (before, flat) = leveled(&regions, NegOutput::Flat);
+        for c in 0..3 {
+            assert!(flat.d_min[c] <= before.d_min[c] + 1e-5, "{flat:?}");
+            assert!(flat.d_max[c] >= before.d_max[c] - 1e-5, "{flat:?}");
+        }
+        assert!(tint(&flat, MIDDLE_GRAY) < tint(&before, MIDDLE_GRAY) / 2.0);
+        let (before, print) = leveled(&regions, PRINT);
+        assert_eq!(
+            (print.d_min[1], print.d_max[1]),
+            (before.d_min[1], before.d_max[1]),
+            "Print keeps its brightness"
+        );
+    }
+
+    /// The holder's opaque areas and a tiny crop beside the picture do not move the gray line.
+    #[test]
+    fn opaque_areas_and_tiny_regions_leave_the_gray_line() {
+        let scene = sky_scene();
+        let (before, alone) = leveled(std::slice::from_ref(&scene), PRINT);
+        let mut masked = scene.clone();
+        masked.extend(vec![[8, 6, 4]; 2000]);
+        for regions in [vec![masked], vec![scene.clone(), scene[..20].to_vec()]] {
+            let mut p = before.clone();
+            p.level_grays(&regions);
+            assert!(p.gray_line);
+            for c in [0, 2] {
+                assert!(
+                    (p.d_max[c] - alone.d_max[c]).abs() < 0.03,
+                    "{p:?} {alone:?}"
+                );
+            }
+        }
+    }
+
+    /// Every column of a picture is sampled, whatever its size.
+    #[test]
+    fn gray_samples_scatter_over_the_picture() {
+        for (w, h) in [(1024, 683), (610, 1024), (1000, 1000)] {
+            let px: Vec<[u16; 3]> = (0..w * h).map(|i| [(i % w) as u16; 3]).collect();
+            let picked = scattered(&[px]);
+            assert_eq!(picked.len(), GRAY_SAMPLES);
+            let mut tenths = [0; 10];
+            for p in picked {
+                tenths[usize::from(p[0]) * 10 / w] += 1;
+            }
+            assert!(tenths.iter().all(|n| (300..500).contains(n)), "{tenths:?}");
+        }
+    }
+
+    /// A balance that took out the cast of an old fit does not take it out twice.
+    #[test]
+    fn a_balance_over_old_ranges_is_converted() {
+        let (mut old, new) = leveled(&[sky_scene()], PRINT);
+        let px = linear(MIDDLE_GRAY).map(f32::from);
+        old.balance = old.neutral_balance(px);
+        assert!(old.balance[2].abs() > 0.03, "{old:?}");
+
+        let mut p = old.clone();
+        p.join_roll("R1", 2, &new, true);
+        assert_eq!((p.d_min, p.d_max), (new.d_min, new.d_max));
+        assert!(tint(&p, MIDDLE_GRAY) < 0.02, "{p:?}");
+        // The same kind of fit keeps the balance as it is, and none stays none.
+        let converted = p.balance;
+        p.follow_roll(true, &new);
+        assert_eq!(p.balance, converted);
+        old.balance = [0.0; 3];
+        old.take_ranges(new.d_min, new.d_max, true);
+        assert_eq!(old.balance, [0.0; 3]);
     }
 }

@@ -186,7 +186,8 @@ impl Workspace {
     }
 
     /// Roll fit: over the crops of the selected preview, or over the marked scans. Every frame
-    /// gets the same film base and ranges and keeps its own adjustments; one undo step each.
+    /// gets the same film base and ranges and keeps its own adjustments; one undo step each. Marked
+    /// scans of another film type than the selected one's stay out, because the fit depends on it.
     fn fit_roll(&mut self, cx: &mut Context<Self>) {
         let Some(sel) = self.selected else { return };
         let setting = self.docs[sel].setting();
@@ -194,7 +195,8 @@ impl Workspace {
             return;
         };
         let (film, output) = (develop::film(&setting), p.output);
-        let crops = self.docs[sel].crops().to_vec();
+        let mut crops = self.docs[sel].crops().to_vec();
+        crops.retain(|c| c.look.film.is_none_or(|f| f == film));
         let (members, fit) = if self.docs[sel].is_preview() {
             if crops.is_empty() {
                 self.status = t!("status-roll-fit-no-crops");
@@ -214,9 +216,11 @@ impl Workspace {
         } else {
             let members: Vec<usize> = (0..self.docs.len())
                 .filter(|&i| {
+                    let setting = self.docs[i].setting();
                     (i == sel || self.marked.contains(&self.docs[i].id))
                         && !self.docs[i].is_preview()
-                        && develop::negative_params(&self.docs[i].setting()).is_some()
+                        && develop::negative_params(&setting).is_some()
+                        && develop::film(&setting) == film
                 })
                 .collect();
             if members.len() < 2 {
