@@ -87,6 +87,7 @@ action-export-to-output = Export to Output Folder
 action-export-marked = Export Marked
 action-open-in-app = Open in App
 action-update-export = Update Export
+action-contact-sheet = Contact Sheet
 action-export-lut = Export Look as LUT
 action-choose-output = Select Output Folder
 action-reveal-output = Show Output Folder
@@ -249,8 +250,6 @@ develop-group-tone = Tone
 develop-group-color = Color
 develop-group-detail = Detail
 develop-setups-tip = Show or hide the list of setups
-develop-history-tip = Show or hide the History panel
-history-close-tip = Close the History panel
 history-not-in-library = Only pictures in the library have a history.
 
 ## Preview and Scan buttons under the inspector
@@ -498,6 +497,8 @@ toolbar-export-tooltip = Export...
 toolbar-histogram = Histogram
 toolbar-filmstrip = Filmstrip
 toolbar-history = History
+# Why the History button is gray in Scan.
+toolbar-history-in-edit = Go to Edit to see the history.
 toolbar-adjustments-panel = Adjustments panel
 toolbar-settings = Settings
 toolbar-help = Help
@@ -1216,7 +1217,15 @@ library-flag-rejected = Rejected
 # A rating filter: this many stars or more.
 library-rating-at-least = { $n }+
 library-missing-only = Missing files only
-library-archive-health = Archive health
+# The one line that the Library sidebar shows for the archive. Click it to see the details.
+library-archive-no-files = Archive: no files
+library-archive-not-checked = Archive: not checked
+library-archive-partly = Archive: { $checked } of { $files } checked
+library-archive-ok = Archive: { $ok } of { $files } OK
+library-archive-problems = Archive: { $count ->
+    [one] { $count } file to check
+   *[other] { $count } files to check
+}
 library-health-no-files = No files.
 library-health-not-checked = Not checked.
 # $oldest: a date and time ("Today 08:12" or "2026-12-18 08:12").
@@ -1798,12 +1807,12 @@ viewer-crop-rotate-left = Rotate this crop's scan left
 viewer-crop-rotate-right = Rotate this crop's scan right
 viewer-crop-flip = Flip this crop's scan left to right
 viewer-rendering = Rendering...
-viewer-preview-rotate-left = Rotate the preview left on screen (crops keep their place on the film)
-viewer-preview-rotate-right = Rotate the preview right on screen (crops keep their place on the film)
-viewer-preview-flip = Flip the preview left to right on screen
-viewer-image-rotate-left = Rotate the image left
-viewer-image-rotate-right = Rotate the image right
-viewer-image-flip = Flip the image left to right
+viewer-preview-rotate-left = Rotate preview left
+viewer-preview-rotate-right = Rotate preview right
+viewer-preview-flip = Flip preview left to right
+viewer-image-rotate-left = Rotate image left
+viewer-image-rotate-right = Rotate image right
+viewer-image-flip = Flip image left to right
 viewer-zoom-out = Zoom out
 # $key: the zoom in shortcut; $modifier: Cmd or Ctrl.
 viewer-zoom-in = Zoom in ({ $key }, or { $modifier } + scroll)
@@ -1811,10 +1820,12 @@ viewer-zoom-fit = Fit
 viewer-compare = Before / after (\)
 viewer-clip-shadows = Show clipped shadows in blue (J: both)
 viewer-clip-highlights = Show clipped highlights in red (J: both)
-viewer-focus-map = Focus map: sharpness across the frame, from red (soft) to green (sharp)
-viewer-grid = Grid overlay
+# The button at the end of the viewer's bar. It opens a menu of more view tools.
+viewer-more = More view tools
+viewer-focus-map = Focus map
+viewer-grid = Grid
 viewer-histogram = Histogram
-viewer-densitometer = Densitometer: density under the pointer. Click to pin a point. Drag to measure an area.
+viewer-densitometer = Densitometer
 viewer-no-scanner = No scanner connected
 viewer-no-scanner-hint = Connect a Flextight, use the simulator, or open a 3F or TIFF file.
 # Edit with no picture open.
@@ -2192,7 +2203,12 @@ contact-from-thumbnails = . { $count } from thumbnails, file missing
 contact-left-out = . { $count } left out
 contact-no-scans = no scans to show
 contact-failed = Contact sheet failed: { $error }
-contact-title = Contact sheet
+contact-title = Contact Sheet
+# The button in the Library sidebar that opens the contact sheet window.
+contact-open = Contact sheet...
+contact-layout = Layout
+contact-paper = Paper
+contact-orientation = Orientation
 # $scope: roll, all or match.
 contact-scope =
     { $scope ->
@@ -2212,8 +2228,9 @@ contact-paper-a3 = A3
 contact-paper-fit = Fit
 contact-portrait = Portrait
 contact-landscape = Landscape
-contact-export = Export contact sheet...
-contact-export-tip = All scans shown, with frame numbers and the details of the roll
+contact-export = Export...
+contact-intro = The sheet shows a small picture of each scan, with frame numbers and the details of the roll.
+contact-open-tip = Put small pictures of all the scans shown on one page or more
 
 ## Focus check
 

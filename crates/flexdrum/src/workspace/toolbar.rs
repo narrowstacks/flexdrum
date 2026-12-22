@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::help_panel::help_area;
+use super::inspector::tip_with_reason;
 use super::menus::{Open, Save, SaveForFlexColor};
 use super::shortcuts;
 use super::testid::tid;
@@ -285,7 +286,7 @@ impl Workspace {
                         tool_button(
                             "toggle-strip",
                             IconName::PanelBottom,
-                            t!("toolbar-filmstrip"),
+                            shortcuts::with_hint(&t!("toolbar-filmstrip"), "ToggleFilmstrip", cx),
                         )
                         .toggle_on(self.settings.show_filmstrip, IconName::PanelBottom, cx)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -298,21 +299,25 @@ impl Workspace {
                         tool_button(
                             "toggle-history",
                             IconName::Clock,
-                            shortcuts::with_hint(&t!("toolbar-history"), "ToggleHistory", cx),
+                            tip_with_reason(
+                                shortcuts::with_hint(&t!("toolbar-history"), "ToggleHistory", cx),
+                                (!mode.shows_history()).then(|| t!("toolbar-history-in-edit")),
+                            ),
                         )
-                        .toggle_on(self.settings.show_history, IconName::Clock, cx)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.toggle_history_panel(window, cx)
-                            }),
-                        ),
+                        .disabled(!mode.shows_history())
+                        .toggle_on(self.history_shows(), IconName::Clock, cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_history(cx))),
                     ))
                     .child(control(
                         "toggle-right",
                         tool_button(
                             "toggle-right",
                             IconName::PanelRight,
-                            t!("toolbar-adjustments-panel"),
+                            shortcuts::with_hint(
+                                &t!("toolbar-adjustments-panel"),
+                                "ToggleRightPanel",
+                                cx,
+                            ),
                         )
                         .toggle_on(self.settings.show_right, IconName::PanelRight, cx)
                         .on_click(cx.listener(|this, _, _, cx| {

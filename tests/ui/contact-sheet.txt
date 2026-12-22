@@ -1,4 +1,4 @@
-# Contact sheet: the Library's Contact sheet section exports the scans it shows (a roll, or what
+# Contact sheet: the Library's Contact Sheet window (issue 731) exports the scans it shows (a roll, or what
 # the filters match) as a PDF or JPEG pages; layout, paper, orientation and format are choices.
 library-fixture scans
 click-id library
@@ -8,14 +8,24 @@ expect sheet: layout=Strip35 paper=A4 landscape=false format=Pdf
 # One roll: its three frames to a PDF.
 click-id lib-roll-1
 expect shown=3
-scroll-to lib-sheet-export
-shot contact-sheet-section.png
+shot library-sidebar.png
+expect-hidden lib-sheet-export
+click-id lib-contact
+expect-visible lib-sheet-export
+shot contact-sheet-window.png
 answer out:roll.pdf
 click-id lib-sheet-export
 wait-for Contact sheet: 3 frames in
+expect-hidden lib-sheet-export
+# The export closed the window, and the shortcuts still reach the app.
+keys secondary-3
+expect library: ok open=false
+keys secondary-2
+expect library: ok open=true
 expect-file roll.pdf %PDF-1.4
 expect-file-has roll.pdf /Subtype /TrueType
-# Choices: 120 layout on US Letter, landscape, as JPEG.
+# Choices, kept for the session: 120 layout on US Letter, landscape, as JPEG.
+click-id lib-contact
 click-id lib-sheet-120
 click-id lib-sheet-letter
 click-id lib-sheet-landscape
@@ -30,11 +40,13 @@ expect layout=Custom { columns: 3, rows: None }
 # Fit to frames has no orientation.
 click-id lib-sheet-fit
 expect paper=Fit
-scroll-to lib-sheet-export
 shot contact-sheet-custom.png
 # Every scan (both rolls and the loose one) as one JPEG page.
+keys escape
+expect-hidden lib-sheet-export
 click-id lib-roll-all
 expect shown=6
+click-id lib-contact
 answer out:all.jpg
 click-id lib-sheet-export
 wait-for Contact sheet: 6 frames in

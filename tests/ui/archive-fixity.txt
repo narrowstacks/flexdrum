@@ -6,6 +6,9 @@ library-fixture scans
 click-id library
 library-import scans
 wait-for Library: 6 added
+# The sidebar shows one line, which opens the details (issue 731).
+expect-hidden fix-check
+click-id lib-archive
 click-id fix-check
 wait-for Archive checked: 6 files correct, 0 with problems
 expect archive: files=6 checked=6 ok=6 damaged=0

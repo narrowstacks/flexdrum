@@ -8,7 +8,7 @@ use gpui_kit::*;
 
 use super::batch_export::ExportState;
 use super::job_log::{DragGhost, DragJob};
-use super::panels::{GAP, HISTORY_W, SCAN_FLOAT_INSET, SCAN_FLOAT_W, inspector_reach};
+use super::panels::{GAP, SCAN_FLOAT_INSET, SCAN_FLOAT_W, inspector_reach};
 use super::scan_progress::JobPhase;
 use super::testid::tid;
 use super::{JobState, QueueItem, Workspace};
@@ -556,10 +556,6 @@ impl Workspace {
             };
         let right = popover_right(
             self.mode().shows_viewer() && self.editor.is_none() && self.settings.show_right,
-            self.mode().shows_viewer()
-                && self.editor.is_none()
-                && self.settings.show_history
-                && self.mode().shows_history(),
             self.help_docked(),
             super::panels::scan_buttons(
                 self.mode().shows_viewer() && self.editor.is_none(),
@@ -675,25 +671,15 @@ impl Workspace {
 }
 
 /// How far from the window's right edge the popover sits: left of the inspector (when it
-/// shows), of the floating Preview and Scan card (`scan_float`), so it never covers Cancel, of the History panel when it is open, and of docked Help (issue 737), so it
-/// covers only the picture. In a window too narrow for that, it moves right, over the panels,
+/// shows), of the floating Preview and Scan card (`scan_float`), so it never covers
+/// Cancel, and of docked Help (issue 737), so it covers only the picture. In a window too narrow for that, it moves right, over the panels,
 /// rather than past the window's left edge.
-fn popover_right(
-    inspector: bool,
-    history: bool,
-    help: bool,
-    scan_float: bool,
-    window_w: Pixels,
-) -> Pixels {
+fn popover_right(inspector: bool, help: bool, scan_float: bool, window_w: Pixels) -> Pixels {
     let mut right = if inspector {
         inspector_reach() + GAP
     } else {
         GAP * 2.
     };
-    // The History panel shows with the viewer, also when the inspector is hidden.
-    if history {
-        right += HISTORY_W + GAP;
-    }
     if help {
         right += super::help_panel::HELP_W + GAP;
     }
@@ -707,38 +693,23 @@ fn popover_right(
 mod place_tests {
     // Not `super::*`: GPUI's `test` attribute would come with it.
     use super::super::help_panel::HELP_W;
-    use super::{GAP, HISTORY_W, POPOVER_W, SCAN_FLOAT_INSET, SCAN_FLOAT_W, popover_right};
+    use super::{GAP, POPOVER_W, SCAN_FLOAT_INSET, SCAN_FLOAT_W, popover_right};
     use gpui_kit::px;
 
     #[test]
     fn the_popover_stays_left_of_every_docked_panel() {
         let wide = px(3000.);
-        let base = popover_right(true, false, false, false, wide);
-        assert_eq!(
-            popover_right(true, true, false, false, wide),
-            base + HISTORY_W + GAP
-        );
-        assert_eq!(
-            popover_right(true, true, true, false, wide),
-            base + HISTORY_W + HELP_W + GAP * 2.
-        );
+        let base = popover_right(true, false, false, wide);
+        assert_eq!(popover_right(true, true, false, wide), base + HELP_W + GAP);
         // The editor: no inspector, but Help still docks.
-        assert_eq!(
-            popover_right(false, false, true, false, wide),
-            GAP * 3. + HELP_W
-        );
-        // Inspector hidden in Edit with History open: still left of History.
-        assert_eq!(
-            popover_right(false, true, false, false, wide),
-            GAP * 3. + HISTORY_W
-        );
+        assert_eq!(popover_right(false, true, false, wide), GAP * 3. + HELP_W);
         // A narrow window keeps the popover inside it.
-        let narrow = px(1280.);
-        let r = popover_right(true, true, true, false, narrow);
+        let narrow = px(900.);
+        let r = popover_right(true, true, false, narrow);
         assert!(r + POPOVER_W <= narrow - GAP * 2.);
         // With the inspector hidden in Scan, it stays left of the floating Preview and Scan.
         assert_eq!(
-            popover_right(false, false, false, true, wide),
+            popover_right(false, false, true, wide),
             GAP * 2. + SCAN_FLOAT_W + SCAN_FLOAT_INSET
         );
     }

@@ -1,4 +1,4 @@
-//! View > Hide Panels, Tab (issue 758): hides the inspector, the filmstrip, History, docked
+//! View > Hide Panels, Tab (issue 758): hides the inspector, the filmstrip, docked
 //! Help and the histogram together, to see the picture at full size; the next Tab shows the
 //! same panels again.
 
@@ -12,7 +12,6 @@ use super::Workspace;
 pub struct Panels {
     pub right: bool,
     pub filmstrip: bool,
-    pub history: bool,
     pub help: bool,
     pub histogram: bool,
 }
@@ -22,7 +21,6 @@ impl Panels {
         Panels {
             right: self.right || o.right,
             filmstrip: self.filmstrip || o.filmstrip,
-            history: self.history || o.history,
             help: self.help || o.help,
             histogram: self.histogram || o.histogram,
         }
@@ -34,7 +32,7 @@ impl Panels {
     }
 
     fn any(self) -> bool {
-        self.right || self.filmstrip || self.history || self.help || self.histogram
+        self.right || self.filmstrip || self.help || self.histogram
     }
 }
 
@@ -56,7 +54,6 @@ impl Workspace {
         Panels {
             right: s.show_right,
             filmstrip: s.show_filmstrip,
-            history: s.show_history,
             help: self.help_docked(),
             histogram: s.show_histogram,
         }
@@ -92,8 +89,9 @@ impl Workspace {
         let s = &mut self.settings;
         s.hidden_panels = kept;
         s.show_right = show.right;
+        // Tab opened or closed the inspector: History no longer has one to hide again.
+        self.before_history.inspector = true;
         s.show_filmstrip = show.filmstrip;
-        s.show_history = show.history;
         s.show_histogram = show.histogram;
         self.set_docked_help(show.help, window, cx);
         if self.settings.hidden_panels.is_some() {
@@ -118,7 +116,6 @@ mod tests {
         let now = Panels {
             right: true,
             filmstrip: true,
-            history: false,
             help: true,
             histogram: true,
         };

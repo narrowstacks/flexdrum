@@ -67,6 +67,7 @@ idle 30
 expect-not dark_limit=10
 shot color-usm-limits.png
 # Color Info: output values under the pointer and at pinned points.
+click-id view-more
 click-id densitometer
 move 600 300
 expect dens hover:

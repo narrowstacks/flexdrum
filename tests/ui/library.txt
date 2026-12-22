@@ -111,6 +111,7 @@ click-id virtual-copy
 wait-for (Copy 1)
 idle 30
 expect step="Virtual copy: Copy 1"
+click-id tab-develop
 click-id film-pos
 wait-for step="Film: Positive"
 click-id library

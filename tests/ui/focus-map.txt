@@ -14,10 +14,12 @@ expect backdrop=true
 expect note=Right edge softer than left edge: film may be bowed
 shot focus-map.png
 # The viewer control turns it off again.
+click-id view-more
 click-id focus-map
 expect focus: map=false
 expect-not focus-note
 # Peaking in the loupe.
+click-id view-more
 click-id densitometer
 click-id mode-edit
 click-id tab-info
@@ -27,6 +29,7 @@ move 395 300
 idle 60
 shot focus-peaking.png
 # A scan across the whole field checks the full-resolution scan and warns in the queue.
+click-id view-more
 click-id densitometer
 click-id mode-scan
 click-id res-dropdown

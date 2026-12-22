@@ -98,23 +98,41 @@ pub fn tool_button(id: impl Into<ElementId>, name: IconName, tooltip: impl Into<
         .tooltip(tooltip.into())
 }
 
-/// The on state of a view toggle: a solid accent tile with the icon in the accent's text color.
+/// The on state of a view toggle: the icon in the accent on a neutral tile. The solid accent
+/// fill stays for the primary action (Scan), so a toggle is never the brightest control
+/// (issue 747).
+/// Do not give `on` to a disabled button: the icon would look available.
 pub trait ToggleOn {
     fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self;
+}
+
+/// The tile and icon colors of a toggle that is on. The tile is see-through, so it stands out
+/// the same on the toolbar, a panel and the viewer's bar. The accent is adjusted only where the
+/// icon would not read on the tile.
+fn toggle_colors(p: &Palette) -> (Hsla, Hsla) {
+    let tile = p.fg.opacity(0.14);
+    let grounds = toggle_grounds(p).map(|g| g.blend(tile));
+    (tile, effects::readable_icon(p.accent, &grounds, p.dark))
+}
+
+/// What a toggle sits on: the toolbar, a panel or an inspector card.
+fn toggle_grounds(p: &Palette) -> [Hsla; 3] {
+    [p.app, p.panel, effects::inspector_ground(p)]
 }
 
 impl ToggleOn for Button {
     fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self {
         let p = palette(cx);
+        let (tile, ink) = toggle_colors(&p);
         self.selected(on).when(on, |b| {
             b.custom(
                 ButtonCustomVariant::new(cx)
-                    .color(p.accent)
-                    .foreground(p.accent_fg)
-                    .hover(p.accent)
-                    .active(p.accent),
+                    .color(tile)
+                    .foreground(p.fg)
+                    .hover(tile)
+                    .active(tile),
             )
-            .icon(icon(name).text_color(p.accent_fg))
+            .icon(icon(name).text_color(ink))
         })
     }
 }
@@ -130,4 +148,47 @@ pub fn button_colors(k: &mut ThemeColor, p: &Palette) {
     k.button_primary_hover = lighten(p.accent);
     k.button_primary_active = lighten(p.accent);
     k.button_primary_foreground = p.accent_fg;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::toggle_colors;
+    use crate::theme::{
+        Accent, Brightness, Look, Palette, Style, TextSize, ViewerSurround, effects,
+    };
+
+    /// The icon of a toggle that is on reads on its tile (non-text 3:1), on every ground a
+    /// toggle sits on, in every built-in theme and accent.
+    #[test]
+    fn an_on_toggle_reads_in_every_theme() {
+        for brightness in Brightness::ALL {
+            for accent in Accent::ALL {
+                for style in [Style::Flat, Style::Rich] {
+                    let look = Look {
+                        brightness,
+                        follow_system: false,
+                        user_theme: None,
+                        accent,
+                        text_size: TextSize::Normal,
+                        surround: ViewerSurround::default(),
+                        style,
+                    };
+                    let p = Palette::new(&brightness.spec(), &look);
+                    let (tile, ink) = toggle_colors(&p);
+                    for ground in super::toggle_grounds(&p) {
+                        let on = ground.blend(tile);
+                        // The label of a toggle with one is text.
+                        assert!(effects::contrast(p.fg, on) >= 4.5, "{}", brightness.label());
+                        let r = effects::contrast(ink, on);
+                        assert!(
+                            r >= 3.0,
+                            "{} {}: {r:.2}:1",
+                            brightness.label(),
+                            accent.label()
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
