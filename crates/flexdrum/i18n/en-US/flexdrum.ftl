@@ -87,6 +87,7 @@ action-export-to-output = Export to Output Folder
 action-export-marked = Export Marked
 action-open-in-app = Open in App
 action-update-export = Update Export
+action-contact-sheet = Contact Sheet
 action-export-lut = Export Look as LUT
 action-choose-output = Select Output Folder
 action-reveal-output = Show Output Folder
@@ -1216,7 +1217,14 @@ library-flag-rejected = Rejected
 # A rating filter: this many stars or more.
 library-rating-at-least = { $n }+
 library-missing-only = Missing files only
-library-archive-health = Archive health
+# The one line that the Library sidebar shows for the archive. Click it to see the details.
+library-archive-no-files = Archive: no files
+library-archive-not-checked = Archive: not checked
+library-archive-ok = Archive: { $ok } of { $files } OK
+library-archive-problems = Archive: { $count ->
+    [one] { $count } file to check
+   *[other] { $count } files to check
+}
 library-health-no-files = No files.
 library-health-not-checked = Not checked.
 # $oldest: a date and time ("Today 08:12" or "2026-12-18 08:12").
@@ -2192,7 +2200,12 @@ contact-from-thumbnails = . { $count } from thumbnails, file missing
 contact-left-out = . { $count } left out
 contact-no-scans = no scans to show
 contact-failed = Contact sheet failed: { $error }
-contact-title = Contact sheet
+contact-title = Contact Sheet
+# The button in the Library sidebar that opens the contact sheet window.
+contact-open = Contact sheet...
+contact-layout = Layout
+contact-paper = Paper
+contact-orientation = Orientation
 # $scope: roll, all or match.
 contact-scope =
     { $scope ->
@@ -2212,8 +2225,9 @@ contact-paper-a3 = A3
 contact-paper-fit = Fit
 contact-portrait = Portrait
 contact-landscape = Landscape
-contact-export = Export contact sheet...
-contact-export-tip = All scans shown, with frame numbers and the details of the roll
+contact-export = Export...
+contact-intro = The sheet shows a small picture of each scan, with frame numbers and the details of the roll.
+contact-open-tip = Put small pictures of all the scans shown on one page or more
 
 ## Focus check
 

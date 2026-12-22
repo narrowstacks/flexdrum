@@ -281,6 +281,11 @@ impl Workspace {
                 scrolled(self.batch_export_sheet(cx)),
                 480.,
             ),
+            Sheet::Contact => (
+                t!("contact-title"),
+                scrolled(self.contact_sheet_body(cx)),
+                440.,
+            ),
             Sheet::DiskSpace => (
                 t!("sheet-disk-space"),
                 scrolled(self.disk_space_sheet(cx)),

@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- The Library sidebar is shorter: the contact sheet options moved to their own window (**Contact sheet...** or **File > Contact Sheet...**), and the archive health is one line, such as "Archive: 6 of 6 OK", that opens the details ([#731](https://github.com/narrowstacks/flexdrum/issues/731)).
 - Help in the main window shows the topic title at its top, also when you scroll the topic. In a narrow window, Help and History do not show together: when you open one of them, the other closes, so the picture keeps its space ([#743](https://github.com/narrowstacks/flexdrum/issues/743)).
 - The histogram corners show a warning sign only when that end is clipped, with the percentage of clipped pixels, such as "Shadows 0.6 %" ([#745](https://github.com/narrowstacks/flexdrum/issues/745)).
 - In light themes, the gray histogram of B&W film is dark enough to see ([#746](https://github.com/narrowstacks/flexdrum/issues/746)).
