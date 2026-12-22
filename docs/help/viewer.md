@@ -14,6 +14,8 @@ Previews stay at the left end of the filmstrip, so you can always select a previ
 - Drag on a preview to add a crop. Each crop's number, size and resolution show next to the crop, not on the picture. The selected crop also shows its size in pixels, and its turn and flip buttons.
 - Press Z to zoom to the selected crop, and Z again to see all of the picture. Press ] or [ to go to the next or previous crop at the same zoom.
 
+The preview of a film strip shows from left to right, with the first frame on the left, so the frames are larger. Use **Strip** in the bar to change to **Vertical**, and Flexdrum keeps your selection for the next strips. This turns only the view: the crops and the direction of your scans do not change. The place and size fields of a crop always follow the film in the holder. In a horizontal strip, the width of a crop thus goes up and down on the screen.
+
 The bar at the bottom left of the viewer has the zoom, before and after, and the clipping overlays. The last button (three dots) opens a menu with more tools:
 
 - Rotate or flip the picture. A preview turns only on the screen, and its crops keep their position on the film.

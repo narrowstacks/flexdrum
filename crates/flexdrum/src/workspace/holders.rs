@@ -4,7 +4,6 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::pick::{PickKind, pick_path};
-use crate::batch::Orient;
 use crate::doc::Kind;
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor};
 use crate::t;
@@ -57,23 +56,17 @@ impl Workspace {
 
     /// The newest rendered preview, placed on the holder by its frame's offset and size.
     pub(super) fn backdrop(&self) -> Option<Backdrop> {
-        self.docs
-            .iter()
-            .find_map(|d| match (d.kind(), &d.rendered) {
-                // The holder editor draws in film orientation.
-                (Kind::Preview { frame, display, .. }, Some(image))
-                    if *display == Orient::IDENTITY =>
-                {
-                    Some(Backdrop {
-                        image: image.clone(),
-                        y_offset: frame.aux[1],
-                        width: frame.width_mode1,
-                        height: frame.height,
-                        label: t!("holders-backdrop", name = frame.name),
-                    })
-                }
-                _ => None,
-            })
+        self.docs.iter().find_map(|d| match d.kind() {
+            // The holder editor draws in film orientation.
+            Kind::Preview { frame, .. } => Some(Backdrop {
+                image: d.film_image()?,
+                y_offset: frame.aux[1],
+                width: frame.width_mode1,
+                height: frame.height,
+                label: t!("holders-backdrop", name = frame.name),
+            }),
+            _ => None,
+        })
     }
 
     pub(super) fn new_holder(&mut self, window: &mut Window, cx: &mut Context<Self>) {

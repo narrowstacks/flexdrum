@@ -14,7 +14,7 @@ click-id mode-edit
 click-id tab-develop
 click-id wb-pick
 expect picking=true
-click 567 140
+click 130 417
 idle 30
 wait-for Balanced on the sampled area
 expect picking=false

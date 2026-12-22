@@ -4,6 +4,9 @@
 sim
 idle 60
 expect preview 24x36x6
+# Upright, where the frames are small (issue 751 lays strips down).
+click-id strip-vertical
+idle 20
 click-id detect-frames
 expect Found 6 frames
 shot small-crop-labels.png
