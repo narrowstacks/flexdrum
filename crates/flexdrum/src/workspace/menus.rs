@@ -470,7 +470,9 @@ impl Workspace {
                     .disabled(!self.scan_settings_known()),
                 menu_item(ToggleRightPanel).checked(s.show_right),
                 menu_item(ToggleFilmstrip).checked(s.show_filmstrip),
-                menu_item(ToggleHistory).checked(s.show_history),
+                menu_item(ToggleHistory)
+                    .checked(self.history_shows())
+                    .disabled(!self.mode().shows_history()),
                 menu_item(HidePanels).checked(s.hidden_panels.is_some()),
                 MenuItem::separator(),
                 menu_item(NextDocument).disabled(self.docs.is_empty()),
@@ -729,8 +731,7 @@ impl Workspace {
             this.settings.show_filmstrip = !this.settings.show_filmstrip;
             this.save_settings(cx)
         });
-        let d = on!(d, ToggleHistory, |this, window, cx| this
-            .toggle_history_panel(window, cx));
+        let d = on!(d, ToggleHistory, |this, window, cx| this.toggle_history(cx));
         // Tab's binding is active only while nothing else has the focus (`shortcuts::context`).
         let d = on!(d, HidePanels, |this, window, cx| this
             .toggle_hidden_panels(window, cx));

@@ -29,8 +29,6 @@ use super::scan_progress::ScannerProgress;
 enum Part {
     Left,
     Right,
-    /// The History panel beside the inspector.
-    History,
     Viewer,
     Filmstrip,
     Library,
@@ -68,7 +66,6 @@ impl Part {
             Part::ScanFooter | Part::Filmstrip => batch,
             Part::Left
             | Part::Right
-            | Part::History
             | Part::Viewer
             | Part::Library
             | Part::Sheet
@@ -104,7 +101,6 @@ impl Render for Region {
                 let el = match part {
                     Part::Left => ws.left_panel(cx).into_any_element(),
                     Part::Right => ws.right_panel(cx).into_any_element(),
-                    Part::History => ws.history_panel(cx).into_any_element(),
                     Part::Viewer => ws.viewer(cx).into_any_element(),
                     Part::Filmstrip => ws.filmstrip(cx).into_any_element(),
                     Part::Library => ws.library_view(cx).into_any_element(),
@@ -163,7 +159,6 @@ fn full_width(el: AnyElement) -> AnyElement {
 pub(super) struct Regions {
     left: Entity<Region>,
     right: Entity<Region>,
-    history: Entity<Region>,
     viewer: Entity<Region>,
     filmstrip: Entity<Region>,
     library: Entity<Region>,
@@ -206,7 +201,6 @@ impl Regions {
         Self {
             left: region(Part::Left),
             right: region(Part::Right),
-            history: region(Part::History),
             viewer: region(Part::Viewer),
             filmstrip: region(Part::Filmstrip),
             library: region(Part::Library),
@@ -224,11 +218,9 @@ impl Regions {
         Self::notify(&self.filmstrip, cx);
     }
 
-    /// Draws the inspector again without the other regions, and the History panel beside it,
-    /// whose steps change with the inspector's adjustments.
+    /// Draws the inspector again without the other regions.
     pub(super) fn notify_right(&self, cx: &mut App) {
         Self::notify(&self.right, cx);
-        Self::notify(&self.history, cx);
     }
 
     fn notify(region: &Entity<Region>, cx: &mut App) {
@@ -264,13 +256,6 @@ impl Regions {
         self.right.clone().cached(style).into_any_element()
     }
 
-    pub(super) fn history(&self) -> AnyElement {
-        let style = StyleRefinement::default()
-            .w(super::panels::HISTORY_W)
-            .flex_shrink_0()
-            .h_full();
-        self.history.clone().cached(style).into_any_element()
-    }
     pub(super) fn viewer(&self) -> AnyElement {
         let style = StyleRefinement::default().flex_1().min_w_0().h_full();
         self.viewer.clone().cached(style).into_any_element()

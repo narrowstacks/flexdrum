@@ -16,6 +16,6 @@ Previews stay at the left end of the filmstrip, so you can always select a previ
 
 Use the **View** menu to show the histogram and the clipping overlays. The corners under the histogram show **Shadows** and **Highlights**. When more than 0.5 % of the pixels are clipped at one end, its corner shows a warning sign and the percentage of clipped pixels. Click a corner to show or hide its clipping overlay.
 
-To see the picture at full size, press Tab or select **View > Hide Panels**. The inspector, the filmstrip, the History panel, the help panel and the histogram close. In Scan mode, Preview and Scan float at the bottom right of the picture. Press Tab again to show the same panels. When a field or a control has the keyboard focus, Tab moves the focus as usual.
+To see the picture at full size, press Tab or select **View > Hide Panels**. The inspector, the filmstrip, the help panel and the histogram close. In Scan mode, Preview and Scan float at the bottom right of the picture. Press Tab again to show the same panels. When a field or a control has the keyboard focus, Tab moves the focus as usual.
 
 This topic is not complete.

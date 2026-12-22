@@ -35,13 +35,16 @@ pub enum InspectorTab {
     Scan,
     Develop,
     Info,
+    /// The steps, snapshots and virtual copies of the picture (issue 725).
+    History,
 }
 
 impl InspectorTab {
-    pub const ALL: [InspectorTab; 3] = [
+    pub const ALL: [InspectorTab; 4] = [
         InspectorTab::Scan,
         InspectorTab::Develop,
         InspectorTab::Info,
+        InspectorTab::History,
     ];
 
     /// Stable id for test ids; never shown.
@@ -50,6 +53,7 @@ impl InspectorTab {
             InspectorTab::Scan => "Scan",
             InspectorTab::Develop => "Develop",
             InspectorTab::Info => "Info",
+            InspectorTab::History => "History",
         }
     }
 
@@ -58,6 +62,7 @@ impl InspectorTab {
             InspectorTab::Scan => crate::t!("inspector-tab-scan"),
             InspectorTab::Develop => crate::t!("inspector-tab-develop"),
             InspectorTab::Info => crate::t!("inspector-tab-info"),
+            InspectorTab::History => crate::t!("section-history"),
         }
     }
 }
@@ -147,6 +152,10 @@ impl Workspace {
         t: InspectorTab,
         cx: &mut Context<Self>,
     ) {
+        let from = self.settings.inspector_tab;
+        if t == InspectorTab::History && from != t {
+            self.tab_before_history = from;
+        }
         self.settings.inspector_tab = t;
         self.save_settings(cx);
     }
@@ -161,21 +170,26 @@ impl Workspace {
         self.save_settings(cx);
     }
 
-    /// Opens or closes the History panel beside the inspector. In a narrow window, opening it
-    /// closes docked Help, so the viewer keeps its room (issue 743).
-    pub(in crate::workspace) fn toggle_history_panel(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.settings.show_history = !self.settings.show_history;
-        if self.history_shows()
-            && self.help_docked()
-            && !crate::workspace::panels::viewer_fits(window.viewport_size().width, true, true)
-        {
-            self.close_docked_help(window, cx);
+    /// The History tab shows: Edit, with the inspector open on it.
+    pub(in crate::workspace) fn history_shows(&self) -> bool {
+        let mode = self.mode();
+        mode.shows_history()
+            && self.settings.show_right
+            && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::History
+    }
+
+    /// Shows the History tab, or goes back to the tab that showed before it. Only Edit has it.
+    pub(in crate::workspace) fn toggle_history(&mut self, cx: &mut Context<Self>) {
+        if !self.mode().shows_history() {
+            return;
         }
-        self.save_settings(cx);
+        let tab = if self.history_shows() {
+            self.tab_before_history
+        } else {
+            self.settings.show_right = true;
+            InspectorTab::History
+        };
+        self.set_inspector_tab(tab, cx);
     }
 
     pub(in crate::workspace) fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -423,6 +437,10 @@ impl Workspace {
                 let panel = self.info_section(panel, cx);
                 self.roll_section(panel, cx)
             }
+            InspectorTab::History => panel.child(tid(
+                "history",
+                help_id("history", self.history_tab(cx).id("history-help")),
+            )),
         };
         let panel = panel.child(self.end_marker(cx));
         let pinned = self.pinned_header(cx);

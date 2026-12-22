@@ -249,8 +249,6 @@ develop-group-tone = Tone
 develop-group-color = Color
 develop-group-detail = Detail
 develop-setups-tip = Show or hide the list of setups
-develop-history-tip = Show or hide the History panel
-history-close-tip = Close the History panel
 history-not-in-library = Only pictures in the library have a history.
 
 ## Preview and Scan buttons under the inspector
@@ -498,6 +496,8 @@ toolbar-export-tooltip = Export...
 toolbar-histogram = Histogram
 toolbar-filmstrip = Filmstrip
 toolbar-history = History
+# Why the History button is gray in Scan.
+toolbar-history-in-edit = Go to Edit to see the history.
 toolbar-adjustments-panel = Adjustments panel
 toolbar-settings = Settings
 toolbar-help = Help
