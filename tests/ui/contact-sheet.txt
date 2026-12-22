@@ -17,6 +17,11 @@ answer out:roll.pdf
 click-id lib-sheet-export
 wait-for Contact sheet: 3 frames in
 expect-hidden lib-sheet-export
+# The export closed the window, and the shortcuts still reach the app.
+keys secondary-3
+expect library: ok open=false
+keys secondary-2
+expect library: ok open=true
 expect-file roll.pdf %PDF-1.4
 expect-file-has roll.pdf /Subtype /TrueType
 # Choices, kept for the session: 120 layout on US Letter, landscape, as JPEG.

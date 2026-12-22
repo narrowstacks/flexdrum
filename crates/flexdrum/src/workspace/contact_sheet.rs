@@ -389,7 +389,12 @@ impl Workspace {
                     .icon(icon(IconName::ImageDown))
                     .label(t!("contact-export"))
                     .disabled(ui.busy.is_some() || ui.total == 0)
-                    .on_click(cx.listener(|this, _, _, cx| this.choose_contact_sheet(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        // The save dialog's answer closes this sheet without a window at hand,
+                        // so the button must not hold the focus then.
+                        window.focus(&this.focus, cx);
+                        this.choose_contact_sheet(cx)
+                    })),
                 )),
         )
     }

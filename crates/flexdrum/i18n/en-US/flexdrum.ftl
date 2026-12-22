@@ -1220,6 +1220,7 @@ library-missing-only = Missing files only
 # The one line that the Library sidebar shows for the archive. Click it to see the details.
 library-archive-no-files = Archive: no files
 library-archive-not-checked = Archive: not checked
+library-archive-partly = Archive: { $checked } of { $files } checked
 library-archive-ok = Archive: { $ok } of { $files } OK
 library-archive-problems = Archive: { $count ->
     [one] { $count } file to check

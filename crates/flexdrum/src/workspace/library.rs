@@ -1630,9 +1630,14 @@ impl Workspace {
         let ui = &self.library;
         let s = &ui.fixity;
         let bad = ui.problems.len();
+        let checked = s.files - s.never_checked;
         let (line, glyph) = match archive_line(s.files, s.never_checked, bad as i64) {
             ArchiveLine::NoFiles => (t!("library-archive-no-files"), IconName::CircleCheck),
             ArchiveLine::NotChecked => (t!("library-archive-not-checked"), IconName::CircleCheck),
+            ArchiveLine::Partly => (
+                t!("library-archive-partly", checked = checked, files = s.files),
+                IconName::CircleCheck,
+            ),
             ArchiveLine::Ok => (
                 t!("library-archive-ok", ok = s.ok, files = s.files),
                 IconName::CircleCheck,
@@ -1662,19 +1667,18 @@ impl Workspace {
                 .text_color(p.muted)
                 .child(text)
         };
-        let verified = s.ok + s.metadata_changed + s.changed_outside + s.damaged;
         sec = sec.child(caption(match s.oldest_verified {
             _ if s.files == 0 => t!("library-health-no-files"),
             _ if s.never_checked == s.files => t!("library-health-not-checked"),
             Some(at) => t!(
                 "library-health-checked-oldest",
-                verified = verified,
+                verified = checked,
                 files = s.files,
                 oldest = when(at, clock::now())
             ),
             None => t!(
                 "library-health-checked",
-                verified = verified,
+                verified = checked,
                 files = s.files
             ),
         }));
@@ -2529,6 +2533,8 @@ impl Workspace {
 enum ArchiveLine {
     NoFiles,
     NotChecked,
+    /// Nothing is wrong so far, but some files were never read back.
+    Partly,
     Ok,
     Problems,
 }
@@ -2542,6 +2548,8 @@ fn archive_line(files: i64, never_checked: i64, bad: i64) -> ArchiveLine {
         ArchiveLine::NoFiles
     } else if never_checked == files {
         ArchiveLine::NotChecked
+    } else if never_checked > 0 {
+        ArchiveLine::Partly
     } else {
         ArchiveLine::Ok
     }
@@ -2555,7 +2563,8 @@ mod archive_tests {
     fn the_archive_line_puts_problems_first() {
         assert_eq!(archive_line(0, 0, 0), ArchiveLine::NoFiles);
         assert_eq!(archive_line(6, 6, 0), ArchiveLine::NotChecked);
-        assert_eq!(archive_line(6, 2, 0), ArchiveLine::Ok);
+        assert_eq!(archive_line(6, 2, 0), ArchiveLine::Partly);
+        assert_eq!(archive_line(6, 0, 0), ArchiveLine::Ok);
         // A missing file counts, also when no file was read back.
         assert_eq!(archive_line(6, 6, 1), ArchiveLine::Problems);
     }
