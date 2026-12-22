@@ -1,11 +1,13 @@
-# The histogram: pinned above the inspector's tabs so Scan, Develop and Info all show it, and
+# The histogram: pinned above the inspector's tabs, open in Edit and one line in Scan, and
 # floating over the viewer when the inspector is hidden. The toolbar toggle, the View menu's
 # shortcut and the viewer's toggle flip the same setting.
 sim
 idle 60
 expect histogram=true
 expect-visible toggle-histogram
-expect-visible histogram-pinned
+# In Scan it starts as one line with the bars small (issue 712). Edit keeps it open.
+expect-visible histogram-strip
+expect-hidden histogram-pinned
 expect-hidden histogram-float
 click-id mode-edit
 click-id tab-develop
@@ -14,7 +16,13 @@ click-id mode-edit
 click-id tab-info
 expect-visible histogram-pinned
 click-id mode-scan
+expect-hidden histogram-pinned
+# A click on the small bars opens it in Scan. Its header folds it again.
+click-id histogram-strip
 expect-visible histogram-pinned
+expect-hidden histogram-strip
+click-id section-histogram
+expect-visible histogram-strip
 # The toolbar toggle hides it on every tab and brings it back.
 click-id toggle-histogram
 expect histogram=false

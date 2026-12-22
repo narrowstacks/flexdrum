@@ -1,0 +1,51 @@
+# The Scan panel (issue 712): the holder and the resolution are fixed at its top, so no scroll,
+# open histogram or closed section hides them. The film, the crops and the roll come next, and
+# the other scan options follow.
+sim
+idle 60
+click-id preview
+idle 60
+expect-visible holder-pill
+expect-visible res-dropdown
+expect-visible section-film
+expect-visible section-crops
+shot scan-order.png
+save-bounds holder-pill res-dropdown
+# Scrolled to the end.
+scroll 1290 500 2000
+idle 10
+expect-bounds-same holder-pill res-dropdown
+shot scan-order-scrolled.png
+# The holder list opens at its button.
+keys alt-secondary-l
+idle 10
+expect-visible auto-holder
+shot scan-order-holder.png
+keys escape
+idle 10
+# The full histogram opens below them.
+scroll 1290 500 -2000
+click-id section-histogram
+idle 10
+expect-visible histogram-pinned
+expect-bounds-same holder-pill res-dropdown
+shot scan-order-histogram.png
+click-id section-histogram
+# A closed Scan section does not hide them.
+click-id section-scan
+idle 10
+expect-hidden size-limit
+expect-visible holder-pill
+expect-visible res-dropdown
+click-id section-scan
+# Warnings about the resolution show under it, so they stay in view too: 8000 dpi needs a crop
+# that the zoom lens can fill, and without zoom Flexdrum goes back to the native dpi.
+expect-hidden scan-warnings
+click-id zoom
+click-id res-dropdown
+click-id res-8000
+expect-visible scan-warnings
+click-id zoom
+expect-visible scan-warnings
+expect-visible res-dropdown
+shot scan-order-warning.png

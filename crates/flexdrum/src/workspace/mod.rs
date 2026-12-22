@@ -837,6 +837,10 @@ impl Workspace {
             settings.section_defaults_v3 = true;
             settings.collapsed.retain(|c| c != "Info");
         }
+        if !settings.section_defaults_v4 {
+            settings.section_defaults_v4 = true;
+            settings.collapsed.push(inspector::SCAN_HISTOGRAM.into());
+        }
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
         session.send(Command::SetStateBackups(Some(config_dir().scanners())));

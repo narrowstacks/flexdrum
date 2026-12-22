@@ -6,6 +6,9 @@ idle 60
 expect preview 24x36x6
 click-id detect-frames
 expect Found 6 frames
+# It starts as one line in Scan (issue 712).
+click-id section-histogram
+expect-visible histogram-pinned
 scroll 1290 600 37
 idle 10
 shot pinned-histogram-edge.png

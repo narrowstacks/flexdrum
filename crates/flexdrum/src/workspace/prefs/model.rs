@@ -397,6 +397,10 @@ pub struct AppSettings {
     /// open with every section collapsed. After that the user's choice is kept.
     #[serde(default)]
     pub section_defaults_v3: bool,
+    /// The histogram started as one line in Scan once (issue 712). After that the user's choice
+    /// is kept.
+    #[serde(default)]
+    pub section_defaults_v4: bool,
     /// What to tell the user about an unattended batch (Settings > Notifications).
     #[serde(default)]
     pub notify: NotifySettings,
@@ -762,6 +766,7 @@ impl Default for AppSettings {
             hidden_panels: None,
             section_defaults_v2: false,
             section_defaults_v3: false,
+            section_defaults_v4: false,
             notify: NotifySettings::default(),
             dev: DevSettings::default(),
             stats: StatsSettings::default(),

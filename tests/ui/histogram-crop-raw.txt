@@ -7,6 +7,8 @@ expect histogram view: source=Output scope=Frame
 drag 403.9 80 696.6 324.1
 expect crop_sel: Some(0)
 expect scope=Crop 1
+# The histogram starts as one line in Scan (issue 712).
+click-id section-histogram
 shot histogram-crop.png
 # The raw mode counts the same crop of the scan data, and the frame when the crop is deselected.
 click-id hist-raw

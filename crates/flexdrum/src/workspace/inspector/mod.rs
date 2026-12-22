@@ -12,10 +12,11 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::Workspace;
 use super::help_panel::help_id;
 use super::shortcuts;
 use super::testid::tid;
+use super::viewer::histogram_plot;
+use super::{Mode, Workspace};
 use crate::batch::OutputFormat;
 use crate::icons::IconName;
 use crate::t;
@@ -24,6 +25,9 @@ use crate::widgets::{
     self, ButtonKind, ButtonSize, Fill, button, info_button, section_header, slider_row, tabs,
     tool_button,
 };
+
+/// The fold key of the histogram in Scan mode; see [`fold_key`].
+pub(in crate::workspace) const SCAN_HISTOGRAM: &str = "Scan histogram";
 
 /// The warm end of the Temperature slider's track, as RGBA: amber light.
 const WARM_INK: u32 = 0xe8a33dff;
@@ -168,6 +172,15 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
     }
 }
 
+/// The key a section's fold is kept under. The histogram has its own in Scan, where it starts as
+/// one line, so opening it there does not change Edit (issue 712).
+fn fold_key(title: &str, mode: Mode) -> &str {
+    match (title, mode) {
+        ("Histogram", Mode::Scan) => SCAN_HISTOGRAM,
+        _ => title,
+    }
+}
+
 impl Workspace {
     pub(in crate::workspace) fn set_inspector_tab(
         &mut self,
@@ -234,8 +247,9 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
-        if !self.collapsed.remove(name) {
-            self.collapsed.insert(name.to_string());
+        let key = fold_key(name, self.mode());
+        if !self.collapsed.remove(key) {
+            self.collapsed.insert(key.to_string());
         }
         self.save_settings(cx);
     }
@@ -260,7 +274,7 @@ impl Workspace {
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> (Div, bool) {
-        let collapsed = self.collapsed.contains(title);
+        let collapsed = self.collapsed.contains(fold_key(title, self.mode()));
         let info = help.map(|help| {
             tid(
                 format_args!("help-{title}"),
@@ -444,11 +458,13 @@ impl Workspace {
 
         panel = match tab {
             InspectorTab::Scan => {
-                let panel = self.scan_section(panel, cx);
+                // What changes with every holder comes first, then the scan options (issue 712).
+                // The holder and the resolution are above, outside the scroll area.
                 // The film type, so a preview shows as a positive; the rest of the look is Edit's.
                 let panel = self.film_section(panel, cx);
                 let panel = self.crops_section(panel, cx);
                 let panel = self.roll_row(panel, cx);
+                let panel = self.scan_section(panel, cx);
                 self.output_section(panel, cx)
             }
             InspectorTab::Develop if self.setups_shelf_open() => self.setups_shelf_list(panel, cx),
@@ -487,6 +503,9 @@ impl Workspace {
         let pinned = self.pinned_header(cx);
         // A pinned header has its own line under it: then the histogram needs none.
         let edge = mode.inspector_tabs().is_empty() && pinned.is_none();
+        let histogram = self.histogram_section(edge, cx);
+        let core =
+            (tab == InspectorTab::Scan).then(|| self.scan_core(edge && histogram.is_none(), cx));
         let panel = div()
             .relative()
             .v_flex()
@@ -500,7 +519,8 @@ impl Workspace {
             .w(px(300.))
             .flex_shrink_0()
             .h_full()
-            .children(self.histogram_section(edge, cx))
+            .children(core)
+            .children(histogram)
             .when(!mode.inspector_tabs().is_empty(), |d| {
                 d.child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
             })
@@ -523,7 +543,26 @@ impl Workspace {
             return None;
         }
         let hist = self.histogram_data()?;
-        let (head, open) = self.header("Histogram", IconName::ChartColumn, None, cx);
+        // Folded, the header line shows the bars small, so it still tells something.
+        let folded = self.collapsed.contains(fold_key("Histogram", self.mode()));
+        let strip = folded.then(|| {
+            tid(
+                "histogram-strip",
+                div()
+                    .id("histogram-strip")
+                    .w(px(150.))
+                    .h(px(16.))
+                    .mb_1p5()
+                    .rounded(px(3.))
+                    .overflow_hidden()
+                    .cursor_pointer()
+                    .bg(palette(cx).raised)
+                    .child(histogram_plot(hist.0.clone(), cx).size_full())
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_section("Histogram", cx))),
+            )
+            .into_any_element()
+        });
+        let (head, open) = self.header("Histogram", IconName::ChartColumn, strip, cx);
         let line = palette(cx).border;
         Some(
             div()
@@ -550,5 +589,17 @@ impl Workspace {
 
     pub(in crate::workspace) fn is_preview_selected(&self) -> bool {
         self.selected.is_some_and(|i| self.docs[i].is_preview())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Mode, SCAN_HISTOGRAM, fold_key};
+
+    #[test]
+    fn the_histogram_folds_apart_in_scan() {
+        assert_eq!(fold_key("Histogram", Mode::Scan), SCAN_HISTOGRAM);
+        assert_eq!(fold_key("Histogram", Mode::Edit), "Histogram");
+        assert_eq!(fold_key("Film", Mode::Scan), "Film");
     }
 }

@@ -1,6 +1,9 @@
 # An info card links to the help topic that tells more: "More in Help" in the Conversion card
 # closes the card and opens the Develop topic in the help panel.
+# The simulator makes a preview at once. Wait for it: its histogram moves the tabs down, and a
+# click meant for the card then hits the Info tab.
 sim
+idle 60
 click-id mode-edit
 click-id tab-develop
 click-id help-conversion
