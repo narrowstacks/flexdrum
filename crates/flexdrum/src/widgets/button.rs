@@ -101,27 +101,34 @@ pub fn tool_button(id: impl Into<ElementId>, name: IconName, tooltip: impl Into<
 /// The on state of a view toggle: the icon in the accent on a neutral tile. The solid accent
 /// fill stays for the primary action (Scan), so a toggle is never the brightest control
 /// (issue 747).
+/// Do not give `on` to a disabled button: the icon would look available.
 pub trait ToggleOn {
     fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self;
 }
 
 /// The tile and icon colors of a toggle that is on. The tile is see-through, so it stands out
-/// the same on the toolbar, a panel and the viewer's bar. The accent is adjusted only where it
-/// would not read on the tile.
+/// the same on the toolbar, a panel and the viewer's bar. The accent is adjusted only where the
+/// icon would not read on the tile.
 fn toggle_colors(p: &Palette) -> (Hsla, Hsla) {
     let tile = p.fg.opacity(0.14);
-    let grounds = [p.app, p.panel].map(|g| g.blend(tile));
-    (tile, effects::readable(p.accent_text, &grounds, p.dark))
+    let grounds = toggle_grounds(p).map(|g| g.blend(tile));
+    (tile, effects::readable_icon(p.accent, &grounds, p.dark))
+}
+
+/// What a toggle sits on: the toolbar, a panel or an inspector card.
+fn toggle_grounds(p: &Palette) -> [Hsla; 3] {
+    [p.app, p.panel, effects::inspector_ground(p)]
 }
 
 impl ToggleOn for Button {
     fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self {
-        let (tile, ink) = toggle_colors(&palette(cx));
+        let p = palette(cx);
+        let (tile, ink) = toggle_colors(&p);
         self.selected(on).when(on, |b| {
             b.custom(
                 ButtonCustomVariant::new(cx)
                     .color(tile)
-                    .foreground(ink)
+                    .foreground(p.fg)
                     .hover(tile)
                     .active(tile),
             )
@@ -168,8 +175,11 @@ mod tests {
                     };
                     let p = Palette::new(&brightness.spec(), &look);
                     let (tile, ink) = toggle_colors(&p);
-                    for ground in [p.app, p.panel] {
-                        let r = effects::contrast(ink, ground.blend(tile));
+                    for ground in super::toggle_grounds(&p) {
+                        let on = ground.blend(tile);
+                        // The label of a toggle with one is text.
+                        assert!(effects::contrast(p.fg, on) >= 4.5, "{}", brightness.label());
+                        let r = effects::contrast(ink, on);
                         assert!(
                             r >= 3.0,
                             "{} {}: {r:.2}:1",

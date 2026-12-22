@@ -208,13 +208,22 @@ fn plain_texts(p: &Palette) -> [Hsla; 6] {
     [p.fg, p.muted, p.disabled, p.danger, p.ok, p.warn]
 }
 
-/// `c`, lightened (dark themes) or darkened in steps of 5% until it reads at 4.5:1 on every one
-/// of `grounds`.
+/// `c`, lightened (dark themes) or darkened in steps of 5% until it reads at 4.5:1, the ratio for
+/// text, on every one of `grounds`.
 pub(crate) fn readable(c: Hsla, grounds: &[Hsla], dark: bool) -> Hsla {
+    readable_at(c, grounds, dark, 4.5)
+}
+
+/// [`readable`] at 3:1, the ratio for icons, so the color changes less.
+pub(crate) fn readable_icon(c: Hsla, grounds: &[Hsla], dark: bool) -> Hsla {
+    readable_at(c, grounds, dark, 3.)
+}
+
+fn readable_at(c: Hsla, grounds: &[Hsla], dark: bool, ratio: f32) -> Hsla {
     let dir = if dark { 1. } else { -1. };
     (0..=20)
         .map(|i| tint(c, dir * 0.05 * i as f32))
-        .find(|&t| grounds.iter().all(|&g| contrast(t, g) >= 4.5))
+        .find(|&t| grounds.iter().all(|&g| contrast(t, g) >= ratio))
         .unwrap_or(tint(c, dir))
 }
 
