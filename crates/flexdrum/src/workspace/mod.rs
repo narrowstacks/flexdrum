@@ -95,6 +95,7 @@ mod shortcut_editor;
 mod shortcuts;
 mod stats;
 mod strip_view;
+mod survey;
 mod tasks;
 pub mod testid;
 mod tile_view;

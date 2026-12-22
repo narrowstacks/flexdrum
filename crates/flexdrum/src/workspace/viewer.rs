@@ -441,6 +441,9 @@ impl Workspace {
 
     /// Moves the selected crop by `dx`, `dy` screen points.
     pub(super) fn nudge(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        if self.step_survey(dx, dy, cx) {
+            return;
+        }
         let (Some(ci), Some((_, _, w, h)), true) =
             (self.crop_sel, self.selected_rect(), self.crops_editable())
         else {
@@ -846,7 +849,10 @@ impl Workspace {
             .flex()
             .size_full()
             .bg(p.surround)
-            .child(self.viewer_area(cx))
+            .child(match &self.library.survey {
+                Some(s) => self.survey_view(s, cx),
+                None => self.viewer_area(cx),
+            })
     }
 
     fn viewer_area(&self, cx: &mut Context<Self>) -> Stateful<Div> {

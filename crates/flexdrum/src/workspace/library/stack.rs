@@ -120,6 +120,8 @@ impl Workspace {
         let open = self.library.stack.open.take().is_some();
         self.library.stack.reveal = None;
         if open {
+            // Copies selected in it do not show any more, so no key may act on them.
+            self.library.picked.clear();
             cx.notify();
         }
         open
@@ -177,6 +179,7 @@ impl Workspace {
                             .child(t!("library-stack-count", count = (members.len() - 1))),
                     ),
             )
+            .children(self.survey_button(cx))
             .child(tid(
                 "stack-unstack",
                 help_area(

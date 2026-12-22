@@ -124,6 +124,7 @@ declare_actions! {
     "View" ZoomToCrop crate::t!("action-zoom-to-crop");
     "View" NextCrop crate::t!("action-next-crop");
     "View" PreviousCrop crate::t!("action-previous-crop");
+    "View" ToggleSurvey crate::t!("action-toggle-survey");
     "View" ToggleCompare crate::t!("action-toggle-compare");
     "View" ToggleHistogram crate::t!("action-toggle-histogram");
     "View" ToggleClipping crate::t!("action-toggle-clipping");
@@ -454,6 +455,9 @@ impl Workspace {
                 menu_item(NextCrop).disabled(!has_crops),
                 menu_item(PreviousCrop).disabled(!has_crops),
                 MenuItem::separator(),
+                menu_item(ToggleSurvey)
+                    .checked(self.in_survey())
+                    .disabled(!self.survey_offered()),
                 menu_item(ToggleCompare)
                     .checked(self.compare.is_some())
                     .disabled(!doc),
@@ -701,6 +705,7 @@ impl Workspace {
             .set_mode(super::Mode::Library, cx));
         let d = on!(d, ModeEdit, |this, window, cx| this
             .set_mode(super::Mode::Edit, cx));
+        let d = on!(d, ToggleSurvey, |this, window, cx| this.toggle_survey(cx));
         let d = on!(d, ToggleCompare, |this, window, cx| this.toggle_compare(cx));
         let d = on!(d, ToggleHistogram, |this, window, cx| this
             .toggle_histogram(cx));

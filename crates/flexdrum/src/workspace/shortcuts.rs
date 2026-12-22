@@ -152,6 +152,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("z", "ZoomToCrop"),
     ("]", "NextCrop"),
     ("[", "PreviousCrop"),
+    ("n", "ToggleSurvey"),
     ("\\", "ToggleCompare"),
     ("alt-secondary-h", "ToggleHistogram"),
     ("secondary-'", "ToggleGrid"),

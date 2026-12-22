@@ -20,6 +20,10 @@ impl Workspace {
     // ---- selection, rendering ------------------------------------------------------------
 
     pub(super) fn select(&mut self, i: Option<usize>, cx: &mut Context<Self>) {
+        // In the Library the survey stays: a preview that ends there selects itself for Scan.
+        if self.mode() == super::Mode::Edit {
+            self.close_survey(cx);
+        }
         self.selected = i.filter(|i| *i < self.docs.len());
         self.marked.clear();
         self.focus_doc(cx);
@@ -62,6 +66,7 @@ impl Workspace {
 
     /// A click on filmstrip cell `i`: plain selects, Cmd/Ctrl toggles, Shift extends.
     pub(super) fn click_doc(&mut self, i: usize, m: Modifiers, cx: &mut Context<Self>) {
+        self.close_survey(cx);
         let id = self.docs[i].id;
         if m.shift {
             let from = self.selected.unwrap_or(i);
@@ -114,6 +119,7 @@ impl Workspace {
             self.selected = Some(0);
             self.focus_doc(cx);
         }
+        self.refresh_menus(cx);
         cx.notify();
     }
 
@@ -145,6 +151,9 @@ impl Workspace {
 
     /// Removes the documents from the window without asking.
     pub(super) fn discard_docs(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
+        if self.mode() == super::Mode::Edit {
+            self.close_survey(cx);
+        }
         let current = self.selected.map(|i| self.docs[i].id);
         self.docs.retain(|d| !ids.contains(&d.id));
         for id in &ids {

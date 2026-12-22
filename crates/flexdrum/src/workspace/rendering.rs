@@ -67,6 +67,7 @@ impl Workspace {
         for d in &mut self.docs {
             d.before = None;
         }
+        self.survey_color_changed(cx);
         if let Some(i) = self.selected {
             self.ensure_render(i, cx);
             if self.compare.is_some() {
