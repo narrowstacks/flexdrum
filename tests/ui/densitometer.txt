@@ -6,6 +6,7 @@ idle 60
 drag 520 80 640 180
 expect crop_sel: Some(0)
 expect densitometer: on=false pins=0 area=false base=estimated
+click-id view-more
 click-id densitometer
 expect densitometer: on=true
 # The summary covers the selected crop.

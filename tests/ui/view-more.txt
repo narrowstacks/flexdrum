@@ -1,0 +1,26 @@
+# The viewer's bar (issue 748): the common tools show, the others are in the More menu.
+sim
+idle 60
+click-id preview
+idle 60
+expect-visible zoom-fit
+expect-visible compare
+expect-visible clip-lo
+expect-visible clip-hi
+expect-hidden view-rotate-left
+expect-hidden grid
+shot view-more-bar.png
+click-id view-more
+expect-visible view-rotate-left
+expect-visible view-flip
+expect-visible focus-map
+expect-visible histogram
+expect-visible densitometer
+shot view-more-menu.png
+click-id grid
+expect grid: on=true
+expect-hidden grid
+shot view-more-on.png
+click-id view-more
+click-id grid
+expect grid: on=false

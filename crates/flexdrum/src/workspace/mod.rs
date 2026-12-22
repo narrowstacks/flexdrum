@@ -102,6 +102,7 @@ mod tone;
 mod toolbar;
 mod updates;
 mod value_entry;
+mod view_more;
 mod viewer;
 
 use std::cell::{Cell, RefCell};

@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- The bar in the viewer is shorter, so it covers less of the picture: zoom, before/after and the clipping overlays stay, and rotate, flip, focus map, grid, histogram and densitometer are in its new menu (the three dots) ([#748](https://github.com/narrowstacks/flexdrum/issues/748)).
 - Help in the main window shows the topic title at its top, also when you scroll the topic. In a narrow window, Help and History do not show together: when you open one of them, the other closes, so the picture keeps its space ([#743](https://github.com/narrowstacks/flexdrum/issues/743)).
 - The histogram corners show a warning sign only when that end is clipped, with the percentage of clipped pixels, such as "Shadows 0.6 %" ([#745](https://github.com/narrowstacks/flexdrum/issues/745)).
 - In light themes, the gray histogram of B&W film is dark enough to see ([#746](https://github.com/narrowstacks/flexdrum/issues/746)).
