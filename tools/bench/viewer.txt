@@ -17,10 +17,12 @@ idle 60
 bench split-drag 240 drag-id viewer-image 100
 click-id compare
 idle 30
+click-id view-more
 click-id densitometer
 idle 30
 bench dens-hover 240 hover 550 150 650
 bench dens-area 240 drag-id viewer-image 80
+click-id view-more
 click-id densitometer
 idle 30
 keys secondary-,

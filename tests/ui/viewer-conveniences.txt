@@ -36,6 +36,7 @@ keys escape
 shot units-crop-inch.png
 # Grid: the toolbar button, the shortcut and the menu share one setting.
 expect grid: on=false
+click-id view-more
 click-id grid
 expect grid: on=true
 shot grid-overlay.png

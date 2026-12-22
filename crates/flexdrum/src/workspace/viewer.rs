@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use flextight::optics::Calibration;
-use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -478,6 +478,10 @@ impl Workspace {
     }
 
     fn on_down(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
+        // This click only closes the More menu.
+        if std::mem::take(&mut self.view_more_open) {
+            return;
+        }
         let Some(i) = self.selected else { return };
         let local = self.local(ev.position);
         let Some((x, _, w, _)) = self.selected_rect() else {
@@ -1476,28 +1480,14 @@ impl Workspace {
         )
     }
 
-    /// Floating zoom / compare / histogram controls at the bottom of the viewer.
+    /// The docked bar of view tools at the bottom left of the viewer: zoom, before/after and
+    /// clipping. The tools used less are in its More menu ([`super::view_more`]).
     fn view_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let pct = self
             .zoom_percent()
             .map(|z| format!("{z:.0}%"))
             .unwrap_or_default();
-        // A preview turns on screen only (its crops keep their own turn); a scan stores it.
-        let has_doc = self.selected.is_some();
-        let rotate_tip = if self.is_preview_selected() {
-            [
-                t!("viewer-preview-rotate-left"),
-                t!("viewer-preview-rotate-right"),
-                t!("viewer-preview-flip"),
-            ]
-        } else {
-            [
-                t!("viewer-image-rotate-left"),
-                t!("viewer-image-rotate-right"),
-                t!("viewer-image-flip"),
-            ]
-        };
         docked_bar("view-controls", cx)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(tid(
@@ -1546,40 +1536,6 @@ impl Workspace {
             ))
             .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
             .child(tid(
-                "view-rotate-left",
-                tool_button(
-                    "view-rotate-left",
-                    IconName::RotateCcw,
-                    rotate_tip[0].clone(),
-                )
-                .xsmall()
-                .disabled(!has_doc)
-                .on_click(cx.listener(|this, _, _, cx| this.orient_doc(-1, false, cx))),
-            ))
-            .child(tid(
-                "view-rotate-right",
-                tool_button(
-                    "view-rotate-right",
-                    IconName::RotateCw,
-                    rotate_tip[1].clone(),
-                )
-                .xsmall()
-                .disabled(!has_doc)
-                .on_click(cx.listener(|this, _, _, cx| this.orient_doc(1, false, cx))),
-            ))
-            .child(tid(
-                "view-flip",
-                tool_button(
-                    "view-flip",
-                    IconName::FlipHorizontal2,
-                    rotate_tip[2].clone(),
-                )
-                .xsmall()
-                .disabled(!has_doc)
-                .on_click(cx.listener(|this, _, _, cx| this.orient_doc(0, true, cx))),
-            ))
-            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
-            .child(tid(
                 "compare",
                 tool_button("compare", IconName::Columns2, t!("viewer-compare"))
                     .xsmall()
@@ -1608,48 +1564,8 @@ impl Workspace {
                 .toggle_on(self.settings.clip_highlights, IconName::ArrowUpToLine, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_clipping(Some(true), cx))),
             ))
-            .child(tid(
-                "focus-map",
-                tool_button(
-                    "focus-map",
-                    IconName::Aperture,
-                    shortcuts::with_hint(&t!("viewer-focus-map"), "ToggleFocusMap", cx),
-                )
-                .xsmall()
-                .disabled(!has_doc)
-                .toggle_on(has_doc && self.focus_ui.map, IconName::Aperture, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_focus_map(cx))),
-            ))
-            .child(tid(
-                "grid",
-                tool_button(
-                    "grid",
-                    IconName::Grid3x3,
-                    shortcuts::with_hint(&t!("viewer-grid"), "ToggleGrid", cx),
-                )
-                .xsmall()
-                .disabled(!has_doc)
-                .toggle_on(has_doc && self.settings.show_grid, IconName::Grid3x3, cx)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.settings.show_grid = !this.settings.show_grid;
-                    this.save_settings(cx)
-                })),
-            ))
-            .child(tid(
-                "histogram",
-                tool_button("histogram", IconName::ChartColumn, t!("viewer-histogram"))
-                    .xsmall()
-                    .toggle_on(self.settings.show_histogram, IconName::ChartColumn, cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_histogram(cx))),
-            ))
-            .child(tid(
-                "densitometer",
-                tool_button("densitometer", IconName::Pipette, t!("viewer-densitometer"))
-                    .xsmall()
-                    .disabled(!has_doc)
-                    .toggle_on(has_doc && self.dens.on, IconName::Pipette, cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
-            ))
+            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
+            .child(self.view_more(cx))
     }
 
     fn empty_state(&self, cx: &mut Context<Self>) -> AnyElement {

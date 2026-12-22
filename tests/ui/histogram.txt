@@ -42,8 +42,10 @@ expect-hidden histogram-float
 click-id toggle-histogram
 expect histogram=true
 expect-visible histogram-float
+click-id view-more
 click-id histogram
 expect histogram=false
+click-id view-more
 click-id histogram
 click-id toggle-right
 expect-visible histogram-pinned

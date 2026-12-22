@@ -1798,12 +1798,12 @@ viewer-crop-rotate-left = Rotate this crop's scan left
 viewer-crop-rotate-right = Rotate this crop's scan right
 viewer-crop-flip = Flip this crop's scan left to right
 viewer-rendering = Rendering...
-viewer-preview-rotate-left = Rotate the preview left on screen (crops keep their place on the film)
-viewer-preview-rotate-right = Rotate the preview right on screen (crops keep their place on the film)
-viewer-preview-flip = Flip the preview left to right on screen
-viewer-image-rotate-left = Rotate the image left
-viewer-image-rotate-right = Rotate the image right
-viewer-image-flip = Flip the image left to right
+viewer-preview-rotate-left = Rotate preview left
+viewer-preview-rotate-right = Rotate preview right
+viewer-preview-flip = Flip preview left to right
+viewer-image-rotate-left = Rotate image left
+viewer-image-rotate-right = Rotate image right
+viewer-image-flip = Flip image left to right
 viewer-zoom-out = Zoom out
 # $key: the zoom in shortcut; $modifier: Cmd or Ctrl.
 viewer-zoom-in = Zoom in ({ $key }, or { $modifier } + scroll)
@@ -1811,10 +1811,12 @@ viewer-zoom-fit = Fit
 viewer-compare = Before / after (\)
 viewer-clip-shadows = Show clipped shadows in blue (J: both)
 viewer-clip-highlights = Show clipped highlights in red (J: both)
-viewer-focus-map = Focus map: sharpness across the frame, from red (soft) to green (sharp)
-viewer-grid = Grid overlay
+# The button at the end of the viewer's bar. It opens a menu of more view tools.
+viewer-more = More view tools
+viewer-focus-map = Focus map
+viewer-grid = Grid
 viewer-histogram = Histogram
-viewer-densitometer = Densitometer: density under the pointer. Click to pin a point. Drag to measure an area.
+viewer-densitometer = Densitometer
 viewer-no-scanner = No scanner connected
 viewer-no-scanner-hint = Connect a Flextight, use the simulator, or open a 3F or TIFF file.
 # Edit with no picture open.
