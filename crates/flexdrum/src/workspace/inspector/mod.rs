@@ -75,6 +75,8 @@ pub(in crate::workspace) struct BeforeHistory {
     pub tab: InspectorTab,
     /// The inspector was open.
     pub inspector: bool,
+    /// The panels that Hide Panels kept: opening History can end that state.
+    pub hidden: Option<super::hide_panels::Panels>,
 }
 
 impl Default for BeforeHistory {
@@ -82,6 +84,7 @@ impl Default for BeforeHistory {
         BeforeHistory {
             tab: InspectorTab::Develop,
             inspector: true,
+            hidden: None,
         }
     }
 }
@@ -177,6 +180,7 @@ impl Workspace {
                 self.before_history = BeforeHistory {
                     tab: from,
                     inspector: true,
+                    hidden: None,
                 };
             }
             // Each tab keeps its own scroll position.
@@ -213,12 +217,19 @@ impl Workspace {
             return;
         }
         if self.history_shows() {
-            self.settings.show_right = self.before_history.inspector;
+            if !self.before_history.inspector {
+                self.settings.show_right = false;
+                let hidden = self.before_history.hidden.take();
+                let kept = &mut self.settings.hidden_panels;
+                *kept = kept.take().or(hidden);
+            }
             self.set_inspector_tab(self.before_history.tab, cx);
         } else {
             let inspector = std::mem::replace(&mut self.settings.show_right, true);
+            let hidden = self.settings.hidden_panels;
             self.set_inspector_tab(InspectorTab::History, cx);
             self.before_history.inspector = inspector;
+            self.before_history.hidden = hidden;
         }
     }
 

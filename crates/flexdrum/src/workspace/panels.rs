@@ -49,6 +49,14 @@ impl Render for Workspace {
         self.ensure_pixels(cx);
         self.ensure_focus(cx);
         self.settle_hidden_panels(cx);
+        if !self.settings.show_right {
+            // Closed another way than by History, so History has no inspector to hide again.
+            self.before_history.inspector = true;
+        }
+        if self.in_library() {
+            // The viewer's More menu goes away with the viewer and sends no close event.
+            self.view_more_open = false;
+        }
         self.screen_scale = window.scale_factor();
         self.ensure_tiles(cx);
         // The frame can change from many places (holder detection, the frame list, a profile).

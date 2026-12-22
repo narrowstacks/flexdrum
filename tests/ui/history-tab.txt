@@ -54,3 +54,29 @@ expect mode=Scan
 expect-hidden history
 click-id mode-edit
 expect tab=Develop
+# Tab hides the panels, the button shows History alone, and Tab brings the rest back. The
+# inspector is then open for good: the button goes back to Develop and does not close it.
+keys tab
+expect-hidden inspector
+click-id toggle-history
+expect-visible history
+keys tab
+expect right=true filmstrip=true
+click-id toggle-history
+expect-visible inspector
+expect tab=Develop
+# With only the inspector open before Tab, History shown and hidden again leaves Tab able to
+# bring the inspector back.
+click-id toolbar-help
+click-id toggle-strip
+click-id toggle-histogram
+expect right=true filmstrip=false histogram=false
+expect-hidden help-panel
+keys tab
+expect-hidden inspector
+click-id toggle-history
+expect-visible history
+click-id toggle-history
+expect-hidden inspector
+keys tab
+expect-visible inspector

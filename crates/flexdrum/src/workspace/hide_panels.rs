@@ -89,6 +89,8 @@ impl Workspace {
         let s = &mut self.settings;
         s.hidden_panels = kept;
         s.show_right = show.right;
+        // Tab opened or closed the inspector: History no longer has one to hide again.
+        self.before_history.inspector = true;
         s.show_filmstrip = show.filmstrip;
         s.show_histogram = show.histogram;
         self.set_docked_help(show.help, window, cx);
