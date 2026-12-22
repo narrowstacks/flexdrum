@@ -1617,7 +1617,7 @@ impl Workspace {
                 )
                 .xsmall()
                 .disabled(!has_doc)
-                .toggle_on(self.focus_ui.map, IconName::Aperture, cx)
+                .toggle_on(has_doc && self.focus_ui.map, IconName::Aperture, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_focus_map(cx))),
             ))
             .child(tid(
@@ -1629,7 +1629,7 @@ impl Workspace {
                 )
                 .xsmall()
                 .disabled(!has_doc)
-                .toggle_on(self.settings.show_grid, IconName::Grid3x3, cx)
+                .toggle_on(has_doc && self.settings.show_grid, IconName::Grid3x3, cx)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.settings.show_grid = !this.settings.show_grid;
                     this.save_settings(cx)
@@ -1647,7 +1647,7 @@ impl Workspace {
                 tool_button("densitometer", IconName::Pipette, t!("viewer-densitometer"))
                     .xsmall()
                     .disabled(!has_doc)
-                    .toggle_on(self.dens.on, IconName::Pipette, cx)
+                    .toggle_on(has_doc && self.dens.on, IconName::Pipette, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
             ))
     }
