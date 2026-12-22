@@ -87,7 +87,6 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- History is a tab in the Edit inspector, next to Develop and Info, so it takes no space from the picture. The clock button in the toolbar and **View > History** show the tab and go back again ([#725](https://github.com/narrowstacks/flexdrum/issues/725)).
 - Turning a scan 90° left or right is now about 8 times faster ([#654](https://github.com/narrowstacks/flexdrum/pull/654)).
 - Auto, and the fit of negatives in **Print** and **Flat**, are now 5 to 14 times faster ([#655](https://github.com/narrowstacks/flexdrum/pull/655)).
 - Help has Back and Forward buttons, and its search field is always at the top. In the help window, the topic list is in a sidebar beside the topic ([#649](https://github.com/narrowstacks/flexdrum/pull/649)).

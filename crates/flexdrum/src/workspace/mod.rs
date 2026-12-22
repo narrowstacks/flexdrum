@@ -644,8 +644,9 @@ pub struct Workspace {
     preview_status: Option<PreviewStatus>,
     /// The inspector's scroll area, and where its section headers were drawn (issue 727).
     inspector_scroll: ScrollHandle,
-    /// The inspector tab that the History toggle goes back to.
-    tab_before_history: inspector::InspectorTab,
+    before_history: inspector::BeforeHistory,
+    /// Where each inspector tab not shown now was scrolled to.
+    tab_scroll: std::collections::HashMap<inspector::InspectorTab, Point<Pixels>>,
     inspector_pins: inspector::pinned::Pins,
     /// Copied adjustments, for Paste Settings, and the name of the document they came from.
     clipboard: Option<(String, Clip)>,
@@ -974,7 +975,8 @@ impl Workspace {
             filmstrip_scroll: ScrollHandle::new(),
             preview_status: None,
             inspector_scroll: ScrollHandle::new(),
-            tab_before_history: inspector::InspectorTab::Develop,
+            before_history: Default::default(),
+            tab_scroll: Default::default(),
             inspector_pins: Default::default(),
             clipboard: None,
             paste_groups: PasteGroups::look(),
