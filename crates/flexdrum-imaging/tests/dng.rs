@@ -52,8 +52,12 @@ fn positive_image() -> Image {
 /// Orange film base (as fractions of the 0..16348 range above the pedestal).
 const BASE: [f64; 3] = [0.80, 0.55, 0.30];
 
-/// A color negative: clear film base in the top 8 rows, then neutral densities rising to the
-/// right (the same density in every channel, so a neutral scene).
+/// Density of a gray per unit of green density, as the 848 reads color negative film (fitted to
+/// a real scan; see `gray_axis`).
+const GRAY: [f64; 3] = [0.87, 1.0, 1.16];
+
+/// A color negative: clear film base in the top 8 rows, then the densities of a neutral scene
+/// rising to the right.
 fn negative_image() -> Image {
     let mut img = Image::new(100, 60);
     for y in 0..60 {
@@ -65,7 +69,8 @@ fn negative_image() -> Image {
             };
             let i = (y * 100 + x) * 3;
             for c in 0..3 {
-                img.data[i + c] = (35.0 + BASE[c] * 16348.0 * 10f64.powf(-d)).round() as u16;
+                img.data[i + c] =
+                    (35.0 + BASE[c] * 16348.0 * 10f64.powf(-d * GRAY[c])).round() as u16;
             }
         }
     }
