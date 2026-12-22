@@ -237,6 +237,10 @@ struct ThumbKey {
     side: u32,
 }
 
+/// Longest side of [`Doc::film_image`] when it has to be turned: enough for the holder editor,
+/// and small enough to make inside a frame.
+const FILM_IMAGE_SIDE: u32 = 1200;
+
 impl Doc {
     /// The scan at `path`, as [`crate::scan_cache`] landed or opened it.
     fn scan(id: u64, name: String, path: PathBuf, shown: crate::scan_cache::Shown) -> Doc {
@@ -361,7 +365,7 @@ impl Doc {
             return Some(img.clone());
         }
         let whole = (0.0, 0.0, 1.0, 1.0);
-        let img = render::crop_thumbnail(rendered, whole, 0.0, o.inverse(), u32::MAX)?;
+        let img = render::crop_thumbnail(rendered, whole, 0.0, o.inverse(), FILM_IMAGE_SIDE)?;
         *kept = Some((rendered.clone(), img.clone()));
         Some(img)
     }

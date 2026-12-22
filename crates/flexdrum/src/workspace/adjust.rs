@@ -9,7 +9,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use crate::batch::Orient;
-use crate::doc::{Kind, Step};
+use crate::doc::{self, Kind, Step};
 use crate::t;
 
 impl Workspace {
@@ -331,17 +331,21 @@ impl Workspace {
         cx.notify();
     }
 
-    /// How a new preview of `frame` is shown: as the newest earlier preview of it was.
-    pub(super) fn preview_display(&self, frame: i32) -> Orient {
+    /// How a new preview of `frame` is shown: as the newest earlier preview of it was, else
+    /// upright, with a strip as Settings has it. The display turn, and a strip's view turns.
+    pub(super) fn preview_display(&self, frame: &flextight::frames::Frame) -> (Orient, u8) {
         self.docs
             .iter()
             .find_map(|d| match d.kind() {
                 Kind::Preview {
                     frame: f, display, ..
-                } if f.id == frame => Some(*display),
+                } if f.id == frame.id => Some((*display, d.view_turns())),
                 _ => None,
             })
-            .unwrap_or_default()
+            .unwrap_or_else(|| {
+                let across = self.settings.strip_across && doc::is_strip(frame);
+                (Orient::IDENTITY, doc::strip_turns(Orient::IDENTITY, across))
+            })
     }
 
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {

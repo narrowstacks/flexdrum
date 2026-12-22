@@ -223,7 +223,7 @@ impl Workspace {
                 // One preview at a time: the new one replaces the previews before it
                 // (`one_preview`), shown turned as the last of its frame was. Scans made from
                 // them stay.
-                let display = self.preview_display(frame.id);
+                let (display, view_turns) = self.preview_display(&frame);
                 let previews: Vec<u64> = (self.docs.iter())
                     .filter(|d| d.is_preview())
                     .map(|d| d.id)
@@ -258,7 +258,7 @@ impl Workspace {
                     doc,
                     view,
                 );
-                self.lay_strip(&mut d);
+                d.set_view_turns(view_turns);
                 // The finished live frame stands in until the real render lands (no blank flash).
                 if let Some(l) = self.live.take().filter(|l| l.received >= l.total) {
                     d.rendered = l.frame.map(|f| f.image);

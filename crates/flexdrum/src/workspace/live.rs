@@ -23,7 +23,7 @@ use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
-use super::{Workspace, fx, strip_view};
+use super::{Workspace, fx};
 use crate::batch::Crop;
 use crate::render;
 use crate::session::{LiveTarget, RowBand, ScanHold};
@@ -615,11 +615,10 @@ impl Workspace {
                     engine: self.engine,
                 },
                 None,
-                strip_view::shown(
-                    &self.frame,
-                    self.preview_display(self.frame.id),
-                    self.settings.strip_across,
-                ),
+                {
+                    let (display, view_turns) = self.preview_display(&self.frame);
+                    display.rotated(i64::from(view_turns))
+                },
             ),
             LiveTarget::Job(job) => (
                 {

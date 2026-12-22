@@ -79,11 +79,16 @@ pub fn frame_aspect(name: &str) -> Option<(f32, f32)> {
     }
 }
 
-/// How a strip lies down: a quarter turn counterclockwise, so its first frame is on the left.
-pub const LYING: Orient = Orient {
-    turns: 3,
-    mirror: false,
-};
+/// The quarter turns that show a strip turned by `display` lying down (`across`) or upright,
+/// with its first frame, the top of the film, on the left or at the top.
+pub fn strip_turns(display: Orient, across: bool) -> u8 {
+    (0..4)
+        .find(|&t| {
+            let (x, y) = display.rotated(t).point((0.5, 0.0));
+            if across { x < 0.25 } else { y < 0.25 }
+        })
+        .unwrap_or_default() as u8
+}
 
 /// Whether a holder frame's preview is a film strip: a standard frame of several pictures
 /// ("24x36x6 HiRes"), or a holder of the user's own at least three times as long as it is wide.
@@ -150,6 +155,8 @@ pub enum BeforeKind {
 struct Snapshot {
     setting: ImageSetting,
     preview: Option<(Vec<Crop>, Orient)>,
+    /// The strip's view turns that went with the display orientation.
+    view_turns: u8,
 }
 
 /// A document open in the window, with its edit history.
@@ -165,9 +172,10 @@ pub struct OpenDoc {
     view: Arc<Image>,
     /// Settings changed since the document was last written.
     dirty: bool,
-    /// A preview of a film strip is shown lying down ([`LYING`], issue 751). Only the view:
-    /// not an undo step, and new crops do not inherit it.
-    lying: bool,
+    /// Quarter turns a preview of a film strip is shown at on top of its display turn, so that
+    /// it lies down (issue 751). Only the view: a change is not an undo step, and new crops do
+    /// not inherit it.
+    view_turns: u8,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     /// The setting when the `Step::Continue` gesture under way recorded its undo step.
@@ -187,7 +195,7 @@ impl OpenDoc {
             doc: Arc::new(doc),
             view,
             dirty: false,
-            lying: false,
+            view_turns: 0,
             undo: Vec::new(),
             redo: Vec::new(),
             gesture: None,
@@ -380,12 +388,17 @@ impl OpenDoc {
         let mut new = Snapshot {
             setting,
             preview: before.preview.clone(),
+            view_turns: before.view_turns,
         };
         if let Some((c, o)) = &mut new.preview {
             if let Some(from) = crops {
                 *c = from;
             }
             if let Some(from) = display {
+                // A strip shown lying down stays so.
+                if new.view_turns != 0 {
+                    new.view_turns = strip_turns(from, self.orientation().swaps());
+                }
                 *o = from;
             }
         }
@@ -400,14 +413,9 @@ impl OpenDoc {
     }
 
     /// How the document is shown: a scan as its setting asks, a preview as turned for display,
-    /// and then laid down when it is a strip shown across ([`OpenDoc::lie_down`]).
+    /// and then by the view's own turns when it is a strip ([`OpenDoc::show_strip`]).
     pub fn orientation(&self) -> Orient {
-        let o = self.output_orientation();
-        if self.lying && self.is_preview() {
-            LYING.after(o)
-        } else {
-            o
-        }
+        (self.output_orientation()).rotated(i64::from(self.view_turns))
     }
 
     /// The orientation new crops of a preview come out in: as it is turned, whether or not the
@@ -419,13 +427,24 @@ impl OpenDoc {
         }
     }
 
-    /// Shows a preview so that its long side goes across the screen (`across`) or up it, without
-    /// a change to its crops, their orientation or its display turn. False when it already is.
-    pub fn lie_down(&mut self, across: bool) -> bool {
+    /// The turns of a strip's view, to show the next preview of its frame the same way.
+    pub fn view_turns(&self) -> u8 {
+        self.view_turns
+    }
+
+    pub fn set_view_turns(&mut self, turns: u8) {
+        if self.is_preview() {
+            self.view_turns = turns % 4;
+        }
+    }
+
+    /// Shows a strip's preview lying down (`across`) or upright ([`strip_turns`]), without a
+    /// change to its crops, their orientation or its display turn. False when it already is.
+    pub fn show_strip(&mut self, across: bool) -> bool {
         if !self.is_preview() || self.orientation().swaps() == across {
             return false;
         }
-        self.lying = !self.lying;
+        self.view_turns = strip_turns(self.output_orientation(), across);
         true
     }
 
@@ -470,11 +489,7 @@ impl OpenDoc {
         };
         if let Kind::Preview { display, .. } = &self.kind {
             // Turned as it is on screen, so a flip of a strip lying down is left to right there.
-            let new = if self.lying {
-                LYING.inverse().after(turn(self.orientation()))
-            } else {
-                turn(*display)
-            };
+            let new = turn(self.orientation()).rotated(-i64::from(self.view_turns));
             if new == *display {
                 return;
             }
@@ -631,6 +646,7 @@ impl OpenDoc {
         let snap = |setting| Snapshot {
             setting,
             preview: None,
+            view_turns: 0,
         };
         let skip = past.len().saturating_sub(HISTORY);
         self.undo = past.into_iter().skip(skip).map(snap).collect();
@@ -688,6 +704,7 @@ impl OpenDoc {
                 Kind::Preview { crops, display, .. } => Some((crops.clone(), *display)),
                 Kind::Scan { .. } => None,
             },
+            view_turns: self.view_turns,
         }
     }
 
@@ -727,7 +744,11 @@ impl OpenDoc {
         }
         if let (Kind::Preview { crops, display, .. }, Some((c, o))) = (&mut self.kind, s.preview) {
             *crops = c;
-            *display = o;
+            // With the same display turn, the view stays as the user shows it now.
+            if *display != o {
+                *display = o;
+                self.view_turns = s.view_turns;
+            }
         }
     }
 
@@ -1392,8 +1413,8 @@ mod tests {
         let drawn = |lying: bool| {
             let mut p = preview();
             if lying {
-                assert!(p.lie_down(true));
-                assert!(!p.lie_down(true));
+                assert!(p.show_strip(true));
+                assert!(!p.show_strip(true));
             }
             let film = Crop {
                 w: 0.5,
@@ -1406,7 +1427,7 @@ mod tests {
             p
         };
         let (up, mut lying) = (drawn(false), drawn(true));
-        assert_eq!(lying.orientation(), LYING);
+        assert_eq!(lying.orientation(), Orient::IDENTITY.rotated(-1));
         assert_eq!(lying.output_orientation(), Orient::IDENTITY);
         // The same pixels, turned the same way in the file.
         let (a, b) = (up.crops()[0], lying.crops()[0]);
@@ -1416,13 +1437,46 @@ mod tests {
         }
         // Only the crop is an undo step, and standing it up again leaves the crop.
         assert_eq!(lying.history_len(), (1, 0));
-        assert!(lying.lie_down(false));
+        assert!(lying.show_strip(false));
         assert_eq!(lying.crops(), &[b]);
         // A flip is left to right as shown.
-        lying.lie_down(true);
+        lying.show_strip(true);
         let before = lying.orientation();
         lying.rotate(0, true);
         assert_eq!(lying.orientation(), before.flipped());
+    }
+
+    #[test]
+    fn the_strip_switch_puts_the_first_frame_left_or_top_after_any_turn() {
+        for turns in 0..4 {
+            for mirror in [false, true] {
+                let mut p = preview();
+                p.rotate(turns, mirror);
+                for across in [true, false, true] {
+                    if p.show_strip(across) {
+                        let (x, y) = p.orientation().point((0.5, 0.0));
+                        assert_eq!(if across { x } else { y }, 0.0, "{turns} {mirror} {across}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn undo_of_a_turn_brings_back_a_strip_as_it_was_shown() {
+        let mut p = preview();
+        p.show_strip(true);
+        let lying = p.orientation();
+        p.rotate(1, false);
+        assert_eq!(p.orientation(), Orient::IDENTITY);
+        assert!(p.show_strip(true));
+        assert!(p.undo());
+        assert_eq!(p.orientation(), lying);
+        // An undo that does not touch the turn leaves the view alone.
+        p.add_crop(crop(0.1));
+        p.show_strip(false);
+        assert!(p.undo());
+        assert_eq!(p.orientation(), Orient::IDENTITY);
     }
 
     #[test]
