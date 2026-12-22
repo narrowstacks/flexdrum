@@ -37,3 +37,15 @@ idle 10
 expect-hidden size-limit
 expect-visible holder-pill
 expect-visible res-dropdown
+click-id section-scan
+# Warnings about the resolution show under it, so they stay in view too: 8000 dpi needs a crop
+# that the zoom lens can fill, and without zoom Flexdrum goes back to the native dpi.
+expect-hidden scan-warnings
+click-id zoom
+click-id res-dropdown
+click-id res-8000
+expect-visible scan-warnings
+click-id zoom
+expect-visible scan-warnings
+expect-visible res-dropdown
+shot scan-order-warning.png

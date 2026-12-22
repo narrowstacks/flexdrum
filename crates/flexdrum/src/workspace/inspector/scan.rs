@@ -51,15 +51,29 @@ impl Workspace {
     /// The holder and the resolution, fixed at the top of the Scan panel: every scan needs
     /// them, so no scroll and no closed section hides them (issue 712). With no scanner and no
     /// preview they would describe a holder that nobody put in (issue 708): one line says what
-    /// comes first. `line` ends the block when no histogram follows it.
+    /// comes first. What is wrong with these settings shows here too. `line` ends the block when no histogram follows it.
     pub(in crate::workspace) fn scan_core(&self, line: bool, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let block = div().v_flex().flex_shrink_0().px_3().pt_3();
         let block = if self.scan_settings_known() {
+            let warnings = self.scan_warnings();
+            let warn = !warnings.is_empty();
             block
                 .gap_1p5()
                 .child(self.holder_pill(cx))
-                .child(self.resolution_dropdown(cx))
+                .child(self.resolution_dropdown(warn, cx))
+                .when(warn, |d| {
+                    d.child(tid(
+                        "scan-warnings",
+                        div()
+                            .v_flex()
+                            .gap_0p5()
+                            .text_role(TextRole::Caption, cx)
+                            .numeric()
+                            .text_color(p.warn)
+                            .children(warnings),
+                    ))
+                })
         } else {
             block.child(tid(
                 "scan-no-scanner",
@@ -340,7 +354,7 @@ impl Workspace {
     /// The resolution as a dropdown like the holder's: the current dpi on the button, every
     /// choice in the menu with what it means. Above native needs zoom, so those are disabled
     /// without it.
-    fn resolution_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn resolution_dropdown(&self, warn: bool, cx: &mut Context<Self>) -> AnyElement {
         let native = self.native_dpi();
         let current = self.resolution;
         let (fixed, percent) = batch::resolution_menu(native, self.zoom, current);
@@ -357,8 +371,7 @@ impl Workspace {
         )
         .child(select_content(
             IconName::ScanLine,
-            // The readout that explains the warning can be out of view.
-            self.resolution_readout().warn,
+            warn,
             crate::t!("resolution-button", resolution = label),
             cx,
         ))
@@ -569,7 +582,7 @@ impl Workspace {
     pub(in crate::workspace) fn scan_readout(&self, cx: &App) -> Div {
         let p = palette(cx);
         let r = self.resolution_readout();
-        let mut d = div()
+        div()
             .v_flex()
             .gap_0p5()
             .pt_1p5()
@@ -583,18 +596,19 @@ impl Workspace {
                     .text_color(if r.warn { p.warn } else { p.fg })
                     .child(r.line),
             ))
-            .when_some(r.hint, |d, (text, warn)| {
-                d.child(div().when(warn, |d| d.text_color(p.warn)).child(text))
-            })
-            .when_some(r.sizes, |d, s| d.child(s));
+            // A warning shows at the top of the panel instead (`scan_warnings`).
+            .when_some(r.hint.filter(|h| !h.1), |d, (text, _)| d.child(text))
+            .when_some(r.sizes, |d, s| d.child(s))
+    }
+
+    /// What is wrong with the scan settings, or what Flexdrum changed in them by itself.
+    fn scan_warnings(&self) -> Vec<String> {
+        let hint = self.resolution_readout().hint.filter(|h| h.1).map(|h| h.0);
         let total = batch::estimate_batch(&self.scan_jobs(), self.output_format());
-        for w in &total.warnings {
-            d = d.child(div().text_color(p.warn).child(w.text()));
-        }
-        if let Some(w) = total.memory_warning(self.budget) {
-            d = d.child(div().text_color(p.warn).child(w));
-        }
-        d
+        hint.into_iter()
+            .chain(total.warnings.iter().map(|w| w.text().to_string()))
+            .chain(total.memory_warning(self.budget))
+            .collect()
     }
 
     /// Aspect, orientation and the crop list of the selected preview.
