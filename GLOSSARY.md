@@ -153,6 +153,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   noise.
 - **Rebate**: the clear, unexposed film between and around the pictures; the Print and Flat
   engines sample the film base there when frame detection finds it.
+- **Gray line**: the red and blue density that a gray has at each green density on a color
+  negative. The Print and Flat fits find it in the picture and take the red and blue ranges from it.
 - **Roll fit**: one film base and set of density ranges fitted over every frame of a strip or of
   several scans and shared by them (Flexdrum state in `FlexdrumEngine`), so a roll develops
   alike. A frame can opt out and use its own fit.

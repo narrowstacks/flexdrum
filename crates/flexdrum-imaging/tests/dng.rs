@@ -52,9 +52,15 @@ fn positive_image() -> Image {
 /// Orange film base (as fractions of the 0..16348 range above the pedestal).
 const BASE: [f64; 3] = [0.80, 0.55, 0.30];
 
-/// A color negative: clear film base in the top 8 rows, then neutral densities rising to the
-/// right (the same density in every channel, so a neutral scene).
-fn negative_image() -> Image {
+/// Density of a gray per unit of green density, as the 848 reads color negative film (fitted to
+/// a real scan; see `gray_axis`).
+const FILM_GRAY: [f64; 3] = [0.87, 1.0, 1.16];
+/// The same density in every channel: neutral over the film base, as a raw converter sees it.
+const EVEN_GRAY: [f64; 3] = [1.0; 3];
+
+/// A color negative: clear film base in the top 8 rows, then densities rising to the
+/// right, `gray` in proportion.
+fn negative_image(gray: [f64; 3]) -> Image {
     let mut img = Image::new(100, 60);
     for y in 0..60 {
         for x in 0..100 {
@@ -65,7 +71,8 @@ fn negative_image() -> Image {
             };
             let i = (y * 100 + x) * 3;
             for c in 0..3 {
-                img.data[i + c] = (35.0 + BASE[c] * 16348.0 * 10f64.powf(-d)).round() as u16;
+                img.data[i + c] =
+                    (35.0 + BASE[c] * 16348.0 * 10f64.powf(-d * gray[c])).round() as u16;
             }
         }
     }
@@ -92,8 +99,8 @@ fn turned_positive() -> (ScanDocument, ImageSetting) {
     (doc(positive_image(), s.clone()), s)
 }
 
-fn negative_doc() -> ScanDocument {
-    let img = negative_image();
+fn negative_doc(gray: [f64; 3]) -> ScanDocument {
+    let img = negative_image(gray);
     let s = develop::fit(
         workflow::default_setting(Film::ColorNegative),
         EngineKind::Print,
@@ -192,7 +199,7 @@ fn scan_dng_structure_and_pixels() {
 
 #[test]
 fn raw_negative_neutral_is_the_film_base() {
-    let d = negative_doc();
+    let d = negative_doc(EVEN_GRAY);
     let path = temp("negative.dng");
     let r = d.export_dng(&path, &DngOptions::default()).unwrap();
     let (ifd0, _, data, _) = read(&path);
@@ -208,7 +215,7 @@ fn raw_negative_neutral_is_the_film_base() {
 
 #[test]
 fn linear_positive_of_a_negative() {
-    let d = negative_doc();
+    let d = negative_doc(FILM_GRAY);
     let path = temp("positive.dng");
     let r = d
         .export_dng(
@@ -412,7 +419,7 @@ fn macos_raw_engine_renders_the_dng() {
     let red = mean(&px, w, 20, 60, 10);
     assert!(red[0] > 1.5 * red[1] && red[0] > 1.5 * red[2], "{red:?}");
 
-    let neg = negative_doc();
+    let neg = negative_doc(EVEN_GRAY);
     neg.export_dng(&path, &DngOptions::default()).unwrap();
     sips(&path, &out);
     let (w, _, px) = decode_tiff(&out);
@@ -470,7 +477,7 @@ fn real_scan_exports() {
 fn linear_tiff_holds_the_dngs_raw_content() {
     use flexdrum_imaging::document::ExportOptions;
     use flexdrum_imaging::export::{ExportSpec, Format};
-    let d = negative_doc();
+    let d = negative_doc(EVEN_GRAY);
     let opts = DngOptions {
         content: DngContent::LinearPositive,
         ..DngOptions::default()

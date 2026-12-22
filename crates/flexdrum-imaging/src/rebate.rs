@@ -18,7 +18,7 @@ const WORK_SIDE: usize = 1000;
 /// First sample considered clipped for rebate sampling.
 const CLIPPED: u16 = 16000;
 /// Densest film taken for rebate (the holder mask and opaque areas are denser), D.
-const MAX_D: f32 = 2.5;
+pub(crate) const MAX_D: f32 = 2.5;
 /// Clearest film taken for rebate: denser than open light in at least one channel, D.
 const OPEN_D: f32 = 0.06;
 /// Width of the band above the clearest rebate that counts as base, summed D over 3 channels.

@@ -42,7 +42,7 @@ For negatives, **Sample neutral** sets the color balance from a gray or white in
 
 ## Adjust
 
-**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. On negatives, it fits the film base and the ranges.
+**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
 
 With **Print** and **Flat**, these sliders also change the color:
 
