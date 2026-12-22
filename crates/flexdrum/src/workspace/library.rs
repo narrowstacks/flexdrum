@@ -84,6 +84,8 @@ pub(super) struct LibraryUi {
     /// Archive health: counts, files with something wrong, the backup folders.
     fixity: FixitySummary,
     problems: Vec<FixityProblem>,
+    /// The archive's details show under its line in the sidebar. Closed at start.
+    archive_open: bool,
     backups: Vec<PathBuf>,
     /// Set while an archive check runs; setting it stops the check.
     check_cancel: Option<Arc<AtomicBool>>,
@@ -158,6 +160,7 @@ impl LibraryUi {
             snapshots: HashMap::new(),
             fixity: FixitySummary::default(),
             problems: Vec::new(),
+            archive_open: false,
             backups: Vec::new(),
             check_cancel: None,
             sheet: Default::default(),
@@ -1578,16 +1581,54 @@ impl Workspace {
                     })),
             )),
         );
-        side.child(self.archive_health(cx))
-            .child(self.contact_sheet_section(cx))
+        side.child(
+            div()
+                .mt_3()
+                .pt_3()
+                .border_t_1()
+                .border_color(p.border)
+                .child(self.contact_sheet_button(cx)),
+        )
+        .child(self.archive_health(cx))
     }
 
-    /// Archive health: how much of the archive was verified, files with something wrong, and
-    /// how many verified backup copies the scans have.
+    /// Archive health in one line ("Archive: 6 of 6 OK"), which opens the details (issue 731):
+    /// how much of the archive was verified, files with something wrong, and how many verified
+    /// backup copies the scans have.
     fn archive_health(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let ui = &self.library;
         let s = &ui.fixity;
+        let bad = ui.problems.len();
+        let checked = s.files - s.never_checked;
+        let (line, glyph) = match archive_line(s.files, s.never_checked, bad as i64) {
+            ArchiveLine::NoFiles => (t!("library-archive-no-files"), IconName::CircleCheck),
+            ArchiveLine::NotChecked => (t!("library-archive-not-checked"), IconName::CircleCheck),
+            ArchiveLine::Partly => (
+                t!("library-archive-partly", checked = checked, files = s.files),
+                IconName::CircleCheck,
+            ),
+            ArchiveLine::Ok => (
+                t!("library-archive-ok", ok = s.ok, files = s.files),
+                IconName::CircleCheck,
+            ),
+            ArchiveLine::Problems => (
+                t!("library-archive-problems", count = bad),
+                IconName::TriangleAlert,
+            ),
+        };
+        let open = ui.archive_open;
+        let mut sec = div().v_flex().gap_1().child(
+            section_header("lib-archive", &line, Some(glyph), Some(!open), cx)
+                .when(bad > 0, |d| d.text_color(p.danger))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.library.archive_open = !this.library.archive_open;
+                    cx.notify();
+                })),
+        );
+        if !open {
+            return sec;
+        }
         let checking = ui.check_cancel.is_some();
         let caption = |text: String| {
             div()
@@ -1596,26 +1637,18 @@ impl Workspace {
                 .text_color(p.muted)
                 .child(text)
         };
-        let mut sec = div().v_flex().gap_1().child(section_header(
-            "lib-archive",
-            &t!("library-archive-health"),
-            Some(IconName::CircleCheck),
-            None,
-            cx,
-        ));
-        let verified = s.ok + s.metadata_changed + s.changed_outside + s.damaged;
         sec = sec.child(caption(match s.oldest_verified {
             _ if s.files == 0 => t!("library-health-no-files"),
             _ if s.never_checked == s.files => t!("library-health-not-checked"),
             Some(at) => t!(
                 "library-health-checked-oldest",
-                verified = verified,
+                verified = checked,
                 files = s.files,
                 oldest = when(at, clock::now())
             ),
             None => t!(
                 "library-health-checked",
-                verified = verified,
+                verified = checked,
                 files = s.files
             ),
         }));
@@ -1631,7 +1664,6 @@ impl Workspace {
             one = s.one_backup,
             more = s.many_backups
         )));
-        let bad = ui.problems.len();
         sec = sec.child(
             div()
                 .text_role(TextRole::Caption, cx)
@@ -2463,6 +2495,48 @@ impl Workspace {
             );
         }
         out
+    }
+}
+
+/// What the sidebar's one line says about the archive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ArchiveLine {
+    NoFiles,
+    NotChecked,
+    /// Nothing is wrong so far, but some files were never read back.
+    Partly,
+    Ok,
+    Problems,
+}
+
+/// `files` scans' files, of which `never_checked` were never read back and `bad` need a
+/// check. A problem always shows, whatever else is true.
+fn archive_line(files: i64, never_checked: i64, bad: i64) -> ArchiveLine {
+    if bad > 0 {
+        ArchiveLine::Problems
+    } else if files == 0 {
+        ArchiveLine::NoFiles
+    } else if never_checked == files {
+        ArchiveLine::NotChecked
+    } else if never_checked > 0 {
+        ArchiveLine::Partly
+    } else {
+        ArchiveLine::Ok
+    }
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::{ArchiveLine, archive_line};
+
+    #[test]
+    fn the_archive_line_puts_problems_first() {
+        assert_eq!(archive_line(0, 0, 0), ArchiveLine::NoFiles);
+        assert_eq!(archive_line(6, 6, 0), ArchiveLine::NotChecked);
+        assert_eq!(archive_line(6, 2, 0), ArchiveLine::Partly);
+        assert_eq!(archive_line(6, 0, 0), ArchiveLine::Ok);
+        // A missing file counts, also when no file was read back.
+        assert_eq!(archive_line(6, 6, 1), ArchiveLine::Problems);
     }
 }
 

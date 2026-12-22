@@ -1,4 +1,4 @@
-//! The Contact sheet section of the Library view (docs/roadmap/contact-sheet-export.md): the
+//! The Contact Sheet window of the Library (docs/roadmap/contact-sheet-export.md): the
 //! scans the Library shows (a roll, or whatever the search and filters match) exported as a
 //! PDF or JPEG contact sheet, color managed to the export output space.
 
@@ -8,21 +8,19 @@ use flexdrum_library::Filter;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
-use super::Workspace;
 use super::pick::pick_new_path;
 use super::testid::tid;
+use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{
-    ButtonKind, ButtonSize, button, section_header, segment, segmented, tool_button,
-};
+use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented, tool_button};
 
 /// Columns a custom grid starts with and its range.
 const CUSTOM_COLUMNS: u32 = 5;
 const COLUMNS: (u32, u32) = (1, 12);
 
-/// The section's choices, for this session.
+/// The window's choices, for this session.
 pub(super) struct SheetUi {
     opts: SheetOptions,
     format: SheetFormat,
@@ -41,7 +39,7 @@ impl Default for SheetUi {
 }
 
 impl SheetUi {
-    /// The section's part of the UI test state.
+    /// The choices in the UI test state.
     pub(super) fn state(&self) -> String {
         format!(
             "sheet: layout={:?} paper={:?} landscape={} format={:?}\n",
@@ -94,6 +92,9 @@ impl Workspace {
         );
         let dir = self.output_dir();
         pick_new_path(cx, &dir, Some(&name), |w, path, cx| {
+            if w.sheet == Some(Sheet::Contact) {
+                w.sheet = None;
+            }
             w.export_contact_sheet(path, cx)
         });
     }
@@ -179,18 +180,59 @@ impl Workspace {
         .detach();
     }
 
-    /// The Contact sheet section of the Library sidebar.
-    pub(super) fn contact_sheet_section(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn has_library(&self) -> bool {
+        self.library.lib.is_some()
+    }
+
+    /// File > Contact Sheet... and the Library's button: shows the Library, whose scans go on
+    /// the sheet, and asks for the layout, paper and format.
+    pub(super) fn open_contact_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_library() {
+            return;
+        }
+        self.set_mode(super::Mode::Library, cx);
+        self.open_sheet(Sheet::Contact, window, cx);
+    }
+
+    /// The button at the end of the Library sidebar.
+    pub(super) fn contact_sheet_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        tid(
+            "lib-contact",
+            button("lib-contact", ButtonKind::Secondary, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::Grid3x3))
+                .label(t!("contact-open"))
+                .tooltip(t!("contact-open-tip"))
+                .on_click(cx.listener(|this, _, window, cx| this.open_contact_sheet(window, cx))),
+        )
+    }
+
+    /// The Contact Sheet window's body.
+    pub(super) fn contact_sheet_body(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let ui = &self.library;
         let s = &ui.sheet;
-        let mut section = div().v_flex().gap_1p5().child(section_header(
-            "lib-sheet",
-            &t!("contact-title"),
-            Some(IconName::Frame),
-            None,
-            cx,
-        ));
+        let row = |label: String, control: AnyElement| {
+            div()
+                .h_flex()
+                .gap_3()
+                .items_center()
+                .child(
+                    div()
+                        .w(px(90.))
+                        .flex_shrink_0()
+                        .text_role(TextRole::Body, cx)
+                        .child(label),
+                )
+                .child(div().flex_1().min_w_0().child(control))
+        };
+        let caption = |text: String| {
+            div()
+                .text_role(TextRole::Caption, cx)
+                .numeric()
+                .text_color(p.muted)
+                .child(text)
+        };
+        let mut section = div().v_flex().gap_2().pt_2();
         let what = match &ui.filter.roll {
             Some(_) => t!("contact-scope", scope = "roll", count = ui.total),
             None if ui.filter == Filter::default() => {
@@ -198,13 +240,9 @@ impl Workspace {
             }
             None => t!("contact-scope", scope = "match", count = ui.total),
         };
-        section = section.child(
-            div()
-                .text_role(TextRole::Caption, cx)
-                .numeric()
-                .text_color(p.muted)
-                .child(what),
-        );
+        section = section
+            .child(div().text_role(TextRole::Body, cx).numeric().child(what))
+            .child(caption(t!("contact-intro")));
 
         let mut layouts = segmented(cx);
         let custom = matches!(s.opts.layout, Layout::Custom { .. });
@@ -232,13 +270,14 @@ impl Workspace {
                 }),
             ));
         }
-        section = section.child(layouts);
+        section = section.child(row(t!("contact-layout"), layouts.into_any_element()));
         if custom {
             let n = s.columns;
             section = section.child(
                 div()
                     .h_flex()
                     .gap_2()
+                    .pl(px(102.))
                     .child(tid(
                         "lib-sheet-cols-less",
                         tool_button(
@@ -285,7 +324,7 @@ impl Workspace {
                 ),
             );
         }
-        section = section.child(papers);
+        section = section.child(row(t!("contact-paper"), papers.into_any_element()));
 
         let mut orient = segmented(cx);
         let fit = s.opts.paper == Paper::Fit;
@@ -307,7 +346,7 @@ impl Workspace {
                 })),
             );
         }
-        section = section.child(orient);
+        section = section.child(row(t!("contact-orientation"), orient.into_any_element()));
 
         let mut formats = segmented(cx);
         for (id, format) in [
@@ -320,23 +359,43 @@ impl Workspace {
                 ),
             );
         }
-        section = section.child(formats);
+        section = section.child(row(t!("export-format"), formats.into_any_element()));
 
         section.child(
-            div().pt_1().child(tid(
-                "lib-sheet-export",
-                button(
+            div()
+                .h_flex()
+                .justify_end()
+                .gap_2()
+                .pt_2()
+                .child(tid(
+                    "lib-sheet-cancel",
+                    button(
+                        "lib-sheet-cancel",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .label(t!("export-cancel"))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
+                ))
+                .child(tid(
                     "lib-sheet-export",
-                    ButtonKind::Secondary,
-                    ButtonSize::XSmall,
-                    cx,
-                )
-                .icon(icon(IconName::ImageDown))
-                .label(t!("contact-export"))
-                .tooltip(t!("contact-export-tip"))
-                .disabled(ui.busy.is_some() || ui.total == 0)
-                .on_click(cx.listener(|this, _, _, cx| this.choose_contact_sheet(cx))),
-            )),
+                    button(
+                        "lib-sheet-export",
+                        ButtonKind::Primary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .icon(icon(IconName::ImageDown))
+                    .label(t!("contact-export"))
+                    .disabled(ui.busy.is_some() || ui.total == 0)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        // The save dialog's answer closes this sheet without a window at hand,
+                        // so the button must not hold the focus then.
+                        window.focus(&this.focus, cx);
+                        this.choose_contact_sheet(cx)
+                    })),
+                )),
         )
     }
 }

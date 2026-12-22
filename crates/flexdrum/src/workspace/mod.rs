@@ -474,6 +474,8 @@ enum Sheet {
     Export,
     /// Exporting the marked documents at once.
     BatchExport,
+    /// Exporting the scans that the Library shows as a contact sheet.
+    Contact,
     /// A scan or export the output disk has no room for.
     DiskSpace,
     /// Quitting while background tasks run.
@@ -496,6 +498,7 @@ impl Sheet {
             Sheet::About => IconName::Info,
             Sheet::PasteSelected => IconName::ClipboardPaste,
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
+            Sheet::Contact => IconName::Grid3x3,
             Sheet::DiskSpace => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
             Sheet::Pair => IconName::Wifi,
