@@ -1,0 +1,46 @@
+# The viewer's bar (issue 748): the common tools show, the others are in the More menu.
+sim
+idle 60
+click-id preview
+idle 60
+expect-visible zoom-fit
+expect-visible compare
+expect-visible clip-lo
+expect-visible clip-hi
+expect-hidden view-rotate-left
+expect-hidden grid
+shot view-more-bar.png
+click-id view-more
+expect-visible view-rotate-left
+expect-visible view-flip
+expect-visible focus-map
+expect-visible histogram
+expect-visible densitometer
+shot view-more-menu.png
+click-id grid
+expect grid: on=true
+expect-hidden grid
+shot view-more-on.png
+click-id view-more
+click-id grid
+expect grid: on=false
+# A click on the picture closes the menu and does nothing else. The next click pins a point.
+click-id view-more
+click-id densitometer
+expect densitometer: on=true pins=0
+click-id view-more
+expect-visible grid
+click 550 300
+expect-hidden grid
+expect densitometer: on=true pins=0
+click 550 300
+expect densitometer: on=true pins=1
+# A mode change with the menu open does not cost the next click on the picture.
+click-id view-more
+expect-visible grid
+keys secondary-2
+expect library: ok open=true
+keys secondary-1
+expect-hidden grid
+click 500 350
+expect densitometer: on=true pins=2

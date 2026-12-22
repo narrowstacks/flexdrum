@@ -3,6 +3,7 @@
 # (Info > Densitometer "Over film base" as the sample).
 sim
 idle 60
+click-id view-more
 click-id densitometer
 click-id mode-edit
 click-id tab-info

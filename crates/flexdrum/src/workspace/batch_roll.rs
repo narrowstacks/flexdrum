@@ -4,7 +4,7 @@
 //! scans (`finish::batch_roll`), as Fit roll over marked scans does, and are saved again.
 //! "Fit each scan on its own" in Settings > Scan leaves each frame with its own fit.
 
-use flexdrum_acquisition::finish::{BatchFrame, batch_roll};
+use flexdrum_acquisition::finish::{BatchFrame, batch_roll, shares_batch_roll};
 use flexdrum_imaging::develop;
 use flexdrum_imaging::settings::ImageSetting;
 use gpui_kit::*;
@@ -95,7 +95,7 @@ impl Workspace {
         let members: Vec<usize> = docs
             .iter()
             .filter_map(|doc| self.docs.iter().position(|d| d.id == *doc))
-            .filter(|&i| develop::negative_params(&self.docs[i].setting()).is_some())
+            .filter(|&i| shares_batch_roll(&look, &self.docs[i].setting()))
             .collect();
         let settings: Vec<ImageSetting> = members.iter().map(|&i| self.docs[i].setting()).collect();
         let frames: Vec<BatchFrame> = members

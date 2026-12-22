@@ -242,13 +242,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes docked Help (History opens in a narrow window).
-    pub(super) fn close_docked_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.help.open = false;
-        window.focus(&self.focus, cx);
-        self.remember_help_open(cx);
-    }
-
     /// Opens help at topic `id` (an info card's "More in Help"), docked or in its window.
     pub(super) fn show_help_topic(
         &mut self,

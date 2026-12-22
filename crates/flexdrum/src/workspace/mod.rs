@@ -102,6 +102,7 @@ mod tone;
 mod toolbar;
 mod updates;
 mod value_entry;
+mod view_more;
 mod viewer;
 
 use std::cell::{Cell, RefCell};
@@ -473,6 +474,8 @@ enum Sheet {
     Export,
     /// Exporting the marked documents at once.
     BatchExport,
+    /// Exporting the scans that the Library shows as a contact sheet.
+    Contact,
     /// A scan or export the output disk has no room for.
     DiskSpace,
     /// Quitting while background tasks run.
@@ -495,6 +498,7 @@ impl Sheet {
             Sheet::About => IconName::Info,
             Sheet::PasteSelected => IconName::ClipboardPaste,
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
+            Sheet::Contact => IconName::Grid3x3,
             Sheet::DiskSpace => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
             Sheet::Pair => IconName::Wifi,
@@ -644,6 +648,11 @@ pub struct Workspace {
     preview_status: Option<PreviewStatus>,
     /// The inspector's scroll area, and where its section headers were drawn (issue 727).
     inspector_scroll: ScrollHandle,
+    /// The viewer bar's More menu is open.
+    view_more_open: bool,
+    before_history: inspector::BeforeHistory,
+    /// Where each inspector tab not shown now was scrolled to.
+    tab_scroll: std::collections::HashMap<inspector::InspectorTab, Point<Pixels>>,
     inspector_pins: inspector::pinned::Pins,
     /// Copied adjustments, for Paste Settings, and the name of the document they came from.
     clipboard: Option<(String, Clip)>,
@@ -976,6 +985,9 @@ impl Workspace {
             filmstrip_scroll: ScrollHandle::new(),
             preview_status: None,
             inspector_scroll: ScrollHandle::new(),
+            view_more_open: false,
+            before_history: Default::default(),
+            tab_scroll: Default::default(),
             inspector_pins: Default::default(),
             clipboard: None,
             paste_groups: PasteGroups::look(),

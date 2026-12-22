@@ -133,7 +133,7 @@ pub fn run(a: NegativeArgs) -> Result<()> {
                 rect: None,
             })
             .collect();
-        roll::fit(&frames, output)
+        roll::fit(&frames, Film::ColorNegative, output)
     });
     let roll_id = roll::new_id();
     for (name, doc, size_cm, small) in &mut docs {
@@ -247,6 +247,7 @@ mod tests {
             crosstalk: 0.7,
             saturation: 1.0,
             rebate_base: true,
+            gray_line: false,
             roll: None,
         };
         let fit = p.clone();

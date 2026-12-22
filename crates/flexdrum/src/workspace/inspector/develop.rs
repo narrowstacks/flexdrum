@@ -254,7 +254,7 @@ impl Workspace {
     }
 
     /// The shelf under the Develop tab's tools, which does not scroll away: Setups (which shows
-    /// the setups in place of the tools), the History panel's switch, and copy and paste of
+    /// the setups in place of the tools), and copy and paste of
     /// adjustments.
     pub(in crate::workspace) fn develop_shelf(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = palette(cx);
@@ -269,33 +269,15 @@ impl Workspace {
             .pt_2()
             .border_t_1()
             .border_color(p.border);
-        let toggles = div()
-            .h_flex()
-            .gap_1()
-            .child(tid(
-                "setups-toggle",
-                button("setups-toggle", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                    .icon(icon(IconName::Bookmark))
-                    .label(crate::t!("section-setups"))
-                    .tooltip(crate::t!("develop-setups-tip"))
-                    .toggle_on(setups_open, IconName::Bookmark, cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_setups_shelf(cx))),
-            ))
-            .child(tid(
-                "history-toggle",
-                button("history-toggle", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                    .icon(icon(IconName::Clock))
-                    .label(crate::t!("section-history"))
-                    .tooltip(shortcuts::with_hint(
-                        &crate::t!("develop-history-tip"),
-                        "ToggleHistory",
-                        cx,
-                    ))
-                    .toggle_on(self.settings.show_history, IconName::Clock, cx)
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.toggle_history_panel(window, cx)),
-                    ),
-            ));
+        let toggles = div().h_flex().gap_1().child(tid(
+            "setups-toggle",
+            button("setups-toggle", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::Bookmark))
+                .label(crate::t!("section-setups"))
+                .tooltip(crate::t!("develop-setups-tip"))
+                .toggle_on(setups_open, IconName::Bookmark, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_setups_shelf(cx))),
+        ));
         shelf.child(toggles).child(self.copy_paste_row(cx))
     }
 

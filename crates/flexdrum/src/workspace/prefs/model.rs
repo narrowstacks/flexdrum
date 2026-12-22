@@ -379,9 +379,6 @@ pub struct AppSettings {
     /// The Develop tab's group of tools shown last (Basic, Tone, Color, Detail).
     #[serde(default)]
     pub develop_group: crate::workspace::inspector::DevelopGroup,
-    /// The History panel beside the inspector. Closed until the user opens it.
-    #[serde(default)]
-    pub show_history: bool,
     /// File > Open Recent: the 3F files last opened or saved, newest first (issue 754).
     #[serde(default)]
     pub recent_files: Vec<std::path::PathBuf>,
@@ -764,7 +761,6 @@ impl Default for AppSettings {
             mode: Default::default(),
             inspector_tab: Default::default(),
             develop_group: Default::default(),
-            show_history: false,
             recent_files: Vec::new(),
             library_cell: crate::workspace::library_cell_default(),
             hidden_panels: None,

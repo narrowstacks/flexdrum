@@ -19,7 +19,6 @@ When you scroll the tools, the name of the section at the top stays in view. Cli
 Under the tools, a shelf stays in view when you scroll:
 
 - **Setups** opens the list of setups above the shelf. Click it again to close the list.
-- **History** opens the History panel beside the inspector.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
 Each slider shows its label, its value and a reset button on one row. Click the reset button to set the slider back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value.
@@ -42,7 +41,7 @@ For negatives, **Sample neutral** sets the color balance from a gray or white in
 
 ## Adjust
 
-**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. On negatives, it fits the film base and the ranges.
+**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
 
 With **Print** and **Flat**, these sliders also change the color:
 
@@ -83,9 +82,9 @@ When **Remove dust** is off, the **Detector** and **Fill** choices show in gray,
 
 ## History
 
-The History panel shows the steps of the selected picture, with the newest step at the top. Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
+The **History** tab shows the steps of the selected picture, with the newest step at the top. Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
 
-The panel is closed when you start Flexdrum. To open or close it, click **History** in the shelf, click the clock button in the toolbar, or select **View > History**.
+You can also click the clock button in the toolbar or select **View > History** to show the tab. Do it again to go back to the tab that you used before.
 
 ## Setups
 

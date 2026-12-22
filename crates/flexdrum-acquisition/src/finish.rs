@@ -94,8 +94,14 @@ pub struct BatchFrame<'a> {
     pub size_cm: (f32, f32),
 }
 
+/// Whether a frame of a batch joins its roll fit: on Print or Flat, and of the same film type as
+/// the batch's `look`, because the fit depends on the film.
+pub fn shares_batch_roll(look: &ImageSetting, frame: &ImageSetting) -> bool {
+    develop::negative_params(frame).is_some() && develop::film(frame) == develop::film(look)
+}
+
 /// The roll fit a finished batch's frames share (#319): one film base and set of density ranges
-/// over the batch's own scans, with [`roll::fit`] as Fit roll over marked scans uses it. Each
+/// over the batch's own scans of the look's film ([`shares_batch_roll`]), with [`roll::fit`] as Fit roll over marked scans uses it. Each
 /// frame then joins it with [`develop::join_roll`] (not explicit), keeping its adjustments and
 /// the "Use roll fit" choice. `look` is the preview's look the frames started from. None when
 /// there is nothing to share: fewer than two Print or Flat frames, "Fit each scan on its own"
@@ -105,17 +111,18 @@ pub fn batch_roll(
     frames: &[BatchFrame<'_>],
     alone: bool,
 ) -> Option<NegativeParams> {
-    let look = develop::negative_params(look)?;
+    let film = develop::film(look);
+    let params = develop::negative_params(look)?;
     let scans: Vec<(&Image, (f32, f32))> = frames
         .iter()
-        .filter(|f| develop::negative_params(f.setting).is_some())
+        .filter(|f| shares_batch_roll(look, f.setting))
         .map(|f| (f.image, f.size_cm))
         .collect();
-    if alone || look.on_explicit_roll() || scans.len() < 2 {
+    if alone || params.on_explicit_roll() || scans.len() < 2 {
         return None;
     }
     // The batch's own output, not whichever frame came first (#442).
-    Some(roll::fit_scans(&scans, look.output))
+    Some(roll::fit_scans(&scans, film, params.output))
 }
 
 /// `s` fitted to `image` with auto levels (positives get the classic engine), or `s` unchanged
@@ -507,7 +514,11 @@ mod tests {
                 rect: None,
             })
             .collect();
-        assert_eq!(fit, roll::fit(&roll_frames, a.output), "the Fit roll fit");
+        assert_eq!(
+            fit,
+            roll::fit(&roll_frames, develop::film(&look), a.output),
+            "the Fit roll fit"
+        );
         let wanted = develop::negative_params(&look).unwrap();
         for (mut s, img) in frames {
             assert!(develop::join_roll(&mut s, "R9", 2, &fit, false));
@@ -544,7 +555,22 @@ mod tests {
             .map(|(_, img)| (img, size_cm(img, details().dpi as f32)))
             .collect();
         let fit = batch_roll(&look, &batch(&frames), false).expect("a batch roll");
-        assert_eq!(fit, roll::fit_scans(&scans, wanted));
+        assert_eq!(fit, roll::fit_scans(&scans, develop::film(&look), wanted));
+    }
+
+    /// A frame of another film type (a crop with its own) stays out of the batch's fit.
+    #[test]
+    fn a_frame_of_another_film_stays_out_of_the_batch_roll() {
+        let (look, docs) = batch_of_two();
+        let mut frames = frames(&docs);
+        frames.push(frames[0].clone());
+        let two = batch_roll(&look, &batch(&frames[..2]), false);
+        let gray = workflow::default_setting(Film::BwNegative);
+        frames[2].0 = fit_for(EngineKind::Print, gray, &frames[2].1, FitHints::default());
+        assert!(develop::negative_params(&frames[2].0).is_some());
+        assert!(two.is_some());
+        assert_eq!(batch_roll(&look, &batch(&frames), false), two);
+        assert_eq!(batch_roll(&look, &batch(&frames[1..]), false), None);
     }
 
     /// A batch of one frame keeps its per-scan fit.

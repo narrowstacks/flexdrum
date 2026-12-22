@@ -7,6 +7,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::develop::Film;
 use crate::helpers::median_high;
 use crate::image::Image;
 use crate::negative::{NegOutput, NegativeParams, pixels};
@@ -26,7 +27,7 @@ pub struct RollFrame<'a> {
 /// `output` is the output the fit is for, chosen by the caller and never by the order of the
 /// scans: the selected scan's for Fit roll, the batch's own look for a batch. A scan whose
 /// output differs joins the fit with its own output kept, as a roll it joins later would.
-pub fn fit_scans(scans: &[(&Image, (f32, f32))], output: NegOutput) -> NegativeParams {
+pub fn fit_scans(scans: &[(&Image, (f32, f32))], film: Film, output: NegOutput) -> NegativeParams {
     let frames: Vec<RollFrame> = scans
         .iter()
         .map(|&(image, size_cm)| RollFrame {
@@ -35,14 +36,15 @@ pub fn fit_scans(scans: &[(&Image, (f32, f32))], output: NegOutput) -> NegativeP
             rect: None,
         })
         .collect();
-    fit(&frames, output)
+    fit(&frames, film, output)
 }
 
 /// Fits one set of negative parameters over the frames. The film base is the median of the
 /// rebate samples found (an image with several crops is sampled once), else the clearest pixels
 /// over all frames. Each frame weighs the same in the range fit, clipped as `output` asks
-/// ([`NegOutput::fit_clip`]).
-pub fn fit(frames: &[RollFrame<'_>], output: NegOutput) -> NegativeParams {
+/// ([`NegOutput::fit_clip`]). `film` is what the roll is: a color negative's red and blue ranges
+/// follow the film's grays ([`NegativeParams::level_grays`]).
+pub fn fit(frames: &[RollFrame<'_>], film: Film, output: NegOutput) -> NegativeParams {
     let mut bases: Vec<[f32; 3]> = Vec::new();
     let mut regions: Vec<Vec<[u16; 3]>> = Vec::new();
     // All the film of every image (once each), for a base estimate when no rebate shows.
@@ -79,6 +81,9 @@ pub fn fit(frames: &[RollFrame<'_>], output: NegOutput) -> NegativeParams {
         output,
         output.fit_clip(),
     );
+    if film == Film::ColorNegative {
+        p.level_grays(&regions);
+    }
     p.rebate_base = base.is_some();
     p
 }
@@ -154,7 +159,7 @@ mod tests {
                 rect: None,
             })
             .collect();
-        let roll = fit(&frames, out);
+        let roll = fit(&frames, Film::ColorNegative, out);
         // Scene exposure 0.9 sits at x = 149 on `dark` and at x = 42.6 on `bright`.
         let at = |img: &Image, x: usize, p: &NegativeParams| {
             Modern::new(p.clone(), None).render(img).pixel(x, 0)

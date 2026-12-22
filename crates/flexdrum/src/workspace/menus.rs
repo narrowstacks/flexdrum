@@ -52,6 +52,7 @@ declare_actions! {
     "File" ExportMarked crate::t!("action-export-marked");
     "File" OpenInApp crate::t!("action-open-in-app");
     "File" UpdateExport crate::t!("action-update-export");
+    "File" ContactSheet crate::t!("action-contact-sheet");
     "File" ExportLut crate::t!("action-export-lut");
     "File" ChooseOutput crate::t!("action-choose-output");
     "File" RevealOutput crate::t!("action-reveal-output");
@@ -326,6 +327,7 @@ impl Workspace {
                 dialog_item(ExportMarked).disabled(self.export_docs().is_empty()),
                 menu_item(UpdateExport).disabled(!self.has_linked_export()),
                 dialog_item(ExportLut).disabled(!doc),
+                dialog_item(ContactSheet).disabled(!self.has_library()),
                 menu_item(OpenInApp).disabled(self.openable_file().is_none()),
                 MenuItem::separator(),
                 dialog_item(ChooseOutput),
@@ -470,7 +472,9 @@ impl Workspace {
                     .disabled(!self.scan_settings_known()),
                 menu_item(ToggleRightPanel).checked(s.show_right),
                 menu_item(ToggleFilmstrip).checked(s.show_filmstrip),
-                menu_item(ToggleHistory).checked(s.show_history),
+                menu_item(ToggleHistory)
+                    .checked(self.history_shows())
+                    .disabled(!self.mode().shows_history()),
                 menu_item(HidePanels).checked(s.hidden_panels.is_some()),
                 MenuItem::separator(),
                 menu_item(NextDocument).disabled(self.docs.is_empty()),
@@ -555,6 +559,8 @@ impl Workspace {
         let d = on!(d, ExportToOutput, |this, window, cx| this
             .export_to_output(cx));
         let d = on!(d, UpdateExport, |this, window, cx| this.update_export(cx));
+        let d = on!(d, ContactSheet, |this, window, cx| this
+            .open_contact_sheet(window, cx));
         let d = on!(d, ExportLut, |this, window, cx| this
             .export_lut_selected(cx));
         let d = on!(d, RevealOutput, |this, window, cx| this.reveal_output(cx));
@@ -729,8 +735,7 @@ impl Workspace {
             this.settings.show_filmstrip = !this.settings.show_filmstrip;
             this.save_settings(cx)
         });
-        let d = on!(d, ToggleHistory, |this, window, cx| this
-            .toggle_history_panel(window, cx));
+        let d = on!(d, ToggleHistory, |this, window, cx| this.toggle_history(cx));
         // Tab's binding is active only while nothing else has the focus (`shortcuts::context`).
         let d = on!(d, HidePanels, |this, window, cx| this
             .toggle_hidden_panels(window, cx));

@@ -29,6 +29,35 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
   `FlexdrumEngine` key only (`Roll`: id, frame count, base, ranges, follow), so the FlexColor
   flavor drops it with the rest of the engine choice. Each frame keeps its own adjustments; "Use
   roll fit" off fits the frame alone over the roll's base, on restores the roll's ranges.
+- Gray line (2026-12-22, `gray_axis.rs`, `NegativeParams::level_grays`): a color negative's red
+  and blue ranges follow the line the film's grays lie on, instead of each channel's own thinnest
+  and densest areas. Those two ends used to become gray whatever they showed, so a blue sky or a
+  brown shadow tinted every gray in between. With the base removed, grays lie near
+  `d_red = o + s * d_green` (and so for blue); the film sets the slopes, nearly the same for all
+  stocks, and the light the offsets. The fit weighs likely films and lights, the picture's
+  brightest area and the pixels near the line. Print keeps green's range, and so its
+  brightness; its strongest colors can reach full scale in one channel, as on paper. Flat's
+  ranges only grow along the line until they take in the old ones, so it clips no more than
+  before and can come out a little flatter. Color negatives only, single frames and rolls (a
+  roll fit takes the frames of the selected scan's film type); stored settings do not change
+  until they are fitted again. A stored balance made over the old kind of ranges is converted
+  then (`GrayLine` marks the new kind), so that a cast is not taken out twice.
+  - **The score.** 24 photographs (the Kodak PhotoCD test set), each on 5 of 11 color negative
+    films under daylight, shade, 4000 K or 3000 K light, 120 frames: spectra through each film's
+    published sensitivities, curves and dyes, then a guess of the 848's lamp and filters. The
+    target is the same negative printed on Kodak Endura with its gray patch neutral. The film
+    data is Andrea Volpato's [spektrafilm](https://github.com/andreavolpato/spektrafilm)
+    (profiles CC BY-SA 4.0), read by a separate small model; none of it is in this repository.
+  - **Results** with `flexctl negative` before and after, CIE a*b* distance, lower is better:
+    tint of known grays 13.5 to 9.9 on average and 24.6 to 16.4 for the worst tenth of the
+    frames; color of the whole picture 14.5 to 12.3. The gray tint is lower on 68 % of the frames
+    and more than 3 higher on 8 % (mostly pictures with few grays). Knowing the grays exactly
+    would give about 1, so most of what is left is guessing the light from one picture.
+  - The owner's 848 scan (the 6x7 above): white walls in the shade went from b* 20 to 13, and the
+    owner's own correction of the same frame has 7. FlexColor's stored preview has 31, a strong
+    yellow green cast, so it is no target for color.
+  - Limits: the lamp and filters are assumed, one real scan was checked, and the tuning and the
+    score use the same photographs (each half alone picked the same values).
 - White balance picker: "Pick neutral" under the balance sliders; the next click in the viewer
   averages 1 % of the image's shorter side on the full-resolution linear data and solves the
   red and blue offsets with the densitometer's neutral-gray solver
@@ -76,6 +105,11 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
   and on the simulator: the owner's set had one frame.
 
 ## Follow-ups
+
+- Contrast and saturation: on the score above the Print render has about 1.2 times the print's
+  color strength, because each frame is stretched to full range and paper is not. A limit on that
+  stretch for flat scenes came closest to the print in a trial, but changes every picture's
+  contrast.
 
 - Parametric paper curve (toe, shoulder, gamma per channel) and the film-stock profile table:
   not started; profiles need a color chart shot on each stock.

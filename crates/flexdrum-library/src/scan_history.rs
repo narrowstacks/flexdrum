@@ -1,7 +1,7 @@
 //! The history of one open scan as the library has it, kept in step with the document's edits.
 //!
 //! An open document says what happened to its setting ([`HistoryEvent`]); [`ScanHistory`]
-//! writes each event to the library and keeps a copy of the steps for the History panel. The
+//! writes each event to the library and keeps a copy of the steps for the History tab. The
 //! document's undo stack and the library's steps are one list: an undo moves the current step
 //! back, a redo forward, and an edit after an undo drops the undone steps.
 
