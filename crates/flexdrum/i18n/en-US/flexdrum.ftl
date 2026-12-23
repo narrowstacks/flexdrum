@@ -1913,7 +1913,7 @@ levels-cast = Auto removes cast:
 levels-cast-shadow = Shadow
 levels-cast-highlight = Highlight
 levels-enhanced-shadow = Enhanced shadow detail
-curves-help = The { -flexcolor } gradation curves, from 0 to 255. Click the curve to add a point, up to 10 points. Drag a point to move it. Double-click a point to remove it. RGB changes all channels. C, M and Y remove from the opposite channel.
+curves-help = The { -flexcolor } gradation curves, from 0 to 255. Click the curve to add a point, up to 10 points. Drag a point to move it, or double-click it to remove it. The two end points are the black point and the white point. RGB changes all channels. C, M and Y remove from the opposite channel.
 # A curve tab whose curve was changed; $channel is RGB, R, G, B, C, M or Y.
 curves-tab-edited = { $channel }*
 curves-find-tone = Find tone

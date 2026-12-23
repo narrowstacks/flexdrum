@@ -105,7 +105,11 @@ fn fill_segment(t: &mut Table, (x0, y0): (i32, i32), (x1, y1): (i32, i32)) {
 }
 
 /// `CPointCurve` (Gradations, Lightness): piecewise linear for 2 points or a diagonal, otherwise
-/// one Bezier of degree n-1 through the control polygon.
+/// one Bezier of degree n-1 through the control polygon. Outside the end points the curve runs
+/// straight to (0, 0) and to (255, 255), as FlexColor's Bezier does; its 2-point branch does not
+/// write those entries at all, which would leave tones under a moved black point unchanged. An
+/// end point at input 0 or 255 is where the curve ends, so a lowered white or a raised black
+/// holds to the last entry (FlexColor jumps to the corner there).
 pub fn point_curve(points: &[(i64, i64)]) -> Table {
     let mut pts: Vec<(i32, i32)> = points
         .iter()
@@ -118,14 +122,17 @@ pub fn point_curve(points: &[(i64, i64)]) -> Table {
         return t;
     }
     let to14 = |v: i32| if v == 255 { MAX } else { v << 6 };
+    let (first, last) = (pts[0], pts[pts.len() - 1]);
+    let start = (0, if first.0 == 0 { to14(first.1) } else { 0 });
+    let end = (MAX, if last.0 == 255 { to14(last.1) } else { MAX });
     if pts.len() < 3 || pts.iter().all(|p| p.0 == p.1) {
-        for w in pts.windows(2) {
-            fill_segment(
-                &mut t,
-                (to14(w[0].0), to14(w[0].1)),
-                (to14(w[1].0), to14(w[1].1)),
-            );
+        let mut prev = start;
+        for &(x, y) in &pts {
+            let p = (to14(x), to14(y));
+            fill_segment(&mut t, prev, p);
+            prev = p;
         }
+        fill_segment(&mut t, prev, end);
         return t;
     }
     // Bernstein basis of degree n-1, each term truncated as FlexColor's ComputePoint does.
@@ -133,7 +140,7 @@ pub fn point_curve(points: &[(i64, i64)]) -> Table {
     let binom: Vec<f64> = (0..n)
         .map(|i| (0..i).fold(1.0, |acc, k| acc * (n - 1 - k) as f64 / (k + 1) as f64))
         .collect();
-    let mut prev = (0, 0);
+    let mut prev = start;
     for j in 1..MAX {
         let s = j as f64 / 16383.0;
         let (mut x, mut y) = (0i32, 0i32);
@@ -146,7 +153,7 @@ pub fn point_curve(points: &[(i64, i64)]) -> Table {
         fill_segment(&mut t, prev, p);
         prev = p;
     }
-    fill_segment(&mut t, prev, (MAX, MAX));
+    fill_segment(&mut t, prev, end);
     t
 }
 
@@ -342,6 +349,28 @@ mod tests {
         assert!(t.windows(2).all(|w| w[1] + 8 >= w[0]));
         assert_eq!(t[MAX as usize], MAX);
         assert!(t[64 << 6] > 64 << 6);
+    }
+
+    #[test]
+    fn moved_end_points_set_black_and_white() {
+        let at = |t: &Table, x: usize| t[(x << 6).min(MAX as usize)];
+        // Straight, and as a Bezier with a point between the ends.
+        for mid in [None, Some((128, 120))] {
+            let curve = |a, b| {
+                let pts: Vec<_> = [Some(a), mid, Some(b)].into_iter().flatten().collect();
+                point_curve(&pts)
+            };
+            let t = curve((64, 0), (200, 255));
+            assert!((0..64).all(|x| at(&t, x) == 0), "black below the point");
+            assert!((200..=255).all(|x| at(&t, x) >= 254 << 6), "white above");
+            // Per-term truncation can jitter a Bezier sample by a few units.
+            assert!(t.windows(2).all(|w| w[1] + 8 >= w[0]), "no step back");
+            // Lifted black, lowered white: no jump to the corners.
+            let t = curve((0, 40), (255, 200));
+            assert!((t[0] - (40 << 6)).abs() <= 8, "{}", t[0]);
+            assert!(t[MAX as usize] <= 200 << 6);
+            assert!(t.iter().all(|y| ((40 << 6) - 8..=200 << 6).contains(y)));
+        }
     }
 
     #[test]

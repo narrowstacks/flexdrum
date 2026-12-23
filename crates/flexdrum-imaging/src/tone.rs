@@ -303,6 +303,15 @@ pub fn has_curves(c: &ImageCorrection) -> bool {
     c.apply_curves() && (0..CURVES).any(|i| !is_identity(&curve(c, i)))
 }
 
+/// `s` with every gradation curve off: the picture the curves start from. The same for any
+/// curves, so it can key what is made from it.
+pub fn without_curves(s: &ImageSetting) -> ImageSetting {
+    let mut s = s.clone();
+    s.correction.gradations = None;
+    s.correction.apply_curves = Some(false);
+    s
+}
+
 /// Where a point on curve `i` should go when the gradation picker reads `v` (0..255) on it: at
 /// `v`, on the curve as it runs there now.
 pub fn point_on_curve(c: &ImageCorrection, i: usize, v: i64) -> (i64, i64) {
