@@ -78,6 +78,7 @@ declare_actions! {
     "Edit" NudgeRightBig crate::t!("action-nudge-right-big");
     "Edit" NudgeUpBig crate::t!("action-nudge-up-big");
     "Edit" NudgeDownBig crate::t!("action-nudge-down-big");
+    "Edit" CropScan crate::t!("action-crop-scan");
     "Edit" CycleAspect crate::t!("action-cycle-aspect");
     "Edit" SwapCropOrientation crate::t!("action-swap-crop-orientation");
     "Scanner" UseSimulator crate::t!("action-use-simulator");
@@ -143,6 +144,7 @@ declare_actions! {
     "View" ToggleFocusPeaking crate::t!("action-toggle-focus-peaking");
     "View" ToggleCropLabels crate::t!("action-toggle-crop-labels");
     "View" ToggleGrid crate::t!("action-toggle-grid");
+    "View" ToggleDensitometer crate::t!("viewer-densitometer");
     "View" ToggleLeftPanel crate::t!("action-toggle-left-panel");
     "View" ToggleRightPanel crate::t!("action-toggle-right-panel");
     "View" ToggleFilmstrip crate::t!("action-toggle-filmstrip");
@@ -367,10 +369,16 @@ impl Workspace {
                 menu_item(SelectAllDocs).disabled(self.docs.is_empty()),
                 // Crops change only in Scan (issue 720).
                 menu_item(SelectAllCrops).disabled(self.picked_crops().is_empty()),
-                menu_item(DeleteCrop).disabled(self.crop_sel.is_none() || !self.crops_editable()),
+                // The Delete key also takes the densitometer's selected point.
+                menu_item(DeleteCrop).disabled(
+                    !self.spot_selected() && (self.crop_sel.is_none() || !self.crops_editable()),
+                ),
                 menu_item(ClearCrops).disabled(!preview || !self.crops_editable()),
                 menu_item(DetectFrames).disabled(!preview || !self.crops_editable()),
                 menu_item(AddDetectedFrames).disabled(!preview || !self.crops_editable()),
+                menu_item(CropScan)
+                    .checked(self.cropping())
+                    .disabled(!self.can_crop_scan()),
                 menu_item(CycleAspect),
                 menu_item(SwapCropOrientation),
             ],
@@ -500,6 +508,9 @@ impl Workspace {
                 menu_item(ToggleFocusPeaking).checked(self.focus_ui.peaking),
                 menu_item(ToggleCropLabels).checked(s.show_crop_labels),
                 menu_item(ToggleGrid).checked(s.show_grid).disabled(!doc),
+                menu_item(ToggleDensitometer)
+                    .checked(self.dens.on)
+                    .disabled(!doc),
                 MenuItem::separator(),
                 menu_item(ToggleLeftPanel)
                     .checked(self.holder_open)
@@ -732,6 +743,7 @@ impl Workspace {
             .step_resolution(true, cx));
         let d = on!(d, ResolutionDown, |this, window, cx| this
             .step_resolution(false, cx));
+        let d = on!(d, CropScan, |this, window, cx| this.toggle_cropping(cx));
         let d = on!(d, CycleAspect, |this, window, cx| this.cycle_aspect(cx));
         let d = on!(d, RateNone, |this, window, cx| this.rate_selection(0, cx));
         let d = on!(d, Rate1, |this, window, cx| this.rate_selection(1, cx));
@@ -773,6 +785,11 @@ impl Workspace {
         let d = on!(d, ToggleGrid, |this, window, cx| {
             this.settings.show_grid = !this.settings.show_grid;
             this.save_settings(cx)
+        });
+        let d = on!(d, ToggleDensitometer, |this, window, cx| {
+            if this.selected.is_some() && this.mode().shows_viewer() {
+                this.toggle_densitometer(cx)
+            }
         });
         let d = on!(d, OpenInApp, |this, window, cx| this
             .open_selected_in_app(cx));

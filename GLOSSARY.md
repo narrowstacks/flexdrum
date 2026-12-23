@@ -10,6 +10,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   retried.
 - **Crop**: a rectangle on a preview, stored as fractions (0 to 1) of the preview in film
   orientation, plus the quarter turns and mirror of the scan it makes (its output orientation).
+- **Scan crop**: the part of a saved scan that shows and exports, stored in the scan's setting in
+  FlexColor's keys (cm of the stored image, `fff_format::crop`). At most one; the file keeps the
+  whole scan. Made in Edit with **Crop Scan**.
 - **Crop look**: a crop's own film type and conversion in a batch ("Crop N develops as"); "As
   batch" takes the preview's. Only the setting saved with the scan changes, never the 3F's pixels.
 - **Aspect preset**: the width to height a crop is held to while drawing and resizing (Free,
@@ -67,7 +70,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Setup**: FlexColor's name for a named setting to start from or apply. A **full setup** is a
   whole setting whose paste groups are applied; a **tool setup** holds one tool's keys
   (sharpening, a curve, slider values) and sets only those. The **default** setups for positive
-  and negative film are what new previews start from, with the film and engine picked for them.
+  and negative film are what new previews, and scans of crops with their own film type or
+  conversion, start from, with the film and engine picked for them. A **film stock's setup**
+  replaces the default for pictures on that stock.
 - **Gradation curves**: FlexColor's seven tone curves (RGB, R, G, B, C, M, Y; up to 10 points,
   0 to 255), stored in the Gradations key for every engine. Print and Flat apply them after
   their develop.

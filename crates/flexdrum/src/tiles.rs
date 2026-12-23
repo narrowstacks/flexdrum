@@ -812,7 +812,7 @@ mod tests {
         };
         assert_eq!(
             size,
-            tile::output_size(&doc.image.load().unwrap(), &input.setting)
+            tile::output_size(&doc.image.load().unwrap(), &input.setting, doc.dpi)
         );
         let ring =
             |img: Option<&Arc<RenderImage>>| pad(&bytes(img.expect("made")), size, 4, [1; 4]);
@@ -1228,7 +1228,7 @@ mod tests {
         let r = render::render_view(&view, &view_input, (false, false), &repairs);
         let first = ms(t);
         drop(r);
-        let size = tile::output_size(&doc.image.load().unwrap(), &s);
+        let size = tile::output_size(&doc.image.load().unwrap(), &s, doc.dpi);
         let (pw, ph) = (2560.0 / size.0 as f32, 1440.0 / size.1 as f32);
         let part = (
             0.5 - pw / 2.0,

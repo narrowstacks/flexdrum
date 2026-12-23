@@ -1,37 +1,46 @@
 //! The densitometer: per-channel density readings on the linear scan. A viewer tool samples under
-//! the pointer (with a loupe), pins points that stay on the film as documents change, and
-//! measures dragged areas; the Densitometer section lists the readings with the frame's (or the
-//! selected crop's) film base, Dmin, Dmax and range. The math is `flexdrum_imaging::density`.
-//! Points and the loupe also show FlexColor's Color Info: the output values there, as an export
-//! of the document would hold them (`flexdrum_imaging::color::output_sample`).
+//! the pointer (with a loupe), pins points and measures dragged areas, which belong to the
+//! picture they were placed on (`marks`). A card over the viewer lists their readings and what to
+//! do with them (`card`); the Densitometer section in Info has the frame's (or the selected
+//! crop's) film base, Dmin, Dmax and range. The math is `flexdrum_imaging::density`. Points and
+//! the loupe also show FlexColor's Color Info: the output values there, as an export of the
+//! document would hold them (`flexdrum_imaging::color::output_sample`).
+
+mod card;
+mod marks;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use flexdrum_imaging::color;
 use flexdrum_imaging::density::{AreaStats, Bound, Densitometer, PixelRect, Reading, WHITE_TARGET};
-use flexdrum_imaging::develop::{self, Adjustments};
+use flexdrum_imaging::develop;
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::helpers::Rounding8;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::pipeline::Engine;
 use flexdrum_imaging::settings::ImageSetting;
-use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::component::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
+use super::viewer::display_size;
 use super::{Doc, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::ToggleOn;
-use crate::widgets::{
-    ButtonKind, ButtonSize, Unavailable, button, checkbox, segment, segmented, tool_button,
-};
+use crate::widgets::{ButtonKind, ButtonSize, button};
 use flexdrum_imaging::ScanDocumentExt;
+
+pub(super) use card::Spot;
+use marks::Marks;
+
+/// x, y, w, h in fractions of an image.
+type Rect = (f32, f32, f32, f32);
 
 /// Pinned points at most.
 pub(super) const MAX_PINS: usize = 8;
@@ -43,6 +52,8 @@ const SIZES: [(usize, &str); 5] = [
     (5, "11x11"),
     (15, "31x31"),
 ];
+/// The sample size at first: 5x5.
+const DEFAULT_SIZE: usize = 2;
 /// Pixels an area statistic looks at, at most (larger areas are strided).
 const MAX_SAMPLES: usize = 400_000;
 /// Loupe side and magnification over the viewer's scale, points.
@@ -52,53 +63,82 @@ const LOUPE_ZOOM: f32 = 6.0;
 /// A document's id, its setting, and the per-pixel look of that setting.
 type Look = (u64, ImageSetting, Arc<dyn Engine>);
 
-/// The densitometer's state in the window. Points and areas are in film space (0..1 of the
-/// document in film orientation), so they stay on the same film when the view turns.
+/// The densitometer's state in the window.
 pub(super) struct Densi {
-    /// The viewer tool is active: clicks pin points, drags measure areas.
+    /// The viewer tool is active: clicks pin points, drags measure areas, and the card and the
+    /// points show.
     pub on: bool,
     /// Under the pointer: the film point and the viewer-local position.
     pub hover: Option<((f32, f32), (f32, f32))>,
-    pub pins: Vec<(f32, f32)>,
-    /// x, y, w, h in film space.
-    pub area: Option<(f32, f32, f32, f32)>,
-    /// Film base per channel set from an area; None estimates it from the frame.
-    pub base: Option<[Reading; 3]>,
-    /// Index into `SIZES`.
-    pub size: usize,
+    /// The points, area and film base of each picture, and the sample size.
+    store: marks::Store,
+    /// The document and the spot of it that the card's actions work on.
+    sel: Option<(u64, Spot)>,
     /// Show densities over film base (net) instead of gross.
     pub relative: bool,
     /// Pinned points are not drawn over the image (FlexColor's "Hide sample points").
     pub hide_points: bool,
+    /// The card shows its options.
+    options: bool,
     cache: RefCell<HashMap<(u64, PixelRect), AreaStats>>,
     /// The per-pixel look Color Info renders with, for a document and its setting.
     look: RefCell<Option<Look>>,
-}
-
-impl Default for Densi {
-    fn default() -> Self {
-        Densi {
-            on: false,
-            hover: None,
-            pins: Vec::new(),
-            area: None,
-            base: None,
-            size: 2,
-            relative: false,
-            hide_points: false,
-            cache: RefCell::default(),
-            look: RefCell::default(),
-        }
-    }
+    reads: card::ReadsCache,
 }
 
 impl Densi {
+    /// The state at start, with the marks and the sample size of earlier sessions.
+    pub fn load() -> Densi {
+        Densi {
+            on: false,
+            hover: None,
+            store: marks::Store::load(),
+            sel: None,
+            relative: false,
+            hide_points: false,
+            options: false,
+            cache: RefCell::default(),
+            look: RefCell::default(),
+            reads: card::ReadsCache::default(),
+        }
+    }
+
+    fn size(&self) -> usize {
+        self.store.size()
+    }
+
     pub fn radius(&self) -> usize {
-        SIZES[self.size.min(SIZES.len() - 1)].0
+        SIZES[self.size()].0
+    }
+
+    /// The points, area and film base placed on `d`.
+    fn marks(&self, d: &Doc) -> &Marks {
+        self.store.get(d)
+    }
+
+    /// The selected spot of `d`.
+    fn selected(&self, d: &Doc) -> Option<Spot> {
+        let (_, spot) = self.sel.filter(|(id, _)| *id == d.id)?;
+        let m = self.marks(d);
+        let there = match spot {
+            Spot::Point(n) => n < m.points.len(),
+            Spot::Area => m.area.is_some(),
+        };
+        there.then_some(spot)
+    }
+
+    /// Document `doc` is the Library's virtual copy `scan`.
+    pub fn is_copy(&mut self, doc: u64, scan: i64) {
+        self.store.is_copy(doc, scan);
+    }
+
+    /// `d` was saved at `path`, which may not be the file it came from: keep its marks with it.
+    pub fn saved(&mut self, d: &Doc, path: &Path) {
+        self.store.keep_at(d, path);
     }
 
     /// Statistics over a film-space rect of `d`, cached per document and pixel rect.
-    pub(super) fn stats(&self, d: &Doc, rect: (f32, f32, f32, f32)) -> AreaStats {
+    pub(super) fn stats(&self, d: &Doc, rect: Rect) -> AreaStats {
         let img = d.pixels();
         let r = PixelRect::from_fractions(rect, img.width, img.height);
         let mut cache = self.cache.borrow_mut();
@@ -135,28 +175,49 @@ fn point(m: &Densitometer, img: &Image, film: (f32, f32), radius: usize) -> [Rea
     m.point(img, x, y, radius)
 }
 
-/// Color Info's output values as shown: 8-bit codes rounded as exports round them, or for gray
-/// output the gray code and its dot percentage (FlexColor's K).
-fn out_cells(v: [u16; 3], gray: bool, rounding: Rounding8) -> [String; 3] {
-    // A dither is a pattern, not a value: show the nearest code.
-    let r = if rounding == Rounding8::Dither {
-        Rounding8::Round
-    } else {
-        rounding
-    };
-    let c = v.map(|v| r.to8(v, 0, 0));
-    if gray {
-        let k = (255 - u32::from(c[0])) * 100 / 255;
-        [c[0].to_string(), String::new(), format!("K {k}%")]
-    } else {
-        c.map(|c| c.to_string())
+/// Color Info's output values: 8-bit codes rounded as exports round them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Output {
+    code: [u8; 3],
+    /// Gray output: the codes are equal.
+    gray: bool,
+}
+
+impl Output {
+    fn new(v: [u16; 3], gray: bool, rounding: Rounding8) -> Output {
+        // A dither is a pattern, not a value: show the nearest code.
+        let r = if rounding == Rounding8::Dither {
+            Rounding8::Round
+        } else {
+            rounding
+        };
+        Output {
+            code: v.map(|v| r.to8(v, 0, 0)),
+            gray,
+        }
+    }
+
+    /// The values as shown: the codes, or for gray output the code and its dot percentage
+    /// (FlexColor's K).
+    fn cells(&self) -> Vec<String> {
+        if self.gray {
+            let k = (255 - u32::from(self.code[0])) * 100 / 255;
+            vec![self.code[0].to_string(), format!("{k}%")]
+        } else {
+            self.code.iter().map(u8::to_string).collect()
+        }
+    }
+
+    /// The values on one line, with the K of gray output named.
+    fn label(&self) -> String {
+        self.cells().join(if self.gray { " K " } else { " " })
     }
 }
 
 /// What a frame summary covers: the selected crop of a preview, or the whole document.
 struct Region {
     label: String,
-    rect: (f32, f32, f32, f32),
+    rect: Rect,
 }
 
 /// Film base, Dmin, Dmax and range of a region.
@@ -183,7 +244,8 @@ impl Workspace {
         }
         Region {
             label: t!("dens-frame"),
-            rect: (0.0, 0.0, 1.0, 1.0),
+            // What the picture shows of a cropped scan.
+            rect: (d.scan_crop()).map_or((0.0, 0.0, 1.0, 1.0), |c| (c.x, c.y, c.w, c.h)),
         }
     }
 
@@ -191,7 +253,7 @@ impl Workspace {
         let s = self.dens.stats(d, region.rect);
         // The estimate looks at the whole document: the rebate is outside a crop.
         let whole = self.dens.stats(d, (0.0, 0.0, 1.0, 1.0));
-        let (base, base_set) = match self.dens.base {
+        let (base, base_set) = match self.dens.marks(d).base {
             Some(b) => (b, true),
             None => (
                 std::array::from_fn(|c| {
@@ -214,16 +276,20 @@ impl Workspace {
         self.summary(d, &self.region(d)).base
     }
 
-    /// Color Info's output values at a film point of `d`: the sample box rendered with the
-    /// document's look and converted like its export, 8-bit cells (see [`out_cells`]). None when
-    /// the export conversion cannot be built.
-    fn output_at(&self, d: &Doc, film: (f32, f32)) -> Option<[String; 3]> {
-        let s = d.setting();
-        let gray = develop::is_gray(&s);
-        let conv = self.export_color().conversion_for(&s).ok()?;
+    /// Color Info's output values at a film point of `d`: see [`Self::output_of`].
+    fn output_at(&self, d: &Doc, film: (f32, f32)) -> Option<Output> {
         let img = d.pixels();
         let (x, y) = pixel_at(img, film);
         let patch = PixelRect::around(x, y, self.dens.radius(), img.width, img.height).pixels(img);
+        self.output_of(d, &patch)
+    }
+
+    /// The output values of linear pixels of `d`: rendered with the document's look and converted
+    /// like its export. None when the export conversion cannot be built.
+    fn output_of(&self, d: &Doc, patch: &[[u16; 3]]) -> Option<Output> {
+        let s = d.setting();
+        let gray = develop::is_gray(&s);
+        let conv = self.export_color().conversion_for(&s).ok()?;
         let mut look = self.dens.look.borrow_mut();
         let engine = match &*look {
             Some((id, cached, e)) if *id == d.id && *cached == s => e.clone(),
@@ -234,8 +300,8 @@ impl Workspace {
                 e
             }
         };
-        let v = color::output_sample(engine.as_ref(), &conv, &patch);
-        Some(out_cells(v, gray, self.settings.export_rounding))
+        let v = color::output_sample(engine.as_ref(), &conv, patch);
+        Some(Output::new(v, gray, self.settings.export_rounding))
     }
 
     /// `r` as shown: net of the base when the section asks for it.
@@ -247,12 +313,25 @@ impl Workspace {
         }
     }
 
+    /// Changes the marks of the selected picture, and keeps them.
+    fn edit_marks(&mut self, change: impl FnOnce(&mut Marks)) {
+        if let Some(i) = self.selected {
+            change(self.dens.store.get_mut(&self.docs[i]));
+            self.dens.store.keep(&self.docs[i]);
+        }
+    }
+
     pub(super) fn toggle_densitometer(&mut self, cx: &mut Context<Self>) {
         self.dens.on = !self.dens.on;
         self.dens.hover = None;
         if self.dens.on {
             self.collapsed.remove("Densitometer");
+            // One tool takes the clicks in the viewer.
+            self.end_cropping(cx);
+            self.neg_ui.picking = false;
+            self.tone.tool = None;
         }
+        self.refresh_menus(cx);
         cx.notify();
     }
 
@@ -261,68 +340,62 @@ impl Workspace {
         if !(0.0..=1.0).contains(&view.0) || !(0.0..=1.0).contains(&view.1) {
             return None;
         }
-        Some(self.display().inverse().point(view))
+        Some(self.docs[self.selected?].film_at(view))
     }
 
     pub(super) fn dens_hover(&mut self, view: Option<(f32, f32)>, local: (f32, f32)) {
         self.dens.hover = view.and_then(|v| self.film_point(v)).map(|f| (f, local));
     }
 
-    /// A click (`to` close to `anchor`) pins a point; a drag measures the area. View coords.
+    /// A click (`to` close to `anchor`) pins a point; a drag measures the area. Either is then
+    /// the selected spot. View coords.
     pub(super) fn dens_sample(&mut self, anchor: (f32, f32), to: (f32, f32), click: bool) {
-        let o = self.display().inverse();
-        let a = o.point((anchor.0.clamp(0.0, 1.0), anchor.1.clamp(0.0, 1.0)));
-        if click {
-            if self.dens.pins.len() >= MAX_PINS {
+        let Some(i) = self.selected else { return };
+        let d = &self.docs[i];
+        let a = d.film_at((anchor.0.clamp(0.0, 1.0), anchor.1.clamp(0.0, 1.0)));
+        let m = self.dens.store.get_mut(d);
+        let spot = if click {
+            if m.points.len() >= MAX_PINS {
                 self.status = t!("status-dens-pins-full", max = MAX_PINS);
-            } else {
-                self.dens.pins.push(a);
+                return;
             }
-            return;
-        }
-        let b = o.point((to.0.clamp(0.0, 1.0), to.1.clamp(0.0, 1.0)));
-        let (x, y) = (a.0.min(b.0), a.1.min(b.1));
-        self.dens.area = Some((x, y, (a.0 - b.0).abs(), (a.1 - b.1).abs()));
-    }
-
-    fn base_from_area(&mut self, cx: &mut Context<Self>) {
-        let (Some(i), Some(a)) = (self.selected, self.dens.area) else {
-            return;
+            m.points.push(a);
+            Spot::Point(m.points.len() - 1)
+        } else {
+            let b = d.film_at((to.0.clamp(0.0, 1.0), to.1.clamp(0.0, 1.0)));
+            let (x, y) = (a.0.min(b.0), a.1.min(b.1));
+            m.area = Some((x, y, (a.0 - b.0).abs(), (a.1 - b.1).abs()));
+            Spot::Area
         };
-        let s = self.dens.stats(&self.docs[i], a);
-        self.dens.base = Some(s.channels.map(|c| c.mean));
-        cx.notify();
-    }
-
-    /// Balances the Print or Flat engine so the measured area (a gray card) comes out neutral.
-    fn neutralize_area(&mut self, cx: &mut Context<Self>) {
-        let (Some(i), Some(a)) = (self.selected, self.dens.area) else {
-            return;
-        };
-        self.neutralize(i, a, "measured", cx);
+        self.dens.sel = Some((d.id, spot));
+        self.dens.store.keep(d);
     }
 
     /// Lines for the UI test harness's `state`.
     pub(super) fn densitometer_state(&self) -> String {
-        let r3 = |r: [Reading; 3]| r.iter().map(|r| r.label()).collect::<Vec<_>>().join(" ");
+        let r3 = |r: [Reading; 3]| r.map(Reading::label).join(" ");
+        let none = Marks::default();
+        let doc = self.selected.map(|i| &self.docs[i]);
+        let marks = doc.map_or(&none, |d| self.dens.marks(d));
         let mut out = format!(
-            "densitometer: on={} pins={} area={} base={} relative={} size={} hide_points={}\n",
+            "densitometer: on={} pins={} area={} base={} relative={} size={} hide_points={} sel={:?} at={:.3?}\n",
             self.dens.on,
-            self.dens.pins.len(),
-            self.dens.area.is_some(),
-            if self.dens.base.is_some() {
+            marks.points.len(),
+            marks.area.is_some(),
+            if marks.base.is_some() {
                 "set"
             } else {
                 "estimated"
             },
             self.dens.relative,
-            SIZES[self.dens.size].1,
+            SIZES[self.dens.size()].1,
             self.dens.hide_points,
+            doc.and_then(|d| self.dens.selected(d)),
+            marks.points,
         );
-        let Some(i) = self.selected else {
+        let Some(d) = doc else {
             return out;
         };
-        let d = &self.docs[i];
         let m = meter(d.doc());
         let region = self.region(d);
         let s = self.summary(d, &region);
@@ -335,30 +408,13 @@ impl Workspace {
             r3(s.range),
             m.noise_limit
         );
-        let o3 = |o: Option<[String; 3]>| o.map_or("-".into(), |o| o.join(" ").trim().to_string());
-        for (n, p) in self.dens.pins.iter().enumerate() {
-            let r = point(&m, d.pixels(), *p, self.dens.radius());
-            out += &format!(
-                "dens pin {}: {} out={}\n",
-                n + 1,
-                r3(self.shown(r, &s.base)),
-                o3(self.output_at(d, *p))
-            );
-        }
-        if let Some(a) = self.dens.area {
-            let st = self.dens.stats(d, a);
-            out += &format!(
-                "dens area: mean={} range={}\n",
-                r3(self.shown(st.channels.map(|c| c.mean), &s.base)),
-                r3(st.channels.map(|c| c.range()))
-            );
-        }
+        out += &self.spots_state(d, &s.base);
         if let Some((f, _)) = self.dens.hover {
             let r = point(&m, d.pixels(), f, self.dens.radius());
             out += &format!(
                 "dens hover: {} out={}\n",
                 r3(self.shown(r, &s.base)),
-                o3(self.output_at(d, f))
+                self.output_at(d, f).map_or("-".into(), |o| o.label())
             );
         }
         out
@@ -373,17 +429,18 @@ impl Workspace {
         (x, y, w, h): (f32, f32, f32, f32),
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let Some(i) = self.selected else {
+        let Some(i) = self.selected.filter(|_| self.dens.on) else {
             return Vec::new();
         };
         let p = palette(cx);
         let d = &self.docs[i];
-        let display = self.display();
+        let marks = self.dens.marks(d);
+        let sel = self.dens.selected(d);
         let mut out = Vec::new();
         let rect_el = |(rx, ry, rw, rh): (f32, f32, f32, f32), label: Option<&str>| {
             // Film rect to view rect: both corners, then sorted.
-            let a = display.point((rx, ry));
-            let b = display.point((rx + rw, ry + rh));
+            let a = d.view_at((rx, ry));
+            let b = d.view_at((rx + rw, ry + rh));
             let (vx, vy) = (a.0.min(b.0), a.1.min(b.1));
             let (vw, vh) = ((a.0 - b.0).abs(), (a.1 - b.1).abs());
             div()
@@ -410,14 +467,13 @@ impl Workspace {
                     )
                 })
         };
-        if let Some(a) = self.dens.area {
+        if let Some(a) = marks.area {
             let area = t!("dens-area");
             out.push(rect_el(a, Some(&area)).into_any_element());
         }
         if let Some(super::Gesture::Sample { anchor, to }) = self.gesture {
-            let o = display.inverse();
-            let a = o.point(anchor);
-            let b = o.point(to);
+            let a = d.film_at(anchor);
+            let b = d.film_at(to);
             let r = (
                 a.0.min(b.0),
                 a.1.min(b.1),
@@ -429,38 +485,47 @@ impl Workspace {
         let pins = if self.dens.hide_points {
             &[][..]
         } else {
-            &self.dens.pins[..]
+            &marks.points[..]
         };
         for (n, f) in pins.iter().enumerate() {
-            let (vx, vy) = display.point(*f);
+            let (vx, vy) = d.view_at(*f);
+            if !(0.0..=1.0).contains(&vx) || !(0.0..=1.0).contains(&vy) {
+                continue;
+            }
+            // The selected point is larger, on a solid ground.
+            let on = sel == Some(Spot::Point(n));
+            let side = if on { 20.0 } else { 16.0 };
             out.push(
                 div()
                     .absolute()
-                    .left(px(x + vx * w - 8.0))
-                    .top(px(y + vy * h - 8.0))
-                    .size(px(16.))
+                    .left(px(x + vx * w - side / 2.0))
+                    .top(px(y + vy * h - side / 2.0))
+                    .size(px(side))
                     .rounded_full()
                     .border_2()
-                    .border_color(p.warn)
-                    .bg(gpui_kit::black().opacity(0.55))
+                    .border_color(if on { gpui_kit::white() } else { p.warn })
+                    .bg(if on {
+                        p.accent
+                    } else {
+                        gpui_kit::black().opacity(0.55)
+                    })
                     .flex()
                     .items_center()
                     .justify_center()
                     .text_role(TextRole::Caption, cx)
                     .numeric()
-                    .text_color(gpui_kit::white())
+                    .text_color(if on { p.accent_fg } else { gpui_kit::white() })
                     .child((n + 1).to_string())
                     .into_any_element(),
             );
         }
-        if self.dens.on
-            && let (Some((f, local)), Some(src)) = (self.dens.hover, d.rendered.clone())
-        {
+        if let (Some((f, local)), Some(src)) = (self.dens.hover, d.rendered.clone()) {
             out.push(
                 self.loupe(d, f, local, src, (x, y, w, h), cx)
                     .into_any_element(),
             );
         }
+        out.extend(self.densitometer_card(cx));
         out
     }
 
@@ -475,13 +540,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = palette(cx);
-        let (vx, vy) = self.display().point(film);
+        let (vx, vy) = d.view_at(film);
         // Zoom over the viewer's scale, but keep the magnified image a sane size.
         let k = LOUPE_ZOOM.min(30_000.0 / w.max(h).max(1.0)).max(1.0);
         let (mw, mh) = (w * k, h * k);
-        let (sw, _) = self
-            .display()
-            .size((d.doc().image.width() as f32, d.doc().image.height() as f32));
+        // The picture's own pixels across.
+        let sw = display_size(d).0 * d.doc().image.width() as f32 / d.view().width.max(1) as f32;
         let box_side = ((2 * self.dens.radius() + 1) as f32 * mw / sw.max(1.0)).max(4.0);
         let m = meter(d.doc());
         let base = self.base_now(d);
@@ -608,8 +672,8 @@ impl Workspace {
                             .text_color(p.muted)
                             .child(t!("dens-out"))
                             .children(
-                                o.into_iter()
-                                    .filter(|c| !c.is_empty())
+                                o.cells()
+                                    .into_iter()
                                     .map(|c| div().text_color(p.fg).child(c)),
                             ),
                     )
@@ -619,41 +683,23 @@ impl Workspace {
 
     // ---- panel section -------------------------------------------------------------------
 
-    /// The Densitometer section: shown while the tool is on or holds points or an area.
+    /// The Densitometer section, shown while the tool is on: the film base, Dmin, Dmax and range
+    /// of the frame or the selected crop. The points and the area are in the viewer's card.
     pub(super) fn densitometer_section(
         &self,
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let Some(i) = self.selected else {
+        let Some(i) = self.selected.filter(|_| self.dens.on) else {
             return panel;
         };
-        if !self.dens.on && self.dens.pins.is_empty() && self.dens.area.is_none() {
-            return panel;
-        }
         let p = palette(cx);
-        let off = tid(
-            "dens-off",
-            tool_button("dens-off", IconName::X, t!("dens-off-tip"))
-                .xsmall()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.dens.on = false;
-                    this.dens.hover = None;
-                    this.dens.pins.clear();
-                    this.dens.area = None;
-                    cx.notify();
-                })),
-        );
         // What the numbers mean goes in the section's info card (issue 721).
-        let help = t!(
-            "dens-note",
-            limit = crate::i18n::decimal(f64::from(meter(self.docs[i].doc()).noise_limit), 2)
-        );
         let (head, open) = self.header_with_help(
             "Densitometer",
             IconName::Pipette,
-            Some(help.into()),
-            Some(off.into_any_element()),
+            Some(t!("dens-frame-note").into()),
+            None,
             cx,
         );
         panel = panel.child(head);
@@ -661,77 +707,8 @@ impl Workspace {
             return panel;
         }
         let d = &self.docs[i];
-        let m = meter(d.doc());
         let region = self.region(d);
         let s = self.summary(d, &region);
-
-        let mut seg = segmented(cx);
-        for (n, (_, label)) in SIZES.iter().enumerate() {
-            seg = seg.child(
-                segment(
-                    format!("dens-size-{label}"),
-                    label,
-                    None,
-                    self.dens.size == n,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.dens.size = n;
-                    cx.notify();
-                })),
-            );
-        }
-        panel = panel
-            .child(
-                div()
-                    .h_flex()
-                    .gap_2()
-                    .pb_1p5()
-                    .child(tid(
-                        "dens-tool",
-                        tool_button("dens-tool", IconName::Pipette, t!("dens-tool-tip"))
-                            .xsmall()
-                            .toggle_on(self.dens.on, IconName::Pipette, cx)
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
-                    ))
-                    .child(div().flex_1().child(seg)),
-            )
-            .child(
-                div().py_0p5().child(tid(
-                    "dens-relative",
-                    checkbox("dens-relative")
-                        .label(t!("dens-relative"))
-                        .checked(self.dens.relative)
-                        .on_click(cx.listener(|this, _: &bool, _, cx| {
-                            this.dens.relative = !this.dens.relative;
-                            cx.notify();
-                        })),
-                )),
-            )
-            .child(
-                div().py_0p5().child(tid(
-                    "dens-peaking",
-                    checkbox("dens-peaking")
-                        .label(t!("dens-peaking"))
-                        .checked(self.focus_ui.peaking)
-                        .on_click(
-                            cx.listener(|this, _: &bool, _, cx| this.toggle_focus_peaking(cx)),
-                        ),
-                )),
-            )
-            .child(
-                div().py_0p5().child(tid(
-                    "dens-hide-points",
-                    checkbox("dens-hide-points")
-                        .label(t!("dens-hide-points"))
-                        .checked(self.dens.hide_points)
-                        .on_click(cx.listener(|this, _: &bool, _, cx| {
-                            this.dens.hide_points = !this.dens.hide_points;
-                            cx.notify();
-                        })),
-                )),
-            );
 
         // The table.
         let head_row = |label: String| {
@@ -758,7 +735,7 @@ impl Workspace {
                         }),
                 )
         };
-        let row = |id: String, label: String, r: [Reading; 3], trailing: Option<AnyElement>| {
+        let row = |id: String, label: String, r: [Reading; 3]| {
             tid(
                 &id,
                 div()
@@ -785,27 +762,7 @@ impl Workspace {
                                 p.warn
                             })
                             .child(r.label())
-                    }))
-                    .child(div().w(px(20.)).h_flex().justify_end().children(trailing)),
-            )
-        };
-        // Color Info: the output values under a point, beneath its densities.
-        let out_row = |id: String, label: String, o: [String; 3]| {
-            tid(
-                &id,
-                div()
-                    .id(SharedString::from(id.clone()))
-                    .h_flex()
-                    .pb(px(2.))
-                    .text_role(TextRole::Caption, cx)
-                    .numeric()
-                    .text_color(p.muted)
-                    .child(div().flex_1().min_w_0().truncate().pl_2().child(label))
-                    .children(
-                        o.into_iter()
-                            .map(|c| div().w(px(46.)).text_right().child(c)),
-                    )
-                    .child(div().w(px(20.))),
+                    })),
             )
         };
         let base_label = if s.base_set {
@@ -815,82 +772,19 @@ impl Workspace {
         };
         panel = panel
             .child(head_row(region.label.clone()))
-            .child(row("dens-base".into(), base_label, s.base, None))
+            .child(row("dens-base".into(), base_label, s.base))
             .child(row(
                 "dens-dmin".into(),
                 t!("dens-dmin"),
                 self.shown(s.dmin, &s.base),
-                None,
             ))
             .child(row(
                 "dens-dmax".into(),
                 t!("dens-dmax"),
                 self.shown(s.dmax, &s.base),
-                None,
             ))
-            .child(row("dens-range".into(), t!("dens-range"), s.range, None));
+            .child(row("dens-range".into(), t!("dens-range"), s.range));
 
-        if let Some(a) = self.dens.area {
-            let st = self.dens.stats(d, a);
-            let clear = tid(
-                "dens-area-clear",
-                tool_button("dens-area-clear", IconName::X, t!("dens-area-clear"))
-                    .xsmall()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.dens.area = None;
-                        cx.notify();
-                    })),
-            );
-            let modern = matches!(
-                develop::adjustments(&d.setting()),
-                Adjustments::Negative { .. }
-            ) && !develop::is_gray(&d.setting());
-            panel = panel
-                .child(head_row(t!("dens-area")))
-                .child(row(
-                    "dens-area-mean".into(),
-                    t!("dens-mean"),
-                    self.shown(st.channels.map(|c| c.mean), &s.base),
-                    Some(clear.into_any_element()),
-                ))
-                .child(row(
-                    "dens-area-range".into(),
-                    t!("dens-range"),
-                    st.channels.map(|c| c.range()),
-                    None,
-                ))
-                .child(
-                    div()
-                        .h_flex()
-                        .flex_wrap()
-                        .gap_1()
-                        .pt_1()
-                        .child(tid(
-                            "dens-set-base",
-                            button(
-                                "dens-set-base",
-                                ButtonKind::Secondary,
-                                ButtonSize::XSmall,
-                                cx,
-                            )
-                            .label(t!("dens-set-base"))
-                            .on_click(cx.listener(|this, _, _, cx| this.base_from_area(cx))),
-                        ))
-                        .child(tid(
-                            "dens-neutralize",
-                            button(
-                                "dens-neutralize",
-                                ButtonKind::Secondary,
-                                ButtonSize::XSmall,
-                                cx,
-                            )
-                            .label(t!("dens-neutralize"))
-                            .tooltip(t!("dens-neutralize-tip"))
-                            .unavailable(!modern)
-                            .on_click(cx.listener(|this, _, _, cx| this.neutralize_area(cx))),
-                        )),
-                );
-        }
         if s.base_set {
             panel = panel.child(
                 div().pt_1().child(tid(
@@ -899,52 +793,13 @@ impl Workspace {
                         .icon(icon(IconName::RefreshCw))
                         .label(t!("dens-auto-base"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.dens.base = None;
+                            this.edit_marks(|m| m.base = None);
                             cx.notify();
                         })),
                 )),
             );
         }
 
-        if !self.dens.pins.is_empty() {
-            panel = panel.child(head_row(t!("dens-points")));
-            for (n, f) in self.dens.pins.iter().enumerate() {
-                let r = self.shown(point(&m, d.pixels(), *f, self.dens.radius()), &s.base);
-                let remove = tid(
-                    format!("dens-pin-x-{}", n + 1),
-                    tool_button(("dens-pin-x", n), IconName::X, t!("dens-pin-remove"))
-                        .xsmall()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if n < this.dens.pins.len() {
-                                this.dens.pins.remove(n);
-                            }
-                            cx.notify();
-                        })),
-                );
-                panel = panel.child(row(
-                    format!("dens-pin-{}", n + 1),
-                    format!("{}", n + 1),
-                    r,
-                    Some(remove.into_any_element()),
-                ));
-                if let Some(o) = self.output_at(d, *f) {
-                    panel = panel.child(out_row(
-                        format!("dens-pin-out-{}", n + 1),
-                        t!("dens-output"),
-                        o,
-                    ));
-                }
-            }
-        }
-        if self.dens.pins.is_empty() && self.dens.area.is_none() {
-            panel = panel.child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .pt_2()
-                    .child(t!("dens-empty", max = MAX_PINS)),
-            );
-        }
         panel
     }
 }

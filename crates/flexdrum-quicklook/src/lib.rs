@@ -13,12 +13,14 @@
 //! current setting has a gray Mode, the rendering is made gray here, as the app shows it.
 //!
 //! The stored previews are also in film orientation: FlexColor and Flexdrum develop them without
-//! the setting's turn, mirror or (Flexdrum's) fine rotation. Every rendering is straightened and
-//! turned here as the app's `develop::orient_image` does it.
+//! the setting's crop, turn, mirror or (Flexdrum's) fine rotation. Every rendering is cropped,
+//! straightened and turned here as the app's `develop::orient_image` does it.
 
 use std::path::Path;
 
-use fff_format::document::read_settings;
+use fff_format::crop::{PixelCrop, ScanSize};
+use fff_format::document::{SourceInfo, read_settings, stored_dpi};
+use fff_format::settings::{ImageSetting, SettingsList};
 use fff_format::tiff::{ByteOrder, Ifd, TiffFile, tag};
 use fff_format::{Error, Result};
 
@@ -50,10 +52,17 @@ pub enum Source {
 /// Renders `path` for a request whose longest side is `max_side` pixels.
 pub fn render(path: &Path, max_side: u32) -> Result<(Rgb8, Source)> {
     let mut t = TiffFile::open(path)?;
-    let look = Look::of(&t, path);
+    let settings = stored_settings(&t, path);
+    let setting = settings.current();
+    let look = Look::of(setting);
+    let scan = scan_size(&t, &settings);
     let (mut img, src) = render_rgb(&mut t, max_side, look)?;
     if look.gray {
         to_gray(&mut img);
+    }
+    // The whole scan, at any size, until here.
+    if let Some(r) = setting.and_then(|s| scan?.crop_resized(s, img.width, img.height)) {
+        img = cut(&img, r);
     }
     let img = orient(straighten(&img, look.skew), look.mirror, look.turns);
     Ok((img, src))
@@ -81,14 +90,40 @@ struct Look {
 /// the app writes it). FlexColor's own keys have quarter turns only.
 const SKEW_KEY: &str = "FlexdrumSkew";
 
+/// The file's settings, none when they do not read.
+fn stored_settings(t: &TiffFile, path: &Path) -> SettingsList {
+    (t.ifds.first())
+        .and_then(|ifd0| read_settings(t.order, ifd0, path).ok())
+        .unwrap_or_default()
+}
+
+/// The stored scan's size and resolution, as the app reads them.
+fn scan_size(t: &TiffFile, settings: &SettingsList) -> Option<ScanSize> {
+    let ifd0 = t.ifds.first()?;
+    let side = |tag| ifd0.uint(t.order, tag).map(|v| v as usize);
+    let source = ifd0
+        .get(tag::SOURCE_INFO)
+        .and_then(|e| SourceInfo::decode(t.order, &e.bytes));
+    Some(ScanSize::new(
+        side(tag::IMAGE_WIDTH)?,
+        side(tag::IMAGE_LENGTH)?,
+        stored_dpi(settings, source.as_ref()),
+    ))
+}
+
+/// Pixels `(x, y, w, h)` of `i`, which lie inside it.
+fn cut(i: &Rgb8, (x, y, w, h): PixelCrop) -> Rgb8 {
+    let rows = i.data.chunks_exact(i.width * 3).skip(y).take(h);
+    Rgb8 {
+        width: w,
+        height: h,
+        data: rows.flat_map(|r| &r[x * 3..(x + w) * 3]).copied().collect(),
+    }
+}
+
 impl Look {
-    fn of(t: &TiffFile, path: &Path) -> Look {
-        let Some(s) = t
-            .ifds
-            .first()
-            .and_then(|ifd0| read_settings(t.order, ifd0, path).ok())
-            .and_then(|s| s.current().cloned())
-        else {
+    fn of(s: Option<&ImageSetting>) -> Look {
+        let Some(s) = s else {
             return Look::default();
         };
         let d = s.description.as_ref();
@@ -636,7 +671,7 @@ mod tests {
             ImageCorrection::color_negative(),
         );
         let t = TiffFile::open(&p).unwrap();
-        let look = Look::of(&t, &p);
+        let look = Look::of(stored_settings(&t, &p).current());
         assert!(look.negative && !look.gray);
     }
 
@@ -666,6 +701,29 @@ mod tests {
             .map(|(y, x)| u32::from(i.data[(y * i.width + x) * 3]))
             .sum();
         sum as f32 / n
+    }
+
+    /// The stored previews are of the whole scan: only the crop shows, at every size, turned with
+    /// the rest.
+    #[test]
+    fn renderings_show_only_the_crop() {
+        for flavor in [Flavor::Flexdrum, Flavor::FlexColor] {
+            let mut s = turned(1, false, 0.0);
+            // The bright right quarter of the ramp.
+            assert!(ScanSize::new(1200, 800, 3200.0).set_crop(&mut s, (900, 200, 300, 600)));
+            if flavor == Flavor::Flexdrum {
+                // Without its own resolution the crop is in the scan's.
+                s.description.as_mut().unwrap().resolution = None;
+            }
+            let p = scratch(&format!("crop-{flavor:?}.fff"));
+            synthetic_3f_setting(&p, 1200, 800, flavor, s);
+            for max in [128, 1024] {
+                let (i, _) = render(&p, max).unwrap();
+                let aspect = i.width as f32 / i.height as f32;
+                assert!((aspect - 2.0).abs() < 0.05, "{flavor:?} {max}: {aspect}");
+                assert!(red_in(&i, 0.0, 0.0, 1.0, 0.1) > 180.0, "{flavor:?} {max}");
+            }
+        }
     }
 
     #[test]
@@ -702,7 +760,7 @@ mod tests {
         let p = scratch("skewed.fff");
         synthetic_3f_setting(&p, 1200, 800, Flavor::Flexdrum, turned(1, false, 4.0));
         let t = TiffFile::open(&p).unwrap();
-        let look = Look::of(&t, &p);
+        let look = Look::of(stored_settings(&t, &p).current());
         assert_eq!((look.turns, look.mirror, look.skew), (1, false, 4.0));
         for max in [128, 1024] {
             let mut t = TiffFile::open(&p).unwrap();

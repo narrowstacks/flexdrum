@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Result;
 pub use crate::color::GrayMix;
+use crate::crop::{ScanSize, clear_crop};
 use crate::dust_edits::DustEdits;
 use crate::icc;
 use crate::image::Image;
@@ -30,6 +31,7 @@ use crate::sharpen::modern::{ModernSharpen, Sharpened};
 pub use crate::slide::Fade;
 use crate::slide::SlideParams;
 use crate::straighten;
+use crate::tile;
 use crate::white_balance::{self, TempTint};
 
 /// Settings key holding the engine choice. FlexColor ignores it; the FlexColor save flavor drops it.
@@ -548,6 +550,40 @@ pub fn set_saturation(s: &mut ImageSetting, v: f32) -> bool {
     set_choice(s, &new).is_ok()
 }
 
+/// Puts `from`'s exposure, balance, Print contrast, tone sliders, crosstalk and saturation on `onto`, which
+/// keeps its own film base and density ranges. False, with nothing changed, unless both have the
+/// same film type and use the same Print or Flat engine.
+pub fn copy_modern_adjustments(from: &ImageSetting, onto: &mut ImageSetting) -> bool {
+    if film(from) != film(onto) || engine(from) != engine(onto) {
+        return false;
+    }
+    let new = match (choice(from), choice(onto)) {
+        (EngineChoice::Modern(mut f), EngineChoice::Modern(own)) => {
+            // The balance as it is over the picture's own ranges.
+            f.take_ranges(own.d_min, own.d_max, own.gray_line);
+            EngineChoice::Modern(NegativeParams {
+                exposure: f.exposure,
+                balance: f.balance,
+                output: f.output,
+                tone: f.tone,
+                crosstalk: f.crosstalk,
+                saturation: f.saturation,
+                ..own
+            })
+        }
+        (EngineChoice::Slide(f), EngineChoice::Slide(own)) => EngineChoice::Slide(SlideParams {
+            exposure: f.exposure,
+            balance: f.balance,
+            output: f.output,
+            tone: f.tone,
+            saturation: f.saturation,
+            ..own
+        }),
+        _ => return false,
+    };
+    set_choice(onto, &new).is_ok()
+}
+
 /// The tone sliders of a Print setting, negative or slide (None for Flat and classic).
 pub fn print_tone(s: &ImageSetting) -> Option<PrintTone> {
     let (output, tone) = match choice(s) {
@@ -790,6 +826,13 @@ pub fn set_adjustments(s: &mut ImageSetting, a: &Adjustments) {
             }
             let n = Sharpening::NEUTRAL;
             let c = &mut s.correction;
+            // An edit of a tool that is off turns it on, so that the edit shows.
+            if c.saturation.unwrap_or(0) != saturation {
+                crate::tone::enable(&mut c.apply_cc);
+            }
+            if (c.contrast.unwrap_or(0), c.brightness.unwrap_or(0)) != (contrast, brightness) {
+                crate::tone::enable(&mut c.apply_sliders);
+            }
             put(&mut c.saturation, 0, saturation);
             put(&mut c.contrast, 0, contrast);
             put(&mut c.brightness, 0, brightness);
@@ -874,8 +917,9 @@ pub fn take_look(
 }
 
 /// `onto` with the orientation (the image description and the skew) of `from`, when `from` has
-/// one, and `from`'s dust mask edits, which belong to its frame too.
-pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting {
+/// one, and `from`'s crop and dust mask edits, which belong to its frame too.
+pub fn keep_orientation(from: &ImageSetting, mut onto: ImageSetting) -> ImageSetting {
+    clear_crop(&mut onto);
     let mut s = ImageSetting {
         description: from.description.clone().or(onto.description),
         ..onto
@@ -1278,7 +1322,8 @@ pub struct Developed {
 
 /// Develops linear 14-bit RGB (any size) with a setting. `dark_std_dev` is the scan's dark noise
 /// level (`ScanDocument::dark_std_dev`) and `dpi` its resolution, which sizes the dust repair (0
-/// skips it). `orient` mirrors and rotates as the setting asks. Sharpening uses the
+/// skips it). `orient` crops, straightens, mirrors and rotates as the setting asks
+/// ([`orient_image`]). Sharpening uses the
 /// full-resolution radius, as FlexColor does for exports and for the corrected preview it stores
 /// in a 3F.
 pub fn develop(
@@ -1333,10 +1378,12 @@ pub fn develop_repaired(
         None => (engine.render(linear), None),
     };
     if orient {
+        let full = |v: usize| (v as f64 / f64::from(scale)).round() as usize;
+        let scan = ScanSize::new(full(linear.width), full(linear.height), dpi);
         Developed {
-            image: orient_image(image, s),
+            image: orient_image(image, s, scan),
             gray: engine.grayscale(),
-            dust: dust.map(|m| orient_mask(m, s)),
+            dust: dust.map(|m| orient_mask(m, s, scan)),
         }
     } else {
         Developed {
@@ -1411,8 +1458,8 @@ pub fn look_engine(s: &ImageSetting, dark_std_dev: f32) -> Box<dyn pipeline::Eng
 }
 
 /// A mask oriented like [`orient_image`].
-fn orient_mask(m: Mask, s: &ImageSetting) -> Mask {
-    image_mask(orient_image(mask_image(&m), s))
+fn orient_mask(m: Mask, s: &ImageSetting, scan: ScanSize) -> Mask {
+    image_mask(orient_image(mask_image(&m), s, scan))
 }
 
 /// A mask as an image to orient, its states in the first channel.
@@ -1438,9 +1485,14 @@ pub(crate) fn image_mask(img: Image) -> Mask {
     }
 }
 
-/// Straighten by the skew (when there is one), then mirror and rotate as the setting's
-/// ImageDescription asks.
-pub fn orient_image(img: Image, s: &ImageSetting) -> Image {
+/// Cut out the setting's crop, straighten that by the skew (when there is one), then mirror and
+/// rotate as the setting's ImageDescription asks. `scan` is the whole scan that `img` shows, at
+/// full size or smaller.
+pub fn orient_image(img: Image, s: &ImageSetting, scan: ScanSize) -> Image {
+    let img = match scan.crop_resized(s, img.width, img.height) {
+        Some(r) => img.cut(r),
+        None => img,
+    };
     let img = match skew(s) {
         d if straighten::is_skewed(d) => straighten::straighten(&img, d),
         _ => img,
@@ -1448,28 +1500,29 @@ pub fn orient_image(img: Image, s: &ImageSetting) -> Image {
     Orient::of_setting(s).image(img)
 }
 
-/// The point of a `width` x `height` scan (pixels, film orientation) shown at `view` (0..1
-/// across the developed image, oriented and straightened as the setting asks). Inverts
-/// [`orient_image`].
-pub fn scan_point(width: usize, height: usize, s: &ImageSetting, view: (f32, f32)) -> (f32, f32) {
+/// The point of a scan (pixels, film orientation) shown at `view` (0..1 across the developed
+/// image, cropped, oriented and straightened as the setting asks). Inverts [`orient_image`].
+pub fn scan_point(scan: ScanSize, s: &ImageSetting, view: (f32, f32)) -> (f32, f32) {
     let (x, y) = Orient::of_setting(s).inverse().point(view);
+    let (x0, y0, width, height) = scan.crop(s).unwrap_or((0, 0, scan.width, scan.height));
+    let (x0, y0) = (x0 as f32, y0 as f32);
     let deg = skew(s);
     if !straighten::is_skewed(deg) {
-        return (x * width as f32, y * height as f32);
+        return (x0 + x * width as f32, y0 + y * height as f32);
     }
     let deg = deg.clamp(-straighten::MAX_SKEW_DEG, straighten::MAX_SKEW_DEG);
     let (sw, sh) = straighten::straightened_size(width, height, deg);
     let (u, v) = ((x - 0.5) * sw as f32, (y - 0.5) * sh as f32);
     let (sn, cs) = deg.to_radians().sin_cos();
     (
-        width as f32 / 2.0 + u * cs - v * sn,
-        height as f32 / 2.0 + u * sn + v * cs,
+        x0 + width as f32 / 2.0 + u * cs - v * sn,
+        y0 + height as f32 / 2.0 + u * sn + v * cs,
     )
 }
 
-/// Size in pixels of a `width` x `height` scan once the setting's orientation (skew included)
-/// is applied.
-pub fn oriented_size(width: usize, height: usize, s: &ImageSetting) -> (usize, usize) {
+/// Size in pixels of a scan once the setting's crop and orientation (skew included) are applied.
+pub fn oriented_size(scan: ScanSize, s: &ImageSetting) -> (usize, usize) {
+    let (width, height) = scan.cropped(s);
     Orient::of_setting(s).size(straighten::straightened_size(width, height, skew(s)))
 }
 
@@ -1542,15 +1595,17 @@ fn develop_bands_of(
             bands(
                 linear,
                 s,
+                dpi,
                 engine.margin() + p.margin(),
                 rows,
-                &|b, y0| engine.render(&patch.apply(b, y0, &p)),
+                &|b, at| engine.render(&patch.apply_part(b, at, &p)),
                 sink,
             )
         }
         None => bands(
             linear,
             s,
+            dpi,
             engine.margin(),
             rows,
             &|b, _| engine.render(b),
@@ -1559,11 +1614,18 @@ fn develop_bands_of(
     }
 }
 
-/// The linear scan oriented as the setting asks, in bands like `develop_bands`.
-pub fn orient_bands(linear: &Image, s: &ImageSetting, sink: &mut BandSink<'_>) -> io::Result<()> {
+/// The linear scan, `dpi` its resolution, cropped and oriented as the setting asks, in bands like
+/// `develop_bands`.
+pub fn orient_bands(
+    linear: &Image,
+    s: &ImageSetting,
+    dpi: f64,
+    sink: &mut BandSink<'_>,
+) -> io::Result<()> {
     bands(
         linear,
         s,
+        dpi,
         0,
         band_rows(linear.width),
         &|b, _| b.clone(),
@@ -1571,20 +1633,30 @@ pub fn orient_bands(linear: &Image, s: &ImageSetting, sink: &mut BandSink<'_>) -
     )
 }
 
-/// Renders `linear` in bands of `rows` rows (each with `margin` rows of context), orients them like
-/// [`orient_image`] and hands the output to `sink` from the top. `render` gets each band with its
-/// context and the row of the scan the context starts at.
+/// Renders the crop of `linear` in bands of `rows` rows (each with `margin` pixels of context),
+/// orients them like [`orient_image`] and hands the output to `sink` from the top. `render` gets
+/// each band with its context and the column and row of the scan the context starts at.
 fn bands(
     linear: &Image,
     s: &ImageSetting,
+    dpi: f64,
     margin: usize,
     rows: usize,
-    render: &dyn Fn(&Image, usize) -> Image,
+    render: &dyn Fn(&Image, (usize, usize)) -> Image,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
+    let full = (linear.width, linear.height);
+    let crop = ScanSize::new(full.0, full.1, dpi).crop(s);
+    let (left, top, w, h) = crop.unwrap_or((0, 0, full.0, full.1));
     if straighten::is_skewed(skew(s)) {
         // Turning by a fine angle needs the whole render: build it, then hand it out in bands.
-        let out = orient_image(render(linear, 0), s);
+        let out = if crop.is_some() {
+            let ctx = tile::grow((left, top, w, h), margin, full);
+            render(&linear.cut(ctx), (ctx.0, ctx.1)).cut((left - ctx.0, top - ctx.1, w, h))
+        } else {
+            render(linear, (0, 0))
+        };
+        let out = Orient::of_setting(s).image(straighten::straighten(&out, skew(s)));
         let line = out.width * 3;
         for y0 in (0..out.height).step_by(rows.max(1)) {
             let y1 = (y0 + rows.max(1)).min(out.height);
@@ -1600,27 +1672,17 @@ fn bands(
         turns: quarter,
         mirror,
     } = Orient::of_setting(s);
-    let (w, h) = (linear.width, linear.height);
     let rows = rows.max(1);
-    let line = w * 3;
-    // Input rows y0..y0 + rows, rendered and mirrored.
+    // Rows y0..y0 + rows of the crop, rendered and mirrored.
+    let (x0, x1) = (left.saturating_sub(margin), (left + w + margin).min(full.0));
     let band = |y0: usize| {
         let y1 = (y0 + rows).min(h);
         // Every band but the last gets the same size, the first one its spare context below,
         // so the allocator reuses one band's buffers for the next.
-        let c0 = y0.saturating_sub(margin);
-        let c1 = (c0 + rows + 2 * margin).max(y1 + margin).min(h);
-        let ctx = Image {
-            width: w,
-            height: c1 - c0,
-            data: linear.data[c0 * line..c1 * line].to_vec(),
-        };
-        let out = render(&ctx, c0);
-        let out = Image {
-            width: w,
-            height: y1 - y0,
-            data: out.data[(y0 - c0) * line..(y1 - c0) * line].to_vec(),
-        };
+        let c0 = (top + y0).saturating_sub(margin);
+        let c1 = (c0 + rows + 2 * margin).max(top + y1 + margin).min(full.1);
+        let out = render(&linear.cut((x0, c0, x1 - x0, c1 - c0)), (x0, c0));
+        let out = out.cut((left - x0, top + y0 - c0, w, y1 - y0));
         if mirror { out.mirror() } else { out }
     };
     let starts = (0..h).step_by(rows);
@@ -2196,6 +2258,10 @@ mod tests {
     }
 
     /// A grainy 53 x 37 scan, so sharpening changes pixels near band edges.
+    fn size(img: &Image, dpi: f64) -> ScanSize {
+        ScanSize::new(img.width, img.height, dpi)
+    }
+
     fn grainy() -> Image {
         let mut img = Image::new(53, 37);
         let mut seed = 7u32;
@@ -2300,7 +2366,7 @@ mod tests {
                 ..Default::default()
             });
             set_skew(&mut s, deg);
-            let out = orient_image(scan.clone(), &s);
+            let out = orient_image(scan.clone(), &s, size(&scan, 0.0));
             let (bx, by) = (0..out.height)
                 .flat_map(|y| (0..out.width).map(move |x| (x, y)))
                 .max_by_key(|&(x, y)| out.data[(y * out.width + x) * 3])
@@ -2309,7 +2375,7 @@ mod tests {
                 (bx as f32 + 0.5) / out.width as f32,
                 (by as f32 + 0.5) / out.height as f32,
             );
-            let (x, y) = scan_point(w, h, &s, view);
+            let (x, y) = scan_point(size(&scan, 0.0), &s, view);
             assert!(
                 (x - 40.5).abs() < 1.0 && (y - 13.5).abs() < 1.0,
                 "r{rotation} m{mirror} {deg}: {x} {y}"
@@ -2804,6 +2870,7 @@ mod tests {
                             bands(
                                 &scan,
                                 &s,
+                                0.0,
                                 engine.margin(),
                                 rows,
                                 &|b, _| engine.render(b),
@@ -2812,7 +2879,7 @@ mod tests {
                         });
                         assert_eq!(
                             (banded.width, banded.height),
-                            oriented_size(scan.width, scan.height, &s)
+                            oriented_size(size(&scan, 0.0), &s)
                         );
                         assert_eq!(
                             banded, whole,
@@ -2821,12 +2888,120 @@ mod tests {
                     }
                     assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, 0.0, k)), whole);
                     assert_eq!(
-                        collect(|k| orient_bands(&scan, &s, k)),
-                        orient_image(scan.clone(), &s)
+                        collect(|k| orient_bands(&scan, &s, 0.0, k)),
+                        orient_image(scan.clone(), &s, size(&scan, 0.0))
                     );
                 }
             }
         }
+    }
+
+    /// A crop cuts the render of the whole scan, before the straightening and the turns: the whole
+    /// render, the banded export, the raw export and the sizes agree, with every kind of repair.
+    #[test]
+    fn a_crop_cuts_every_render() {
+        use crate::repair::tests::{add_specks, grainy as film};
+        let dpi = 2400.0;
+        let mut scan = film(90, 120, 5);
+        add_specks(
+            &mut scan,
+            &[(12, 20, 2), (40, 41, 2), (60, 90, 3), (31, 70, 1)],
+        );
+        let full = size(&scan, dpi);
+        let mut base = default_setting(Film::Positive);
+        set_adjustments(
+            &mut base,
+            &Adjustments::Classic {
+                saturation: 0,
+                contrast: 0,
+                brightness: 0,
+                sharpen: Sharpening {
+                    usm: true,
+                    amount: 180,
+                    radius: 25,
+                    threshold: 4,
+                    color_noise: true,
+                    color_noise_radius: 15,
+                },
+            },
+        );
+        for (rect, rotation, mirror, deg, dust) in [
+            ((10, 15, 51, 80), 0, false, 0.0, false),
+            ((10, 15, 51, 80), 1, true, 0.0, true),
+            ((0, 40, 90, 60), 2, false, 0.0, true),
+            ((39, 0, 51, 120), 3, false, 0.0, false),
+            ((10, 15, 51, 80), 0, false, 2.5, true),
+            ((10, 15, 51, 80), 1, true, -4.0, false),
+        ] {
+            let what = format!("{rect:?} r{rotation} m{mirror} {deg} dust {dust}");
+            let mut s = base.clone();
+            set_dust(
+                &mut s,
+                &Dust {
+                    on: dust,
+                    level: 60,
+                    grain: dust,
+                    detector: DustDetector::Classic,
+                    fill: None,
+                },
+            );
+            let flat = develop(&scan, &s, 2.0, dpi, false).image;
+            s.description = Some(ImageDescription {
+                rotation: Some(rotation),
+                mirror: Some(mirror),
+                ..Default::default()
+            });
+            set_skew(&mut s, deg);
+            let turn = |img: Image| {
+                let img = straighten::straighten(&img.cut(rect), deg);
+                Orient::of_setting(&s).image(img)
+            };
+            let (want, raw) = (turn(flat), turn(scan.clone()));
+            assert!(full.set_crop(&mut s, rect));
+            assert_eq!(full.crop(&s), Some(rect), "{what}");
+            let whole = develop(&scan, &s, 2.0, dpi, true);
+            assert!(whole.image == want, "{what}");
+            assert_eq!(oriented_size(full, &s), (want.width, want.height), "{what}");
+            assert_eq!(whole.dust.is_some(), dust);
+            for rows in [1, 7, 33, 500] {
+                let b = collect(|k| develop_bands_of(&scan, &s, 2.0, dpi, rows, k));
+                assert!(b == want, "{what} rows {rows}");
+            }
+            assert!(
+                collect(|k| orient_bands(&scan, &s, dpi, k)) == raw,
+                "{what}"
+            );
+            // Not oriented is the whole scan, as the previews a 3F stores are.
+            let stored = develop(&scan, &s, 2.0, dpi, false).image;
+            assert_eq!((stored.width, stored.height), (90, 120));
+            // A copy at a third of the size is cut at the same place.
+            let small = develop_scaled(&scan.downscale_to(30, 40), &s, 2.0, dpi, true, 1.0 / 3.0);
+            assert!(small.image.width.abs_diff(want.width / 3) <= 1, "{what}");
+            assert!(small.image.height.abs_diff(want.height / 3) <= 1, "{what}");
+            // Clicks land on the scan pixel that shows there.
+            let (x, y) = scan_point(full, &s, (0.5, 0.5));
+            let mid = |a: usize, n: usize| a as f32 + n as f32 / 2.0;
+            assert!((x - mid(rect.0, rect.2)).abs() < 0.01, "{what}");
+            assert!((y - mid(rect.1, rect.3)).abs() < 0.01, "{what}");
+        }
+    }
+
+    /// The crop belongs to its scan: it stays under a pasted look, and a preset's never comes.
+    #[test]
+    fn a_crop_stays_with_its_scan() {
+        use crate::crop::crop_key;
+        let scan = ScanSize::new(400, 300, 2400.0);
+        let (mut mine, mut preset) = (
+            default_setting(Film::Positive),
+            default_setting(Film::Positive),
+        );
+        assert!(scan.set_crop(&mut preset, (10, 10, 50, 50)));
+        assert_eq!(crop_key(&keep_orientation(&mine, preset.clone())), None);
+        assert!(scan.set_crop(&mut mine, (20, 30, 100, 90)));
+        let kept = crop_key(&mine);
+        assert_eq!(crop_key(&keep_orientation(&mine, preset.clone())), kept);
+        assert_eq!(crop_key(&reset_to(&mine, &preset)), kept);
+        assert_eq!(crop_key(&flexcolor_setting(&mine)), kept);
     }
 
     /// A skew straightens every oriented output (whole, banded, size), is Flexdrum's own key,
@@ -2844,13 +3019,13 @@ mod tests {
         let whole = develop(&scan, &s, 2.0, 0.0, true).image;
         assert_eq!(
             (whole.width, whole.height),
-            oriented_size(scan.width, scan.height, &s)
+            oriented_size(size(&scan, 0.0), &s)
         );
         assert!(whole.width < scan.height && whole.height < scan.width);
         assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, 0.0, k)), whole);
         assert_eq!(
-            collect(|k| orient_bands(&scan, &s, k)),
-            orient_image(scan.clone(), &s)
+            collect(|k| orient_bands(&scan, &s, 0.0, k)),
+            orient_image(scan.clone(), &s, size(&scan, 0.0))
         );
         assert_eq!(skew(&flexcolor_setting(&s)), 0.0);
         let pasted = keep_orientation(&s, default_setting(Film::Positive));

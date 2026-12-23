@@ -93,10 +93,11 @@ impl Workspace {
             return;
         }
         d.drawing_focus = true;
+        let dpi = d.doc().dpi;
         cx.spawn(async move |this, cx| {
             let overlay = cx
                 .background_executor()
-                .spawn(async move { render::focus_overlay(&focus, &setting) })
+                .spawn(async move { render::focus_overlay(&focus, &setting, dpi) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {

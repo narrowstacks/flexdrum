@@ -1,49 +1,158 @@
-# Densitometer: readings under the pointer with a loupe, pinned points that stay as documents
-# change, a measured area, film base from that area, and a gray balance for the Print engine.
+# Densitometer: readings under the pointer with a loupe, and a card in the viewer, in every mode,
+# that says what each point reads and what to do with it. Points are selected, moved, removed and
+# belong to the picture they were placed on. An area sets the film base and the gray balance.
 sim
 idle 60
 # A crop to scan later, drawn before the tool is on (with it on, drags measure areas).
 drag 520 80 640 180
 expect crop_sel: Some(0)
 expect densitometer: on=false pins=0 area=false base=estimated
-click-id view-more
-click-id densitometer
+expect-hidden dens-card
+keys d
 expect densitometer: on=true
+expect-visible dens-card
 # The summary covers the selected crop.
 expect dens crop 1: base=
 move 600 300
 expect dens hover:
+# Each new point is the selected one, with its actions.
 click 560 400
-click 800 600
+expect sel=Some(Point(0))
+expect-visible dens-neutralize
+click 640 500
 expect pins=2
+expect sel=Some(Point(1))
 expect dens pin 1:
 expect dens pin 2:
-drag 600 450 700 550
+shot densitometer-scan.png
+# A click on a point selects it and does not add one; a drag moves it.
+click 560 400
+expect pins=2
+expect sel=Some(Point(0))
+drag 560 400 600 330
+expect pins=2
+click 600 330
+expect pins=2
+expect sel=Some(Point(0))
+# A shaky click leaves the point in place.
+drag 600 330 602 332
+expect sel=Some(Point(0)) at=[(0.592, 0.420),
+# Delete in the Library, where the points do not show, leaves them.
+click-id library
+keys delete
+expect pins=2
+click-id mode-scan
+# Delete removes the selected point, not the selected crop.
+click 660 400
+expect pins=3
+keys delete
+expect pins=2
+expect crops=[
+expect crop_sel: Some(0)
+# Make a point neutral with the Print engine.
+click-id dens-pin-1
+expect sel=Some(Point(0))
+click-id dens-neutralize
+wait-for Balanced on the selected point
+idle 30
+expect reads=midtone neutral
+shot densitometer-neutral.png
+drag 600 450 680 520
 expect area=true
-expect dens area: mean=
-move 760 330
-shot densitometer-viewer.png
-click-id mode-edit
-click-id tab-info
+expect sel=Some(Area)
+expect dens area:
+click-id dens-options
 click-id dens-size-31x31
 expect size=31x31
-click-id dens-relative
-expect relative=true
 click-id dens-set-base
 expect base=set
-click-id dens-neutralize
-wait-for Balanced on the measured area
+expect relative=true
+# The point goes on the curve in Edit.
+click-id mode-edit
 idle 30
-scroll-to dens-pin-2
+click-id dens-pin-2
+click-id dens-curve
+expect-not marker=None
+expect-visible curve-editor
+shot densitometer-curve.png
+# The FlexColor conversion has black and white points too.
+click-id devgroup-basic
+click-id eng-classic
+idle 30
+click-id dens-white
+wait-for Highlight set from the sampled point
+click-id dens-black
+idle 30
+shot densitometer-classic.png
+# The frame's densities are in Info.
+click-id tab-info
+expect-visible dens-dmax
 shot densitometer-panel.png
-# Scan the crop: the points stay on the film and read the new document.
+# A scan is another picture: it has no points, and the preview keeps its own.
+click-id mode-scan
+click-id doc-0
+expect pins=2
+click-id res-dropdown
+click-id res-1600
 keys secondary-r
 idle 300
 click-id doc-1
 expect selected: Some(1)
-expect dens frame: base=
-expect dens pin 2:
-click-id dens-pin-x-1
+expect pins=0 area=false base=estimated
+click 640 400
 expect pins=1
+click-id doc-0
+expect pins=2 area=true base=set
+# Closing the tool hides the card and keeps the points; the trash button removes them.
 click-id dens-off
-expect densitometer: on=false pins=0 area=false
+expect densitometer: on=false pins=2
+expect-hidden dens-card
+keys d
+expect densitometer: on=true pins=2
+click-id dens-clear
+expect pins=0 area=false
+# A picture with a file has its points again when it opens again.
+click-id mode-edit
+open tests/ui/fixtures/dusty.tif
+idle 30
+expect pins=0
+click 640 400
+click 700 420
+expect pins=2
+keys secondary-w
+idle 5
+expect-not [scan tests/ui/fixtures/dusty.tif]
+open tests/ui/fixtures/dusty.tif
+idle 30
+expect pins=2
+# On a cropped scan a point stays under the pointer: a second click selects it. The crop tool and
+# the densitometer turn each other off.
+click-id mode-edit
+keys c
+idle 20
+expect cropping
+expect densitometer: on=false pins=2
+drag-id viewer-image 150 120
+idle 10
+keys d
+idle 30
+expect-not cropping
+expect densitometer: on=true pins=2
+click 700 500
+expect pins=3
+expect sel=Some(Point(2))
+click 640 440
+expect pins=4
+click 700 500
+expect pins=4
+expect sel=Some(Point(2))
+shot densitometer-cropped.png
+# Saved to a new file, the picture has the same points when that file opens.
+answer out:points.fff
+keys secondary-s
+idle 30
+expect status: Saved
+open out:points.fff
+idle 30
+expect points [scan
+expect pins=4

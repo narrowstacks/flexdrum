@@ -8,7 +8,7 @@ use gpui_kit::*;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::{develop, tone};
 
-use super::{HistKey, Workspace, view_scale};
+use super::{BeforeOf, Doc, HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
 use crate::render::{self, Draft, HistSource, Histogram};
 
@@ -184,6 +184,10 @@ impl Workspace {
                     if w.compare.is_some() && w.selected == Some(i) {
                         w.ensure_before(i, cx);
                     }
+                    // The setup under the pointer goes on the picture as it is now.
+                    if w.selected == Some(i) {
+                        w.ensure_setup_preview(cx);
+                    }
                 }
                 cx.notify();
             });
@@ -310,13 +314,19 @@ impl Workspace {
     }
 
     /// Renders the document's "before" (per `before_kind`) once, for before/after. It renders
-    /// again when the display, the "before" choice or (for defaults) the film type changed.
+    /// again when the display, the "before" choice, the crop or (for defaults) the film type
+    /// changed.
     pub(super) fn ensure_before(&mut self, i: usize, cx: &mut Context<Self>) {
         let color = self.view_color();
         let color_key = color.key();
         let kind = self.before_kind;
         let d = &mut self.docs[i];
-        let want = (kind, develop::film(&d.setting()));
+        let before_of = move |d: &Doc| BeforeOf {
+            kind,
+            film: develop::film(&d.setting()),
+            crop: d.shown_crop(),
+        };
+        let want = before_of(d);
         if (d.before.is_some() && d.before_for == Some(want)) || d.rendering_before {
             return;
         }
@@ -326,7 +336,7 @@ impl Workspace {
         let tiles_of = (
             render::view_key(&setting, &color, false),
             setting.clone(),
-            develop::oriented_size(d.doc().image.width(), d.doc().image.height(), &setting),
+            develop::oriented_size(d.doc().scan_size(), &setting),
         );
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
         cx.spawn(async move |this, cx| {
@@ -344,7 +354,7 @@ impl Workspace {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
                     let d = &mut w.docs[i];
                     d.rendering_before = false;
-                    if current && develop::film(&d.setting()) == want.1 {
+                    if current && before_of(d) == want {
                         d.before = Some(image);
                         d.before_for = Some(want);
                         d.before_setting = Some(tiles_of);
@@ -359,12 +369,13 @@ impl Workspace {
         .detach();
     }
 
-    /// The document was written: its setting is the new "saved" a before/after compares with.
-    pub(super) fn mark_saved(&mut self, id: u64, cx: &mut Context<Self>) {
+    /// The document was written to `path`: its setting is the new "saved" a before/after compares with.
+    pub(super) fn mark_saved(&mut self, id: u64, path: &std::path::Path, cx: &mut Context<Self>) {
         let Some(i) = self.docs.iter().position(|d| d.id == id) else {
             return;
         };
         self.docs[i].mark_saved();
+        self.dens.saved(&self.docs[i], path);
         self.docs[i].before = None;
         if self.compare.is_some() && self.selected == Some(i) {
             self.ensure_before(i, cx);
@@ -391,8 +402,10 @@ impl Workspace {
     /// raw scan data per `hist_source`.
     pub(super) fn histogram_data(&self) -> Option<(Arc<Histogram>, String)> {
         let d = &self.docs[self.selected?];
-        let crop = self.crop_sel.and_then(|n| Some((n, *d.crops().get(n)?)));
+        // A cropped scan shows only its crop: that is its frame.
+        let crop = (self.crop_sel).and_then(|n| Some((n, d.crop_box(n)?)));
         let scope = match crop {
+            Some(_) if d.cropping() => "Crop".to_string(),
             Some((n, _)) => format!("Crop {}", n + 1),
             None => "Frame".to_string(),
         };
@@ -405,7 +418,10 @@ impl Workspace {
                 (d.rendered_key, (c.x, c.y, c.w, c.h))
             }
             // The scan data keeps the film's orientation, as crops do.
-            (HistSource::Raw, c) => (0, c.map_or(whole, |(_, c)| (c.x, c.y, c.w, c.h))),
+            (HistSource::Raw, c) => {
+                let c = c.map(|(_, c)| c).or_else(|| d.scan_crop());
+                (0, c.map_or(whole, |c| (c.x, c.y, c.w, c.h)))
+            }
         };
         let key = HistKey {
             source: self.hist_source,

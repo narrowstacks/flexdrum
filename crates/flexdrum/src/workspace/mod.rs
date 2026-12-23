@@ -85,11 +85,13 @@ mod roll_break;
 mod roundtrip;
 mod save_export;
 mod saved_scanners;
+mod scan_crop;
 mod scan_jobs;
 mod scan_progress;
 mod selective_color;
 mod session_events;
 mod settings_links;
+mod setup_preview;
 mod setup_sheet;
 mod setups;
 mod sharpening;
@@ -150,6 +152,15 @@ enum SaveState {
     Failed(String),
 }
 
+/// What a "before" was rendered for: the choice, the film type its defaults were for, and the
+/// scan's crop ([`OpenDoc::shown_crop`]).
+#[derive(Clone, Copy, PartialEq)]
+struct BeforeOf {
+    kind: BeforeKind,
+    film: Film,
+    crop: Option<([u64; 4], i64)>,
+}
+
 /// An open document as the window holds it: the document and its edit history, plus what the
 /// window renders and saves for it.
 struct Doc {
@@ -190,8 +201,8 @@ struct Doc {
     rendered_key: u64,
     rendering: bool,
     before: Option<Arc<RenderImage>>,
-    /// What `before` shows: the choice and the film type its defaults were for.
-    before_for: Option<(BeforeKind, Film)>,
+    /// What `before` shows.
+    before_for: Option<BeforeOf>,
     rendering_before: bool,
     save: SaveState,
     /// The flavor of this session's last write of the document (any destination).
@@ -486,6 +497,14 @@ enum Gesture {
     Split,
     /// Densitometer: a click pins a point, a drag measures an area (image coordinates, 0..1).
     Sample { anchor: (f32, f32), to: (f32, f32) },
+    /// Densitometer: moving a pinned point from `orig`, grabbed at `grab` (image coordinates,
+    /// 0..1). It stays in place until the pointer has `moved` further than a click does.
+    MovePoint {
+        index: usize,
+        grab: (f32, f32),
+        orig: (f32, f32),
+        moved: bool,
+    },
     /// Dragging on the navigator: the view follows the pointer.
     Navigate,
     /// Painting a dust mask stroke (the points are in `DustUi::stroke`).
@@ -771,6 +790,7 @@ pub struct Workspace {
     library: library::LibraryUi,
     /// Named settings: the Setups section of the Develop tab.
     setups: setups::SetupsUi,
+    setup_preview: setup_preview::SetupPreview,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
     /// The application that opens 3F scans on a double-click (Settings > Export).
@@ -819,6 +839,7 @@ impl Workspace {
     /// True when no scan, render or save is in flight (used by the UI test harness).
     pub fn is_idle(&self) -> bool {
         !self.busy
+            && !self.setup_preview.busy()
             && self.docs.iter().all(|d| {
                 !d.rendering
                     && !d.rendering_before
@@ -862,6 +883,10 @@ impl Workspace {
         if !settings.negative_section_seen {
             settings.negative_section_seen = true;
             settings.collapsed.push("Negative".into());
+        }
+        if !settings.output_levels_section_seen {
+            settings.output_levels_section_seen = true;
+            settings.collapsed.push("OutputLevels".into());
         }
         if !settings.section_defaults_v2 {
             settings.section_defaults_v2 = true;
@@ -1068,7 +1093,7 @@ impl Workspace {
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             theme_menu_lit: Rc::new(Cell::new(None)),
             screen_scale: 1.0,
-            dens: Default::default(),
+            dens: densitometer::Densi::load(),
             dust_ui: Default::default(),
             focus_ui: Default::default(),
             neg_ui: Default::default(),
@@ -1078,6 +1103,7 @@ impl Workspace {
             open_app: Default::default(),
             library,
             setups: setups::SetupsUi::load(),
+            setup_preview: Default::default(),
             fw: firmware::FirmwareUi::load(),
             scan_default: Default::default(),
             setup: Default::default(),

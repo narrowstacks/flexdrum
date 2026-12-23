@@ -18,6 +18,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::Roll;
+use crate::crop::ScanSize;
 use crate::develop;
 use crate::export;
 use crate::helpers::to8_full_scale;
@@ -471,7 +472,7 @@ pub fn render_frame(
     color: &ColorOptions,
     box_px: (usize, usize),
 ) -> Result<Image> {
-    let oriented = develop::oriented_size(linear.width, linear.height, setting);
+    let oriented = develop::oriented_size(ScanSize::new(linear.width, linear.height, dpi), setting);
     let (tw, th) = fit_size(oriented, box_px);
     let s = (tw as f64 / oriented.0.max(1) as f64).max(th as f64 / oriented.1.max(1) as f64);
     let long = linear.width.max(linear.height);

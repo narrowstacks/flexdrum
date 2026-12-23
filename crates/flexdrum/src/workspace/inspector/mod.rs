@@ -158,6 +158,7 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Conversion" => crate::t!("section-conversion"),
         "Adjust" => crate::t!("section-adjust"),
         "Levels" => crate::t!("section-levels"),
+        "OutputLevels" => crate::t!("section-output-levels"),
         "Curves" => crate::t!("section-curves"),
         "Color" => crate::t!("section-color"),
         "Negative" => crate::t!("section-negative"),
@@ -369,9 +370,15 @@ impl Workspace {
             KnobId::Tint => (None, Some((ink(1), ink(4)))),
             _ => (None, None),
         };
+        // Under the "Auto %" caption, these need only the end they are for.
+        let short = match id {
+            KnobId::AutoShadow => Some(t!("levels-cast-shadow")),
+            KnobId::AutoHighlight => Some(t!("levels-cast-highlight")),
+            _ => None,
+        };
         let lead = match &ends {
             Some((low, high)) => widgets::Lead::Ends(low, high),
-            None => widgets::Lead::Label(k.label),
+            None => widgets::Lead::Label(short.as_deref().unwrap_or(k.label)),
         };
         Some(slider_row(
             k.test_id, lead, tint, value, s, k.neutral, fill, reset, cx,
@@ -481,6 +488,7 @@ impl Workspace {
                 }
                 DevelopGroup::Tone => {
                     let panel = self.levels_section(panel, cx);
+                    let panel = self.output_levels_section(panel, cx);
                     self.curves_section(panel, cx)
                 }
                 DevelopGroup::Color => {

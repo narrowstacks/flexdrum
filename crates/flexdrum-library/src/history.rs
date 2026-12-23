@@ -5,6 +5,7 @@
 //! edit after an undo drops the steps after the current one, as the app's undo stack does.
 //! Restoring an older step or a snapshot is a new step: nothing earlier is lost.
 
+use flexdrum_imaging::crop::crop_key;
 use flexdrum_imaging::develop::{self, Adjustments, Film};
 use flexdrum_imaging::orient::Orient;
 use flexdrum_imaging::settings::{FromPlist, ImageSetting, ToPlist};
@@ -99,6 +100,9 @@ pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
         .into();
     }
     let mut parts: Vec<String> = Vec::new();
+    if crop_key(prev) != crop_key(next) {
+        parts.push("Crop".into());
+    }
     match (develop::adjustments(prev), develop::adjustments(next)) {
         (
             Adjustments::Classic {

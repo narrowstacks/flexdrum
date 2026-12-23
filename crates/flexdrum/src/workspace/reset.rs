@@ -4,11 +4,12 @@
 use std::sync::Arc;
 
 use flexdrum_acquisition::finish::{self, FitRequest, fit_hints};
+use flexdrum_imaging::crop::clear_crop;
 use flexdrum_imaging::develop::{self, EngineKind, Film};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::paste::{PasteGroup, PasteGroups, paste_groups};
 use flexdrum_imaging::settings::ImageSetting;
-use flexdrum_imaging::workflow;
+use flexdrum_imaging::setups::{self, Setup};
 use gpui_kit::*;
 
 use super::{Workspace, shortcuts};
@@ -21,7 +22,7 @@ use crate::t;
 pub(super) enum Reset {
     /// Every adjustment: the look of a new picture ([`develop::reset_to`] says what stays).
     Edits,
-    /// A preview's crops.
+    /// A preview's crops, or a scan's crop.
     Crops,
     /// A scan's turn, flip and fine rotation, or a preview's turn on screen.
     Rotation,
@@ -58,10 +59,10 @@ struct Source {
     old: ImageSetting,
     /// The oldest setting known ([`crate::doc::OpenDoc::start`]).
     start: ImageSetting,
-    /// The film type and conversion after the reset, and the setting their fit starts from.
+    /// The film type and conversion after the reset, and the setup their fit starts from.
     film: Film,
     engine: EngineKind,
-    base: ImageSetting,
+    setup: Option<Arc<Setup>>,
     view: Arc<Image>,
     size_cm: (f32, f32),
     /// A preview's holder frame.
@@ -75,8 +76,9 @@ impl Source {
         let whole = self.frame.is_none() && self.engine == EngineKind::Classic;
         let cm = (!whole).then_some(self.size_cm);
         let req = FitRequest::auto(self.engine);
-        finish::fit(self.base.clone(), &self.view, cm, self.frame, req)
-            .map_or_else(|_| self.base.clone(), |f| f.setting)
+        setups::start(self.setup.as_deref(), self.film, self.engine, |s| {
+            finish::fit(s.clone(), &self.view, cm, self.frame, req).map_or(s, |f| f.setting)
+        })
     }
 
     /// `s` with a fit of its own when it shares a roll's; its adjustments stay.
@@ -104,17 +106,24 @@ impl Source {
             Reset::Edits => refit(),
             Reset::Film if self.film != develop::film(old) => refit(),
             Reset::Conversion if self.engine != develop::engine(old) => refit(),
-            Reset::Crops | Reset::Film | Reset::Conversion => old.clone(),
+            Reset::Crops => whole(old.clone()),
+            Reset::Film | Reset::Conversion => old.clone(),
             Reset::Rotation => self.first_turn(old),
             Reset::DustMarks => without_dust_marks(old.clone()),
             Reset::RollFit => self.own_fit(old.clone()),
-            Reset::Everything => without_dust_marks(self.first_turn(&self.own_fit(refit()))),
+            Reset::Everything => whole(without_dust_marks(self.first_turn(&self.own_fit(refit())))),
         }
     }
 }
 
 fn without_dust_marks(mut s: ImageSetting) -> ImageSetting {
     develop::set_dust_edits(&mut s, None);
+    s
+}
+
+/// `s` without a scan's crop, however the file came in: a new scan has none.
+fn whole(mut s: ImageSetting) -> ImageSetting {
+    clear_crop(&mut s);
     s
 }
 
@@ -153,7 +162,7 @@ impl Workspace {
                     id: d.id,
                     film,
                     engine,
-                    base: (self.setups).start_setting(film, workflow::default_setting(film)),
+                    setup: self.doc_setup(i, film),
                     view: d.view().clone(),
                     size_cm: d.size_cm(),
                     frame: match d.kind() {

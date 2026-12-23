@@ -29,6 +29,19 @@ pub enum KnobId {
     HighlightRed,
     HighlightGreen,
     HighlightBlue,
+    /// The neutral point of R, G and B (FlexColor's gray sliders).
+    NeutralRed,
+    NeutralGreen,
+    NeutralBlue,
+    /// Output levels: what Shadow and Highlight become, of all channels, then of R, G, B.
+    OutputShadow,
+    OutputShadowRed,
+    OutputShadowGreen,
+    OutputShadowBlue,
+    OutputHighlight,
+    OutputHighlightRed,
+    OutputHighlightGreen,
+    OutputHighlightBlue,
     AutoShadow,
     AutoHighlight,
     UsmAmount,
@@ -78,6 +91,7 @@ pub enum Section {
     Conversion,
     Adjust,
     Levels,
+    OutputLevels,
     Noise,
     Sharpening,
     Negative,
@@ -120,7 +134,6 @@ impl Format {
             Format::AutoPct => match v.round() as i64 {
                 0 => "0.8%".into(),
                 -1 => "0%".into(),
-                n if n < 0 => format!("{}% room", -n),
                 n => format!("{n}%"),
             },
             Format::Microns => format!("{v:.0} \u{b5}m"),
@@ -147,14 +160,13 @@ impl Format {
             Format::Fixed2 => format!("{v:.2}"),
             Format::Signed3 => format!("{v:+.3}"),
             Format::Fixed1Pct => format!("{v:.1}"),
-            Format::AutoPct | Format::SignedInt => format!("{:.0}", v.round()),
+            Format::SignedInt => format!("{:.0}", v.round()),
+            Format::AutoPct => match v.round() as i64 {
+                0 => "0.8".into(),
+                -1 => "0".into(),
+                n => n.to_string(),
+            },
         }
-    }
-
-    /// Whether a value can be typed. The Auto % values show words and steps that are not the
-    /// slider's numbers ("0.8%", "5% room"), so they are set only with the slider.
-    pub fn typed(self) -> bool {
-        !matches!(self, Format::AutoPct)
     }
 
     /// A typed value in slider units, or None when `text` is not a number. The unit may be left
@@ -180,6 +192,16 @@ impl Format {
             .unwrap_or(t.len());
         let (number, unit) = t.split_at(end);
         let unit = unit.trim().to_ascii_lowercase();
+        if self == Format::AutoPct {
+            // The shown numbers, not the stored ones: "0.8 %" is 0, "0 %" is -1.
+            let v: f32 = number.parse().ok()?;
+            return match unit.as_str() {
+                "" | "%" if v == 0.0 => Some(-1.0),
+                "" | "%" if v > 0.0 && v < 1.0 => Some(0.0),
+                "" | "%" => Some(v),
+                _ => None,
+            };
+        }
         let known = ["", "ev", "%", "px", "\u{b5}m", "um", "k"];
         if !known.contains(&unit.as_str()) {
             return None;
@@ -205,6 +227,9 @@ pub struct Knob {
     pub section: Section,
     pub min: f32,
     pub max: f32,
+    /// The lowest and highest value that can be typed, and that a file can bring: FlexColor's own
+    /// range, where a slider over all of it would be too coarse. Else the slider's range.
+    pub limits: (f32, f32),
     pub step: f32,
     /// Where Reset puts it.
     pub neutral: f32,
@@ -218,11 +243,12 @@ pub struct Knob {
 }
 
 impl Knob {
-    /// `v` inside the knob's range, on its step: what a typed value becomes.
+    /// `v` inside the knob's limits, on its step: what a typed value becomes.
     pub fn fit(&self, v: f32) -> f32 {
-        let v = v.clamp(self.min, self.max);
+        let (min, max) = self.limits;
+        let v = v.clamp(min, max);
         if self.step > 0.0 {
-            (self.min + ((v - self.min) / self.step).round() * self.step).clamp(self.min, self.max)
+            (self.min + ((v - self.min) / self.step).round() * self.step).clamp(min, max)
         } else {
             v
         }
@@ -393,6 +419,24 @@ macro_rules! level {
     };
 }
 
+/// The get and set of one output level of the classic engine.
+macro_rules! output {
+    ($ch:expr, $end:expr) => {
+        tone!(|c| tone::output(c, $ch, $end), |c, v| tone::set_output(
+            c, $ch, $end, v
+        ))
+    };
+}
+
+/// The get and set of one channel of the classic engine's neutral point.
+macro_rules! neutral {
+    ($ch:expr) => {
+        tone!(|c| tone::neutral(c)[$ch - 1], |c, v| {
+            tone::set_neutral_channel(c, $ch, v)
+        })
+    };
+}
+
 /// The get and set of a Print and Flat engine knob; `field` projects to it, or None.
 macro_rules! negative {
     (|$n:ident| $field:expr) => {
@@ -470,22 +514,29 @@ macro_rules! noise {
 /// The selective color knob of ColorCorr entry `$k` (row-major, §I.5.1), in FlexColor's percent.
 macro_rules! cc {
     ($k:literal, $id:literal, $label:literal) => {
-        centered(color(row(
-            KnobId::ColorCorr($k),
-            $id,
-            $label,
-            Section::Color,
-            (-100.0, 100.0, 1.0, 0.0),
-            Format::Integer,
-            tone!(|c| c.color_corr()[$k], |c, v| set_color_corr(c, $k, v)),
-        )))
+        limits(
+            -CC_MAX,
+            CC_MAX,
+            centered(color(row(
+                KnobId::ColorCorr($k),
+                $id,
+                $label,
+                Section::Color,
+                (-100.0, 100.0, 1.0, 0.0),
+                Format::Integer,
+                tone!(|c| c.color_corr()[$k], |c, v| set_color_corr(c, $k, v)),
+            ))),
+        )
     };
 }
+
+/// The most FlexColor's selective color fields take.
+const CC_MAX: f32 = 500.0;
 
 /// Stores one ColorCorr entry, the whole matrix written as FlexColor stores it.
 fn set_color_corr(c: &mut ImageCorrection, k: usize, v: i64) -> bool {
     let mut cc = c.color_corr();
-    let v = v.clamp(-100, 100);
+    let v = v.clamp(-CC_MAX as i64, CC_MAX as i64);
     if cc[k] == v {
         return false;
     }
@@ -515,6 +566,7 @@ const fn row(
         section,
         min,
         max,
+        limits: (min, max),
         step,
         neutral,
         format,
@@ -522,6 +574,14 @@ const fn row(
         color: false,
         get,
         set,
+    }
+}
+
+/// A knob that takes values outside its slider (see [`Knob::limits`]).
+const fn limits(min: f32, max: f32, k: Knob) -> Knob {
+    Knob {
+        limits: (min, max),
+        ..k
     }
 }
 
@@ -536,6 +596,9 @@ const fn color(k: Knob) -> Knob {
     Knob { color: true, ..k }
 }
 
+/// The range of FlexColor's Auto % fields.
+const AUTO_PCT: (f32, f32) = (-50.0, 95.0);
+
 /// Every knob, in panel order within each section.
 pub const KNOBS: &[Knob] = &[
     // Classic engine.
@@ -544,7 +607,7 @@ pub const KNOBS: &[Knob] = &[
         "sat",
         "Saturation",
         Section::Adjust,
-        (-50.0, 50.0, 1.0, 0.0),
+        (-100.0, 100.0, 1.0, 0.0),
         Format::Integer,
         classic!(saturation),
     )),
@@ -588,6 +651,7 @@ pub const KNOBS: &[Knob] = &[
                 return false;
             }
             c.lightness = Some(v);
+            tone::enable(&mut c.apply_sliders);
             true
         }),
     ),
@@ -664,37 +728,146 @@ pub const KNOBS: &[Knob] = &[
         Format::Integer,
         level!(3, End::Highlight),
     )),
+    // The neutral point of each channel, which the gray picker sets too.
+    color(centered(row(
+        KnobId::NeutralRed,
+        "lvl-neutral-r",
+        "Neutral point",
+        Section::Levels,
+        (1.0, LEVEL_MAX as f32 - 1.0, 1.0, 128.0),
+        Format::Integer,
+        neutral!(1),
+    ))),
+    color(centered(row(
+        KnobId::NeutralGreen,
+        "lvl-neutral-g",
+        "Neutral point",
+        Section::Levels,
+        (1.0, LEVEL_MAX as f32 - 1.0, 1.0, 128.0),
+        Format::Integer,
+        neutral!(2),
+    ))),
+    color(centered(row(
+        KnobId::NeutralBlue,
+        "lvl-neutral-b",
+        "Neutral point",
+        Section::Levels,
+        (1.0, LEVEL_MAX as f32 - 1.0, 1.0, 128.0),
+        Format::Integer,
+        neutral!(3),
+    ))),
+    // Output levels, all channels then each.
+    row(
+        KnobId::OutputShadow,
+        "out-min",
+        "Minimum",
+        Section::OutputLevels,
+        (0.0, LEVEL_MAX as f32 - 1.0, 1.0, 0.0),
+        Format::Integer,
+        output!(0, End::Shadow),
+    ),
+    row(
+        KnobId::OutputHighlight,
+        "out-max",
+        "Maximum",
+        Section::OutputLevels,
+        (1.0, LEVEL_MAX as f32, 1.0, LEVEL_MAX as f32),
+        Format::Integer,
+        output!(0, End::Highlight),
+    ),
+    color(row(
+        KnobId::OutputShadowRed,
+        "out-min-r",
+        "Minimum",
+        Section::OutputLevels,
+        (0.0, LEVEL_MAX as f32 - 1.0, 1.0, 0.0),
+        Format::Integer,
+        output!(1, End::Shadow),
+    )),
+    color(row(
+        KnobId::OutputHighlightRed,
+        "out-max-r",
+        "Maximum",
+        Section::OutputLevels,
+        (1.0, LEVEL_MAX as f32, 1.0, LEVEL_MAX as f32),
+        Format::Integer,
+        output!(1, End::Highlight),
+    )),
+    color(row(
+        KnobId::OutputShadowGreen,
+        "out-min-g",
+        "Minimum",
+        Section::OutputLevels,
+        (0.0, LEVEL_MAX as f32 - 1.0, 1.0, 0.0),
+        Format::Integer,
+        output!(2, End::Shadow),
+    )),
+    color(row(
+        KnobId::OutputHighlightGreen,
+        "out-max-g",
+        "Maximum",
+        Section::OutputLevels,
+        (1.0, LEVEL_MAX as f32, 1.0, LEVEL_MAX as f32),
+        Format::Integer,
+        output!(2, End::Highlight),
+    )),
+    color(row(
+        KnobId::OutputShadowBlue,
+        "out-min-b",
+        "Minimum",
+        Section::OutputLevels,
+        (0.0, LEVEL_MAX as f32 - 1.0, 1.0, 0.0),
+        Format::Integer,
+        output!(3, End::Shadow),
+    )),
+    color(row(
+        KnobId::OutputHighlightBlue,
+        "out-max-b",
+        "Maximum",
+        Section::OutputLevels,
+        (1.0, LEVEL_MAX as f32, 1.0, LEVEL_MAX as f32),
+        Format::Integer,
+        output!(3, End::Highlight),
+    )),
     // FlexColor's Auto %: what Auto clips (or leaves free) at each end.
-    centered(row(
-        KnobId::AutoShadow,
-        "auto-shadow",
-        "Auto % shadow",
-        Section::Levels,
-        (-10.0, 10.0, 1.0, 0.0),
-        Format::AutoPct,
-        tone!(|c| c.auto_shadow.unwrap_or(0), |c, v| {
-            if c.auto_shadow.unwrap_or(0) == v {
-                return false;
-            }
-            c.auto_shadow = Some(v);
-            true
-        }),
-    )),
-    centered(row(
-        KnobId::AutoHighlight,
-        "auto-highlight",
-        "Auto % highlight",
-        Section::Levels,
-        (-10.0, 10.0, 1.0, 0.0),
-        Format::AutoPct,
-        tone!(|c| c.auto_highlight.unwrap_or(0), |c, v| {
-            if c.auto_highlight.unwrap_or(0) == v {
-                return false;
-            }
-            c.auto_highlight = Some(v);
-            true
-        }),
-    )),
+    limits(
+        AUTO_PCT.0,
+        AUTO_PCT.1,
+        centered(row(
+            KnobId::AutoShadow,
+            "auto-shadow",
+            "Auto % shadow",
+            Section::Levels,
+            (-10.0, 10.0, 1.0, 0.0),
+            Format::AutoPct,
+            tone!(|c| c.auto_shadow.unwrap_or(0), |c, v| {
+                if c.auto_shadow.unwrap_or(0) == v {
+                    return false;
+                }
+                c.auto_shadow = Some(v);
+                true
+            }),
+        )),
+    ),
+    limits(
+        AUTO_PCT.0,
+        AUTO_PCT.1,
+        centered(row(
+            KnobId::AutoHighlight,
+            "auto-highlight",
+            "Auto % highlight",
+            Section::Levels,
+            (-10.0, 10.0, 1.0, 0.0),
+            Format::AutoPct,
+            tone!(|c| c.auto_highlight.unwrap_or(0), |c, v| {
+                if c.auto_highlight.unwrap_or(0) == v {
+                    return false;
+                }
+                c.auto_highlight = Some(v);
+                true
+            }),
+        )),
+    ),
     // Print and Flat engines.
     centered(row(
         KnobId::Exposure,
@@ -808,14 +981,18 @@ pub const KNOBS: &[Knob] = &[
         negative!(|n| Some(&mut n.balance[2])),
     ))),
     // Classic engine sharpening.
-    row(
-        KnobId::UsmAmount,
-        "usm-amount",
-        "Amount",
-        Section::Sharpening,
-        (-100.0, 500.0, 5.0, 0.0),
-        Format::Percent,
-        classic!(sharpen.amount),
+    limits(
+        -200.0,
+        999.0,
+        row(
+            KnobId::UsmAmount,
+            "usm-amount",
+            "Amount",
+            Section::Sharpening,
+            (-100.0, 500.0, 5.0, 0.0),
+            Format::Percent,
+            classic!(sharpen.amount),
+        ),
     ),
     row(
         KnobId::UsmRadius,
@@ -1060,7 +1237,16 @@ mod tests {
         assert_eq!(Format::Kelvin.parse("5500K"), Some(5500.0));
         assert_eq!(Format::Kelvin.parse("6,500 K"), Some(6500.0));
         assert_eq!(Format::Signed3.parse("0,125"), Some(0.125));
-        assert!(!Format::AutoPct.typed());
+        for (text, v) in [
+            ("0.8", 0.0),
+            ("0", -1.0),
+            ("-20%", -20.0),
+            ("-5", -5.0),
+            ("3 %", 3.0),
+        ] {
+            assert_eq!(Format::AutoPct.parse(text), Some(v), "{text}");
+        }
+        assert_eq!(Format::AutoPct.parse("3 px"), None);
         assert_eq!(Format::Integer.parse("abc"), None);
         assert_eq!(Format::Integer.parse("12 apples"), None);
         assert_eq!(Format::Integer.parse(""), None);
@@ -1075,6 +1261,10 @@ mod tests {
             (Format::Signed3, -0.125),
             (Format::Fixed1Pct, 2.5),
             (Format::SignedInt, -3.0),
+            (Format::AutoPct, 0.0),
+            (Format::AutoPct, -1.0),
+            (Format::AutoPct, -20.0),
+            (Format::AutoPct, 40.0),
         ] {
             assert_eq!(f.parse(&f.edit_text(v)), Some(v), "{f:?}");
         }
@@ -1137,6 +1327,11 @@ mod tests {
         for k in KNOBS {
             assert!(k.min < k.max && k.step > 0.0, "{:?}", k.id);
             assert!((k.min..=k.max).contains(&k.neutral), "{:?}", k.id);
+            assert!(
+                k.limits.0 <= k.min && k.max <= k.limits.1,
+                "{:?} takes all its slider's values",
+                k.id
+            );
             let steps = (k.neutral - k.min) / k.step;
             assert!((steps - steps.round()).abs() < 1e-3, "{:?}", k.id);
         }
@@ -1153,7 +1348,14 @@ mod tests {
                     continue;
                 }
                 seen += 1;
-                for v in [k.neutral, k.min, k.max, k.min + k.step] {
+                for v in [
+                    k.neutral,
+                    k.min,
+                    k.max,
+                    k.min + k.step,
+                    k.limits.0,
+                    k.limits.1,
+                ] {
                     let mut t = s.clone();
                     k.set(&mut t, v);
                     let got = k.get(&t).unwrap();
@@ -1216,6 +1418,17 @@ mod tests {
                 "lvl-highlight-g",
                 "lvl-shadow-b",
                 "lvl-highlight-b",
+                "lvl-neutral-r",
+                "lvl-neutral-g",
+                "lvl-neutral-b",
+                "out-min",
+                "out-max",
+                "out-min-r",
+                "out-max-r",
+                "out-min-g",
+                "out-max-g",
+                "out-min-b",
+                "out-max-b",
                 "auto-shadow",
                 "auto-highlight",
                 "usm-amount",
@@ -1412,6 +1625,41 @@ mod tests {
         assert!(d.set(&mut s, 70.4));
         assert_eq!(s.correction.dust_level, Some(70));
         assert!(!d.set(&mut s, 69.6), "already 70");
+    }
+
+    /// An edit of a tool that is off turns it on, as levels and curves do.
+    #[test]
+    fn an_edit_turns_its_tool_on() {
+        let (_, mut off) = settings().remove(0);
+        off.correction.apply_sliders = Some(false);
+        off.correction.apply_cc = Some(false);
+        for id in [KnobId::Contrast, KnobId::Brightness, KnobId::ShadowDepth] {
+            let mut s = off.clone();
+            assert!(knob(id).set(&mut s, 12.0));
+            assert_eq!(s.correction.apply_sliders, Some(true), "{id:?}");
+            assert_eq!(s.correction.apply_cc, Some(false), "{id:?}");
+        }
+        let mut s = off.clone();
+        knob(KnobId::Saturation).set(&mut s, 12.0);
+        assert_eq!(s.correction.apply_cc, Some(true));
+        assert_eq!(s.correction.apply_sliders, Some(false));
+        // Another tool leaves them off.
+        let mut s = off.clone();
+        knob(KnobId::UsmAmount).set(&mut s, 100.0);
+        assert!(!s.correction.apply_sliders() && !s.correction.apply_cc());
+    }
+
+    #[test]
+    fn typed_values_reach_flexcolors_limits() {
+        for (id, lo, hi) in [
+            (KnobId::ColorCorr(7), -500.0, 500.0),
+            (KnobId::UsmAmount, -200.0, 999.0),
+            (KnobId::AutoShadow, -50.0, 95.0),
+            (KnobId::Contrast, -50.0, 50.0),
+        ] {
+            let k = knob(id);
+            assert_eq!((k.fit(-5000.0), k.fit(5000.0)), (lo, hi), "{id:?}");
+        }
     }
 
     #[test]

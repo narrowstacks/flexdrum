@@ -6,8 +6,11 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use flexdrum_imaging::catalog::{Catalog, StoredRoll, next_frame_no};
+use flexdrum_imaging::crop::ScanSize;
 use flexdrum_imaging::develop::{self, Film};
-use flexdrum_imaging::document::{PixelEncoding, ScanDocument, SourceInfo, read_settings};
+use flexdrum_imaging::document::{
+    PixelEncoding, ScanDocument, SourceInfo, read_settings, stored_dpi,
+};
 use flexdrum_imaging::hash::FileHashes;
 use flexdrum_imaging::helpers::gray_flexcolor;
 use flexdrum_imaging::image::Image;
@@ -57,14 +60,14 @@ impl Thumb {
         }
     }
 
-    /// From 8-bit RGB of any size, turned (and for a gray Mode made gray) as `setting` asks and
+    /// From 8-bit RGB of any size of a whole scan, cropped and turned (and for a gray Mode made gray) as `setting` asks and
     /// scaled to fit [`THUMB_SIDE`]. A 3F's stored thumbnail is from before FlexColor's gray
     /// conversion, so a B&W scan's thumbnail keeps the film's slight color until this.
     pub fn from_rgb8(
         width: usize,
         height: usize,
         rgb: &[u8],
-        setting: Option<&ImageSetting>,
+        setting: Option<(&ImageSetting, ScanSize)>,
     ) -> Option<Thumb> {
         if width == 0 || height == 0 || rgb.len() < width * height * 3 {
             return None;
@@ -78,7 +81,7 @@ impl Thumb {
                 .collect(),
         };
         let img = match setting {
-            Some(s) => develop::orient_image(gray_if_gray_mode(img, s), s),
+            Some((s, scan)) => develop::orient_image(gray_if_gray_mode(img, s), s, scan),
             None => img,
         };
         Some(Thumb::from_developed(&img))
@@ -231,25 +234,7 @@ pub fn scan_info(path: &Path) -> Result<ScanInfo> {
     let source = ifd0
         .get(tag::SOURCE_INFO)
         .and_then(|e| SourceInfo::decode(o, &e.bytes));
-    let dpi = settings
-        .metadata
-        .as_ref()
-        .map(|m| m.dpi)
-        .filter(|d| *d > 0.0)
-        .or_else(|| {
-            source
-                .as_ref()
-                .filter(|s| s.scan_ppi > 0)
-                .map(|s| f64::from(s.scan_ppi))
-        })
-        .or_else(|| {
-            setting
-                .description
-                .as_ref()
-                .and_then(|d| d.resolution)
-                .map(|r| r as f64)
-        })
-        .unwrap_or(0.0);
+    let dpi = stored_dpi(&settings, source.as_ref());
     let catalog = settings.metadata.as_ref().and_then(Catalog::of);
     let thumb = ifd0.get(tag::THUMBNAIL).and_then(|e| {
         let b = &e.bytes;
@@ -260,7 +245,8 @@ pub fn scan_info(path: &Path) -> Result<ScanInfo> {
             usize::from(o.read_u16(&b[2..4])),
             usize::from(o.read_u16(&b[4..6])),
         );
-        Thumb::from_rgb8(w, h, &b[6..], Some(&setting))
+        let scan = ScanSize::new(width, height, dpi);
+        Thumb::from_rgb8(w, h, &b[6..], Some((&setting, scan)))
     });
     let scanned = setting.extra.get("Created").and_then(plist_date).or(mtime);
     Ok(ScanInfo {
@@ -840,8 +826,9 @@ mod tests {
     fn gray_mode_thumbnails_are_gray() {
         // A slightly green 8-bit thumbnail, as FlexColor stores one for a B&W scan.
         let rgb: Vec<u8> = [120u8, 130, 112].repeat(40 * 30);
+        let scan = ScanSize::new(4000, 3000, 2540.0);
         let bw = ImageSetting::new("BW", ImageCorrection::bw_negative());
-        let t = Thumb::from_rgb8(40, 30, &rgb, Some(&bw)).unwrap();
+        let t = Thumb::from_rgb8(40, 30, &rgb, Some((&bw, scan))).unwrap();
         assert!(
             t.rgb
                 .as_chunks::<3>()
@@ -849,8 +836,11 @@ mod tests {
                 .iter()
                 .all(|p| p[0] == p[1] && p[1] == p[2])
         );
-        let color = ImageSetting::new("C", ImageCorrection::color_negative());
-        let t = Thumb::from_rgb8(40, 30, &rgb, Some(&color)).unwrap();
+        let mut color = ImageSetting::new("C", ImageCorrection::color_negative());
+        let t = Thumb::from_rgb8(40, 30, &rgb, Some((&color, scan))).unwrap();
         assert_ne!(t.rgb[0], t.rgb[1]);
+        assert!(scan.set_crop(&mut color, (1000, 0, 2000, 3000)));
+        let t = Thumb::from_rgb8(40, 30, &rgb, Some((&color, scan))).unwrap();
+        assert_eq!((t.width, t.height), (20, 30), "cut to the scan's crop");
     }
 }

@@ -57,4 +57,4 @@ pub mod white_balance;
 pub mod workflow;
 
 pub use document::ScanDocumentExt;
-pub use fff_format::{Error, Result, hash, image, settings, tiff};
+pub use fff_format::{Error, Result, crop, hash, image, settings, tiff};
