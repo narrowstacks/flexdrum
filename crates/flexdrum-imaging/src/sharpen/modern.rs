@@ -8,7 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::helpers::{gaussian_blur_exact, gaussian_reach, luminance_709};
+use crate::helpers::{
+    BLOCK, Pages, gaussian_blur_exact, gaussian_reach, interpolate, look_up, luminance_709, round14,
+};
 use crate::icc::Tone;
 use crate::image::Image;
 use crate::pipeline::Engine;
@@ -90,48 +92,59 @@ impl ModernSharpen {
         gaussian_reach(self.sigma)
     }
 
-    /// 14-bit sRGB-encoded value of linear light `l`, through the square-root-spaced table.
-    fn encode(&self, l: f32) -> u16 {
-        let x = l.clamp(0.0, 1.0).sqrt() * ENCODE_STEPS as f32;
-        let i = (x as usize).min(ENCODE_STEPS - 1);
-        let f = x - i as f32;
-        let e = self.encode[i] + (self.encode[i + 1] - self.encode[i]) * f;
-        e.round().clamp(0.0, 16383.0) as u16
-    }
-
     /// Sharpens a developed image (14-bit, sRGB-encoded). Edges are clamped, so a band rendered
     /// with [`ModernSharpen::margin`] rows of context matches the whole image.
     pub fn apply(&self, img: &Image) -> Image {
         let (w, h) = (img.width, img.height);
         let lin = |px: &[u16; 3]| px.map(|v| self.decode[usize::from(v.min(16383))]);
         let pixels = img.data.as_chunks::<3>().0;
-        let luma: Vec<f32> = pixels.iter().map(|px| luminance_709(lin(px))).collect();
+        let luma = Pages::fill(w, h, |y, row| {
+            for (l, px) in row.iter_mut().zip(&pixels[y * w..]) {
+                *l = luminance_709(lin(px));
+            }
+        });
         let blur = gaussian_blur_exact(&luma, w, h, self.sigma);
         let mut out = Image::new(w, h);
         crate::pipeline::par_bands(&mut out, crate::pipeline::band_rows(w, h), |y0, band| {
-            let start = y0 * w;
-            for (i, d) in band.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                let k = start + i;
-                let (l, b) = (luma[k], blur[k]);
-                let detail = l - b;
-                let gain = if self.grain > 0.0 {
-                    // Half strength at the limit, a tenth at 0.6 of it, 0.94 at twice it.
-                    let c2 = (detail / (b + FLOOR)).powi(2);
-                    let t2 = self.grain * self.grain;
-                    c2 * c2 / (c2 * c2 + t2 * t2)
-                } else {
-                    1.0
-                };
-                // Luminance moves by `delta` exactly; color scales with it above the floor.
-                let delta = self.amount * detail * gain;
-                let ratio = ((l + delta).max(-FLOOR) + FLOOR) / (l + FLOOR);
-                let px = lin(&pixels[k]);
-                for c in 0..3 {
-                    d[c] = self.encode((px[c] + FLOOR) * ratio - FLOOR);
-                }
+            for (i, d) in (0..).zip(band.as_chunks_mut::<3>().0.chunks_mut(BLOCK)) {
+                let at = y0 * w + i * BLOCK;
+                let at = at..at + d.len();
+                self.block(&luma[at.clone()], &blur[at.clone()], &pixels[at], d);
             }
         });
         out
+    }
+
+    /// A block of pixels from their luminance, its blur and their developed values.
+    fn block(&self, luma: &[f32], blur: &[f32], src: &[[u16; 3]], dst: &mut [[u16; 3]]) {
+        let mut ratio = [0.0f32; BLOCK];
+        for ((ratio, l), b) in ratio.iter_mut().zip(luma).zip(blur) {
+            let detail = l - b;
+            let gain = if self.grain > 0.0 {
+                // Half strength at the limit, a tenth at 0.6 of it, 0.94 at twice it.
+                let c2 = (detail / (b + FLOOR)).powi(2);
+                let t2 = self.grain * self.grain;
+                c2 * c2 / (c2 * c2 + t2 * t2)
+            } else {
+                1.0
+            };
+            // Luminance moves by `delta` exactly; color scales with it above the floor.
+            let delta = self.amount * detail * gain;
+            *ratio = ((l + delta).max(-FLOOR) + FLOOR) / (l + FLOOR);
+        }
+        let (mut v, mut e) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
+        for c in 0..3 {
+            look_up(&self.decode, src, c, &mut v);
+            // The encoding table is spaced evenly in the square root of linear light.
+            for (v, ratio) in v.iter_mut().zip(&ratio) {
+                let l = (*v + FLOOR) * ratio - FLOOR;
+                *v = l.clamp(0.0, 1.0).sqrt() * ENCODE_STEPS as f32;
+            }
+            interpolate(&self.encode, &v, src.len(), &mut e);
+            for (d, &e) in dst.iter_mut().zip(&e) {
+                d[c] = round14(e);
+            }
+        }
     }
 }
 
@@ -170,6 +183,48 @@ mod tests {
             amount,
             radius_um: 8.0,
             grain_limit: grain,
+        }
+    }
+
+    impl ModernSharpen {
+        /// 14-bit sRGB-encoded value of linear light `l`, worked out on its own.
+        fn encode(&self, l: f32) -> u16 {
+            let x = l.clamp(0.0, 1.0).sqrt() * ENCODE_STEPS as f32;
+            let i = (x as usize).min(ENCODE_STEPS - 1);
+            let e = self.encode[i] + (self.encode[i + 1] - self.encode[i]) * (x - i as f32);
+            e.round().clamp(0.0, 16383.0) as u16
+        }
+    }
+
+    /// The blocks give what each pixel worked out on its own gives.
+    #[test]
+    fn blocks_match_each_pixel() {
+        let (w, h) = (311, 9);
+        let img = crate::pipeline::tests::noisy(w, h);
+        let pixels = img.data.as_chunks::<3>().0;
+        for grain in [0.0, 5.0] {
+            for amount in [80.0, 400.0] {
+                let s = ModernSharpen::new(&on(amount, grain), 6000.0).unwrap();
+                let lin = |px: &[u16; 3]| px.map(|v| s.decode[usize::from(v)]);
+                let luma: Vec<f32> = pixels.iter().map(|px| luminance_709(lin(px))).collect();
+                let blur = gaussian_blur_exact(&luma, w, h, s.sigma);
+                let one = |((px, &l), &b): ((&[u16; 3], &f32), &f32)| {
+                    let detail = l - b;
+                    let gain = if s.grain > 0.0 {
+                        let c2 = (detail / (b + FLOOR)).powi(2);
+                        let t2 = s.grain * s.grain;
+                        c2 * c2 / (c2 * c2 + t2 * t2)
+                    } else {
+                        1.0
+                    };
+                    let delta = s.amount * detail * gain;
+                    let ratio = ((l + delta).max(-FLOOR) + FLOOR) / (l + FLOOR);
+                    lin(px).map(|v| s.encode((v + FLOOR) * ratio - FLOOR))
+                };
+                let want: Vec<_> = pixels.iter().zip(&luma).zip(&*blur).map(one).collect();
+                let got = s.apply(&img);
+                assert!(got.data.as_chunks::<3>().0 == want, "{amount} {grain}");
+            }
         }
     }
 

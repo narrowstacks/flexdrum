@@ -40,8 +40,8 @@ use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::tone::{row_muted, selection_fill, selection_ring};
 use crate::widgets::{
-    ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, section_header, segment,
-    segmented,
+    ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, lazy_cell, section_header,
+    segment, segmented, stacked_height,
 };
 use flexdrum_imaging::ScanDocumentExt;
 
@@ -54,8 +54,19 @@ mod stack;
 const SHOWN: usize = 500;
 /// Scans of the Library's set the Edit mode's filmstrip shows at most.
 const STRIP_SHOWN: usize = 200;
+/// Width of a cell of the filmstrip's Library part and height of its picture, points.
+const STRIP_CELL_W: f32 = 148.0;
+const STRIP_PIC_H: f32 = 78.0;
+/// Room the paper edges of a stack take right of and below its cell, points.
+const STACK_EDGES: f32 = 8.0;
 /// History steps listed in the History section (newest first).
 const STEPS_SHOWN: usize = 30;
+
+/// `s` on one line: GPUI starts a new line at a line break even in truncated text, and a cell
+/// has room for one line of each.
+fn one_line(s: impl Into<String>) -> String {
+    s.into().replace(['\n', '\r'], " ")
+}
 
 pub(super) struct LibraryUi {
     pub(super) lib: Option<Arc<Library>>,
@@ -1866,6 +1877,7 @@ impl Workspace {
                 .map_or_else(|| roll.clone(), |(_, label, _)| label.clone()),
             None => t!("strip-library-all"),
         };
+        let caption = p.type_scale.size(TextRole::Caption);
         let mut out = Vec::with_capacity(rows.len() + 1);
         // Where the open documents end and the library's set begins.
         out.push(
@@ -1898,85 +1910,107 @@ impl Workspace {
                 out.push(cell);
                 continue;
             }
-            let pic = match ui.thumbs.get(&r.id) {
-                Some(t) => div().size_full().child(
-                    img(ImageSource::Render(t.clone()))
-                        .size_full()
-                        .object_fit(ObjectFit::Contain),
-                ),
-                None => div().size_full().bg(p.raised),
-            };
-            // The same card as an open document's, so opening a scan changes only its outline:
-            // the engine chip (by the filmstrip's rule) and the file type, written on disk.
-            let film = serde_json::from_value::<develop::Film>(r.film.clone().into()).ok();
-            let engine = serde_json::from_value::<develop::EngineKind>(r.engine.clone().into())
-                .ok()
-                .filter(|&e| {
-                    !film.is_some_and(|f| f.is_positive()) || e != develop::EngineKind::Classic
-                });
-            let thumb = div()
-                .relative()
-                .w_full()
-                .h(px(78.))
-                .rounded(px(4.))
-                .overflow_hidden()
-                .bg(p.viewer)
-                .child(pic)
-                .child(Self::strip_badge(
-                    IconName::Check,
-                    super::filmstrip::file_kind(Some(&r.path)),
-                    p.ok,
-                    gpui_kit::black(),
-                    cx,
-                ))
-                .children(engine.map(|e| {
-                    div()
-                        .absolute()
-                        .left(px(4.))
-                        .top(px(4.))
-                        .child(Self::strip_chip(crate::labels::engine(e), cx))
-                }));
-            let sub = [r.stock.clone(), Some(film_label(&r.film))]
-                .into_iter()
-                .flatten()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            out.push(
-                tid(
-                    format_args!("strip-lib-{k}"),
-                    div()
-                        .id(("strip-lib", k))
-                        .flex_shrink_0()
-                        .v_flex()
-                        .gap_0p5()
-                        .w(px(148.))
-                        .p(px(5.))
-                        .rounded(px(7.))
-                        .border_1()
-                        .border_color(gpui_kit::transparent_black())
-                        .cursor_pointer()
-                        .hover(|d| d.bg(p.hover))
-                        .on_click(cx.listener(move |this, _, _, cx| this.library_open(scan, cx)))
-                        .child(thumb)
-                        .child(
-                            div()
-                                .text_role(TextRole::Caption, cx)
-                                .truncate()
-                                .child(r.title()),
-                        )
-                        .child(
-                            div()
-                                .text_role(TextRole::Caption, cx)
-                                .text_color(row_muted(&p))
-                                .truncate()
-                                .child(sub),
-                        ),
-                )
-                .into_any_element(),
+            // Built only when it shows: the set has up to `STRIP_SHOWN` cells.
+            let ws = cx.weak_entity();
+            let cell = lazy_cell(
+                px(STRIP_CELL_W),
+                move |window| {
+                    let rem = f32::from(window.rem_size());
+                    let gap = 0.125 * rem; // `gap_0p5`
+                    let parts = [5., 5., 1., 1., STRIP_PIC_H, gap, gap];
+                    stacked_height(window, &parts, 2., caption)
+                },
+                move |_, cx| {
+                    ws.update(cx, |this, cx| {
+                        let r = this.library.results.iter().find(|r| r.id == scan)?;
+                        Some(this.strip_scan_cell(k, r, cx))
+                    })
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| div().into_any_element())
+                },
             );
+            out.push(tid(format_args!("strip-lib-{k}"), cell).into_any_element());
         }
         out
+    }
+
+    /// The filmstrip cell of a scan of the Library's set that is not open.
+    fn strip_scan_cell(&self, k: usize, r: &ScanRow, cx: &mut Context<Self>) -> AnyElement {
+        let p = palette(cx);
+        let ui = &self.library;
+        let scan = r.id;
+        let pic = match ui.thumbs.get(&r.id) {
+            Some(t) => div().size_full().child(
+                img(ImageSource::Render(t.clone()))
+                    .size_full()
+                    .object_fit(ObjectFit::Contain),
+            ),
+            None => div().size_full().bg(p.raised),
+        };
+        // The same card as an open document's, so opening a scan changes only its outline:
+        // the engine chip (by the filmstrip's rule) and the file type, written on disk.
+        let film = serde_json::from_value::<develop::Film>(r.film.clone().into()).ok();
+        let engine = serde_json::from_value::<develop::EngineKind>(r.engine.clone().into())
+            .ok()
+            .filter(|&e| {
+                !film.is_some_and(|f| f.is_positive()) || e != develop::EngineKind::Classic
+            });
+        let thumb = div()
+            .relative()
+            .w_full()
+            .h(px(STRIP_PIC_H))
+            .rounded(px(4.))
+            .overflow_hidden()
+            .bg(p.viewer)
+            .child(pic)
+            .child(Self::strip_badge(
+                IconName::Check,
+                super::filmstrip::file_kind(Some(&r.path)),
+                p.ok,
+                gpui_kit::black(),
+                cx,
+            ))
+            .children(engine.map(|e| {
+                div()
+                    .absolute()
+                    .left(px(4.))
+                    .top(px(4.))
+                    .child(Self::strip_chip(crate::labels::engine(e), cx))
+            }));
+        let sub = [r.stock.clone(), Some(film_label(&r.film))]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        div()
+            .id(("strip-lib", k))
+            .v_flex()
+            .gap_0p5()
+            .w(px(STRIP_CELL_W))
+            .p(px(5.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .cursor_pointer()
+            .hover(|d| d.bg(p.hover))
+            .on_click(cx.listener(move |this, _, _, cx| this.library_open(scan, cx)))
+            .child(thumb)
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .truncate()
+                    .child(one_line(r.title())),
+            )
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(row_muted(&p))
+                    .truncate()
+                    .child(one_line(sub)),
+            )
+            .into_any_element()
     }
 
     fn library_grid(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1986,16 +2020,36 @@ impl Workspace {
             return self.library_empty(cx);
         }
         let shown = ui.results.len();
+        let (cell_w, pic_h) = cell_size::size(self.settings.library_cell);
+        let caption = p.type_scale.size(TextRole::Caption);
         let mut grid = div().h_flex().flex_wrap().gap_3().p_3();
         for c in stack::cells(&ui.results, &ui.stack.unstacked) {
             let (k, copies) = match &c {
                 stack::Cell::Scan(k) => (*k, 0),
                 stack::Cell::Stack { master, copies } => (*master, copies.len()),
             };
-            grid = grid.child(tid(
-                format_args!("lib-scan-{k}"),
-                self.scan_cell(&ui.results[k], ("lib-scan", k).into(), copies, cx),
-            ));
+            // Built only when it shows: the grid has up to `SHOWN` cells.
+            let ws = cx.weak_entity();
+            let edges = if copies > 0 { STACK_EDGES } else { 0. };
+            let cell = lazy_cell(
+                px(cell_w + edges),
+                move |window| {
+                    let rem = f32::from(window.rem_size());
+                    let (pad, gap) = (0.375 * rem, 0.25 * rem); // `p_1p5`, `gap_1`
+                    let parts = [pad, pad, 1., 1., pic_h, gap, gap, edges];
+                    stacked_height(window, &parts, 2., caption)
+                },
+                move |_, cx| {
+                    ws.update(cx, |this, cx| {
+                        let r = this.library.results.get(k)?;
+                        Some(this.scan_cell(r, ("lib-scan", k).into(), copies, cx))
+                    })
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| div().into_any_element())
+                },
+            );
+            grid = grid.child(tid(format_args!("lib-scan-{k}"), cell));
         }
         let head = div()
             .h_flex()
@@ -2164,7 +2218,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .font_semibold()
                     .truncate()
-                    .child(r.title()),
+                    .child(one_line(r.title())),
             )
             .child(
                 div()
@@ -2173,7 +2227,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .numeric()
                     .text_color(row_muted(&p))
-                    .child(div().flex_1().min_w_0().truncate().child(sub))
+                    .child(div().flex_1().min_w_0().truncate().child(one_line(sub)))
                     .children(stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s))),
             );
         if copies == 0 {
@@ -2193,12 +2247,9 @@ impl Workspace {
                 .bg(p.raised)
         };
         div()
-            .relative()
-            .mr(px(8.))
-            .mb(px(8.))
-            .child(edge(2.))
-            .child(edge(1.))
-            .child(cell)
+            .pr(px(STACK_EDGES))
+            .pb(px(STACK_EDGES))
+            .child(div().relative().child(edge(2.)).child(edge(1.)).child(cell))
             .into_any_element()
     }
 

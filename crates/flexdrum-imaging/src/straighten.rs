@@ -7,6 +7,7 @@
 //!
 //! Angles are degrees, positive when the picture is turned clockwise as shown (y down).
 
+use crate::helpers::round14;
 use crate::image::Image;
 use crate::pipeline::fill_rows;
 
@@ -160,6 +161,21 @@ fn bicubic(img: &Image, x: f32, y: f32, origin: (usize, usize), full: (usize, us
     let (x0, y0) = (xf as i64 - 1, yf as i64 - 1);
     let (w, h) = (full.0 as i64, full.1 as i64);
     let mut acc = [0f32; 3];
+    // Away from the edges the taps are four whole pixels of four rows, with nothing to clamp.
+    if x0 >= 0 && y0 >= 0 && x0 + 4 <= w && y0 + 4 <= h {
+        let (x0, y0) = (x0 as usize - origin.0, y0 as usize - origin.1);
+        for (j, wyj) in wy.iter().enumerate() {
+            let at = ((y0 + j) * img.width + x0) * 3;
+            let taps = img.data[at..at + 12].as_chunks::<3>().0;
+            for (wxi, px) in wx.iter().zip(taps) {
+                let k = wyj * wxi;
+                for c in 0..3 {
+                    acc[c] += k * f32::from(px[c]);
+                }
+            }
+        }
+        return acc.map(round14);
+    }
     for (j, wyj) in wy.iter().enumerate() {
         let yy = (y0 + j as i64).clamp(0, h - 1) as usize - origin.1;
         let row = img.row(yy);
@@ -171,7 +187,7 @@ fn bicubic(img: &Image, x: f32, y: f32, origin: (usize, usize), full: (usize, us
             }
         }
     }
-    acc.map(|v| v.round().clamp(0.0, 16383.0) as u16)
+    acc.map(round14)
 }
 
 #[cfg(test)]

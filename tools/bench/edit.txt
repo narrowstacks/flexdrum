@@ -1,0 +1,21 @@
+# Editing and a full Library (docs/perf/develop-stages.md). Run on a release build:
+#   just bench edit --scale 2   (builds it and sets FLEXDRUM_BENCH_NATURAL=1)
+# A simulator preview and a library of 300 scans: the Library grid hovered and scrolled, then
+# the Edit mode, whose filmstrip shows the Library's set: slider drags (every frame changes the
+# setting, so the draft renders and every region draws), the Develop tab hovered and scrolled.
+sim
+idle 60
+library-fixture-roll roll 300
+click-id library
+library-import roll
+wait-for Library: 300 added
+idle 60
+bench library-hover 120 hover 700 150 800
+bench library-scroll 120 scroll 700 500 8
+click-id mode-edit
+click-id tab-develop
+idle 30
+bench exposure-drag 120 drag-id slider-exp 60
+idle 30
+bench develop-hover 120 hover 1300 150 800
+bench develop-scroll 120 scroll 1300 500 8

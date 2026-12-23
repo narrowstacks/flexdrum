@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::color::GrayMix;
 use crate::density::{DensityScale, density_cutoff};
 use crate::gray_axis::GrayAxis;
-use crate::helpers::percentile_rank_pct;
+use crate::helpers::{BLOCK, interpolate, look_up, percentile_rank_pct, round14};
 use crate::image::Image;
 use crate::pipeline::{Engine, band_rows, par_bands};
 use crate::rebate;
@@ -822,14 +822,32 @@ impl Modern {
     }
 }
 
-/// The curve table at place `n`, linearly interpolated.
-fn lookup(curve: &[f32], n: f32) -> u16 {
-    let x = ((n - CURVE_LO) * CURVE_STEPS).clamp(0.0, (curve.len() - 1) as f32);
-    let i = (x as usize).min(curve.len() - 2);
-    let f = x - i as f32;
-    (curve[i] + (curve[i + 1] - curve[i]) * f)
-        .round()
-        .clamp(0.0, 16383.0) as u16
+/// A block of pixels through [`Path::Matrix`]: places, the matrix, then the curve table at each
+/// result, linearly interpolated.
+fn matrix_block(
+    place: &[Vec<f32>; 3],
+    m: &[[f32; 3]; 3],
+    curve: &[f32],
+    src: &[[u16; 3]],
+    dst: &mut [[u16; 3]],
+) {
+    let n = src.len();
+    let mut p = [[0.0; BLOCK]; 3];
+    for (c, p) in p.iter_mut().enumerate() {
+        look_up(&place[c], src, c, p);
+    }
+    let last = (curve.len() - 1) as f32;
+    let (mut x, mut v) = ([0.0; BLOCK], [0.0; BLOCK]);
+    for (c, m) in m.iter().enumerate() {
+        for (((x, a), b), d) in x.iter_mut().zip(&p[0]).zip(&p[1]).zip(&p[2]) {
+            let n = m[0] * a + m[1] * b + m[2] * d;
+            *x = ((n - CURVE_LO) * CURVE_STEPS).clamp(0.0, last);
+        }
+        interpolate(curve, &x, n, &mut v);
+        for (d, &v) in dst.iter_mut().zip(&v) {
+            d[c] = round14(v);
+        }
+    }
 }
 
 impl Modern {
@@ -852,15 +870,11 @@ impl Modern {
         };
         par_bands(&mut out, rows, |y0, band| {
             let src = &linear.data[y0 * line..y0 * line + band.len()];
-            let pixels = src
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .zip(band.as_chunks_mut::<3>().0.iter_mut());
+            let (src, dst) = (src.as_chunks::<3>().0, band.as_chunks_mut::<3>().0);
             // One loop per path, so the path is chosen once rather than for every pixel.
             match &*self.path {
                 Path::Lut(luts) => {
-                    for (s, d) in pixels {
+                    for (s, d) in src.iter().zip(dst) {
                         for c in 0..3 {
                             d[c] = luts[c][usize::from(s[c].min(16383))];
                         }
@@ -868,13 +882,9 @@ impl Modern {
                     }
                 }
                 Path::Matrix { place, m, curve } => {
-                    for (s, d) in pixels {
-                        let n: [f32; 3] =
-                            std::array::from_fn(|c| place[c][usize::from(s[c].min(16383))]);
-                        for c in 0..3 {
-                            d[c] = lookup(curve, m[c][0] * n[0] + m[c][1] * n[1] + m[c][2] * n[2]);
-                        }
-                        finish(d);
+                    for (s, d) in src.chunks(BLOCK).zip(dst.chunks_mut(BLOCK)) {
+                        matrix_block(place, m, curve, s, d);
+                        d.iter_mut().for_each(|d| finish(d));
                     }
                 }
             }
@@ -1269,6 +1279,39 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// The blocks of the matrix path give what each pixel worked out on its own gives.
+    #[test]
+    fn matrix_blocks_match_each_pixel() {
+        use crate::pipeline::tests::noisy;
+        let fit = NegativeParams::analyze(&negative(), None, NegOutput::Flat, 0.1);
+        let mut img = noisy(311, 9);
+        img.data[..6].copy_from_slice(&[0, 0, 0, u16::MAX, 16383, 0]);
+        for output in [NegOutput::Flat, NegOutput::Print { contrast: 1.4 }] {
+            let p = NegativeParams {
+                output,
+                crosstalk: 1.0,
+                saturation: 1.3,
+                ..fit.clone()
+            };
+            let Path::Matrix { place, m, curve } = Path::build(&p) else {
+                panic!("crosstalk takes the matrix path");
+            };
+            let one = |s: &[u16; 3]| -> [u16; 3] {
+                let n: [f32; 3] = std::array::from_fn(|c| place[c][usize::from(s[c].min(16383))]);
+                m.map(|m| {
+                    let n = m[0] * n[0] + m[1] * n[1] + m[2] * n[2];
+                    let x = ((n - CURVE_LO) * CURVE_STEPS).clamp(0.0, (curve.len() - 1) as f32);
+                    let i = (x as usize).min(curve.len() - 2);
+                    let v = curve[i] + (curve[i + 1] - curve[i]) * (x - i as f32);
+                    v.round().clamp(0.0, 16383.0) as u16
+                })
+            };
+            let want: Vec<[u16; 3]> = img.data.as_chunks::<3>().0.iter().map(one).collect();
+            let got = Modern::new(p, None).render(&img);
+            assert!(got.data.as_chunks::<3>().0 == want, "{output:?}");
         }
     }
 

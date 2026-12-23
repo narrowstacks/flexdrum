@@ -22,7 +22,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::color::GrayMix;
-use crate::helpers::percentile;
+use crate::helpers::{BLOCK, interpolate, look_up, percentile, round14};
 use crate::image::Image;
 use crate::negative::NegOutput;
 use crate::pipeline::{Engine, band_rows, par_bands};
@@ -369,42 +369,51 @@ impl SlideEngine {
         &self.params
     }
 
-    /// The tone table's gain at norm `m`, linearly interpolated.
-    fn gain_at(&self, m: f32) -> f32 {
-        let x =
-            ((m / NORM_MAX).max(0.0).sqrt() * (TONE_STEPS - 1) as f32).min((TONE_STEPS - 1) as f32);
-        let i = (x as usize).min(TONE_STEPS - 2);
-        let f = x - i as f32;
-        self.gain[i] + (self.gain[i + 1] - self.gain[i]) * f
-    }
-
-    /// One pixel: 14-bit linear in, 14-bit gamma-2.0 out.
-    fn pixel(&self, s: &[u16; 3]) -> [u16; 3] {
-        let mut x: [f32; 3] = std::array::from_fn(|c| self.norm[c][usize::from(s[c].min(16383))]);
+    /// A block of pixels: 14-bit linear in, 14-bit gamma-2.0 out.
+    fn block(&self, src: &[[u16; 3]], dst: &mut [[u16; 3]]) {
+        let n = src.len();
+        let mut p = [[0.0f32; BLOCK]; 3];
+        for (c, p) in p.iter_mut().enumerate() {
+            look_up(&self.norm[c], src, c, p);
+        }
+        let [r, g, b] = &mut p;
         let sat = self.params.saturation;
         if sat != 1.0 {
-            let y = 0.25 * x[0] + 0.5 * x[1] + 0.25 * x[2];
-            // Keep every channel at or above zero by limiting the push away from gray.
-            let lowest = x.iter().copied().fold(f32::MAX, f32::min);
-            let k = if lowest < y {
-                sat.min(y / (y - lowest))
-            } else {
-                sat
-            };
-            x = x.map(|v| y + k * (v - y));
+            for ((r, g), b) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()) {
+                let y = 0.25 * *r + 0.5 * *g + 0.25 * *b;
+                // Keep every channel at or above zero by limiting the push away from gray.
+                let lowest = r.min(*g).min(*b);
+                let k = if lowest < y {
+                    sat.min(y / (y - lowest))
+                } else {
+                    sat
+                };
+                for v in [r, g, b] {
+                    *v = y + k * (*v - y);
+                }
+            }
         }
-        let m = x[0].max(x[1]).max(x[2]);
-        if m <= 0.0 {
-            return [0; 3];
+        // The norm and the tone table's gain at it, linearly interpolated.
+        let (mut m, mut x, mut t) = ([0.0f32; BLOCK], [0.0f32; BLOCK], [0.0f32; BLOCK]);
+        let last = (TONE_STEPS - 1) as f32;
+        for ((((m, x), r), g), b) in m.iter_mut().zip(&mut x).zip(&*r).zip(&*g).zip(&*b) {
+            *m = r.max(*g).max(*b);
+            *x = ((*m / NORM_MAX).max(0.0).sqrt() * last).min(last);
         }
-        let t = m * self.gain_at(m);
-        let toward_white = ((t - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
-        let w = toward_white * toward_white;
-        x.map(|v| {
-            let o = v * (t / m);
-            let o = o + w * (t - o);
-            (o.clamp(0.0, 1.0).sqrt() * 16383.0).round() as u16
-        })
+        interpolate(&self.gain, &x, n, &mut t);
+        for (t, m) in t.iter_mut().zip(&m) {
+            *t *= m;
+        }
+        for (c, p) in p.iter().enumerate() {
+            for (((d, v), m), t) in dst.iter_mut().zip(p).zip(&m).zip(&t) {
+                let toward_white = ((t - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
+                let w = toward_white * toward_white;
+                let o = v * (t / m);
+                let o = o + w * (t - o);
+                let o = round14(o.clamp(0.0, 1.0).sqrt() * 16383.0);
+                d[c] = if *m <= 0.0 { 0 } else { o };
+            }
+        }
     }
 
     fn render_bands(&self, linear: &Image, rows: usize) -> Image {
@@ -413,19 +422,19 @@ impl SlideEngine {
         let curves = self.curves.as_deref();
         par_bands(&mut out, rows, |y0, band| {
             let src = &linear.data[y0 * line..y0 * line + band.len()];
-            for (s, d) in src
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .zip(band.as_chunks_mut::<3>().0.iter_mut())
-            {
-                *d = self.pixel(s);
+            let (src, dst) = (src.as_chunks::<3>().0, band.as_chunks_mut::<3>().0);
+            for (s, d) in src.chunks(BLOCK).zip(dst.chunks_mut(BLOCK)) {
+                self.block(s, d);
                 if let Some(mix) = self.gray {
-                    let g = mix.apply(d);
-                    d.fill(curves.map_or(g, |t| t[0][usize::from(g)]));
+                    for d in d {
+                        let g = mix.apply(d);
+                        d.fill(curves.map_or(g, |t| t[0][usize::from(g)]));
+                    }
                 } else if let Some(t) = curves {
-                    for c in 0..3 {
-                        d[c] = t[c][usize::from(d[c])];
+                    for d in d {
+                        for c in 0..3 {
+                            d[c] = t[c][usize::from(d[c])];
+                        }
                     }
                 }
             }
@@ -450,6 +459,71 @@ mod tests {
     use crate::negative::pixels;
 
     const PRINT: NegOutput = NegOutput::Print { contrast: 1.0 };
+
+    /// The tone table's gain at norm `m`, linearly interpolated.
+    fn gain_at(e: &SlideEngine, m: f32) -> f32 {
+        let x =
+            ((m / NORM_MAX).max(0.0).sqrt() * (TONE_STEPS - 1) as f32).min((TONE_STEPS - 1) as f32);
+        let i = (x as usize).min(TONE_STEPS - 2);
+        let f = x - i as f32;
+        e.gain[i] + (e.gain[i + 1] - e.gain[i]) * f
+    }
+
+    /// One pixel worked out on its own: the oracle for the blocks.
+    fn pixel(e: &SlideEngine, s: &[u16; 3]) -> [u16; 3] {
+        let mut x: [f32; 3] = std::array::from_fn(|c| e.norm[c][usize::from(s[c].min(16383))]);
+        let sat = e.params.saturation;
+        if sat != 1.0 {
+            let y = 0.25 * x[0] + 0.5 * x[1] + 0.25 * x[2];
+            // Keep every channel at or above zero by limiting the push away from gray.
+            let lowest = x.iter().copied().fold(f32::MAX, f32::min);
+            let k = if lowest < y {
+                sat.min(y / (y - lowest))
+            } else {
+                sat
+            };
+            x = x.map(|v| y + k * (v - y));
+        }
+        let m = x[0].max(x[1]).max(x[2]);
+        if m <= 0.0 {
+            return [0; 3];
+        }
+        let t = m * gain_at(e, m);
+        let toward_white = ((t - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
+        let w = toward_white * toward_white;
+        x.map(|v| {
+            let o = v * (t / m);
+            let o = o + w * (t - o);
+            (o.clamp(0.0, 1.0).sqrt() * 16383.0).round() as u16
+        })
+    }
+
+    #[test]
+    fn blocks_match_each_pixel() {
+        let mut img = crate::pipeline::tests::noisy(311, 9);
+        img.data[..9].copy_from_slice(&[0, 0, 0, u16::MAX, 16383, 0, 5, 0, 0]);
+        for output in [NegOutput::Flat, PRINT] {
+            for saturation in [1.0, 0.0, 1.8] {
+                for black in [[0.0; 3], [0.02, 0.4, 0.1]] {
+                    let p = SlideParams {
+                        saturation,
+                        black,
+                        white: [0.5, 0.7, 0.9],
+                        exposure: 0.8,
+                        ..SlideParams::identity(output)
+                    };
+                    let e = SlideEngine::new(p, None);
+                    let px = img.data.as_chunks::<3>().0.iter();
+                    let want: Vec<[u16; 3]> = px.map(|s| pixel(&e, s)).collect();
+                    assert!(
+                        e.render(&img).data.as_chunks::<3>().0 == want,
+                        "{:?}",
+                        e.params
+                    );
+                }
+            }
+        }
+    }
 
     fn image(px: &[[u16; 3]]) -> Image {
         let mut img = Image::new(px.len(), 1);
