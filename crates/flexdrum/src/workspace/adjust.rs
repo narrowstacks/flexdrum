@@ -392,8 +392,11 @@ impl Workspace {
     /// Takes the selected documents back to the adjustments a new picture starts with: the setup
     /// for new pictures and the automatic fit, for the film type and conversion each one has
     /// (see [`develop::reset_to`] for what stays). One undo step each. The fits run in the
-    /// background.
+    /// background. Not in the Library, which does not show the documents it would change.
     pub(super) fn reset_edits(&mut self, cx: &mut Context<Self>) {
+        if self.in_library() {
+            return;
+        }
         let jobs: Vec<_> = self
             .apply_targets()
             .into_iter()
@@ -426,7 +429,7 @@ impl Workspace {
                             let req = FitRequest::auto(develop::engine(&old));
                             let fresh = finish::fit(start.clone(), &view, cm, frame, req)
                                 .map_or(start, |f| f.setting);
-                            let new = develop::reset_to(&old, fresh);
+                            let new = develop::reset_to(&old, &fresh);
                             (id, old, new)
                         })
                         .collect::<Vec<_>>()

@@ -816,30 +816,28 @@ pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting
     s
 }
 
-/// `old` with every adjustment taken back to `fresh`, the setting a new picture of the same scan
-/// starts with. What belongs to the frame stays: its orientation and dust brush marks
-/// ([`keep_orientation`]), and the roll fit the user made for it, so that it still matches its
-/// roll. An automatic roll fit that comes out the same keeps its id, so that a reset of a
-/// picture nobody edited changes nothing.
-pub fn reset_to(old: &ImageSetting, fresh: ImageSetting) -> ImageSetting {
-    let mut s = keep_orientation(old, fresh);
+/// `old` with its look taken back to `fresh`, the setting a new picture of the same scan starts
+/// with. What is not the look stays: name, dates, input profile, orientation and dust brush marks.
+/// So does a roll fit that `fresh` cannot make again, so that the frame still matches its roll:
+/// one the user made, or one over the scans of a batch. An automatic fit over a strip that comes
+/// out the same keeps its id, so that a reset of a picture nobody edited changes nothing.
+pub fn reset_to(old: &ImageSetting, fresh: &ImageSetting) -> ImageSetting {
+    let mut s = crate::paste::paste_groups(fresh, old, crate::paste::PasteGroups::look());
     let old_roll = negative_params(old).and_then(|p| p.roll);
-    if let (Some(mut p), Some(roll)) = (negative_params(&s), old_roll) {
-        if roll.explicit {
-            let own = p.clone();
-            let follow = roll.follow;
-            p.roll = Some(roll);
-            p.follow_roll(follow, &own);
-        } else if let Some(new) = &mut p.roll {
-            let id = std::mem::replace(&mut new.id, roll.id.clone());
-            // Whether the frame follows the fit is an edit; the rest is the fit.
-            if *new
-                != (negative::Roll {
-                    follow: new.follow,
-                    ..roll
-                })
-            {
-                new.id = id;
+    if let (Some(mut p), Some(mut roll)) = (negative_params(fresh), old_roll) {
+        // Following the roll is how each of its frames starts.
+        roll.follow = true;
+        match &mut p.roll {
+            Some(new) if !roll.explicit => {
+                let id = std::mem::replace(&mut new.id, roll.id.clone());
+                if *new != roll {
+                    new.id = id;
+                }
+            }
+            _ => {
+                let own = p.clone();
+                p.roll = Some(roll);
+                p.follow_roll(true, &own);
             }
         }
         let _ = set_choice(&mut s, &EngineChoice::Modern(p));
@@ -1980,22 +1978,35 @@ mod tests {
             rotation: Some(1),
             ..Default::default()
         });
-        assert_eq!(reset_to(&start, fresh()), start);
+        // Not the look: a reset leaves these.
+        start.extra.insert("Created".into(), "then".into());
+        start.info = Some(String::new());
+        start
+            .correction
+            .extra
+            .insert("InputProfile".into(), "Flextight Input".into());
+        assert_eq!(reset_to(&start, &fresh()), start);
 
         let mut edited = start.clone();
         assert!(set_saturation(&mut edited, 0.4));
         set_crosstalk(&mut edited, 0.1);
-        assert_eq!(reset_to(&edited, fresh()), start);
+        assert_eq!(reset_to(&edited, &fresh()), start);
 
+        // The user's roll over a strip's fresh fit, and a batch's roll over a fit of one frame.
+        let one = fit(base.clone(), EngineKind::Print, &scan, false).unwrap();
+        assert_eq!(negative_params(&one).unwrap().roll, None);
         let mut roll = negative_params(&start).unwrap();
         roll.d_max[0] += 0.2;
-        assert!(join_roll(&mut start, "mine", 5, &roll, true));
-        let mut edited = start.clone();
-        assert!(set_saturation(&mut edited, 0.4));
-        let p = negative_params(&reset_to(&edited, fresh())).unwrap();
-        assert_eq!(p.saturation, 1.0);
-        assert_eq!(p.roll, negative_params(&start).unwrap().roll);
-        assert_eq!(p.d_max, roll.d_max);
+        for (explicit, fresh) in [(true, fresh()), (false, one)] {
+            let mut start = start.clone();
+            assert!(join_roll(&mut start, "mine", 5, &roll, explicit));
+            let mut edited = start.clone();
+            assert!(set_saturation(&mut edited, 0.4));
+            let p = negative_params(&reset_to(&edited, &fresh)).unwrap();
+            assert_eq!(p.saturation, 1.0);
+            assert_eq!(p.roll, negative_params(&start).unwrap().roll);
+            assert_eq!(p.d_max, roll.d_max);
+        }
     }
 
     #[test]

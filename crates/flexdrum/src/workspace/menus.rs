@@ -411,7 +411,7 @@ impl Workspace {
                     .disabled(!doc),
                 MenuItem::separator(),
                 menu_item(AutoAdjust).disabled(!doc),
-                menu_item(ResetEdits).disabled(!doc),
+                menu_item(ResetEdits).disabled(!doc || self.in_library()),
                 MenuItem::separator(),
                 // Library only, as their keys (P, X, U) are; elsewhere they do nothing.
                 menu_item(PickScan),
