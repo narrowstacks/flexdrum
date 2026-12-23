@@ -21,6 +21,7 @@ use crate::gray_axis::GrayAxis;
 use crate::helpers::{BLOCK, interpolate, look_up, percentile_rank_pct, round14};
 use crate::image::Image;
 use crate::pipeline::{Engine, band_rows, par_bands};
+use crate::print_tone::PrintTone;
 use crate::rebate;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -70,6 +71,13 @@ pub struct NegativeParams {
     /// keeps the film's colors, 0 is gray, up to [`MAX_SATURATION`]. Neutrals stay neutral.
     #[serde(rename = "Saturation", default = "one", skip_serializing_if = "is_one")]
     pub saturation: f32,
+    /// The Print engine's tone sliders; Flat ignores them.
+    #[serde(
+        rename = "Tone",
+        default,
+        skip_serializing_if = "PrintTone::is_neutral"
+    )]
+    pub tone: PrintTone,
     /// The film base was sampled from the rebate (clear film between or around the frames),
     /// not estimated from the clearest pixels.
     #[serde(rename = "BaseFromRebate", default)]
@@ -331,6 +339,7 @@ impl NegativeParams {
             balance: [0.0; 3],
             crosstalk: 0.0,
             saturation: 1.0,
+            tone: PrintTone::default(),
             rebate_base: false,
             gray_line: false,
             roll: None,
@@ -537,8 +546,8 @@ impl NegativeParams {
     }
 
     /// Takes the look of `matched` (a fit of this frame's `before` to a reference): its
-    /// exposure, balance, contrast and crosstalk, and each channel's density range scaled as the
-    /// fit scaled `before`'s. `amount` 0..1 goes part of the way. A frame that follows a roll
+    /// exposure, balance, contrast, crosstalk and tone, and each channel's density range scaled as
+    /// the fit scaled `before`'s. `amount` 0..1 goes part of the way. A frame that follows a roll
     /// stores the new ranges as the roll's too.
     pub fn take_look(&mut self, before: &NegativeParams, matched: &NegativeParams, amount: f32) {
         let t = amount.clamp(0.0, 1.0);
@@ -546,6 +555,8 @@ impl NegativeParams {
         self.exposure = mix(before.exposure, matched.exposure);
         self.balance = std::array::from_fn(|c| mix(before.balance[c], matched.balance[c]));
         self.crosstalk = mix(before.crosstalk, matched.crosstalk);
+        // The match keeps the tone sliders as they were and fits the rest around them.
+        self.tone = matched.tone;
         if let (NegOutput::Print { contrast: a }, NegOutput::Print { contrast: b }, true) = (
             before.output,
             matched.output,
@@ -574,7 +585,7 @@ impl NegativeParams {
             NegOutput::Print { contrast } => {
                 let k = contrast.max(0.1) * 2.5;
                 let s = |x: f32| (k * (x - 0.5)).tanh();
-                (0.5 + 0.5 * s(n) / s(1.0)).clamp(0.0, 1.0)
+                (0.5 + 0.5 * s(self.tone.apply(n)) / s(1.0)).clamp(0.0, 1.0)
             }
         }
     }
@@ -779,7 +790,7 @@ const CACHED_PATHS: usize = 16;
 
 /// Every parameter the tables depend on, as exact bits.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct PathKey([u32; 17]);
+struct PathKey([u32; 21]);
 
 impl PathKey {
     fn of(p: &NegativeParams) -> PathKey {
@@ -787,10 +798,12 @@ impl PathKey {
             NegOutput::Flat => (0, 0.0),
             NegOutput::Print { contrast } => (1, contrast),
         };
-        let mut k = [print; 17];
+        let mut k = [print; 21];
         let values = [p.base, p.d_min, p.d_max, p.balance];
         let values = values.iter().flatten();
         let values = values.chain([&p.exposure, &contrast, &p.crosstalk, &p.saturation]);
+        let t = &p.tone;
+        let values = values.chain([&t.highlights, &t.shadows, &t.whites, &t.blacks]);
         for (k, v) in k.iter_mut().zip(values) {
             *k = v.to_bits();
         }
@@ -1554,6 +1567,22 @@ mod tests {
     }
 
     const PRINT: NegOutput = NegOutput::Print { contrast: 1.0 };
+
+    /// Whites down brings back film denser than the fit's white, which Print clips.
+    #[test]
+    fn whites_down_recovers_clipped_highlights() {
+        let mut p = NegativeParams::analyze(&negative(), None, PRINT, 0.1);
+        assert_eq!((p.curve(1.05), p.curve(1.2)), (1.0, 1.0));
+        p.tone.whites = -1.0;
+        assert!(p.curve(1.05) < p.curve(1.2) && p.curve(1.2) < 1.0);
+        // Flat has no tone sliders.
+        p.output = NegOutput::Flat;
+        let plain = NegativeParams {
+            tone: PrintTone::default(),
+            ..p.clone()
+        };
+        assert_eq!(p.curve(0.9), plain.curve(0.9));
+    }
     const MIDDLE_GRAY: [f32; 3] = [0.54, 0.60, 0.65];
 
     #[test]

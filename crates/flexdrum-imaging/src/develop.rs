@@ -19,6 +19,7 @@ use crate::negative::{
 };
 use crate::orient::Orient;
 use crate::pipeline::{self, EngineChoice};
+use crate::print_tone::PrintTone;
 use crate::rebate::{self, FilmSample};
 use crate::reference;
 use crate::repair::{self, Fill, Marks, Mask};
@@ -384,7 +385,7 @@ fn fit_negative(
 /// the automatic part of a fit done again, every other adjustment kept. The classic engine gets
 /// Highlight and Shadow from the region's histogram, with the setting's Auto % and cast choices
 /// (§I.3); Print and Flat get the film base (from the rebate when `hints` have it) and the
-/// region's density ranges, keeping exposure, balance, contrast and crosstalk (a fit of the
+/// region's density ranges, keeping exposure, balance, contrast, tone and crosstalk (a fit of the
 /// region alone leaves any roll).
 pub fn auto_correct(
     s: &ImageSetting,
@@ -425,6 +426,7 @@ pub fn auto_correct(
             p.exposure = old.exposure;
             p.crosstalk = old.crosstalk;
             p.saturation = old.saturation;
+            p.tone = old.tone;
             // The same fit over a strip's frames keeps its roll: a new id is not a change.
             if let (Some(new), Some(prev)) = (&mut p.roll, &old.roll) {
                 let id = std::mem::replace(&mut new.id, prev.id.clone());
@@ -447,6 +449,7 @@ pub fn auto_correct(
             p.exposure = old.exposure;
             p.balance = old.balance;
             p.saturation = old.saturation;
+            p.tone = old.tone;
             let _ = set_choice(&mut out, &EngineChoice::Slide(p));
         }
     }
@@ -535,6 +538,31 @@ pub fn set_saturation(s: &mut ImageSetting, v: f32) -> bool {
         return false;
     }
     *old = v;
+    set_choice(s, &new).is_ok()
+}
+
+/// The tone sliders of a Print setting, negative or slide (None for Flat and classic).
+pub fn print_tone(s: &ImageSetting) -> Option<PrintTone> {
+    let (output, tone) = match choice(s) {
+        EngineChoice::Modern(p) => (p.output, p.tone),
+        EngineChoice::Slide(p) => (p.output, p.tone),
+        EngineChoice::Classic => return None,
+    };
+    matches!(output, NegOutput::Print { .. }).then_some(tone)
+}
+
+/// Stores a Print setting's tone sliders. False when nothing changed (another engine, or the
+/// same values).
+pub fn set_print_tone(s: &mut ImageSetting, tone: PrintTone) -> bool {
+    if print_tone(s).is_none_or(|old| old == tone) {
+        return false;
+    }
+    let mut new = choice(s);
+    match &mut new {
+        EngineChoice::Modern(p) => p.tone = tone,
+        EngineChoice::Slide(p) => p.tone = tone,
+        EngineChoice::Classic => return false,
+    }
     set_choice(s, &new).is_ok()
 }
 

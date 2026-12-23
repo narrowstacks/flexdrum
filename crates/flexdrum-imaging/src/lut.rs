@@ -335,6 +335,12 @@ fn engine_lines(s: &ImageSetting) -> Vec<String> {
             p.crosstalk
         ),
     ];
+    if let Some(t) = develop::print_tone(s).filter(|t| !t.is_neutral()) {
+        let [h, sh, w, b] = [t.highlights, t.shadows, t.whites, t.blacks].map(|v| v * 100.0);
+        lines.push(format!(
+            "Tone: highlights {h:+.0}, shadows {sh:+.0}, whites {w:+.0}, blacks {b:+.0}."
+        ));
+    }
     if develop::is_gray(s) {
         lines.push(format!("Gray mix: {:?}.", develop::gray_mix(s)));
     }
