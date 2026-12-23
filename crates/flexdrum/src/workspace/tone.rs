@@ -155,13 +155,15 @@ pub(in crate::workspace) const CHANNEL_INK: [u32; 6] = [
 ];
 
 impl Workspace {
-    /// The area Auto fits: the selected crop of a preview, else the whole image.
+    /// The area Auto fits: the selected crop of a preview, or the crop of a scan, else the whole
+    /// image.
     pub(super) fn auto_region(&self, i: usize) -> Option<Region> {
         let d = &self.docs[i];
-        if !d.is_preview() {
-            return None;
-        }
-        let c = d.crops().get(self.crop_sel?)?;
+        let c = if d.is_preview() {
+            *d.crops().get(self.crop_sel?)?
+        } else {
+            d.scan_crop()?
+        };
         Some((c.x, c.y, c.w, c.h))
     }
 
@@ -180,10 +182,11 @@ impl Workspace {
         let Some(i) = self.selected else { return };
         let s = self.auto_corrected(i, &self.docs[i].setting());
         let what = match (self.auto_region(i), self.crop_sel) {
-            (Some(_), Some(n)) => {
+            (Some(_), Some(n)) if self.docs[i].is_preview() => {
                 let crop = n + 1;
                 t!("tone-auto-crop", crop = crop)
             }
+            (Some(_), _) => t!("tone-auto-scan-crop"),
             _ => t!("tone-auto-whole"),
         };
         self.tone.auto_done = Some((self.docs[i].id, self.auto_region(i), s.clone()));

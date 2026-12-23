@@ -1,8 +1,9 @@
 //! Selective paste: which groups of a setting move from one document to another.
 //!
 //! The groups mirror FlexColor's grouping of `ImageCorrection` keys (`EncodePartTo`, see
-//! docs/re/3f-format.md §7.2). Crops live outside the setting (a preview's crops are the
-//! window's), so the setting level here leaves `Crop` alone and the caller handles it.
+//! docs/re/3f-format.md §7.2). A preview's crops live outside the setting (they are the
+//! window's), so the setting level here leaves `Crop` alone and the caller handles it. A scan's
+//! own crop is in its image description and belongs to that scan: it never moves.
 
 use plist::Value;
 
@@ -137,8 +138,8 @@ macro_rules! copy_keys {
 }
 
 /// `onto` with the keys of the setting-borne groups in `groups` taken from `from`. A key `from`
-/// lacks is cleared in the result, so the group ends up as the source has it. `Crop` is not in
-/// the setting and is ignored here.
+/// lacks is cleared in the result, so the group ends up as the source has it. `Crop` is a
+/// preview's crops, which are not in the setting, and is ignored here; `onto` keeps its own crop.
 pub fn paste_groups(from: &ImageSetting, onto: &ImageSetting, groups: PasteGroups) -> ImageSetting {
     let mut s = onto.clone();
     let (src, dst) = (&from.correction, &mut s.correction);

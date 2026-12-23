@@ -28,7 +28,7 @@ Each slider shows its label, its value and a reset button on one row. Click the 
 
 **Reset** sets the sliders, the levels, the curves, the color, the sharpening and the dust settings back to the look of a new scan. If you have a setup for new previews, the look includes it. The other parts of the picture stay as they are. To reset them, click the arrow next to **Reset**:
 
-- **Reset Crops** removes the crops of a preview.
+- **Reset Crops** removes the crops of a preview, or the crop of a scan.
 - **Reset Rotation** removes the turns and flips of a preview. A scan goes back to the rotation that it had after the scan.
 - **Reset Film Type** and **Reset Conversion** go back to the film type or the conversion that the picture started with. If one of them changes, Flexdrum makes a new fit, and the adjustments also go back to the start.
 - **Reset Dust Marks** removes the marks of the dust brush.

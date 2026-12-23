@@ -7,10 +7,15 @@
 //! Crops stay in film coordinates. A preview can be turned for display only (Flexdrum's own
 //! state, never FlexColor's keys); the viewer works in that view space through the `*_view_*`
 //! methods, which map back to film coordinates.
+//!
+//! A scan's crop is part of its setting (FlexColor's keys, `flexdrum_imaging::crop`). While the
+//! user changes it ([`OpenDoc::set_cropping`]) the scan shows whole, with the crop as its one box
+//! ([`OpenDoc::boxes`]), and the same methods edit it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use flexdrum_imaging::crop::{self, clear_crop};
 use flexdrum_imaging::develop;
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::image::Image;
@@ -175,6 +180,8 @@ pub struct OpenDoc {
     view: Arc<Image>,
     /// Settings changed since the document was last written.
     dirty: bool,
+    /// The crop of this scan is being changed: it shows whole, with the crop as a box.
+    cropping: bool,
     /// Quarter turns a preview of a film strip is shown at on top of its display turn, so that
     /// it lies down (issue 751). Only the view: a change is not an undo step, and new crops do
     /// not inherit it.
@@ -201,6 +208,7 @@ impl OpenDoc {
             doc: Arc::new(doc),
             view,
             dirty: false,
+            cropping: false,
             view_turns: 0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -494,7 +502,7 @@ impl OpenDoc {
     }
 
     /// The setting to render the document with: a preview's display orientation goes in here
-    /// and nowhere else.
+    /// and nowhere else, and a scan whose crop is being changed shows whole.
     pub fn render_setting(&self) -> ImageSetting {
         self.oriented(self.setting())
     }
@@ -502,7 +510,7 @@ impl OpenDoc {
     /// The "before" of before/after, as `kind` asks, to render.
     pub fn render_before(&self, kind: BeforeKind) -> ImageSetting {
         match kind {
-            BeforeKind::Saved => self.oriented(self.original.clone()),
+            BeforeKind::Saved => self.oriented(self.with_crop(self.original.clone())),
             BeforeKind::Defaults => {
                 let film = develop::film(&self.setting());
                 self.oriented(develop::keep_orientation(
@@ -513,16 +521,164 @@ impl OpenDoc {
         }
     }
 
-    fn oriented(&self, s: ImageSetting) -> ImageSetting {
+    /// `s` with the crop the scan has now, so that both halves of before/after show the same
+    /// part of it.
+    fn with_crop(&self, mut s: ImageSetting) -> ImageSetting {
+        crop::copy_crop(&self.setting(), &mut s);
+        s
+    }
+
+    fn oriented(&self, mut s: ImageSetting) -> ImageSetting {
         match &self.kind {
             Kind::Preview { .. } => self.orientation().apply_to(s),
+            Kind::Scan { .. } if self.cropping => {
+                clear_crop(&mut s);
+                // The box shows the fine rotation, as a preview's crops do.
+                develop::set_skew(&mut s, 0.0);
+                s
+            }
             Kind::Scan { .. } => s,
         }
+    }
+
+    /// Whether a crop can be stored with this document: it is a scan of a known resolution.
+    pub fn can_crop(&self) -> bool {
+        !self.is_preview() && self.doc.scan_size().can_crop(&self.setting())
+    }
+
+    /// Whether the crop of this scan is being changed.
+    pub fn cropping(&self) -> bool {
+        self.cropping
+    }
+
+    /// Starts or ends changing the crop of a scan. Only the view: not an undo step. False when
+    /// nothing changed.
+    pub fn set_cropping(&mut self, on: bool) -> bool {
+        let on = on && self.can_crop();
+        std::mem::replace(&mut self.cropping, on) != on
+    }
+
+    /// The crop of a scan as its setting has it, in film coordinates; None for the whole scan
+    /// and for a preview (which has [`OpenDoc::crops`]).
+    pub fn scan_crop(&self) -> Option<Crop> {
+        if self.is_preview() {
+            return None;
+        }
+        let s = self.setting();
+        let size = self.doc.scan_size();
+        let (x, y, w, h) = size.crop(&s)?;
+        let part = |v: usize, n: usize| (v as f64 / n as f64) as f32;
+        Some(Crop {
+            x: part(x, size.width),
+            y: part(y, size.height),
+            w: part(w, size.width),
+            h: part(h, size.height),
+            orient: Orient::of_setting(&s),
+            skew: develop::skew(&s),
+            ..Crop::WHOLE
+        })
+    }
+
+    /// The crop the picture shows cut out: None when it shows whole. Changes with the crop.
+    pub fn shown_crop(&self) -> Option<([u64; 4], i64)> {
+        (!self.cropping)
+            .then(|| crop::crop_key(&self.setting()))
+            .flatten()
+    }
+
+    /// Stores `c` (film coordinates) as the scan's crop, None for the whole scan.
+    fn set_scan_crop(&mut self, c: Option<Crop>, step: Step) -> bool {
+        let size = self.doc.scan_size();
+        self.edit(step, |s| {
+            let Some(c) = c else {
+                clear_crop(s);
+                return true;
+            };
+            // The place and the size round apart, so that a crop keeps its size as it moves.
+            let span = |lo: f32, len: f32, n: usize| {
+                let px = |v: f32| (f64::from(v) * n as f64).round().max(0.0) as usize;
+                let len = px(len).min(n);
+                (px(lo).min(n - len), len)
+            };
+            let (x, w) = span(c.x, c.w, size.width);
+            let (y, h) = span(c.y, c.h, size.height);
+            size.set_crop(s, (x, y, w, h))
+        })
+    }
+
+    /// The crop boxes the viewer shows and edits, in film coordinates: a preview's crops, or the
+    /// crop of a scan while it is being changed.
+    pub fn boxes(&self) -> Vec<Crop> {
+        if self.cropping {
+            self.scan_crop().into_iter().collect()
+        } else {
+            self.crops().to_vec()
+        }
+    }
+
+    /// Box `i` of [`OpenDoc::boxes`].
+    pub fn crop_box(&self, i: usize) -> Option<Crop> {
+        if self.cropping {
+            self.scan_crop().filter(|_| i == 0)
+        } else {
+            self.crops().get(i).copied()
+        }
+    }
+
+    /// The point of the film (0..1 across the stored image) shown at `view` (0..1 across the
+    /// picture as shown, which can be a part of the scan).
+    pub fn film_at(&self, view: (f32, f32)) -> (f32, f32) {
+        if self.is_preview() {
+            return self.orientation().inverse().point(view);
+        }
+        let scan = self.doc.scan_size();
+        let (x, y) = develop::scan_point(scan, &self.render_setting(), view);
+        (x / scan.width.max(1) as f32, y / scan.height.max(1) as f32)
+    }
+
+    /// Where the picture shows the film point `film`: the inverse of [`OpenDoc::film_at`].
+    /// Outside 0..1 when the crop leaves it out.
+    pub fn view_at(&self, film: (f32, f32)) -> (f32, f32) {
+        if self.is_preview() {
+            return self.orientation().point(film);
+        }
+        // `film_at` is a cut, a turn and a scale: three points say what it does.
+        let (o, u, v) = (
+            self.film_at((0.0, 0.0)),
+            self.film_at((1.0, 0.0)),
+            self.film_at((0.0, 1.0)),
+        );
+        let (ux, uy, vx, vy) = (u.0 - o.0, u.1 - o.1, v.0 - o.0, v.1 - o.1);
+        let (x, y) = (film.0 - o.0, film.1 - o.1);
+        let det = ux * vy - uy * vx;
+        ((x * vy - y * vx) / det, (y * ux - x * uy) / det)
+    }
+
+    /// The least a box can move, as parts of the picture as shown. A scan's crop is on whole
+    /// pixels, so a smaller move would round away.
+    pub fn least_move(&self) -> (f32, f32) {
+        if !self.cropping {
+            return (0.0, 0.0);
+        }
+        let size = self.doc.scan_size();
+        let part = |n: usize| 1.0 / n.max(1) as f32;
+        self.orientation()
+            .size((part(size.width), part(size.height)))
     }
 
     /// Size in cm as shown (quarter turns swap the sides).
     pub fn view_size_cm(&self) -> (f32, f32) {
         self.orientation().size(self.size_cm())
+    }
+
+    /// Size in cm of the picture that the viewer shows: of a scan, only its crop.
+    pub fn shown_size_cm(&self) -> (f32, f32) {
+        if self.is_preview() {
+            return self.view_size_cm();
+        }
+        let (w, h) = develop::oriented_size(self.doc.scan_size(), &self.render_setting());
+        let cm = |px: usize| px as f32 / self.doc.dpi.max(1.0) as f32 * 2.54;
+        (cm(w), cm(h))
     }
 
     /// Rotates by quarter turns (clockwise on screen), then flips left to right when `mirror`.
@@ -583,10 +739,10 @@ impl OpenDoc {
         }
     }
 
-    /// The crops as the preview is shown (0..1 of the turned image).
+    /// The boxes as the document is shown (0..1 of the turned image).
     pub fn view_crops(&self) -> Vec<Crop> {
         let o = self.orientation();
-        self.crops().iter().map(|c| c.to_view(o)).collect()
+        self.boxes().iter().map(|c| c.to_view(o)).collect()
     }
 
     /// Adds a crop drawn on the preview as shown. It comes out the way it was drawn: the scan
@@ -598,6 +754,10 @@ impl OpenDoc {
 
     /// Changes crop `i` to a rectangle on the preview as shown, keeping its orientation.
     pub fn edit_view_crop(&mut self, i: usize, c: Crop, step: Step) {
+        if self.cropping {
+            self.set_scan_crop(Some(c.from_view(self.orientation())), step);
+            return;
+        }
         let Some(&old) = self.crops().get(i) else {
             return;
         };
@@ -613,8 +773,13 @@ impl OpenDoc {
         );
     }
 
-    /// Adds a crop to a preview, returning its index (None for a scan).
+    /// Adds a crop to a preview, returning its index. A scan has one crop at most: `c` takes its
+    /// place while the user changes it (None otherwise).
     pub fn add_crop(&mut self, c: Crop) -> Option<usize> {
+        if self.cropping {
+            self.set_scan_crop(Some(c), Step::New);
+            return self.scan_crop().map(|_| 0);
+        }
         if !self.is_preview() {
             return None;
         }
@@ -635,6 +800,10 @@ impl OpenDoc {
     }
 
     pub fn remove_crop(&mut self, i: usize) {
+        if self.cropping {
+            self.set_scan_crop(None, Step::New);
+            return;
+        }
         if i >= self.crops().len() {
             return;
         }
@@ -1067,6 +1236,13 @@ pub fn fit_to_aspect(c: Crop, ratio: f32, size_cm: (f32, f32)) -> Crop {
     .clamped((0.0, 0.0))
 }
 
+/// The width / height of the box that gives a picture of `ratio` once it is turned back by
+/// `skew` degrees: the box around a turned picture is larger than the picture.
+pub fn box_ratio(ratio: f32, skew: f32) -> f32 {
+    let (w, h) = flexdrum_imaging::straighten::outer_size(ratio, 1.0, skew);
+    w / h
+}
+
 /// The smallest crop on an image `size_cm` across, as fractions of it.
 pub fn min_crop(size_cm: (f32, f32)) -> (f32, f32) {
     (MIN_CROP_CM / size_cm.0, MIN_CROP_CM / size_cm.1)
@@ -1484,6 +1660,90 @@ mod tests {
         assert_eq!(p.orientation(), Orient::IDENTITY);
         assert!(p.redo());
         assert_eq!(p.orientation().turns, 1);
+    }
+
+    fn px_crop(d: &OpenDoc) -> Option<(usize, usize, usize, usize)> {
+        d.doc().scan_size().crop(&d.setting())
+    }
+
+    /// The scan is 40 x 30 pixels.
+    #[test]
+    fn a_scan_is_cropped_by_its_box_in_undo_steps() {
+        let mut s = scan();
+        let drawn = |x: f32| Crop {
+            y: 0.0,
+            w: 0.25,
+            h: 0.5,
+            ..crop(x)
+        };
+        assert_eq!(s.add_view_crop(drawn(0.5)), None, "not cropping");
+        assert!(s.set_cropping(true) && !s.set_cropping(true));
+        assert_eq!(s.add_view_crop(drawn(0.5)), Some(0));
+        assert_eq!(px_crop(&s), Some((20, 0, 10, 15)));
+        assert_eq!(s.boxes().len(), 1);
+        assert!(s.crops().is_empty(), "a preview's crops only");
+        // Another takes its place, and a move keeps the size and is one step.
+        assert_eq!(s.add_view_crop(drawn(0.25)), Some(0));
+        for i in 0..20 {
+            s.edit_view_crop(0, drawn(0.25 + i as f32 * 0.0137), Step::Continue);
+            let c = px_crop(&s).unwrap();
+            assert_eq!((c.2, c.3), (10, 15));
+        }
+        s.end_step();
+        assert_eq!(s.history_len(), (3, 0));
+        assert!(s.is_dirty());
+        assert!(s.undo());
+        assert_eq!(px_crop(&s), Some((10, 0, 10, 15)));
+        s.remove_crop(0);
+        assert_eq!((px_crop(&s), s.boxes().len()), (None, 0));
+        assert!(!scan().set_cropping(false));
+        assert!(!preview().set_cropping(true));
+    }
+
+    /// While the crop changes the scan shows whole; after, only the crop, in the turn it has.
+    #[test]
+    fn the_box_of_a_turned_picture_gives_its_ratio() {
+        for (ratio, skew) in [(1.5, 5.0), (65.0 / 24.0, -3.0), (0.8, 0.0)] {
+            let b = box_ratio(ratio, skew);
+            let (w, h) = flexdrum_imaging::straighten::inner_size(b * 1000.0, 1000.0, skew);
+            assert!((w / h - ratio).abs() < 1e-3, "{ratio} {skew}: {}", w / h);
+        }
+    }
+
+    #[test]
+    fn a_scan_shows_whole_only_while_it_is_cropped() {
+        let mut s = scan();
+        let shown = |s: &OpenDoc| develop::oriented_size(s.doc().scan_size(), &s.render_setting());
+        s.rotate(1, false);
+        s.set_cropping(true);
+        // Drawn on the turned picture: its top left quarter is the scan's bottom left one.
+        let c = Crop {
+            y: 0.0,
+            w: 0.5,
+            h: 0.5,
+            ..crop(0.0)
+        };
+        s.add_view_crop(c);
+        assert_eq!(px_crop(&s), Some((0, 15, 20, 15)));
+        assert_eq!((shown(&s), s.shown_crop()), ((30, 40), None));
+        assert!((s.view_crops()[0].h - 0.5).abs() < 1e-6);
+        let key = s.shown_crop();
+        s.set_cropping(false);
+        assert_eq!(shown(&s), (15, 20));
+        let (cm, whole) = (s.shown_size_cm(), s.view_size_cm());
+        assert!((cm.0 * 2.0 - whole.0).abs() < 1e-5 && (cm.1 * 2.0 - whole.1).abs() < 1e-5);
+        assert_ne!(s.shown_crop(), key);
+        // The "before" is cut the same way.
+        let before = s.render_before(BeforeKind::Defaults);
+        assert_eq!(s.doc().scan_size().crop(&before), px_crop(&s));
+        let saved = s.render_before(BeforeKind::Saved);
+        assert_eq!(s.doc().scan_size().crop(&saved), px_crop(&s));
+        // View points are of the crop, and go back and forth.
+        assert_eq!(s.film_at((0.0, 0.0)), (0.0, 1.0));
+        for p in [(0.2, 0.3), (1.0, 0.0), (0.5, 0.9)] {
+            let (x, y) = s.view_at(s.film_at(p));
+            assert!((x - p.0).abs() < 1e-5 && (y - p.1).abs() < 1e-5);
+        }
     }
 
     #[test]

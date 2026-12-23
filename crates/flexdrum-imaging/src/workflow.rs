@@ -78,13 +78,15 @@ pub struct DriverFacts {
     pub partial: Option<PartialScan>,
 }
 
-/// The document of a finished scan, created (and last modified) at `now`.
+/// The document of a finished scan, created (and last modified) at `now`. It starts without a
+/// crop: one in `setting` was made on another picture.
 pub fn document_from_scan(
     image: Image,
     d: &ScanDetails,
     mut setting: ImageSetting,
     now: DateTime,
 ) -> ScanDocument {
+    crate::crop::clear_crop(&mut setting);
     if let Some(on) = d.driver.autofocus {
         setting.description.get_or_insert_default().auto_focus = Some(on);
     }

@@ -433,7 +433,7 @@ pub(crate) fn export_linked(
     } else {
         opts
     };
-    let (width, height) = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
+    let (width, height) = develop::oriented_size(doc.scan_size(), &setting);
     let export_meta = ExportMeta::credited(
         ExportMeta::for_export(doc, spec.gps, link),
         doc,
@@ -602,7 +602,7 @@ fn output_bands(
     sharpening: OutputSharpening,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
-    let full = develop::oriented_size(doc.image.width(), doc.image.height(), setting);
+    let full = develop::oriented_size(doc.scan_size(), setting);
     let tone = conv.map_or(Tone::Srgb, |c| c.tone());
     let mut resize = (size != full).then(|| Banded::new(Resize::new(full, size, tone)));
     let mut sharpen = Sharpen::new(size, sharpening).map(Banded::new);
@@ -1778,7 +1778,7 @@ mod tests {
             crate::document::export_tiff_meta(&doc, &image, &s, &streamed, 16, doc.dpi, &o, None)
                 .unwrap();
             let buffered = d.join(format!("buffered-{gray}.tif"));
-            let size = develop::oriented_size(doc.image.width(), doc.image.height(), &s);
+            let size = develop::oriented_size(doc.scan_size(), &s);
             let img = collect(size.0, |sink| {
                 output_bands(
                     &doc,

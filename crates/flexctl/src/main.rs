@@ -38,6 +38,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use flexdrum_acquisition::FitRequest;
 use flexdrum_acquisition::report::ScannerReport;
 use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::crop::clear_crop;
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
 use flexdrum_imaging::dng::{DngContent, DngOptions};
 use flexdrum_imaging::document::{
@@ -932,7 +933,10 @@ impl Observer for &Progress {
 
 fn base_setting(out: &Output) -> Result<ImageSetting> {
     if let Some(p) = &out.preset {
-        return Ok(ImageSetting::load_preset(p)?);
+        let mut s = ImageSetting::load_preset(p)?;
+        // The crop in a preset belongs to the scan the preset was made from.
+        clear_crop(&mut s);
+        return Ok(s);
     }
     Ok(workflow::default_setting(
         out.film.map_or(develop::Film::Positive, Film::develop),

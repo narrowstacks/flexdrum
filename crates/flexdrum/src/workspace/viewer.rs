@@ -3,14 +3,15 @@
 
 use std::time::Instant;
 
+use flexdrum_imaging::crop::{ScanSize, clear_crop};
+use flexdrum_imaging::develop;
 use flextight::optics::Calibration;
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::shortcuts;
 use super::testid::tid;
-use super::{Aspect, Doc, Gesture, Workspace};
+use super::{Aspect, Doc, Gesture, Workspace, scan_crop, shortcuts};
 use crate::batch::{self, Crop, Orient};
 use crate::doc::{self, BeforeKind, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
@@ -33,14 +34,24 @@ const MAX_ZOOM: f32 = 16.0;
 /// Zooming in always reaches this magnification of the scan's own pixels.
 const MAX_PERCENT: f32 = 400.0;
 
+/// The smallest crop of a saved scan, as a part of its side: less is a slip of the mouse. The scan
+/// is made already, so the scanner's smallest crop does not apply.
+const MIN_SCAN_CROP: f32 = 0.02;
+
 /// Width and height of the document as shown (quarter turns swap them).
 pub(super) fn display_size(d: &Doc) -> (f32, f32) {
     let (w, h) = (d.view().width, d.view().height);
     if d.is_preview() {
         d.orientation().size((w as f32, h as f32))
     } else {
-        // A scan shows as developed: straightened by its skew, then turned.
-        let (w, h) = flexdrum_imaging::develop::oriented_size(w, h, &d.setting());
+        // A scan shows as developed: cropped, straightened by its skew, then turned.
+        let (s, scan) = (d.render_setting(), d.doc().scan_size());
+        let (w, h) = scan.crop_resized(&s, w, h).map_or((w, h), |c| (c.2, c.3));
+        // Only its size is left to turn.
+        let part = ScanSize::new(w, h, 0.0);
+        let mut turned = s;
+        clear_crop(&mut turned);
+        let (w, h) = develop::oriented_size(part, &turned);
         (w as f32, h as f32)
     }
 }
@@ -199,7 +210,7 @@ impl Workspace {
     /// Z: fits the selected crop (or the first) to the viewer; again shows the whole image.
     pub(super) fn toggle_crop_zoom(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let len = self.docs[i].crops().len();
+        let len = self.docs[i].boxes().len();
         if self.crop_zoom.is_some() && self.crop_zoom == self.crop_sel {
             return self.zoom_fit(cx);
         }
@@ -292,6 +303,14 @@ impl Workspace {
         self.aspect
             .ratio(self.portrait, self.frame_aspect())
             .map(|r| if rel.swaps() { 1.0 / r } else { r })
+            .map(|r| match self.selected {
+                // The box of a scan with a fine rotation is larger than the picture it gives:
+                // the picture gets the ratio.
+                Some(i) if self.cropping() => {
+                    doc::box_ratio(r, develop::skew(&self.docs[i].setting()))
+                }
+                _ => r,
+            })
     }
 
     /// The nominal picture size of the selected preview's holder frame, for the Frame preset.
@@ -333,16 +352,19 @@ impl Workspace {
     }
 
     fn min_crop(&self) -> (f32, f32) {
+        if self.cropping() {
+            return (MIN_SCAN_CROP, MIN_SCAN_CROP);
+        }
         doc::min_crop(self.selected_cm())
     }
 
-    /// Crop `index` of the selected preview as shown.
+    /// Crop box `index` of the selected document as shown.
     pub(super) fn view_crop(&self, index: usize) -> Option<Crop> {
         let d = &self.docs[self.selected?];
-        Some(d.crops().get(index)?.to_view(d.orientation()))
+        Some(d.crop_box(index)?.to_view(d.orientation()))
     }
 
-    /// Changes crop `index` of the selected preview to a rectangle as shown.
+    /// Changes crop box `index` of the selected document to a rectangle as shown.
     fn edit_crop(&mut self, index: usize, c: Crop, step: Step) {
         if let Some(i) = self.selected {
             self.docs[i].edit_view_crop(index, c, step);
@@ -381,14 +403,15 @@ impl Workspace {
         self.fit_selected_crop(cx);
     }
 
-    /// Reshapes the selected crop to the aspect ratio around its center.
-    /// Whether the crops of a preview can change: only in Scan (issue 720). Edit shows them
-    /// as lines and selects one for the histogram, but never moves, adds or removes one. The
-    /// exception is Reset Crops and Reset Everything (`reset.rs`), which name what they do.
+    /// Whether the crop boxes shown can change. A preview's do only in Scan (issue 720): Edit
+    /// shows them as lines and selects one for the histogram, but never moves, adds or removes
+    /// one. The exception is Reset Crops and Reset Everything (`reset.rs`), which name what they
+    /// do. A scan's does in Edit, while its crop is being changed (issue 122).
     pub(super) fn crops_editable(&self) -> bool {
-        self.mode() == super::Mode::Scan
+        self.mode() == super::Mode::Scan || self.cropping()
     }
 
+    /// Reshapes the selected crop to the aspect ratio around its center.
     fn fit_selected_crop(&mut self, cx: &mut Context<Self>) {
         if !self.crops_editable() {
             return;
@@ -408,7 +431,7 @@ impl Workspace {
         else {
             return;
         };
-        if ci >= self.docs[i].crops().len() {
+        if self.docs[i].crop_box(ci).is_none() {
             return;
         }
         self.docs[i].remove_crop(ci);
@@ -457,9 +480,19 @@ impl Workspace {
         if w <= 0.0 {
             return;
         }
+        let least = self
+            .selected
+            .map_or((0.0, 0.0), |i| self.docs[i].least_move());
+        let part = |d: f32, len: f32, least: f32| {
+            if d == 0.0 {
+                0.0
+            } else {
+                (d.abs() / len).max(least) * d.signum()
+            }
+        };
         let n = Crop {
-            x: c.x + dx / w,
-            y: c.y + dy / h,
+            x: c.x + part(dx, w, least.0),
+            y: c.y + part(dy, h, least.1),
             ..c
         }
         .clamped((0.0, 0.0));
@@ -503,8 +536,9 @@ impl Workspace {
             return;
         };
         self.docs[i].end_step();
-        // Crops change only in Scan: in Edit a preview pans like any picture (issue 720).
-        let crops = self.docs[i].is_preview() && self.crops_editable();
+        // A preview's crops change only in Scan: in Edit it pans like any picture (issue 720).
+        let cropping = self.cropping();
+        let crops = cropping || (self.docs[i].is_preview() && self.crops_editable());
         let grab = (ev.button == MouseButton::Left && crops)
             .then(|| self.grab_edges(local))
             .flatten();
@@ -535,6 +569,7 @@ impl Workspace {
             && ev.button == MouseButton::Left
             && ev.click_count < 2
             && !self.dens.on
+            && !cropping
             && self.spotting()
             && let Some(p) = self.to_image_coords(ev.position)
         {
@@ -765,7 +800,10 @@ impl Workspace {
             if c.w >= min.0 && c.h >= min.1 {
                 if let Some(n) = self.docs[i].add_view_crop(c) {
                     self.crop_sel = Some(n);
-                    self.auto_after_new_crop(cx);
+                    // A scan keeps the look the user gave it.
+                    if self.docs[i].is_preview() {
+                        self.auto_after_new_crop(cx);
+                    }
                 }
             } else if (c.w > 0.005 || c.h > 0.005) && self.docs[i].is_preview() {
                 self.status = t!(
@@ -829,7 +867,9 @@ impl Workspace {
     ) -> String {
         let frame = match d.kind() {
             Kind::Preview { frame, .. } => *frame,
-            Kind::Scan { .. } => return String::new(),
+            Kind::Scan { .. } => {
+                return fit_label(None, &scan_crop::crop_label_parts(d, c, pixels), max_w);
+            }
         };
         let job = batch::plan_crop(
             frame,
@@ -1071,7 +1111,7 @@ impl Workspace {
             if self.view_zoom > 1.0 {
                 v = v.cursor_grab();
             }
-        } else if d.is_preview() {
+        } else if d.is_preview() || d.cropping() {
             let (light, dark) = crop_ink();
             let picked = self.picked_crops();
             let display = d.orientation();
@@ -1079,9 +1119,7 @@ impl Workspace {
             // or "up" tab and stays in the viewer, so it hides nothing of the picture (issues
             // 718, 719). The selected crop's label is in full; the others leave out the pixel
             // count, and a small crop shows only its number. None when labels are off.
-            let shown: Vec<Crop> = (0..d.crops().len())
-                .filter_map(|n| self.view_crop(n))
-                .collect();
+            let shown = d.view_crops();
             let rect = |c: &Crop| (x + c.x * w, y + c.y * h, c.w * w, c.h * h);
             let labels: Vec<String> = shown
                 .iter()
@@ -1135,7 +1173,8 @@ impl Workspace {
                 fixed.push(rect(&c));
             }
             // The selected crop's tool bar, under the crop or above it: no label there.
-            if let Some(c) = self.crop_sel.and_then(|n| shown.get(n)) {
+            let tools = d.is_preview();
+            if let Some(c) = self.crop_sel.and_then(|n| shown.get(n)).filter(|_| tools) {
                 let (cx0, cy0, cw0, ch0) = rect(c);
                 let tx = cx0 + cw0 / 2.0 - 50.0;
                 if cy0 + ch0 + 40.0 < f32::from(self.viewer_bounds.get().size.height) {
@@ -1288,7 +1327,8 @@ impl Workspace {
                             ),
                     );
                 }
-                if let (true, Some(n)) = (selected, idx) {
+                // A scan turns with the tools of the viewer's bar.
+                if let (true, Some(n)) = (selected && tools, idx) {
                     // Outside the crop, so it covers none of the picture (issue 719): under it,
                     // else above it (over the label when that is above), else inside its
                     // bottom edge. Other crops' labels keep clear of it.
@@ -1385,6 +1425,8 @@ impl Workspace {
                                     )),
                             )),
                     );
+                }
+                if selected {
                     for (name, hx, hy) in HANDLES {
                         let handle = div()
                             .absolute()
@@ -1405,8 +1447,36 @@ impl Workspace {
                 }
                 b
             };
+            if d.cropping() {
+                // What the crop leaves out is dimmed.
+                let c = match self.gesture {
+                    Some(Gesture::Draw { anchor, to }) => Some(self.drawn(anchor, to)),
+                    _ => shown.first().copied(),
+                };
+                if let Some(c) = c {
+                    let (r, b) = (c.x + c.w, c.y + c.h);
+                    for (l, t, dw, dh) in [
+                        (0.0, 0.0, 1.0, c.y),
+                        (0.0, b, 1.0, 1.0 - b),
+                        (0.0, c.y, c.x, c.h),
+                        (r, c.y, 1.0 - r, c.h),
+                    ] {
+                        v = v.child(
+                            div()
+                                .absolute()
+                                .left(px(x + l * w))
+                                .top(px(y + t * h))
+                                .w(px(dw.max(0.0) * w))
+                                .h(px(dh.max(0.0) * h))
+                                .bg(gpui_kit::black().opacity(0.55)),
+                        );
+                    }
+                }
+            }
             let mut overlays = Vec::new();
-            for (n, c) in d.view_crops().into_iter().enumerate() {
+            // A new crop takes the place of a scan's old one.
+            let replacing = d.cropping() && matches!(self.gesture, Some(Gesture::Draw { .. }));
+            for (n, c) in shown.into_iter().enumerate().filter(|_| !replacing) {
                 overlays.push(draw(c, Some(n), cx));
             }
             if let Some(Gesture::Draw { anchor, to }) = self.gesture {
@@ -1498,8 +1568,9 @@ impl Workspace {
         )
     }
 
-    /// The docked bar of view tools at the bottom left of the viewer: zoom, rotate,
-    /// flip, before/after and clipping. The tools used less are in its More menu ([`super::view_more`]).
+    /// The docked bar of view tools at the bottom left of the viewer: zoom, rotate, flip,
+    /// before/after and clipping. The tools used less are in its More menu ([`super::view_more`]).
+    /// While a scan is cropped, the crop's tools are there instead ([`super::scan_crop`]).
     fn view_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let pct = self
@@ -1521,7 +1592,7 @@ impl Workspace {
                 t!("viewer-image-flip"),
             ]
         };
-        docked_bar("view-controls", cx)
+        let bar = docked_bar("view-controls", cx)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(tid(
                 "zoom-out",
@@ -1567,7 +1638,12 @@ impl Workspace {
                 .toggle_on(self.view_zoom == 1.0, IconName::Maximize2, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.zoom_fit(cx))),
             ))
-            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
+            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border));
+        if self.cropping() {
+            return bar.child(self.crop_tools(cx));
+        }
+        let crop = (self.mode() == super::Mode::Edit).then(|| self.crop_button(cx));
+        bar.children(crop)
             .child(tid(
                 "view-rotate-left",
                 tool_button("view-rotate-left", IconName::RotateCcw, left_tip)

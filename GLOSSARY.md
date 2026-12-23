@@ -10,6 +10,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   retried.
 - **Crop**: a rectangle on a preview, stored as fractions (0 to 1) of the preview in film
   orientation, plus the quarter turns and mirror of the scan it makes (its output orientation).
+- **Scan crop**: the part of a saved scan that shows and exports, stored in the scan's setting in
+  FlexColor's keys (cm of the stored image, `fff_format::crop`). At most one; the file keeps the
+  whole scan. Made in Edit with **Crop Scan**.
 - **Crop look**: a crop's own film type and conversion in a batch ("Crop N develops as"); "As
   batch" takes the preview's. Only the setting saved with the scan changes, never the 3F's pixels.
 - **Aspect preset**: the width to height a crop is held to while drawing and resizing (Free,

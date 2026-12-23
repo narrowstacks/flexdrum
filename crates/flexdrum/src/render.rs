@@ -3,6 +3,7 @@
 use std::any::{Any, TypeId};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use flexdrum_imaging::crop::{ScanSize, crop_key};
 use flexdrum_imaging::develop::{self, RepairKey};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::export::Format;
@@ -650,6 +651,7 @@ pub fn focus_key(focus: &Arc<Focus>, setting: &ImageSetting) -> u64 {
         .code()
         .hash(&mut h);
     develop::skew(setting).to_bits().hash(&mut h);
+    crop_key(setting).hash(&mut h);
     h.finish()
 }
 
@@ -699,8 +701,9 @@ fn focus_color(r: f32) -> [u8; 4] {
     [0x30, green as u8, red as u8, MAP_ALPHA]
 }
 
-/// Draws `focus` as `setting` shows the document (its orientation and skew).
-pub fn focus_overlay(focus: &Arc<Focus>, setting: &ImageSetting) -> FocusOverlay {
+/// Draws `focus` as `setting` shows the document (its crop, orientation and skew). `dpi` is the
+/// scan's.
+pub fn focus_overlay(focus: &Arc<Focus>, setting: &ImageSetting, dpi: f64) -> FocusOverlay {
     let (map, peaks) = (&focus.map, &focus.peaks);
     let (w, h) = (peaks.width, peaks.height);
     // Film-space layers in one image, turned the way the picture is: relative sharpness + 1
@@ -725,7 +728,8 @@ pub fn focus_overlay(focus: &Arc<Focus>, setting: &ImageSetting) -> FocusOverlay
             layers.data[i + 2] = 16383;
         }
     }
-    let shown = develop::orient_image(layers, setting);
+    let scan = ScanSize::new(focus.size.0, focus.size.1, dpi);
+    let shown = develop::orient_image(layers, setting, scan);
     let (ow, oh) = (shown.width as u32, shown.height as u32);
     let mut tint = image::RgbaImage::new(ow, oh);
     let mut edges = image::RgbaImage::new(ow, oh);
@@ -1288,7 +1292,7 @@ mod tests {
             ]
         };
         let upright = ImageSetting::default();
-        let o = focus_overlay(&focus, &upright);
+        let o = focus_overlay(&focus, &upright, 0.0);
         let s = o.map.size(0);
         assert_eq!((i32::from(s.width), i32::from(s.height)), (384, 256));
         // Sharp on the left (green), soft on the right (red); peaking on the left only.
@@ -1307,7 +1311,7 @@ mod tests {
         let turned = flexdrum_imaging::orient::Orient::IDENTITY
             .rotated(1)
             .apply_to(upright.clone());
-        let t = focus_overlay(&focus, &turned);
+        let t = focus_overlay(&focus, &turned, 0.0);
         assert_ne!(t.key, o.key);
         let s = t.map.size(0);
         assert_eq!((i32::from(s.width), i32::from(s.height)), (256, 384));

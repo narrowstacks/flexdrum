@@ -325,7 +325,7 @@ impl Workspace {
     }
 
     pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
-        // An open sheet goes first: Esc in Settings during a scan must not cancel the scan.
+        // An open sheet or crop goes first: Esc there during a scan must not cancel the scan.
         if self.gesture.take().is_some()
             || self.sheet.take().is_some()
             || self.close_survey(cx)
@@ -333,6 +333,8 @@ impl Workspace {
             || (!self.busy && self.focus_check.take().is_some())
             || (!self.busy && self.detail.take().is_some())
         {
+        } else if self.cropping() {
+            self.end_cropping(cx);
         } else if self.busy {
             self.session.cancel();
             self.status = t!("scan-canceling");
