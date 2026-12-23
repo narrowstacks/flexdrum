@@ -39,6 +39,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- **Reset** at the bottom of the **Develop** tab, and **Image > Reset Edits**, set all adjustments of the selected pictures back to the look of a new scan. Crops, rotation, film type and conversion stay, and **Undo** brings the edits back (PRLINK).
 - **View > Survey** (N) shows 2 to 4 scans side by side, so you can compare frames or virtual copies and rate, flag or reject each one. In the Library, Shift-click and Cmd-click (Ctrl-click on Windows and Linux) now select more than one scan, and the rating and flag keys change all of them ([#759](https://github.com/narrowstacks/flexdrum/issues/759)).
 - **Use Last Crops** in the Crops section puts the crops of your last scan on the preview of the next holder of the same type ([#753](https://github.com/narrowstacks/flexdrum/issues/753)).
 - **File > Open Recent** lists the last 10 files that you opened or saved, with **Clear Menu**. Edit with no picture open lists them too, to open again with one click ([#754](https://github.com/narrowstacks/flexdrum/issues/754)).

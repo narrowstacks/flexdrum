@@ -19,6 +19,7 @@ When you scroll the tools, the name of the section at the top stays in view. Cli
 Under the tools, a shelf stays in view when you scroll:
 
 - **Setups** opens the list of setups above the shelf. Click it again to close the list.
+- **Reset** sets all adjustments of the selected pictures back to the start look: the look of a new scan with the same film type and conversion, and with the setup for new previews if you have one. This includes the curves, the color, the sharpening and the dust settings. The crops, the rotation, the dust brush marks and the fit from **Fit roll** do not change. To get your edits back, select **Edit > Undo**. **Image > Reset Edits** does the same.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
 Each slider shows its label, its value and a reset button on one row. Click the reset button to set the slider back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value.

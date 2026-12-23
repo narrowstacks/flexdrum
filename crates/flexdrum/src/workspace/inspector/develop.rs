@@ -254,7 +254,7 @@ impl Workspace {
     }
 
     /// The shelf under the Develop tab's tools, which does not scroll away: Setups (which shows
-    /// the setups in place of the tools), and copy and paste of
+    /// the setups in place of the tools), Reset, and copy and paste of
     /// adjustments.
     pub(in crate::workspace) fn develop_shelf(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = palette(cx);
@@ -278,7 +278,22 @@ impl Workspace {
                 .toggle_on(setups_open, IconName::Bookmark, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_setups_shelf(cx))),
         ));
-        shelf.child(toggles).child(self.copy_paste_row(cx))
+        let reset = tid(
+            "reset-edits",
+            button("reset-edits", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::RotateCcw))
+                .label(crate::t!("adjust-reset"))
+                .tooltip(shortcuts::with_hint(
+                    &crate::t!("adjust-reset-tooltip"),
+                    "ResetEdits",
+                    cx,
+                ))
+                .disabled(self.selected.is_none())
+                .on_click(cx.listener(|this, _, _, cx| this.reset_edits(cx))),
+        );
+        shelf
+            .child(toggles.justify_between().child(reset))
+            .child(self.copy_paste_row(cx))
     }
 
     /// Copy, Paste and Paste some of the selected document's adjustments.

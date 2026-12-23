@@ -1,0 +1,37 @@
+# Reset takes a picture back to the look a new one starts with, as one undo step, and leaves its
+# rotation, film type and conversion. A picture nobody edited has nothing to reset.
+open tests/ui/fixtures/imported.tif
+idle 30
+click-id mode-edit
+click-id tab-develop
+click-id film-neg
+idle 30
+click-id eng-print
+idle 30
+expect engine: Print
+expect-visible reset-edits
+# Nothing edited since the fit.
+click-id reset-edits
+wait-for No edits to reset.
+# Edits in two groups, and a turn.
+click-id setups-toggle
+click-id setup-search
+type sharp medium
+click-id setup-flexdrum-sharp-medium
+click-id setup-apply
+idle 30
+expect modern_sharpen: amount=140
+click-id setups-toggle
+keys secondary-]
+idle 30
+shot reset-edits-before.png
+click-id reset-edits
+wait-for Reset the edits of 1 picture
+idle 30
+expect-not modern_sharpen: amount=140
+expect engine: Print
+shot reset-edits-after.png
+# One undo step brings the edits back.
+keys secondary-z
+idle 30
+expect modern_sharpen: amount=140

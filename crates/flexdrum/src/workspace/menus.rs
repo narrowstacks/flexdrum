@@ -100,6 +100,7 @@ declare_actions! {
     "Image" EnginePrint conversion_label(EngineKind::Print);
     "Image" EngineFlat conversion_label(EngineKind::Flat);
     "Image" AutoAdjust crate::t!("action-auto-adjust");
+    "Image" ResetEdits crate::t!("action-reset-edits");
     "Image" PickScan crate::t!("action-pick-scan");
     "Image" RejectScan crate::t!("action-reject-scan");
     "Image" UnflagScan crate::t!("action-unflag-scan");
@@ -410,6 +411,7 @@ impl Workspace {
                     .disabled(!doc),
                 MenuItem::separator(),
                 menu_item(AutoAdjust).disabled(!doc),
+                menu_item(ResetEdits).disabled(!doc),
                 MenuItem::separator(),
                 // Library only, as their keys (P, X, U) are; elsewhere they do nothing.
                 menu_item(PickScan),
@@ -653,6 +655,7 @@ impl Workspace {
         let d = on!(d, EngineFlat, |this, window, cx| this
             .set_engine(EngineKind::Flat, cx));
         let d = on!(d, AutoAdjust, |this, window, cx| this.auto_adjust(cx));
+        let d = on!(d, ResetEdits, |this, window, cx| this.reset_edits(cx));
         let d = on!(d, PickScan, |this, window, cx| this
             .flag_library_scan(flexdrum_library::Flag::Picked, cx));
         let d = on!(d, RejectScan, |this, window, cx| this

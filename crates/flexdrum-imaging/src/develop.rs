@@ -816,6 +816,37 @@ pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting
     s
 }
 
+/// `old` with every adjustment taken back to `fresh`, the setting a new picture of the same scan
+/// starts with. What belongs to the frame stays: its orientation and dust brush marks
+/// ([`keep_orientation`]), and the roll fit the user made for it, so that it still matches its
+/// roll. An automatic roll fit that comes out the same keeps its id, so that a reset of a
+/// picture nobody edited changes nothing.
+pub fn reset_to(old: &ImageSetting, fresh: ImageSetting) -> ImageSetting {
+    let mut s = keep_orientation(old, fresh);
+    let old_roll = negative_params(old).and_then(|p| p.roll);
+    if let (Some(mut p), Some(roll)) = (negative_params(&s), old_roll) {
+        if roll.explicit {
+            let own = p.clone();
+            let follow = roll.follow;
+            p.roll = Some(roll);
+            p.follow_roll(follow, &own);
+        } else if let Some(new) = &mut p.roll {
+            let id = std::mem::replace(&mut new.id, roll.id.clone());
+            // Whether the frame follows the fit is an edit; the rest is the fit.
+            if *new
+                != (negative::Roll {
+                    follow: new.follow,
+                    ..roll
+                })
+            {
+                new.id = id;
+            }
+        }
+        let _ = set_choice(&mut s, &EngineChoice::Modern(p));
+    }
+    s
+}
+
 /// The setting as FlexColor understands it: Flexdrum's keys removed, so it develops classic.
 pub fn flexcolor_setting(s: &ImageSetting) -> ImageSetting {
     crate::settings::flexcolor_setting(s)
@@ -1926,6 +1957,45 @@ mod tests {
         let kept = keep_orientation(&from, default_setting(Film::ColorNegative));
         assert_eq!(kept.description, from.description);
         assert_eq!(film(&kept), Film::ColorNegative);
+    }
+
+    /// A reset drops the edits and keeps the turn; an unedited strip stays equal, roll id
+    /// included, and a roll fit the user made stays.
+    #[test]
+    fn reset_drops_edits_and_keeps_the_frame() {
+        let scan = negative_scan();
+        let sample = FilmSample {
+            base: None,
+            pictures: vec![negative::pixels(&scan), negative::pixels(&scan)],
+        };
+        let hints = FitHints {
+            sample: Some(&sample),
+            ..FitHints::default()
+        };
+        let base = default_setting(Film::ColorNegative);
+        let fresh = || fit_with(base.clone(), EngineKind::Print, &scan, false, hints).unwrap();
+
+        let mut start = fresh();
+        start.description = Some(ImageDescription {
+            rotation: Some(1),
+            ..Default::default()
+        });
+        assert_eq!(reset_to(&start, fresh()), start);
+
+        let mut edited = start.clone();
+        assert!(set_saturation(&mut edited, 0.4));
+        set_crosstalk(&mut edited, 0.1);
+        assert_eq!(reset_to(&edited, fresh()), start);
+
+        let mut roll = negative_params(&start).unwrap();
+        roll.d_max[0] += 0.2;
+        assert!(join_roll(&mut start, "mine", 5, &roll, true));
+        let mut edited = start.clone();
+        assert!(set_saturation(&mut edited, 0.4));
+        let p = negative_params(&reset_to(&edited, fresh())).unwrap();
+        assert_eq!(p.saturation, 1.0);
+        assert_eq!(p.roll, negative_params(&start).unwrap().roll);
+        assert_eq!(p.d_max, roll.d_max);
     }
 
     #[test]
