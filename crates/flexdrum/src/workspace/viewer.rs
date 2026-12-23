@@ -1497,7 +1497,7 @@ impl Workspace {
     }
 
     /// The docked bar of view tools at the bottom left of the viewer: zoom, rotate,
-    /// before/after and clipping. The tools used less are in its More menu ([`super::view_more`]).
+    /// flip, before/after and clipping. The tools used less are in its More menu ([`super::view_more`]).
     fn view_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let pct = self
@@ -1506,15 +1506,17 @@ impl Workspace {
             .unwrap_or_default();
         // A preview turns on screen only (its crops keep their own turn); a scan stores it.
         let has_doc = self.selected.is_some();
-        let [left_tip, right_tip] = if self.is_preview_selected() {
+        let [left_tip, right_tip, flip_tip] = if self.is_preview_selected() {
             [
                 t!("viewer-preview-rotate-left"),
                 t!("viewer-preview-rotate-right"),
+                t!("viewer-preview-flip"),
             ]
         } else {
             [
                 t!("viewer-image-rotate-left"),
                 t!("viewer-image-rotate-right"),
+                t!("viewer-image-flip"),
             ]
         };
         docked_bar("view-controls", cx)
@@ -1577,6 +1579,13 @@ impl Workspace {
                     .xsmall()
                     .disabled(!has_doc)
                     .on_click(cx.listener(|this, _, _, cx| this.orient_doc(1, false, cx))),
+            ))
+            .child(tid(
+                "view-flip",
+                tool_button("view-flip", IconName::FlipHorizontal2, flip_tip)
+                    .xsmall()
+                    .disabled(!has_doc)
+                    .on_click(cx.listener(|this, _, _, cx| this.orient_doc(0, true, cx))),
             ))
             .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
             .child(tid(

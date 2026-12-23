@@ -28,41 +28,35 @@ impl Workspace {
     /// densitometer is never hidden.
     pub(super) fn view_more(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let doc = self.selected.is_some();
-        let (turn, tools) = (vec![self.flip_row(doc)], self.tool_rows(doc, cx));
-        let on = tools.iter().any(|r| r.on && r.id != "histogram");
+        let rows = std::rc::Rc::new(self.tool_rows(doc, cx));
+        let on = rows.iter().any(|r| r.on && r.id != "histogram");
         let this = cx.entity().downgrade();
-        let groups = std::rc::Rc::new([turn, tools]);
         let opened = this.clone();
         let button = tool_button("view-more", IconName::Ellipsis, t!("viewer-more"))
             .xsmall()
             .toggle_on(on, IconName::Ellipsis, cx)
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, _, _| {
-                for (g, rows) in groups.iter().enumerate() {
-                    if g > 0 {
-                        menu = menu.separator();
-                    }
-                    for r in rows {
-                        let (id, glyph, label) = (r.id, r.icon, r.label.clone());
-                        let (this, act) = (this.clone(), r.act);
-                        menu = menu.item(
-                            PopupMenuItem::element(move |_, cx| {
-                                let p = palette(cx);
-                                tid(
-                                    id,
-                                    div().h_flex().w_full().gap_2().child(icon(glyph)).child(
-                                        div()
-                                            .text_role_with(TextRole::Body, &p)
-                                            .child(label.clone()),
-                                    ),
-                                )
-                            })
-                            .checked(r.on)
-                            .disabled(!r.enabled)
-                            .on_click(move |_, _, cx| {
-                                this.update(cx, act).ok();
-                            }),
-                        );
-                    }
+                for r in rows.iter() {
+                    let (id, glyph, label) = (r.id, r.icon, r.label.clone());
+                    let (this, act) = (this.clone(), r.act);
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, cx| {
+                            let p = palette(cx);
+                            tid(
+                                id,
+                                div().h_flex().w_full().gap_2().child(icon(glyph)).child(
+                                    div()
+                                        .text_role_with(TextRole::Body, &p)
+                                        .child(label.clone()),
+                                ),
+                            )
+                        })
+                        .checked(r.on)
+                        .disabled(!r.enabled)
+                        .on_click(move |_, _, cx| {
+                            this.update(cx, act).ok();
+                        }),
+                    );
                 }
                 menu
             })
@@ -73,23 +67,6 @@ impl Workspace {
                 opened.update(cx, |this, _| this.view_more_open = open).ok();
             });
         tid("view-more", div().child(button))
-    }
-
-    /// Flip. A preview flips on screen only (its crops keep their own flip); a scan stores it.
-    /// Rotate is in the bar itself.
-    fn flip_row(&self, doc: bool) -> Row {
-        Row {
-            id: "view-flip",
-            icon: IconName::FlipHorizontal2,
-            label: if self.is_preview_selected() {
-                t!("viewer-preview-flip")
-            } else {
-                t!("viewer-image-flip")
-            },
-            on: false,
-            enabled: doc,
-            act: |w, cx| w.orient_doc(0, true, cx),
-        }
     }
 
     /// The overlays and the densitometer.

@@ -38,6 +38,10 @@ click-id view-rotate-right
 expect orient=r1
 click-id view-rotate-left
 expect orient=r0
+click-id view-flip
+expect orient=r0m
+click-id view-flip
+expect orient=r0
 # Back to fit, then the first crop.
 click-id zoom-fit
 expect view_zoom: 1.00
