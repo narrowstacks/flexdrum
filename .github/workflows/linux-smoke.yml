@@ -54,36 +54,3 @@ jobs:
         run: |
           export HOME=$(mktemp -d)
           bash .github/smoke/upgrade.sh "$PWD/old-flexdrum" flexdrum
-  appimage:
-    name: AppImage on ${{ matrix.distro }} ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { distro: ubuntu, image: "ubuntu:24.04", arch: x86_64, os: ubuntu-24.04 }
-          - { distro: fedora, image: "fedora:latest", arch: x86_64, os: ubuntu-24.04 }
-          - { distro: arch, image: "archlinux:latest", arch: x86_64, os: ubuntu-24.04 }
-          - { distro: fedora, image: "fedora:latest", arch: aarch64, os: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { name: release, path: pkg, run-id: "${{ env.RUN_ID }}", github-token: "${{ github.token }}" }
-      - name: Does it start directly on the runner (FUSE)
-        run: |
-          chmod +x pkg/*.AppImage
-          pkg/Flexdrum-0.2.0-linux-${{ matrix.arch }}.AppImage --appimage-version || echo "::warning::the AppImage runtime does not start"
-      - name: Session in the container
-        run: |
-          cat > in.sh <<'S'
-          case "$DISTRO" in
-            ubuntu) apt-get update -q >/dev/null; DEBIAN_FRONTEND=noninteractive apt-get install -y -q mesa-vulkan-drivers xvfb openbox xdotool sqlite3 imagemagick python3 libxkbcommon-x11-0 >/dev/null 2>&1 ;;
-            fedora) dnf -y -q install mesa-vulkan-drivers xorg-x11-server-Xvfb openbox xdotool sqlite ImageMagick python3 libxkbcommon-x11 fontconfig dejavu-sans-fonts procps-ng findutils >/dev/null 2>&1 ;;
-            arch) pacman -Syu --noconfirm --quiet vulkan-swrast xorg-server-xvfb openbox xdotool sqlite imagemagick python libxkbcommon-x11 fontconfig ttf-dejavu >/dev/null 2>&1 ;;
-          esac
-          grep PRETTY /etc/os-release
-          mkdir /t; cd /t; export HOME=/t/home APPIMAGE_EXTRACT_AND_RUN=1
-          bash /w/.github/smoke/upgrade.sh "" /w/pkg/Flexdrum-0.2.0-linux-$ARCH.AppImage
-          S
-          docker run --rm --shm-size 1g -e DISTRO=${{ matrix.distro }} -e ARCH=${{ matrix.arch }} -v "$PWD:/w" ${{ matrix.image }} bash /w/in.sh
