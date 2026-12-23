@@ -81,7 +81,7 @@ impl Element for LazyCell {
         let mut cell = (self.build.take()?)(window, cx);
         let took = cell.layout_as_root(bounds.size.map(AvailableSpace::Definite), window, cx);
         // Against the size asked for, not `bounds`: layout snaps those by where they are too.
-        let said = size(self.width, (self.height)(window));
+        let said = size(window.pixel_snap(self.width), (self.height)(window));
         debug_assert!(
             (took.height - said.height).abs() < px(0.1)
                 && (took.width - said.width).abs() < px(0.1),

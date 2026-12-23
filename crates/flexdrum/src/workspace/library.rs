@@ -62,6 +62,12 @@ const STACK_EDGES: f32 = 8.0;
 /// History steps listed in the History section (newest first).
 const STEPS_SHOWN: usize = 30;
 
+/// `s` on one line: GPUI starts a new line at a line break even in truncated text, and a cell
+/// has room for one line of each.
+fn one_line(s: impl Into<String>) -> String {
+    s.into().replace(['\n', '\r'], " ")
+}
+
 pub(super) struct LibraryUi {
     pub(super) lib: Option<Arc<Library>>,
     /// The cache folder (scans' views and focus maps; see `scan_cache`).
@@ -1995,14 +2001,14 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .truncate()
-                    .child(r.title()),
+                    .child(one_line(r.title())),
             )
             .child(
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(row_muted(&p))
                     .truncate()
-                    .child(sub),
+                    .child(one_line(sub)),
             )
             .into_any_element()
     }
@@ -2212,7 +2218,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .font_semibold()
                     .truncate()
-                    .child(r.title()),
+                    .child(one_line(r.title())),
             )
             .child(
                 div()
@@ -2221,7 +2227,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .numeric()
                     .text_color(row_muted(&p))
-                    .child(div().flex_1().min_w_0().truncate().child(sub))
+                    .child(div().flex_1().min_w_0().truncate().child(one_line(sub)))
                     .children(stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s))),
             );
         if copies == 0 {
