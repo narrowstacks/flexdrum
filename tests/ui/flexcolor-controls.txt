@@ -48,7 +48,7 @@ idle 30
 expect auto=0,-20
 # Output levels start folded. The center of the header is its info button: click the title.
 scroll-to section-outputlevels
-click 1222 659
+click 1222 485
 idle 10
 click-id out-ch-rgb
 scroll-to end-max-force

@@ -374,7 +374,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         let on = flag(&mut setting.correction.clone()).unwrap_or(true);
-        div().py_1().child(tid(
+        div().pt_1().pb_2().child(tid(
             id,
             switch(id, cx)
                 .label(label)
@@ -403,6 +403,7 @@ impl Workspace {
                 |c| &mut c.apply_sliders,
                 cx,
             )
+            .pt_3()
         })
     }
 
@@ -702,7 +703,7 @@ impl Workspace {
             panel = panel.children(self.knob_row(id, &setting, cx));
         }
         let tool = self.tone.tool;
-        let mut pickers = div().h_flex().gap_1().pt_1().child(tid(
+        let mut pickers = div().h_flex().gap_1().pt_2().pb_1().child(tid(
             "pick-shadow",
             self.pick_button(
                 "pick-shadow",
@@ -773,6 +774,13 @@ impl Workspace {
             );
         }
         panel = panel
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .pt_3()
+                    .child(t!("levels-auto-percent")),
+            )
             .children(self.knob_row(KnobId::AutoShadow, &setting, cx))
             .children(self.knob_row(KnobId::AutoHighlight, &setting, cx));
         if !gray {
@@ -815,7 +823,7 @@ impl Workspace {
                 );
         }
         panel.child(
-            div().pt_1().child(tid(
+            div().pt_3().child(tid(
                 "enhanced-shadow",
                 checkbox("enhanced-shadow")
                     .label(t!("levels-enhanced-shadow"))
@@ -901,15 +909,15 @@ impl Workspace {
                     div()
                         .text_role(TextRole::Caption, cx)
                         .text_color(p.muted)
-                        .pt_1()
-                        .pb_0p5()
+                        .pt_3()
+                        .pb_1()
                         .child(title),
                 )
                 .child(seg);
         }
         if tone::has_output(c) {
             panel = panel.child(
-                div().h_flex().pt_1().child(tid(
+                div().h_flex().pt_2().child(tid(
                     "output-reset",
                     button("output-reset", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::RotateCcw))

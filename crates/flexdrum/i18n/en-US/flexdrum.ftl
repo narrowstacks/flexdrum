@@ -1934,7 +1934,9 @@ levels-pick-white-tip = Click the lightest point to make it white. Hold Alt to s
 levels-neutral-point = Neutral point { $red } { $green } { $blue }
 levels-neutral-clear = Clear
 levels-neutral-clear-tip = Remove the neutral point
-levels-cast = Auto removes cast:
+# The caption over the two sliders Shadow and Highlight: how much Auto cuts off at each end.
+levels-auto-percent = Auto %
+levels-cast = Remove cast:
 levels-cast-shadow = Shadow
 levels-cast-highlight = Highlight
 levels-enhanced-shadow = Enhanced shadow detail

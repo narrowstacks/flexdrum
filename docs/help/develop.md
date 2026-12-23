@@ -76,7 +76,7 @@ Levels shows only when **Conversion** is **FlexColor**. The **Print** and **Flat
 
 Select **Red**, **Green** or **Blue** to set the levels of one channel. **Neutral point** also shows then: it sets the gray of that channel, the same value that the **Gray** picker sets.
 
-**Auto % shadow** and **Auto % highlight** set how much of the histogram **Auto** cuts off at each end. A negative value keeps free space at that end instead.
+**Shadow** and **Highlight** below **Auto %** set how much of the histogram **Auto** cuts off at each end. A negative value keeps free space at that end instead.
 
 The switch **Levels and midtone** turns off the levels, Midtone, the neutral point and the output levels, and keeps their values.
 

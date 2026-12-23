@@ -365,9 +365,15 @@ impl Workspace {
             KnobId::Tint => (None, Some((ink(1), ink(4)))),
             _ => (None, None),
         };
+        // Under the "Auto %" caption, these need only the end they are for.
+        let short = match id {
+            KnobId::AutoShadow => Some(t!("levels-cast-shadow")),
+            KnobId::AutoHighlight => Some(t!("levels-cast-highlight")),
+            _ => None,
+        };
         let lead = match &ends {
             Some((low, high)) => widgets::Lead::Ends(low, high),
-            None => widgets::Lead::Label(k.label),
+            None => widgets::Lead::Label(short.as_deref().unwrap_or(k.label)),
         };
         Some(slider_row(
             k.test_id, lead, tint, value, s, k.neutral, fill, reset, cx,
