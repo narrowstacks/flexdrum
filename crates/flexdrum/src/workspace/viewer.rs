@@ -92,7 +92,7 @@ impl Workspace {
         )
     }
 
-    fn selected_rect(&self) -> Option<(f32, f32, f32, f32)> {
+    pub(super) fn selected_rect(&self) -> Option<(f32, f32, f32, f32)> {
         let d = &self.docs[self.selected?];
         let (iw, ih) = display_size(d);
         Some(self.image_rect(iw, ih))
@@ -403,6 +403,14 @@ impl Workspace {
     }
 
     pub(super) fn delete_crop(&mut self, cx: &mut Context<Self>) {
+        // The Delete key takes the densitometer's selected point first.
+        if self.remove_spot(cx) {
+            return;
+        }
+        self.delete_selected_crop(cx);
+    }
+
+    fn delete_selected_crop(&mut self, cx: &mut Context<Self>) {
         let (Some(i), Some(ci), true) = (self.selected, self.crop_sel, self.crops_editable())
         else {
             return;
@@ -423,7 +431,7 @@ impl Workspace {
 
     pub(super) fn remove_crop(&mut self, ci: usize, cx: &mut Context<Self>) {
         self.crop_sel = Some(ci);
-        self.delete_crop(cx);
+        self.delete_selected_crop(cx);
     }
 
     pub(super) fn clear_crops(&mut self, cx: &mut Context<Self>) {
@@ -546,6 +554,12 @@ impl Workspace {
             }
         }
         if !pan && self.dens.on {
+            // On a point: a click selects it and a drag moves it.
+            if let Some(index) = self.point_at(local) {
+                self.select_spot(super::densitometer::Spot::Point(index));
+                self.gesture = Some(Gesture::MovePoint { index });
+                return cx.notify();
+            }
             if let Some(p) = self.to_image_coords(ev.position) {
                 let a = (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0));
                 self.gesture = Some(Gesture::Sample { anchor: a, to: a });
@@ -708,6 +722,10 @@ impl Workspace {
                 });
                 return self.notify_viewer(cx);
             }
+            Gesture::MovePoint { index } => {
+                self.move_point(index, p);
+                return self.notify_viewer(cx);
+            }
             Gesture::Navigate => {}
             Gesture::Brush => {
                 if let Some((_, _, w, h)) = self.selected_rect() {
@@ -756,6 +774,9 @@ impl Workspace {
             // Under 4 points of travel is a click.
             let click = ((to.0 - anchor.0) * w).abs() < 4.0 && ((to.1 - anchor.1) * h).abs() < 4.0;
             self.dens_sample(anchor, to, click);
+        }
+        if let Gesture::MovePoint { .. } = g {
+            self.point_moved();
         }
         if let (Gesture::Draw { anchor, to }, Some(i)) = (g, self.selected) {
             let c = self.drawn(anchor, to);

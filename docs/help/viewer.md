@@ -22,7 +22,7 @@ The bar at the bottom left of the viewer has the zoom, before and after, and the
 - **Focus map** shows the sharpness across the frame, from red (soft) to green (sharp).
 - **Grid** shows lines over the picture.
 - **Histogram** shows or hides the histogram.
-- **Densitometer** shows the density below the pointer. Click the picture to pin a point. Drag to measure an area.
+- **Densitometer** measures points of the picture. See [Densitometer](help:densitometer).
 
 The button has the accent color while the focus map, the grid or the densitometer is on.
 

@@ -475,6 +475,8 @@ enum Gesture {
     Split,
     /// Densitometer: a click pins a point, a drag measures an area (image coordinates, 0..1).
     Sample { anchor: (f32, f32), to: (f32, f32) },
+    /// Densitometer: moving a pinned point.
+    MovePoint { index: usize },
     /// Dragging on the navigator: the view follows the pointer.
     Navigate,
     /// Painting a dust mask stroke (the points are in `DustUi::stroke`).
@@ -1056,7 +1058,7 @@ impl Workspace {
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             theme_menu_lit: Rc::new(Cell::new(None)),
             screen_scale: 1.0,
-            dens: Default::default(),
+            dens: densitometer::Densi::load(),
             dust_ui: Default::default(),
             focus_ui: Default::default(),
             neg_ui: Default::default(),

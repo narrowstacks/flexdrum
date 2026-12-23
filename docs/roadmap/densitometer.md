@@ -20,13 +20,17 @@ Implemented (2026-12-05): the hardware-independent core.
   lower bound. Bounded values are drawn in the warning color.
 - Viewer tool (pipette in the view controls): a loupe follows the pointer with the magnified
   render, the sample box and live R G B readings; a click pins a point (up to 8), a drag measures
-  an area, Alt-drag or middle-drag still pans. Points and the area are kept in film space for the
-  window, so they stay on the same film when the view turns and read every document the user
-  switches to (comparing frames of a roll).
-- Densitometer section in the adjustments panel (shown while the tool is on or holds points or
-  an area): sample size, "over film base (net density)", the frame's or selected crop's base,
-  Dmin, Dmax and range, the area's mean and range, the points, and a note on scanner densities
-  and the bound markers.
+  an area, Alt-drag or middle-drag still pans. Points and the area are in film space, so they
+  stay on the same film when the view turns. A click on a point selects it, a drag moves it.
+- Card over the viewer, in Scan and Edit, while the tool is on (2026-12-23;
+  `densitometer/card.rs`): what each point and the area read in words (tone and color cast),
+  the output values and the density, the density range of the points, and actions for the
+  selected one: make it neutral, set the black or white point (FlexColor conversion), mark it on
+  the curve, use it as film base. Before this the readings showed only in Edit > Info, so points
+  placed in Scan had no visible use.
+- Each picture has its own points, area and film base (`densitometer/marks.rs`). For a picture
+  with a file they are kept in `densitometer.json` in the config folder, with the sample size.
+- Densitometer section in Info: the frame's or selected crop's base, Dmin, Dmax and range.
 - Film base: estimated from the whole document (clearest unclipped film, which skips open light
   around the film), or set from a measured area ("Use as film base", e.g. the rebate).
 - Engine calibration: "Neutral gray" solves the Print/Flat engine's red and blue balance so the
@@ -51,8 +55,7 @@ Implemented (2026-12-05): the hardware-independent core.
   density; fit the engine's curve to a wedge.
 - Roll report: done as the [roll exposure report](roll-exposure-report.md) (per-frame table,
   chart, verdict, CSV).
-- Persist sample size and pins per session; a keyboard shortcut for the tool (left out to keep
-  out of the shortcut editor work); clicking a pin in the viewer to select or drag it.
+- Black and white points for Print and Flat, once those engines have the controls.
 - Readings on 100 % tiles once tiled rendering exists (readings already use the full-resolution
   linear data; only the loupe picture comes from the screen render).
 

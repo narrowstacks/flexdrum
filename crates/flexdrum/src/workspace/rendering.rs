@@ -253,6 +253,7 @@ impl Workspace {
             return;
         };
         self.docs[i].mark_saved();
+        self.dens.saved(&self.docs[i]);
         self.docs[i].before = None;
         if self.compare.is_some() && self.selected == Some(i) {
             self.ensure_before(i, cx);

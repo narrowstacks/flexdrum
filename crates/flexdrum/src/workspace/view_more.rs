@@ -146,7 +146,7 @@ impl Workspace {
             Row {
                 id: "densitometer",
                 icon: IconName::Pipette,
-                label: t!("viewer-densitometer"),
+                label: hint(t!("viewer-densitometer"), "ToggleDensitometer"),
                 on: doc && self.dens.on,
                 enabled: doc,
                 act: |w, cx| w.toggle_densitometer(cx),

@@ -82,6 +82,11 @@ impl ConfigDir {
         self.root.join("settings.json")
     }
 
+    /// The densitometer's sample size and the points of each picture.
+    pub fn densitometer(&self) -> PathBuf {
+        self.root.join("densitometer.json")
+    }
+
     /// The app's log files (Settings > Developer).
     pub fn logs(&self) -> PathBuf {
         self.root.join("Logs")
