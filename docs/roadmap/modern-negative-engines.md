@@ -112,7 +112,8 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
   contrast.
 
 - Parametric paper curve (toe, shoulder, gamma per channel) and the film-stock profile table:
-  not started; profiles need a color chart shot on each stock.
+  not started; profiles need a color chart shot on each stock. How to shoot, scan and
+  measure the test rolls: [film-stock-test-shots.md](../research/film-stock-test-shots.md).
 - Measure the crosstalk matrix (a chart on film, or the stock's published dye curves) instead of
   the assumed `DYE_MIX`; tune the default strength on a roll of the owner's scans.
 - The linear DNG positive (`dng.rs`) does not apply crosstalk yet.

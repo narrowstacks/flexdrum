@@ -149,6 +149,14 @@ action-film-bw = B&W Negative
 action-film-bw-positive = B&W Positive
 action-film-auto = Film Type Auto
 action-auto-adjust = Auto Adjust
+action-reset-edits = Reset Edits
+action-reset-crops = Reset Crops
+action-reset-rotation = Reset Rotation
+action-reset-film-type = Reset Film Type
+action-reset-conversion = Reset Conversion
+action-reset-dust-marks = Reset Dust Marks
+action-reset-roll-fit = Reset Roll Fit
+action-reset-everything = Reset Everything
 action-pick-scan = Flag
 action-reject-scan = Reject
 action-unflag-scan = Remove Flag
@@ -353,6 +361,20 @@ registration-covers = covers { $percent }% of the scan
 adjust-auto = Auto
 adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop or the whole image
 adjust-apply-sliders = Contrast, brightness, shadow depth
+adjust-reset = Reset
+adjust-reset-tooltip = Set all adjustments of the selected pictures back to the start look. The crops, rotation, film type and conversion do not change.
+adjust-reset-more = Reset one part, or everything
+# $action is a menu item, such as "Reset Crops".
+status-reset = { $action }: { $count ->
+    [one] { $count } picture
+   *[other] { $count } pictures
+}
+# The user changed these pictures while the reset ran, so it left them alone.
+status-reset-changed = { $action }: { $count ->
+    [one] { $count } picture
+   *[other] { $count } pictures
+} changed during the reset. Do the reset again.
+status-reset-unchanged = { $action }: nothing to reset.
 adjust-copy = Copy
 adjust-copy-tooltip = Copy adjustments
 adjust-paste = Paste
@@ -2441,6 +2463,8 @@ strip-file =
        *[none] {""}
     }
 strip-preview-badge = PREVIEW
+# In the right-click menu of a Library scan in the filmstrip.
+strip-open = Open
 strip-crop = Crop { $crop }
 
 ## DX code

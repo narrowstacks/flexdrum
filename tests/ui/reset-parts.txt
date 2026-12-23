@@ -1,0 +1,54 @@
+# The menu next to Reset resets one part of the edits, or everything, each as one undo step.
+# Its items: Crops, Rotation, Film Type, Conversion, Dust Marks, Roll Fit, Everything.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+expect film=ColorNegative engine=Print
+click-id mode-edit
+click-id tab-develop
+# Another film type and conversion, and a turn.
+click-id film-bw
+idle 30
+click-id eng-flat
+idle 30
+keys secondary-]
+idle 20
+expect film=BwNegative engine=Flat
+expect undo=3 redo=0
+click-id reset-menu
+idle 10
+shot reset-menu.png
+# One part: the conversion only.
+keys down
+keys down
+keys down
+keys down
+keys enter
+wait-for Reset Conversion: 1 picture
+idle 30
+expect film=BwNegative engine=Print
+expect undo=4 redo=0
+# The same again has nothing to do.
+click-id reset-menu
+idle 10
+keys down
+keys down
+keys down
+keys down
+keys enter
+wait-for Reset Conversion: nothing to reset.
+expect undo=4 redo=0
+# Everything: the picture as it came in. The strip still lies down.
+click-id reset-menu
+idle 10
+keys up
+keys enter
+wait-for Reset Everything: 1 picture
+idle 30
+expect film=ColorNegative engine=Print
+expect undo=5 redo=0
+expect crops=[] lying
+shot reset-everything.png
+keys secondary-z
+idle 30
+expect film=BwNegative engine=Print

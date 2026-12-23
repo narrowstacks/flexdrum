@@ -28,6 +28,7 @@ use gpui_kit::*;
 
 use super::pick::{PickKind, pick_path, pick_paths};
 use super::prefs::config_dir;
+use super::strip_menu::StripCell;
 use super::tasks::Task;
 use super::testid::tid;
 use super::{Doc, Workspace, shortcuts};
@@ -737,12 +738,19 @@ impl Workspace {
         cx.notify();
     }
 
-    fn rate_library_scan(&mut self, scan: i64, stars: u8, cx: &mut Context<Self>) {
+    pub(super) fn rate_library_scan(&mut self, scan: i64, stars: u8, cx: &mut Context<Self>) {
         let Some(lib) = &self.library.lib else { return };
         if let Err(e) = lib.set_rating(scan, (stars > 0).then_some(stars)) {
             self.status = t!("status-library-error", error = e.to_string());
         }
         self.refresh_library(cx);
+    }
+
+    /// Puts a file's path on the clipboard as text.
+    pub(super) fn copy_path(&mut self, path: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(path));
+        self.status = t!("status-path-copied");
+        cx.notify();
     }
 
     /// P, X and U: picks, rejects or clears the flag of the selected scans (issue 757). Only in
@@ -770,7 +778,7 @@ impl Workspace {
     /// The library scans that 0 to 5 rate (issue 730) and P, X and U flag: in a survey the
     /// outlined scan; in Library the selected scans; in Edit
     /// the picked pictures in the filmstrip, or the selected one, that are in the library.
-    fn rating_targets(&self) -> Vec<i64> {
+    pub(super) fn rating_targets(&self) -> Vec<i64> {
         if let Some(s) = &self.library.survey {
             return s.outlined().into_iter().collect();
         }
@@ -1018,6 +1026,9 @@ impl Workspace {
     /// next frame.
     fn link_doc(&mut self, i: usize, scan: i64, h: History, row: &ScanRow) {
         let d = &mut self.docs[i];
+        if let Some(first) = h.steps.first() {
+            d.set_start(first.setting.clone());
+        }
         if d.history_len() == (0, 0)
             && let Some(cur) = h.current_step()
         {
@@ -1984,7 +1995,7 @@ impl Workspace {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join(" · ");
-        div()
+        let cell = div()
             .id(("strip-lib", k))
             .v_flex()
             .gap_0p5()
@@ -2009,7 +2020,8 @@ impl Workspace {
                     .text_color(row_muted(&p))
                     .truncate()
                     .child(one_line(sub)),
-            )
+            );
+        self.with_strip_menu(cell, StripCell::Scan(scan), cx)
             .into_any_element()
     }
 
@@ -2402,11 +2414,9 @@ impl Workspace {
                     button("lib-copy-path", ButtonKind::Ghost, ButtonSize::Small, cx)
                         .icon(icon(IconName::Copy))
                         .label(t!("library-copy-path"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(shown.clone()));
-                            this.status = t!("status-path-copied");
-                            cx.notify();
-                        })),
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.copy_path(shown.clone(), cx)),
+                        ),
                 )),
         );
         if r.missing {
