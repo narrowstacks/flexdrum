@@ -136,11 +136,7 @@ pub fn patch(image: &Image, rect: (f32, f32, f32, f32)) -> Vec<[u16; 3]> {
 /// `image` cut to `rect` (fractions of it).
 pub fn crop(image: &Image, rect: (f32, f32, f32, f32)) -> Image {
     let r = PixelRect::from_fractions(rect, image.width, image.height);
-    let w = r.x1 - r.x0;
-    let data = (r.y0..r.y1)
-        .flat_map(|y| image.row(y)[r.x0 * 3..r.x1 * 3].iter().copied())
-        .collect();
-    Image::from_interleaved(w, data)
+    image.cut((r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0))
 }
 
 /// The 8-bit values FlexColor's picker reads for `which` from linear scan pixels: for the

@@ -38,6 +38,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use flexdrum_acquisition::FitRequest;
 use flexdrum_acquisition::report::ScannerReport;
 use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::crop::clear_crop;
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
 use flexdrum_imaging::dng::{DngContent, DngOptions};
 use flexdrum_imaging::document::{
@@ -967,7 +968,10 @@ fn base_setting(out: &Output, film: develop::Film) -> Result<Base> {
     };
     // A path, though the file is missing or cannot be read, is not a setup's name.
     if p.exists() || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xml")) {
-        return Ok(Base::Setting(Box::new(ImageSetting::load_preset(p)?)));
+        let mut s = ImageSetting::load_preset(p)?;
+        // The crop in a preset belongs to the scan the preset was made from.
+        clear_crop(&mut s);
+        return Ok(Base::Setting(Box::new(s)));
     }
     let setup = app::setup(&p.to_string_lossy())?;
     let film = given.or(setup.film()).unwrap_or(film);

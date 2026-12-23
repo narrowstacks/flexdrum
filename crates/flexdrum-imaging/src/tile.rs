@@ -2,6 +2,7 @@
 //! output holds, rendered from only the scan pixels they depend on, and the same rectangle of
 //! its dust mask. The viewer's tiles when it zooms past the working copy's resolution.
 
+use crate::crop::ScanSize;
 use crate::develop;
 use crate::image::Image;
 use crate::orient::Orient;
@@ -12,9 +13,9 @@ use crate::straighten;
 /// x, y, width, height in pixels.
 pub type Rect = (usize, usize, usize, usize);
 
-/// Size of [`develop::develop`]'s oriented output for `linear` under `s`.
-pub fn output_size(linear: &Image, s: &ImageSetting) -> (usize, usize) {
-    develop::oriented_size(linear.width, linear.height, s)
+/// Size of [`develop::develop`]'s oriented output for `linear`, at `dpi`, under `s`.
+pub fn output_size(linear: &Image, s: &ImageSetting, dpi: f64) -> (usize, usize) {
+    develop::oriented_size(ScanSize::new(linear.width, linear.height, dpi), s)
 }
 
 /// The dust repair every rect of a scan shares: the pixels it writes, and the mask it used
@@ -74,12 +75,13 @@ impl SharedRepair {
         // How far a changed scan pixel reaches in the render: the engine's filters and the
         // grain filter.
         let reach = engine.margin() + self.p.margin();
-        let out = develop::oriented_size(self.size.0, self.size.1, s);
+        let size = ScanSize::new(self.size.0, self.size.1, dpi);
+        let out = develop::oriented_size(size, s);
         Some(
             scan.into_iter()
-                .map(|(x0, y0, x1, y1)| {
+                .filter_map(|(x0, y0, x1, y1)| {
                     let r = grow((x0, y0, x1 - x0, y1 - y0), reach, self.size);
-                    grow(scan_to_output(self.size, s, r), 1, out)
+                    Some(grow(scan_to_output(size, s, r)?, 1, out))
                 })
                 .collect(),
         )
@@ -120,9 +122,20 @@ impl SharedRepair {
     }
 }
 
-/// The rect of the full render (oriented) that scan pixels `r` reach, a little generously: the
-/// straightening's taps and rounding are covered.
-fn scan_to_output(full: (usize, usize), s: &ImageSetting, r: Rect) -> Rect {
+/// The rect of the full render (cropped, oriented) that scan pixels `r` reach, a little
+/// generously: the straightening's taps and rounding are covered. None when the crop leaves
+/// them out.
+fn scan_to_output(scan: ScanSize, s: &ImageSetting, r: Rect) -> Option<Rect> {
+    let (cx, cy, cw, ch) = scan.crop(s).unwrap_or((0, 0, scan.width, scan.height));
+    let full = (cw, ch);
+    let r = {
+        let (x0, y0) = (r.0.max(cx), r.1.max(cy));
+        let (x1, y1) = ((r.0 + r.2).min(cx + cw), (r.1 + r.3).min(cy + ch));
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        (x0 - cx, y0 - cy, x1 - x0, y1 - y0)
+    };
     let deg = develop::skew(s);
     let film_size = straighten::straightened_size(full.0, full.1, deg);
     let film = if straighten::is_skewed(deg) {
@@ -168,7 +181,7 @@ fn scan_to_output(full: (usize, usize), s: &ImageSetting, r: Rect) -> Rect {
     let (t, btm) = (px(a.1.min(b.1), oh) - 1, px(a.1.max(b.1), oh) + 1);
     let c = |v: isize, n: usize| v.clamp(0, n as isize) as usize;
     let (l, t, rr, btm) = (c(l, ow), c(t, oh), c(rr, ow), c(btm, oh));
-    (l, t, rr - l, btm - t)
+    Some((l, t, rr - l, btm - t))
 }
 
 /// Output rows [`SharedRepair::view_repair`] makes per worker job: a few megabytes of scan
@@ -242,7 +255,7 @@ impl SharedRepair {
             let ctx = grow((0, y0, sw, y1 - y0), self.p.margin(), (sw, sh));
             let part = self
                 .patch
-                .apply_part(&crop(linear, ctx), (ctx.0, ctx.1), &self.p);
+                .apply_part(&linear.cut(ctx), (ctx.0, ctx.1), &self.p);
             let mut out = vec![0u16; (oy1 - oy0) * w * 3];
             let mut acc = vec![0u64; w * 3];
             for (oy, dst) in (oy0..oy1).zip(out.chunks_exact_mut(w * 3)) {
@@ -345,13 +358,19 @@ struct Source {
     orient: Orient,
     deg: f32,
     skewed: bool,
+    /// Size of the setting's crop, which the straightening turns; the whole scan without one.
+    full: (usize, usize),
     /// The rect in the straightened, unoriented image.
     film: Rect,
-    /// The scan pixels it reads (with a skew's bicubic taps).
+    /// The pixels of the crop it reads (with a skew's bicubic taps).
+    in_crop: Rect,
+    /// `in_crop` in scan pixels.
     src: Rect,
 }
 
-fn source(full: (usize, usize), s: &ImageSetting, rect: Rect) -> Source {
+fn source(scan: ScanSize, s: &ImageSetting, rect: Rect) -> Source {
+    let (left, top, w, h) = scan.crop(s).unwrap_or((0, 0, scan.width, scan.height));
+    let full = (w, h);
     let deg = develop::skew(s);
     let skewed = straighten::is_skewed(deg);
     let orient = Orient::of_setting(s);
@@ -360,7 +379,7 @@ fn source(full: (usize, usize), s: &ImageSetting, rect: Rect) -> Source {
         straighten::straightened_size(full.0, full.1, deg),
         rect,
     );
-    let src = if skewed {
+    let in_crop = if skewed {
         straighten::source_rect(full, deg, film)
     } else {
         film
@@ -369,16 +388,19 @@ fn source(full: (usize, usize), s: &ImageSetting, rect: Rect) -> Source {
         orient,
         deg,
         skewed,
+        full,
         film,
-        src,
+        in_crop,
+        src: (left + in_crop.0, top + in_crop.1, in_crop.2, in_crop.3),
     }
 }
 
 impl Source {
-    /// `part`, the pixels `src` of a scan `full` pixels, straightened and oriented.
-    fn finish(&self, part: Image, full: (usize, usize)) -> Image {
+    /// `part`, the pixels `src` of the scan, straightened and oriented.
+    fn finish(&self, part: Image) -> Image {
         let upright = if self.skewed {
-            straighten::straighten_part(&part, (self.src.0, self.src.1), full, self.deg, self.film)
+            let origin = (self.in_crop.0, self.in_crop.1);
+            straighten::straighten_part(&part, origin, self.full, self.deg, self.film)
         } else {
             part
         };
@@ -398,14 +420,14 @@ pub fn develop_rect(
     rect: Rect,
 ) -> (Image, bool) {
     let full = (linear.width, linear.height);
-    let at = source(full, s, rect);
+    let at = source(ScanSize::new(full.0, full.1, dpi), s, rect);
     let src = at.src;
     let engine = develop::render_engine(s, dark_std_dev, dpi, 1.0);
     let repair = develop::repair_params(s, dpi);
     // Context the engine's filters and the grain filter read around each pixel.
     let margin = engine.margin() + repair.as_ref().map_or(0, |plan| plan.p.margin());
     let ctx = grow(src, margin, full);
-    let mut part = crop(linear, ctx);
+    let mut part = linear.cut(ctx);
     if let Some(plan) = repair {
         let found;
         let patch = match patch {
@@ -418,15 +440,16 @@ pub fn develop_rect(
         part = patch.apply_part(&part, (ctx.0, ctx.1), &plan.p);
     }
     let dev = engine.render(&part);
-    let dev = crop(&dev, (src.0 - ctx.0, src.1 - ctx.1, src.2, src.3));
-    (at.finish(dev, full), engine.grayscale())
+    let dev = dev.cut((src.0 - ctx.0, src.1 - ctx.1, src.2, src.3));
+    (at.finish(dev), engine.grayscale())
 }
 
 /// Pixels `rect` of `develop(linear, s, ..., true).dust`, the dust mask oriented like the
 /// picture, from the whole scan's mask in `repair` ([`shared_repair`] of `linear` under `s`).
 pub fn mask_rect(repair: &SharedRepair, s: &ImageSetting, rect: Rect) -> Mask {
-    let at = source(repair.size, s, rect);
-    develop::image_mask(at.finish(repair.crop(at.src), repair.size))
+    let scan = ScanSize::new(repair.size.0, repair.size.1, repair.p.dpi);
+    let at = source(scan, s, rect);
+    develop::image_mask(at.finish(repair.crop(at.src)))
 }
 
 /// `rect` of an image oriented by `o` back in the unoriented image of size `film`.
@@ -449,18 +472,6 @@ pub fn grow(r: Rect, m: usize, size: (usize, usize)) -> Rect {
     let (l, t) = (r.0.saturating_sub(m), r.1.saturating_sub(m));
     let (rr, b) = ((r.0 + r.2 + m).min(size.0), (r.1 + r.3 + m).min(size.1));
     (l, t, rr - l, b - t)
-}
-
-fn crop(img: &Image, (x, y, w, h): Rect) -> Image {
-    let mut data = Vec::with_capacity(w * h * 3);
-    for row in y..y + h {
-        data.extend_from_slice(&img.row(row)[x * 3..(x + w) * 3]);
-    }
-    Image {
-        width: w,
-        height: h,
-        data,
-    }
 }
 
 #[cfg(test)]
@@ -526,19 +537,21 @@ mod tests {
     /// Every rect of a tiling equals the whole render's, picture and dust mask.
     fn check(scan: &Image, s: &ImageSetting, dpi: f64, side: usize, what: &str) {
         let whole = develop(scan, s, 2.0, dpi, true);
-        let size = output_size(scan, s);
+        let size = output_size(scan, s, dpi);
         assert_eq!((whole.image.width, whole.image.height), size, "{what}");
         let shared = shared_repair(scan, s, dpi);
         assert_eq!(shared.is_some(), whole.dust.is_some(), "{what}");
         if let (Some(r), Some(m)) = (&shared, &whole.dust) {
             assert_eq!((m.width, m.height), size, "{what}");
-            if !straighten::is_skewed(develop::skew(s)) {
+            // A straightened mask has other pixels, and a crop leaves some out.
+            let cropped = crate::crop::crop_key(s).is_some();
+            if !straighten::is_skewed(develop::skew(s)) && !cropped {
                 assert_eq!(r.marked(), m.marked(), "{what}");
             }
         }
         for r in tiling(size, side) {
             let (tile, _) = develop_rect(scan, s, 2.0, dpi, shared.as_ref().map(|r| &r.patch), r);
-            assert_eq!(tile, crop(&whole.image, r), "{what}: rect {r:?}");
+            assert_eq!(tile, whole.image.cut(r), "{what}: rect {r:?}");
             if let (Some(shared), Some(m)) = (&shared, &whole.dust) {
                 let mask = mask_rect(shared, s, r);
                 assert_eq!(mask, crop_mask(m, r), "{what}: mask of rect {r:?}");
@@ -646,6 +659,31 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn rects_equal_the_whole_render_of_a_crop() {
+        let mut scan = grainy(120, 110, 5);
+        let specks: Vec<_> = (0..10)
+            .map(|i| (8 + (i * 23) % 100, 8 + i * 10, 1 + i % 3))
+            .collect();
+        add_specks(&mut scan, &specks);
+        for (rect, rotation, deg, dust) in [
+            ((13, 9, 80, 71), 0, 0.0f32, false),
+            ((13, 9, 80, 71), 1, 0.0, true),
+            ((0, 40, 120, 70), 2, 0.0, true),
+            ((40, 0, 80, 110), 3, 2.5, true),
+            ((13, 9, 80, 71), 1, -5.0, false),
+        ] {
+            let mut s = oriented(sharp(), rotation, rotation == 1);
+            if dust {
+                s = dusty(s, DustDetector::Classic, true);
+            }
+            develop::set_skew(&mut s, deg);
+            assert!(ScanSize::new(120, 110, 2400.0).set_crop(&mut s, rect));
+            let what = format!("crop {rect:?} r{rotation} {deg} dust {dust}");
+            check(&scan, &s, 2400.0, 32, &what);
         }
     }
 
@@ -826,14 +864,18 @@ mod tests {
             radius: 3.0,
             points,
         };
-        for (rotation, mirror, deg) in [
-            (0, false, 0.0),
-            (1, false, 0.0),
-            (3, true, 0.0),
-            (2, false, 3.0),
+        for (rotation, mirror, deg, crop) in [
+            (0, false, 0.0, None),
+            (1, false, 0.0, None),
+            (3, true, 0.0, None),
+            (2, false, 3.0, None),
+            // The second one leaves the rejected speck out.
+            (1, true, 0.0, Some((15, 12, 110, 85))),
+            (2, false, 3.0, Some((62, 5, 70, 90))),
         ] {
             for (detector, grain) in [(DustDetector::Classic, true), (DustDetector::Auto, false)] {
-                let what = format!("r{rotation} m{mirror} {deg} {detector:?} grain {grain}");
+                let what =
+                    format!("r{rotation} m{mirror} {deg} {crop:?} {detector:?} grain {grain}");
                 let mut s = dusty(sharp(), detector, grain);
                 s.description = Some(ImageDescription {
                     rotation: Some(rotation),
@@ -841,6 +883,9 @@ mod tests {
                     ..Default::default()
                 });
                 develop::set_skew(&mut s, deg);
+                if let Some(r) = crop {
+                    assert!(ScanSize::new(sw, sh, 2400.0).set_crop(&mut s, r));
+                }
                 let a = shared_repair(&scan, &s, 2400.0).unwrap();
                 let before = develop::develop(&scan, &s, 2.0, 2400.0, true);
                 let edits = DustEdits {

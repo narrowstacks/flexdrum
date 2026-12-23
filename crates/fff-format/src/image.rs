@@ -78,6 +78,19 @@ impl Image {
         [self.data[i], self.data[i + 1], self.data[i + 2]]
     }
 
+    /// The pixels inside `(x, y, width, height)`, which must lie within the image.
+    pub fn cut(&self, (x, y, width, height): (usize, usize, usize, usize)) -> Image {
+        let mut data = Vec::with_capacity(width * height * 3);
+        for row in y..y + height {
+            data.extend_from_slice(&self.row(row)[x * 3..(x + width) * 3]);
+        }
+        Image {
+            width,
+            height,
+            data,
+        }
+    }
+
     /// Box-filtered downscale so the long side is at most `max_side` (no upscaling).
     pub fn downscale(&self, max_side: usize) -> Image {
         let long = self.width.max(self.height).max(1);

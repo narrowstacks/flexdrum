@@ -84,6 +84,7 @@ mod roll_break;
 mod roundtrip;
 mod save_export;
 mod saved_scanners;
+mod scan_crop;
 mod scan_jobs;
 mod scan_progress;
 mod selective_color;
@@ -150,6 +151,15 @@ enum SaveState {
     Failed(String),
 }
 
+/// What a "before" was rendered for: the choice, the film type its defaults were for, and the
+/// scan's crop ([`OpenDoc::shown_crop`]).
+#[derive(Clone, Copy, PartialEq)]
+struct BeforeOf {
+    kind: BeforeKind,
+    film: Film,
+    crop: Option<([u64; 4], i64)>,
+}
+
 /// An open document as the window holds it: the document and its edit history, plus what the
 /// window renders and saves for it.
 struct Doc {
@@ -190,8 +200,8 @@ struct Doc {
     rendered_key: u64,
     rendering: bool,
     before: Option<Arc<RenderImage>>,
-    /// What `before` shows: the choice and the film type its defaults were for.
-    before_for: Option<(BeforeKind, Film)>,
+    /// What `before` shows.
+    before_for: Option<BeforeOf>,
     rendering_before: bool,
     save: SaveState,
     /// The flavor of this session's last write of the document (any destination).

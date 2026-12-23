@@ -199,10 +199,10 @@ fn export_scan_tiff(doc: &ScanDocument, path: &Path, enc16: fn(u16) -> u16) -> R
         },
         meta: None,
     };
-    let size = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
-    let image = doc.image.load()?;
+    let size = develop::oriented_size(doc.scan_size(), &setting);
+    let (image, dpi) = (doc.image.load()?, doc.dpi);
     let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
-        develop::orient_bands(&image, &setting, sink)
+        develop::orient_bands(&image, &setting, dpi, sink)
     });
     write_plain_with(path, size, false, 16, &plain, bands)
 }
@@ -237,7 +237,7 @@ pub(crate) fn export_tiff_meta(
         opts: opts.clone(),
         meta,
     };
-    let size = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
+    let size = develop::oriented_size(doc.scan_size(), &setting);
     let (dark, scan_dpi) = (doc.dark_std_dev(), doc.dpi);
     let convert = conversion.clone();
     let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
@@ -486,6 +486,52 @@ mod tests {
     fn embedded_profile(path: &Path) -> Option<Vec<u8>> {
         let t = tiff::TiffFile::open(path).unwrap();
         t.ifds[0].get(tag::ICC_PROFILE).map(|e| e.bytes.clone())
+    }
+
+    /// Issue 122: a crop goes out with the file in both flavors, in FlexColor's keys, and the
+    /// file read back shows and exports the same part of the same whole scan.
+    #[test]
+    fn a_crop_survives_saves_and_exports_the_same_pixels() {
+        let dir = std::env::temp_dir().join(format!("fd-crop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (turn, crop) in [
+            (0, (4, 3, 20, 11)),
+            (1, (0, 7, 40, 23)),
+            (3, (30, 0, 10, 30)),
+        ] {
+            let mut d = doc();
+            let whole = d.image.load().unwrap();
+            let mut s = d.current();
+            s.description.get_or_insert_default().rotation = Some(turn);
+            assert!(d.scan_size().set_crop(&mut s, crop));
+            *d.settings.current_mut().unwrap() = s;
+            let (w, h) = (crop.2, crop.3);
+            let size = if turn == 0 { (w, h) } else { (h, w) };
+            for flavor in [Flavor::Flexdrum, Flavor::FlexColor] {
+                let path = dir.join(format!("{turn}-{flavor:?}.fff"));
+                d.save(&path, flavor).unwrap();
+                let back = ScanDocument::open(&path).unwrap();
+                assert_eq!((back.image.width(), back.image.height()), (40, 30));
+                // FlexColor's own encoding is a level off at places; the crop is not.
+                let read = back.image.load().unwrap();
+                let off = |(a, b): (&u16, &u16)| a.abs_diff(*b);
+                let off = read.data.iter().zip(&whole.data).map(off).max();
+                let most = if flavor == Flavor::FlexColor { 2 } else { 0 };
+                assert!(off <= Some(most), "{flavor:?}: {off:?}");
+                d.image = back.image.clone();
+                assert_eq!(back.scan_size().crop(&back.current()), Some(crop));
+                let export = |d: &ScanDocument, name: &str| {
+                    let p = dir.join(name);
+                    d.export_tiff_with(&p, 16, &unconverted()).unwrap();
+                    tiff::TiffFile::open(&p).unwrap().read_pixels(0).unwrap()
+                };
+                let (a, b) = (export(&d, "a.tif"), export(&back, "b.tif"));
+                assert_eq!((a.width, a.height), size);
+                assert_eq!((b.width, b.height), size);
+                assert_eq!(a.data, b.data, "{flavor:?}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Brush edits of the dust mask survive a save and reopen in the Flexdrum flavor; the

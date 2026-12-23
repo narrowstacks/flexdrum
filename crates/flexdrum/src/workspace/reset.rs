@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use flexdrum_acquisition::finish::{self, FitRequest, fit_hints};
+use flexdrum_imaging::crop::clear_crop;
 use flexdrum_imaging::develop::{self, EngineKind, Film};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::paste::{PasteGroup, PasteGroups, paste_groups};
@@ -21,7 +22,7 @@ use crate::t;
 pub(super) enum Reset {
     /// Every adjustment: the look of a new picture ([`develop::reset_to`] says what stays).
     Edits,
-    /// A preview's crops.
+    /// A preview's crops, or a scan's crop.
     Crops,
     /// A scan's turn, flip and fine rotation, or a preview's turn on screen.
     Rotation,
@@ -105,17 +106,24 @@ impl Source {
             Reset::Edits => refit(),
             Reset::Film if self.film != develop::film(old) => refit(),
             Reset::Conversion if self.engine != develop::engine(old) => refit(),
-            Reset::Crops | Reset::Film | Reset::Conversion => old.clone(),
+            Reset::Crops => whole(old.clone()),
+            Reset::Film | Reset::Conversion => old.clone(),
             Reset::Rotation => self.first_turn(old),
             Reset::DustMarks => without_dust_marks(old.clone()),
             Reset::RollFit => self.own_fit(old.clone()),
-            Reset::Everything => without_dust_marks(self.first_turn(&self.own_fit(refit()))),
+            Reset::Everything => whole(without_dust_marks(self.first_turn(&self.own_fit(refit())))),
         }
     }
 }
 
 fn without_dust_marks(mut s: ImageSetting) -> ImageSetting {
     develop::set_dust_edits(&mut s, None);
+    s
+}
+
+/// `s` without a scan's crop, however the file came in: a new scan has none.
+fn whole(mut s: ImageSetting) -> ImageSetting {
+    clear_crop(&mut s);
     s
 }
 

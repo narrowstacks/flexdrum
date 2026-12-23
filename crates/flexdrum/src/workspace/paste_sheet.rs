@@ -60,7 +60,7 @@ impl Workspace {
             let s = self.docs[i].setting();
             self.engine = develop::engine(&s);
             self.film = develop::film(&s);
-            self.crop_sel = self.crop_sel.filter(|&c| c < self.docs[i].crops().len());
+            self.crop_sel = self.crop_sel.filter(|&c| c < self.docs[i].boxes().len());
             if self.compare.is_some() {
                 self.ensure_before(i, cx);
             }

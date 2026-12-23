@@ -45,6 +45,9 @@ impl Workspace {
     pub(super) fn show_doc(&mut self, cx: &mut Context<Self>) {
         self.gesture = None;
         self.crop_sel = None;
+        for d in &mut self.docs {
+            d.set_cropping(false);
+        }
         self.view_zoom = 1.0;
         self.end_crop_zoom(cx);
         self.pan = (0.0, 0.0);

@@ -78,6 +78,7 @@ declare_actions! {
     "Edit" NudgeRightBig crate::t!("action-nudge-right-big");
     "Edit" NudgeUpBig crate::t!("action-nudge-up-big");
     "Edit" NudgeDownBig crate::t!("action-nudge-down-big");
+    "Edit" CropScan crate::t!("action-crop-scan");
     "Edit" CycleAspect crate::t!("action-cycle-aspect");
     "Edit" SwapCropOrientation crate::t!("action-swap-crop-orientation");
     "Scanner" UseSimulator crate::t!("action-use-simulator");
@@ -371,6 +372,9 @@ impl Workspace {
                 menu_item(ClearCrops).disabled(!preview || !self.crops_editable()),
                 menu_item(DetectFrames).disabled(!preview || !self.crops_editable()),
                 menu_item(AddDetectedFrames).disabled(!preview || !self.crops_editable()),
+                menu_item(CropScan)
+                    .checked(self.cropping())
+                    .disabled(!self.can_crop_scan()),
                 menu_item(CycleAspect),
                 menu_item(SwapCropOrientation),
             ],
@@ -732,6 +736,7 @@ impl Workspace {
             .step_resolution(true, cx));
         let d = on!(d, ResolutionDown, |this, window, cx| this
             .step_resolution(false, cx));
+        let d = on!(d, CropScan, |this, window, cx| this.toggle_cropping(cx));
         let d = on!(d, CycleAspect, |this, window, cx| this.cycle_aspect(cx));
         let d = on!(d, RateNone, |this, window, cx| this.rate_selection(0, cx));
         let d = on!(d, Rate1, |this, window, cx| this.rate_selection(1, cx));

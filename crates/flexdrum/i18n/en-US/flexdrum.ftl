@@ -126,6 +126,8 @@ action-nudge-right-big = Move Crop Right x10
 action-nudge-up-big = Move Crop Up x10
 action-nudge-down-big = Move Crop Down x10
 action-cycle-aspect = Next Crop Aspect
+# Crops the scan open in Edit.
+action-crop-scan = Crop Scan
 action-swap-crop-orientation = Swap Crop Orientation
 
 # Scanner menu.
@@ -1842,6 +1844,15 @@ status-crop-portrait = Crop orientation: portrait
 status-crop-removed = Crop removed ({ $undo } brings it back)
 # $size: centimeters.
 status-crop-too-small = A crop must be at least { $size } cm across.
+status-crop-scan = Drag on the scan to crop it. The file keeps the full scan.
+# After Done. With a change that is not saved yet, with a saved crop, and without a crop.
+status-crop-scan-done = The viewer shows the crop. Save the file to keep it.
+status-crop-scan-shown = The viewer shows the crop.
+status-crop-scan-none = The scan has no crop.
+# The Crop button of the viewer's bar in Edit.
+viewer-crop-scan = Crop this scan
+viewer-crop-aspect = Aspect ratio of the crop
+viewer-crop-done = Done
 viewer-scan-job = Scan { $job }
 viewer-scanning = Scanning { $name }
 viewer-after = After
@@ -1901,6 +1912,7 @@ viewer-hist-highlights = Highlights
 
 # What Auto corrects on: a crop, or the whole image.
 tone-auto-crop = crop { $crop }
+tone-auto-scan-crop = the crop
 tone-auto-whole = the whole image
 status-auto-corrected = Auto corrected on { $what }.
 status-auto-unchanged = Auto on { $what }: the picture already has the automatic fit.
