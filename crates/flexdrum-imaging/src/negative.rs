@@ -555,8 +555,6 @@ impl NegativeParams {
         self.exposure = mix(before.exposure, matched.exposure);
         self.balance = std::array::from_fn(|c| mix(before.balance[c], matched.balance[c]));
         self.crosstalk = mix(before.crosstalk, matched.crosstalk);
-        // The match keeps the tone sliders as they were and fits the rest around them.
-        self.tone = matched.tone;
         if let (NegOutput::Print { contrast: a }, NegOutput::Print { contrast: b }, true) = (
             before.output,
             matched.output,
@@ -565,6 +563,8 @@ impl NegativeParams {
             self.output = NegOutput::Print {
                 contrast: mix(a, b),
             };
+            // The match was fitted around these tone sliders, so a roll's other frames need them.
+            self.tone = matched.tone;
         }
         for c in 0..3 {
             let scale = (matched.d_max[c] - matched.d_min[c]) / (before.d_max[c] - before.d_min[c]);
@@ -1505,6 +1505,17 @@ mod tests {
         };
         flat.take_look(&fit, &matched, 1.0);
         assert_eq!(flat.output, NegOutput::Flat);
+        // The tone sliders go with a Print match, and a Flat one leaves a Print frame's alone.
+        matched.tone.shadows = 0.4;
+        let mut print = fit.clone();
+        print.take_look(&fit, &matched, 1.0);
+        assert_eq!(print.tone, matched.tone);
+        let flat_fit = NegativeParams {
+            output: NegOutput::Flat,
+            ..fit.clone()
+        };
+        print.take_look(&flat_fit, &flat_fit, 1.0);
+        assert_eq!(print.tone, matched.tone);
     }
 
     #[test]
