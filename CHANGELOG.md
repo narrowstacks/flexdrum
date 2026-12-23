@@ -41,6 +41,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - The preview of a film strip shows from left to right, so its frames are much larger on the screen. **Strip** in the viewer's bar changes it back to **Vertical**. The crops and the files stay as they were ([#751](https://github.com/narrowstacks/flexdrum/issues/751)).
 - In Scan, the holder and the resolution stay at the top of the panel and do not scroll. **Film**, **Crops** and **Roll** come next, and the histogram starts closed. Click it to open it ([#712](https://github.com/narrowstacks/flexdrum/issues/712)).
 - The Develop tab shows one group of tools at a time (Basic, Tone, Color, Detail), with Setups and Copy / Paste in a bar at the bottom ([#686](https://github.com/narrowstacks/flexdrum/pull/686)).
+- After you click **Auto**, the button shows a check mark until the next change. A new preview already has the automatic fit, so **Auto** does not change it, and Flexdrum now says so ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
 - History moved from a section in the Develop tab to its own tab, next to Develop and Info. The new clock button in the toolbar shows it ([#725](https://github.com/narrowstacks/flexdrum/issues/725)).
 - The bar in the viewer is shorter. Rotate, flip, focus map, grid, histogram and densitometer are in its new menu (the three dots) ([#748](https://github.com/narrowstacks/flexdrum/issues/748)).
 - The contact sheet options moved from the Library sidebar to their own window (**File > Contact Sheet...**), and the archive health is one line that opens the details ([#731](https://github.com/narrowstacks/flexdrum/issues/731)).
@@ -63,6 +64,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - On Windows, when you disconnect the FireWire cable during a scan, Flexdrum shows at once that the scanner disconnected, with **Reconnect** ([#146](https://github.com/narrowstacks/flexdrum/issues/146)).
 - **Auto** dust removal no longer removes power lines and other wires that cross the sky on a negative ([#676](https://github.com/narrowstacks/flexdrum/pull/676)).
 - Setups such as **Vivid** and the sharpening setups now change the picture in **Print** and **Flat**, and positives in Print and Flat can be sharpened ([#681](https://github.com/narrowstacks/flexdrum/pull/681)).
+- With the **FlexColor** conversion, **Auto** on the preview of a negative strip no longer uses the holder and the gaps between the frames to set the levels ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
 - A mouse wheel over the setups list scrolls the list, not the whole Develop tab ([#681](https://github.com/narrowstacks/flexdrum/pull/681)).
 - After a batch with a failed scan, the queue counts are correct, and **Scan** scans only the crops that do not have a scan yet ([#736](https://github.com/narrowstacks/flexdrum/issues/736)).
 - When you scanned all the crops with the same settings, the button shows **Scan 2 crops again** and the queue does not count them as ready ([#717](https://github.com/narrowstacks/flexdrum/issues/717)).
