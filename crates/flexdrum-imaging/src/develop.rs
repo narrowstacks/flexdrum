@@ -1050,6 +1050,37 @@ pub fn repair_detected(
     })
 }
 
+/// `s` with dust left in: no detection and no brush edits. The grain filter, the other part of
+/// the repair, stays as it was.
+pub fn leave_dust(mut s: ImageSetting) -> ImageSetting {
+    let d = Dust {
+        level: 0,
+        detector: DustDetector::Classic,
+        ..dust(&s)
+    };
+    set_dust(&mut s, &d);
+    set_dust_edits(&mut s, None);
+    s
+}
+
+/// What a dust mask on screen was made for: the repair and the orientation. A mask of an equal
+/// key still fits the picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaskKey {
+    repair: Option<RepairKey>,
+    description: Option<crate::settings::ImageDescription>,
+    skew: f32,
+}
+
+/// The [`MaskKey`] of `s` for a scan of `dpi`.
+pub fn mask_key(s: &ImageSetting, dpi: f64) -> MaskKey {
+    MaskKey {
+        repair: repair_key(s, dpi),
+        description: s.description.clone(),
+        skew: skew(s),
+    }
+}
+
 /// Everything a dust repair reads besides the pixels: the setting's dust settings, its brush
 /// edits and the resolution it runs at. A repair of the same pixels under an equal key is the
 /// same.

@@ -99,6 +99,7 @@ impl Workspace {
             return;
         }
         d.rendering = true;
+        let mask_key = develop::mask_key(&setting, d.doc().dpi);
         let view = d.view().clone();
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
         let doc_id = d.id;
@@ -123,9 +124,13 @@ impl Workspace {
                     d.output = Some(r.output);
                     d.clipping = Some(r.clipping);
                     // A draft that skipped the repair says nothing of the dust: the mask and its
-                    // counts stay as the last full render found them.
+                    // counts stay as the last repair found them, while they fit the setting.
                     if draft.is_none_or(|draft| draft.repair) {
                         d.dust = r.dust;
+                        d.dust_for = Some(mask_key);
+                    } else if d.dust_for.as_ref() != Some(&mask_key) {
+                        d.dust = None;
+                        d.dust_for = None;
                     }
                     d.view_cache = cache;
                     d.rendered_key = key;

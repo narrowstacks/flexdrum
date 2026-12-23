@@ -946,19 +946,9 @@ pub fn render_view(
     clip: (bool, bool),
     repairs: &RepairCache,
 ) -> Rendered {
-    render_repaired(view, input, clip, Some(repairs))
-}
-
-/// [`render_view`], or with no `repairs` the same picture with its dust left in.
-fn render_repaired(
-    view: &Arc<Image>,
-    input: &RenderInput,
-    clip: (bool, bool),
-    repairs: Option<&RepairCache>,
-) -> Rendered {
-    let repaired = repairs
-        .zip(input.repair_key())
-        .and_then(|(repairs, key)| repairs.view_repair(view, &input.setting, &key));
+    let repaired = input
+        .repair_key()
+        .and_then(|key| repairs.view_repair(view, &input.setting, &key));
     let d = develop::develop_repaired(
         view,
         repaired.as_deref(),
@@ -995,9 +985,9 @@ pub fn drafts(view: &Image, side: usize) -> bool {
 pub struct Draft {
     /// The draft's long side, pixels.
     pub side: usize,
-    /// Whether the draft repairs dust. Only a drag that changes the repair asks for it: at this
-    /// size the detector takes fine picture detail for dust, so the detail would go when a drag
-    /// starts and come back when it ends.
+    /// Whether the draft repairs dust (the grain filter always runs). Only a drag that changes
+    /// the repair asks for it: at this size the detector takes fine picture detail for dust, so
+    /// the detail would go when a drag starts and come back when it ends.
     pub repair: bool,
 }
 
@@ -1032,12 +1022,14 @@ impl ViewCache {
                 small
             }
         };
-        let input = RenderInput {
+        let mut input = RenderInput {
             scale: input.scale * small.width as f32 / view.width.max(1) as f32,
             ..input.clone()
         };
-        let repairs = repair.then_some(repairs);
-        (render_repaired(&small, &input, clip, repairs), self)
+        if !repair {
+            input.setting = develop::leave_dust(input.setting);
+        }
+        (render_view(&small, &input, clip, repairs), self)
     }
 }
 
@@ -1992,6 +1984,18 @@ mod tests {
         let (dusting, _) = render(cache, Some(true), &s);
         assert!(dusting.dust.is_some());
         assert_eq!(repairs(), n + 2);
+        // The grain filter is not dust: a draft keeps it, without marks.
+        let mut grainy = s.clone();
+        develop::set_dust(
+            &mut grainy,
+            &Dust {
+                grain: true,
+                ..dust
+            },
+        );
+        let (grain, _) = render(ViewCache::default(), Some(false), &grainy);
+        assert_eq!(repairs(), n + 3);
+        assert_eq!(grain.dust.unwrap().marked, 0);
         let today = render_view(
             &view,
             &render_input(&s, 2.0, doc.dpi, 1.0, &color),
