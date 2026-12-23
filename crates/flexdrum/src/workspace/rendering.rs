@@ -10,7 +10,7 @@ use flexdrum_imaging::{develop, tone};
 
 use super::{HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
-use crate::render::{self, HistSource, Histogram};
+use crate::render::{self, Draft, HistSource, Histogram};
 
 /// A picture rendered without its gradation curves: what the histogram behind the curve editor
 /// counts, so that it stays put while a curve changes.
@@ -111,8 +111,11 @@ impl Workspace {
         let d = &mut self.docs[i];
         let setting = d.render_setting();
         // A slider drag renders a smaller draft; the full-size render follows on release.
-        let draft = d.in_gesture() && render::drafts(d.view(), draft_side);
-        let key = render::view_key(&setting, &color, draft);
+        let draft = (d.in_gesture() && render::drafts(d.view(), draft_side)).then(|| Draft {
+            side: draft_side,
+            repair: d.gesture_changes_dust(),
+        });
+        let key = render::view_key(&setting, &color, draft.is_some());
         if d.rendered.is_some() && d.rendered_key == key {
             if !d.in_gesture() {
                 self.ensure_curve_ref(i, cx);
@@ -123,6 +126,7 @@ impl Workspace {
         // With no curve the render is the curve editor's reference too.
         let ref_key = (!tone::has_curves(&setting.correction))
             .then(|| render::view_key(&tone::without_curves(&setting), &color, false));
+        let mask_key = develop::mask_key(&setting, d.doc().dpi);
         let view = d.view().clone();
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
         let doc_id = d.id;
@@ -132,8 +136,7 @@ impl Workspace {
             let (r, cache) = cx
                 .background_executor()
                 .spawn(async move {
-                    let (r, cache) =
-                        cache.render(&view, draft.then_some(draft_side), &input, clip, &repairs);
+                    let (r, cache) = cache.render(&view, draft, &input, clip, &repairs);
                     let thumb = render::box_thumbnail(&r.image, super::tile_view::NAV_THUMB_SIDE);
                     ((r, thumb), cache)
                 })
@@ -147,12 +150,12 @@ impl Workspace {
                         && !d
                             .curve_ref
                             .as_ref()
-                            .is_some_and(|c| c.is(key, &shown) && (draft || !c.draft))
+                            .is_some_and(|c| c.is(key, &shown) && (draft.is_some() || !c.draft))
                     {
                         d.curve_ref = Some(CurveRef {
                             key,
                             view: Arc::as_ptr(&shown) as usize,
-                            draft,
+                            draft: draft.is_some(),
                             output: r.output.clone(),
                             gray: r.histogram.gray,
                         });
@@ -162,7 +165,15 @@ impl Workspace {
                     d.histogram = Some(r.histogram);
                     d.output = Some(r.output);
                     d.clipping = Some(r.clipping);
-                    d.dust = r.dust;
+                    // A draft that skipped the repair says nothing of the dust: the mask and its
+                    // counts stay as the last repair found them, while they fit the setting.
+                    if draft.is_none_or(|draft| draft.repair) {
+                        d.dust = r.dust;
+                        d.dust_for = Some(mask_key);
+                    } else if d.dust_for.as_ref() != Some(&mask_key) {
+                        d.dust = None;
+                        d.dust_for = None;
+                    }
                     d.view_cache = cache;
                     d.rendered_key = key;
                     d.full_dust.rendered(&mut d.rendered_key);
