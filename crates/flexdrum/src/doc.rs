@@ -183,6 +183,8 @@ pub struct OpenDoc {
     redo: Vec<Snapshot>,
     /// The setting when the `Step::Continue` gesture under way recorded its undo step.
     gesture: Option<ImageSetting>,
+    /// Whether the gesture under way was seen to change the dust repair.
+    gesture_dust: bool,
     /// What happened to the setting and catalog since [`OpenDoc::take_events`] (the library
     /// history writes them).
     events: Vec<HistoryEvent>,
@@ -203,6 +205,7 @@ impl OpenDoc {
             undo: Vec::new(),
             redo: Vec::new(),
             gesture: None,
+            gesture_dust: false,
             events: Vec::new(),
         }
     }
@@ -677,6 +680,19 @@ impl OpenDoc {
         self.gesture.is_some()
     }
 
+    /// Whether the gesture under way changes the dust repair (the Dust sliders), not only the
+    /// look after it. Once it did, it does until it ends, also back at the value it started from.
+    pub fn gesture_changes_dust(&mut self) -> bool {
+        let Some(from) = &self.gesture else {
+            return false;
+        };
+        if !self.gesture_dust {
+            let key = |s| develop::repair_key(s, self.doc.dpi);
+            self.gesture_dust = key(from) != key(&self.setting());
+        }
+        self.gesture_dust
+    }
+
     /// Takes on a history kept elsewhere (the library's, when a scan is reopened): `past`
     /// becomes the undo steps (oldest first), `current` the setting, `future` the redo steps
     /// (next first). The document counts as unchanged: the library holds these edits.
@@ -756,7 +772,10 @@ impl OpenDoc {
         match step {
             Step::New => self.end_step(),
             Step::Continue if self.gesture.is_some() => return,
-            Step::Continue => self.gesture = Some(self.setting()),
+            Step::Continue => {
+                self.gesture = Some(self.setting());
+                self.gesture_dust = false;
+            }
         }
         let s = self.snapshot();
         if self.undo.last() != Some(&s) {
@@ -1996,6 +2015,36 @@ mod tests {
         assert!(!d.set_setting_labelled(b6.clone(), "Setup: Warm".into()));
         assert_eq!(d.take_events(), [committed(&b6, Some("Setup: Warm"))]);
         assert!(d.take_events().is_empty());
+    }
+
+    #[test]
+    fn only_a_dust_gesture_changes_the_dust_repair() {
+        let mut d = scan();
+        let mut s = d.setting();
+        let dust = develop::Dust {
+            on: true,
+            level: 50,
+            ..develop::dust(&s)
+        };
+        develop::set_dust(&mut s, &dust);
+        d.set_setting(s, Step::New);
+        assert!(!d.gesture_changes_dust(), "no gesture");
+        d.set_setting(brightness(&d, 5), Step::Continue);
+        assert!(d.in_gesture() && !d.gesture_changes_dust());
+        d.end_step();
+        let mut s = d.setting();
+        develop::set_dust(&mut s, &develop::Dust { level: 70, ..dust });
+        let from = d.setting();
+        d.set_setting(s, Step::Continue);
+        assert!(d.gesture_changes_dust());
+        d.set_setting(from, Step::Continue);
+        assert!(
+            d.gesture_changes_dust(),
+            "back at the start, still a dust drag"
+        );
+        d.end_step();
+        d.set_setting(brightness(&d, 7), Step::Continue);
+        assert!(!d.gesture_changes_dust());
     }
 
     #[test]
