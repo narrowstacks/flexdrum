@@ -2136,38 +2136,73 @@ status-dens-pins-full = Maximum { $max } points. Remove a point first.
 dens-area = Area
 # The output (8-bit) values at a point, in the loupe.
 dens-out = Out
-dens-off-tip = Close the densitometer. This removes the points and the area.
-dens-tool-tip = Measure in the viewer. Click to pin a point, drag to measure an area.
+dens-off-tip = Close the densitometer. The points stay with this picture.
+dens-options = Sample size and options
+dens-clear = Remove all points and the area
 dens-relative = Over film base (net density)
 dens-peaking = Focus peaking in the loupe
 dens-hide-points = Hide points on the image
-dens-base-area = Base (area)
+dens-base-area = Base (set)
 dens-base-estimated = Base (est.)
 dens-dmin = Dmin
 dens-dmax = Dmax
 dens-range = Range
-dens-area-clear = Clear the area
-dens-mean = Mean
-dens-set-base = Use as film base
-dens-neutralize = Neutral gray
-dens-neutralize-tip = Balance the Print or Flat engine so this area comes out neutral
+# What the densitometer reads at a point, in words, such as "Highlight, more green".
+# $tone: how light the picture is there. $tint: the color it leans to, none for B&W.
+dens-reading = { $tone ->
+        [white] White, no detail
+        [black] Black, no detail
+        [highlight] Highlight
+        [shadow] Shadow
+       *[midtone] Midtone
+    }{ $tint ->
+        [neutral] , neutral
+        [red] , more red
+        [green] , more green
+        [blue] , more blue
+        [cyan] , more cyan
+        [magenta] , more magenta
+        [yellow] , more yellow
+       *[none] {""}
+    }
+# $reading: dens-reading for the measured area.
+dens-area-reading = Area: { $reading }
+dens-select-hint = Select a point to see what you can do with it.
+dens-spread = Range of the points
+dens-spread-tip = The density between the thinnest and the densest point. Use it to compare the contrast of negatives.
+dens-by-channel = Density
+dens-clipped = The scan is clipped here, so the film is clearer than this value.
+dens-too-dense = The film is too dense here for the scanner to measure.
+dens-remove = Remove this point
+dens-neutralize = Make Neutral
+dens-neutral-tip = Remove the color cast, so that this point becomes gray. Use a point that was gray or white.
+dens-neutral-off = A B&W picture has no color cast.
+dens-black = Set Black
+dens-black-tip = Make this point black. Darker parts of the picture have no detail.
+dens-white = Set White
+dens-white-tip = Make this point white. Lighter parts of the picture have no detail.
+dens-level-off = Only the { -flexcolor } conversion has a black point and a white point.
+dens-curve = Show on Curve
+dens-curve-tip = Open Curves and mark the tone of this point there.
+dens-set-base = Use as Film Base
+dens-set-base-tip = Measure all densities from this point. Use clear film between the frames.
 dens-auto-base = Estimate film base again
-dens-points = Points
-dens-pin-remove = Remove this point
-dens-output = output
-dens-empty = Click the image to pin a point, up to { $max }. Drag to measure an area. Alt-drag pans.
+dens-empty = Click the picture to add a point, up to { $max }. Drag to measure an area. To move the picture, hold Alt and drag.
 # $limit: the density past which the scanner reads only noise.
-dens-note = Scanner RGB density, not Status M. The sign ≤ means clipped: the density is this value or less. The sign > means past the noise limit, D { $limit }. Dmin and Dmax are the 1st and 99th percentiles. Output is the 8-bit value of an export at that point.
+dens-note = R, G and B are the values from 0 to 255 that an export has at the point. D is the density of the film, the mean of the three channels. The sign ≤ means that the scan is clipped. The sign > means past the noise limit, D { $limit }. The densities are for the scanner, not Status M.
+dens-frame-note = The density of the full picture, or of the selected crop. Dmin and Dmax are the 1st and 99th percentiles, so dust does not change them. The densities are for the scanner, not Status M.
 
 ## Negative
 
-# $area: measured (the densitometer's area) or picked (the picker's).
+# $area: measured (the densitometer's area), point (its selected point) or picked (the picker's).
 status-balanced = Balanced on { $area ->
         [measured] the measured area
+        [point] the selected point
        *[picked] the sampled area
     }.
 status-balanced-limit = Balanced on { $area ->
         [measured] the measured area
+        [point] the selected point
        *[picked] the sampled area
     }, to the limit of the balance sliders.
 status-pick-neutral = Click a neutral gray or white in the picture.

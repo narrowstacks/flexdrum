@@ -128,7 +128,8 @@ pub(super) struct ToneUi {
     /// `auto_done`).
     auto_done: Option<(u64, Option<Region>, ImageSetting)>,
     /// The tone the gradation picker found (0..255 on the shown curve's input).
-    pub marker: Option<i64>,
+    /// With the document it was read from: it does not show on another picture's curve.
+    pub marker: Option<(u64, i64)>,
     /// The hue region selective color edits (index into `color::HUES`).
     pub hue: usize,
     /// The color the dominant color picker read: 14-bit, after the tone curves.
@@ -317,22 +318,11 @@ impl Workspace {
         let Some((i, rect)) = self.pick_area(view) else {
             return cx.notify();
         };
-        let patch = tone::patch(self.docs[i].pixels(), rect);
         match t {
-            ToneTool::Curve => {
-                let s = self.docs[i].setting();
-                let k = if develop::is_gray(&s) {
-                    0
-                } else {
-                    self.tone.curve
-                };
-                let dark = self.docs[i].doc().dark_std_dev();
-                let v = tone::curve_input(&s, dark, &patch, k);
-                self.tone.marker = Some(v);
-                self.status = t!("status-tone-marked", value = v);
-            }
+            ToneTool::Curve => self.mark_on_curve(i, rect),
             ToneTool::Hue => {
                 self.tone.tool = None;
+                let patch = tone::patch(self.docs[i].pixels(), rect);
                 let s = self.docs[i].setting();
                 let sample = tone::color_sample(&s.correction, &patch);
                 self.tone.hue = color::dominant_color(sample);
@@ -346,18 +336,53 @@ impl Workspace {
                 } else {
                     Pick::Highlight
                 };
-                let changed = self.edit_selected(Step::New, cx, |s| {
-                    develop::engine(s) == EngineKind::Classic
-                        && tone::pick(&mut s.correction, which, &patch, per_channel)
-                });
-                self.status = match (changed, which) {
-                    (true, Pick::Shadow) => t!("status-shadow-picked"),
-                    (true, _) => t!("status-highlight-picked"),
-                    (false, _) => t!("status-pick-unchanged"),
-                };
-                self.pending_slider_sync = true;
+                self.level_pick(i, rect, which, per_channel, cx);
             }
         }
+        cx.notify();
+    }
+
+    /// The marked tone, when it was read from the selected picture.
+    fn curve_marker(&self) -> Option<i64> {
+        let id = self.docs[self.selected?].id;
+        self.tone.marker.filter(|m| m.0 == id).map(|m| m.1)
+    }
+
+    /// Marks the tone of a film-space area of document `i` on the shown curve.
+    pub(super) fn mark_on_curve(&mut self, i: usize, rect: Region) {
+        let s = self.docs[i].setting();
+        let k = if develop::is_gray(&s) {
+            0
+        } else {
+            self.tone.curve
+        };
+        let patch = tone::patch(self.docs[i].pixels(), rect);
+        let v = tone::curve_input(&s, self.docs[i].doc().dark_std_dev(), &patch, k);
+        self.tone.marker = Some((self.docs[i].id, v));
+        self.status = t!("status-tone-marked", value = v);
+    }
+
+    /// The black and white point pickers of the classic engine: the tone of a film-space area of
+    /// document `i` becomes black or white, as one undo step.
+    pub(super) fn level_pick(
+        &mut self,
+        i: usize,
+        rect: Region,
+        which: Pick,
+        per_channel: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let patch = tone::patch(self.docs[i].pixels(), rect);
+        let changed = self.edit_docs(&[i], Step::New, cx, |s| {
+            develop::engine(s) == EngineKind::Classic
+                && tone::pick(&mut s.correction, which, &patch, per_channel)
+        });
+        self.status = match (changed, which) {
+            (true, Pick::Shadow) => t!("status-shadow-picked"),
+            (true, _) => t!("status-highlight-picked"),
+            (false, _) => t!("status-pick-unchanged"),
+        };
+        self.pending_slider_sync = true;
         cx.notify();
     }
 
@@ -484,7 +509,7 @@ impl Workspace {
 
     /// Adds a point on the shown curve at the marked tone.
     fn add_marker_point(&mut self, cx: &mut Context<Self>) {
-        let (Some(i), Some(v)) = (self.selected, self.tone.marker) else {
+        let (Some(i), Some(v)) = (self.selected, self.curve_marker()) else {
             return;
         };
         let k = self.tone.curve;
@@ -1109,7 +1134,7 @@ impl Workspace {
         // The picture's histogram behind the curve, on the curve's input axis.
         let hist_bins = self.curve_hist(&setting, k);
         let hist_fill = p.muted.opacity(0.25);
-        let marker = self.tone.marker;
+        let marker = self.curve_marker();
         let picked = self.selected_point();
         let readout = self
             .tone
@@ -1486,7 +1511,7 @@ impl Workspace {
             self.tone.levels_channel,
             self.tone.curve,
             self.tone.tool,
-            self.tone.marker,
+            self.curve_marker(),
             self.settings.auto_on_new_crop,
             self.selected.is_some_and(|i| self.auto_done(i)),
             self.tone.hover,

@@ -238,9 +238,13 @@ pub fn set_midtone(c: &mut ImageCorrection, v: i64) -> bool {
     true
 }
 
-/// The pixels of `image` inside `rect` (fractions of it), at least one.
+/// Pixels a patch holds, at most: a measured area can be most of a scan.
+const PATCH_MAX: usize = 400_000;
+
+/// The pixels of `image` inside `rect` (fractions of it), at least one; evenly strided over a
+/// large one.
 pub fn patch(image: &Image, rect: (f32, f32, f32, f32)) -> Vec<[u16; 3]> {
-    PixelRect::from_fractions(rect, image.width, image.height).pixels(image)
+    PixelRect::from_fractions(rect, image.width, image.height).pixels_at_most(image, PATCH_MAX)
 }
 
 /// `image` cut to `rect` (fractions of it).

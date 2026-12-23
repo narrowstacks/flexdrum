@@ -1026,6 +1026,9 @@ impl Workspace {
     /// keeps them: its queued events (edits made while the link was pending) are written on the
     /// next frame.
     fn link_doc(&mut self, i: usize, scan: i64, h: History, row: &ScanRow) {
+        if row.copy_of.is_some() {
+            self.dens.is_copy(self.docs[i].id, scan);
+        }
         let d = &mut self.docs[i];
         if let Some(first) = h.steps.first() {
             d.set_start(first.setting.clone());

@@ -369,12 +369,13 @@ impl Workspace {
         .detach();
     }
 
-    /// The document was written: its setting is the new "saved" a before/after compares with.
-    pub(super) fn mark_saved(&mut self, id: u64, cx: &mut Context<Self>) {
+    /// The document was written to `path`: its setting is the new "saved" a before/after compares with.
+    pub(super) fn mark_saved(&mut self, id: u64, path: &std::path::Path, cx: &mut Context<Self>) {
         let Some(i) = self.docs.iter().position(|d| d.id == id) else {
             return;
         };
         self.docs[i].mark_saved();
+        self.dens.saved(&self.docs[i], path);
         self.docs[i].before = None;
         if self.compare.is_some() && self.selected == Some(i) {
             self.ensure_before(i, cx);

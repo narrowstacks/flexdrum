@@ -165,6 +165,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("4", "Rate4"),
     ("5", "Rate5"),
     ("f", "ToggleFocusMap"),
+    ("d", "ToggleDensitometer"),
     ("alt-secondary-l", "ToggleLeftPanel"),
     ("alt-secondary-i", "ToggleRightPanel"),
     ("alt-secondary-f", "ToggleFilmstrip"),

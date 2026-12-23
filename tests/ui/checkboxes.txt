@@ -1,12 +1,12 @@
 # env: FLEXDRUM_UITEST_ANIMATE=1
 # Checked and unchecked checkboxes read differently in every brightness and accent
-# (Info > Densitometer "Over film base" as the sample).
+# (the densitometer card's "Over film base" as the sample).
 sim
 idle 60
 click-id view-more
 click-id densitometer
 click-id mode-edit
-click-id tab-info
+click-id dens-options
 click-id dens-relative
 expect relative=true
 wait 500
