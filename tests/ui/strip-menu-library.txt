@@ -29,3 +29,29 @@ right-click-id doc-0
 expect-visible strip-rotate-left
 expect-visible strip-reveal
 shot strip-menu-library-open.png
+# Another picture is selected while the menu is open: the item still acts on its own picture.
+open out:scans/2026-042/2026-042 02.fff
+wait-for selected: Some(1)
+idle 30
+expect-visible strip-rotate-right
+click-id strip-rotate-right
+expect selected: Some(0)
+expect orient=r1
+# A survey closes, so Rating means the pictures selected in the filmstrip.
+click-id doc-0
+click-id doc-1 secondary
+keys n
+expect-not survey: none
+right-click-id doc-0
+expect survey: none
+expect marked: 2
+keys escape
+# Scan hides opened files: its menu does not touch them.
+sim
+idle 60
+click-id mode-scan
+keys secondary-a
+expect marked: 3
+right-click-id doc-0
+expect marked: 1
+expect-hidden strip-sync

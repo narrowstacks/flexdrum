@@ -2,12 +2,15 @@
 //! under the pointer. A right click selects the cell first, as a click does, so that the actions
 //! (which work on the selection) act on it; a cell of a selection of several keeps the selection.
 
+use std::collections::BTreeSet;
+
 use gpui_kit::component::menu::{ContextMenu, ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::*;
 
 use super::menus::{self, dialog_label, label_of};
 use super::testid::tid;
 use super::{Kind, Mode, Workspace};
+use crate::batch::Crop;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 
@@ -20,6 +23,16 @@ pub(super) enum StripCell {
     Crop(u64, usize),
     /// A Library scan that is not open.
     Scan(i64),
+}
+
+/// The selection a menu was opened on. Work in the background can select another picture while
+/// the menu is open, so an item puts this back before it runs.
+#[derive(Clone)]
+struct Target {
+    /// The document shown, by id.
+    doc: u64,
+    marked: BTreeSet<u64>,
+    crop: Option<(usize, Crop)>,
 }
 
 type Act = Box<dyn Fn(&mut Workspace, &mut Context<Workspace>)>;
@@ -96,14 +109,20 @@ impl Workspace {
     {
         let this = cx.weak_entity();
         cell.context_menu(move |menu, window, cx| {
-            let rows = this.update(cx, |w, cx| {
+            let Ok((rows, target)) = this.update(cx, |w, cx| {
                 let rows = w.strip_menu_rows(of, cx);
                 w.sync_sliders(window, cx);
-                rows
-            });
-            rows.unwrap_or_default()
-                .into_iter()
-                .fold(menu, |menu, row| add(menu, row, &this, window, cx))
+                let target = match of {
+                    StripCell::Scan(_) => None,
+                    _ => w.menu_target(),
+                };
+                (rows, target)
+            }) else {
+                return menu;
+            };
+            let to = (this.clone(), target);
+            rows.into_iter()
+                .fold(menu, |menu, row| add(menu, row, &to, window, cx))
         })
         // The click that closes the menu must not also start a crop on the picture.
         .occlude(true)
@@ -131,17 +150,60 @@ impl Workspace {
     }
 
     /// Selects document `i` itself (not a crop on it). In a selection of several it becomes the
-    /// document shown and the others stay selected. One already shown keeps its zoom.
+    /// document shown and the others stay selected. One already shown keeps its zoom. The
+    /// filmstrip does not scroll: the menu shows only while its cell is under the pointer.
     fn select_for_menu(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.close_survey(cx);
+        // Scan hides opened files, which can still be selected: the menu leaves them alone.
+        let shown: BTreeSet<u64> = (0..self.docs.len())
+            .filter(|&k| self.in_strip(k))
+            .map(|k| self.docs[k].id)
+            .collect();
+        self.marked.retain(|id| shown.contains(id));
         let several = self.marked.len() > 1 && self.marked.contains(&self.docs[i].id);
         if !several {
             if self.selected != Some(i) || self.marked.len() > 1 || self.crop_sel.is_some() {
-                self.select(Some(i), cx);
+                self.selected = Some(i);
+                self.marked.clear();
+                self.show_doc(cx);
             }
         } else if self.selected != Some(i) {
             self.selected = Some(i);
-            self.focus_doc(cx);
+            self.show_doc(cx);
         }
+    }
+
+    fn menu_target(&self) -> Option<Target> {
+        let d = &self.docs[self.selected?];
+        Some(Target {
+            doc: d.id,
+            marked: self.marked.clone(),
+            crop: self.crop_sel.and_then(|n| Some((n, *d.crops().get(n)?))),
+        })
+    }
+
+    /// Selects `t` again if something else was selected since. False when its picture or crop
+    /// is gone.
+    fn select_target(&mut self, t: &Target, cx: &mut Context<Self>) -> bool {
+        let Some(i) = self.docs.iter().position(|d| d.id == t.doc) else {
+            return false;
+        };
+        if t.crop
+            .is_some_and(|(n, c)| self.docs[i].crops().get(n) != Some(&c))
+        {
+            return false;
+        }
+        let open: BTreeSet<u64> = self.docs.iter().map(|d| d.id).collect();
+        let marked: BTreeSet<u64> = t.marked.intersection(&open).copied().collect();
+        let crop = t.crop.map(|(n, _)| n);
+        if self.selected != Some(i) || self.marked != marked || self.crop_sel != crop {
+            self.close_survey(cx);
+            self.selected = Some(i);
+            self.marked = marked;
+            self.show_doc(cx);
+            self.crop_sel = crop;
+        }
+        true
     }
 
     fn doc_rows(&self, i: usize) -> Vec<Row> {
@@ -258,7 +320,7 @@ impl Workspace {
 fn add(
     menu: PopupMenu,
     row: Row,
-    this: &WeakEntity<Workspace>,
+    to: &(WeakEntity<Workspace>, Option<Target>),
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
@@ -285,23 +347,29 @@ fn add(
             })
             .accessibility_label(label)
             .disabled(!enabled);
-            if let Some(a) = action {
-                item = item.action(a);
+            if let Some(a) = &action {
+                item = item.action(a.boxed_clone());
             }
-            if let Some(act) = act {
-                let this = this.clone();
-                item = item.on_click(move |_, _, cx| {
-                    this.update(cx, |w, cx| act(w, cx)).ok();
+            let (this, target) = to.clone();
+            menu.item(item.on_click(move |_, window, cx| {
+                let run = this.update(cx, |w, cx| {
+                    let there = target.as_ref().is_none_or(|t| w.select_target(t, cx));
+                    if let (true, Some(act)) = (there, &act) {
+                        act(w, cx);
+                    }
+                    there && act.is_none()
                 });
-            }
-            menu.item(item)
+                if let (Ok(true), Some(a)) = (run, &action) {
+                    window.dispatch_action(a.boxed_clone(), cx);
+                }
+            }))
         }
         Row::Submenu(label, rows, scan) => {
-            let this = this.clone();
+            let to = to.clone();
             menu.submenu(label, window, cx, move |menu, window, cx| {
                 rows(scan)
                     .into_iter()
-                    .fold(menu, |menu, row| add(menu, row, &this, window, cx))
+                    .fold(menu, |menu, row| add(menu, row, &to, window, cx))
             })
         }
     }
