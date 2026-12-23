@@ -425,6 +425,13 @@ pub fn auto_correct(
             p.exposure = old.exposure;
             p.crosstalk = old.crosstalk;
             p.saturation = old.saturation;
+            // The same fit over a strip's frames keeps its roll: a new id is not a change.
+            if let (Some(new), Some(prev)) = (&mut p.roll, &old.roll) {
+                let id = std::mem::replace(&mut new.id, prev.id.clone());
+                if new != prev {
+                    new.id = id;
+                }
+            }
             let mut adjusted = old;
             adjusted.take_ranges(p.d_min, p.d_max, p.gray_line);
             p.balance = adjusted.balance;
@@ -2759,6 +2766,31 @@ mod tests {
         );
         assert_eq!(adjustments(&crop), a);
         assert_ne!(negative_params(&crop), negative_params(&neg));
+    }
+
+    /// Auto again on a strip gives the same fit, so the setting stays equal, roll id included.
+    #[test]
+    fn auto_on_a_fitted_strip_changes_nothing() {
+        let scan = negative_scan();
+        let sample = FilmSample {
+            base: None,
+            pictures: vec![negative::pixels(&scan), negative::pixels(&scan)],
+        };
+        let hints = FitHints {
+            sample: Some(&sample),
+            ..FitHints::default()
+        };
+        let base = default_setting(Film::ColorNegative);
+        let mut s = fit_with(base, EngineKind::Print, &scan, false, hints).unwrap();
+        let mut p = negative_params(&s).unwrap();
+        p.roll.as_mut().expect("a roll over the strip").id = "R1".into();
+        set_choice(&mut s, &EngineChoice::Modern(p.clone())).unwrap();
+        assert_eq!(auto_correct(&s, &scan, None, hints), s);
+        // Another fit is another roll.
+        p.roll.as_mut().unwrap().d_max[0] += 0.1;
+        set_choice(&mut s, &EngineChoice::Modern(p)).unwrap();
+        let refit = negative_params(&auto_correct(&s, &scan, None, hints)).unwrap();
+        assert_ne!(refit.roll.unwrap().id, "R1");
     }
 
     /// `ALL` lists every engine once; the match has no wildcard, so a new engine fails to

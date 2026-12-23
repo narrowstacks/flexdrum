@@ -163,9 +163,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let p = palette(cx);
-        if self.selected.is_some() {
+        if let Some(i) = self.selected {
+            let done = self.auto_done(i);
             let auto = button("auto", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                .icon(icon(IconName::WandSparkles))
+                .icon(icon(if done {
+                    IconName::Check
+                } else {
+                    IconName::WandSparkles
+                }))
                 .label(crate::t!("adjust-auto"))
                 .tooltip(shortcuts::with_hint(
                     &crate::t!("adjust-auto-tooltip"),
