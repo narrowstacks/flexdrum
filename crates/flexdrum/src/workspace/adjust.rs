@@ -1,7 +1,6 @@
 //! Adjustments of the selected document: sliders, film and engine, orientation, undo and
 //! copied settings.
 
-use flexdrum_acquisition::finish::{self, FitRequest};
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix, Sharpening};
 use flexdrum_imaging::knobs::{KNOBS, KnobId, knob};
 use flexdrum_imaging::settings::ImageSetting;
@@ -387,84 +386,6 @@ impl Workspace {
         self.pending_slider_sync = true;
         self.ensure_render(i, cx);
         cx.notify();
-    }
-
-    /// Takes the selected documents back to the adjustments a new picture starts with: the setup
-    /// for new pictures and the automatic fit, for the film type and conversion each one has
-    /// (see [`develop::reset_to`] for what stays). One undo step each. The fits run in the
-    /// background. Not in the Library, which does not show the documents it would change.
-    pub(super) fn reset_edits(&mut self, cx: &mut Context<Self>) {
-        if self.in_library() {
-            return;
-        }
-        let jobs: Vec<_> = self
-            .apply_targets()
-            .into_iter()
-            .map(|i| {
-                let d = &self.docs[i];
-                let old = d.setting();
-                let film = develop::film(&old);
-                let start = self
-                    .setups
-                    .start_setting(film, workflow::default_setting(film));
-                let frame = match d.kind() {
-                    Kind::Preview { frame, .. } => Some(frame.name),
-                    Kind::Scan { .. } => None,
-                };
-                // As a scan's first fit (`ScanLook::fit`): FlexColor's levels read all of it.
-                let whole = frame.is_none() && develop::engine(&old) == EngineKind::Classic;
-                let cm = (!whole).then(|| d.size_cm());
-                (d.id, old, start, d.view().clone(), cm, frame)
-            })
-            .collect();
-        if jobs.is_empty() {
-            return;
-        }
-        cx.spawn(async move |this, cx| {
-            let done = cx
-                .background_executor()
-                .spawn(async move {
-                    jobs.into_iter()
-                        .map(|(id, old, start, view, cm, frame)| {
-                            let req = FitRequest::auto(develop::engine(&old));
-                            let fresh = finish::fit(start.clone(), &view, cm, frame, req)
-                                .map_or(start, |f| f.setting);
-                            let new = develop::reset_to(&old, &fresh);
-                            (id, old, new)
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .await;
-            let _ = this.update(cx, |w, cx| w.edits_reset(done, cx));
-        })
-        .detach();
-    }
-
-    /// Puts the settings [`Self::reset_edits`] made on their documents (id, the setting it
-    /// started from, the new one). A document that closed or changed since then is left alone.
-    fn edits_reset(
-        &mut self,
-        done: Vec<(u64, ImageSetting, ImageSetting)>,
-        cx: &mut Context<Self>,
-    ) {
-        let mut n = 0;
-        for (id, old, new) in done {
-            let Some(i) = self.docs.iter().position(|d| d.id == id) else {
-                continue;
-            };
-            if self.docs[i].setting() == old
-                && self.docs[i].set_setting_labelled(new, t!("adjust-reset-step"))
-            {
-                self.ensure_render(i, cx);
-                n += 1;
-            }
-        }
-        self.status = if n == 0 {
-            t!("status-reset-unchanged")
-        } else {
-            t!("status-reset", count = n)
-        };
-        self.looks_applied(cx);
     }
 
     /// The documents that a setup or a reset applies to: the marked ones, else the selected one.

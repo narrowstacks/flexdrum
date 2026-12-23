@@ -19,10 +19,23 @@ When you scroll the tools, the name of the section at the top stays in view. Cli
 Under the tools, a shelf stays in view when you scroll:
 
 - **Setups** opens the list of setups above the shelf. Click it again to close the list.
-- **Reset** sets all adjustments of the selected pictures back to the start look: the look of a new scan with the same film type and conversion, and with the setup for new previews if you have one. This includes the curves, the color, the sharpening and the dust settings. The crops, the rotation, the dust brush marks and the shared fit of a roll do not change. To get your edits back, select **Edit > Undo**. **Image > Reset Edits** does the same.
+- **Reset** sets all adjustments of the selected pictures back to the look of a new scan. The arrow next to it resets one part only, or everything. The section **Reset** below explains each one.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
 Each slider shows its label, its value and a reset button on one row. Click the reset button to set the slider back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value.
+
+## Reset
+
+**Reset** sets the sliders, the levels, the curves, the color, the sharpening and the dust settings back to the look of a new scan. If you have a setup for new previews, the look includes it. The other parts of the picture stay as they are. To reset them, click the arrow next to **Reset**:
+
+- **Reset Crops** removes the crops of a preview.
+- **Reset Rotation** removes the turns and flips of a preview. A scan goes back to the rotation that it had after the scan.
+- **Reset Film Type** and **Reset Conversion** go back to the film type or the conversion that the picture started with. If one of them changes, Flexdrum makes a new fit, and the adjustments also go back to the start.
+- **Reset Dust Marks** removes the marks of the dust brush.
+- **Reset Roll Fit** gives the picture its own fit, not the fit that it shares with a roll or a batch.
+- **Reset Everything** does all of these and also resets the adjustments.
+
+If you open a file that is not in the library, its start is how it was when you opened it. The commands are also in **Image > Reset**. Each one is one step for **Edit > Undo**.
 
 ## Film
 

@@ -11,7 +11,6 @@ expect crop_sel: Some(1)
 right-click-id doc-0
 expect crop_sel: None
 expect-visible strip-rotate-left
-expect-visible strip-reset
 expect-visible strip-export
 expect-hidden strip-sync
 shot strip-menu-preview.png
@@ -44,6 +43,17 @@ expect marked: 1
 shot strip-menu-scan.png
 click-id strip-copy
 expect status: Copied
+# The Reset submenu, from the keyboard: Rotate, Flip, Copy, Paste (off when nothing is copied).
+click-id doc-1
+right-click-id doc-1
+click-id strip-rotate-right
+expect step="Rotate"
+right-click-id doc-1
+keys down down down down down down down right
+wait 100
+shot strip-menu-reset.png
+click-id strip-reset-rotation
+wait-for step="Reset Rotation"
 # Several selected: the menu keeps the selection and turns all of it.
 click-id doc-1
 click-id doc-2 secondary
@@ -56,7 +66,7 @@ expect-visible strip-export-marked
 expect-hidden strip-export
 shot strip-menu-several.png
 click-id strip-rotate-left
-expect linked doc 3: scan=1 steps=3 current=2 step="Rotate"
+expect linked doc 3: scan=1 steps=5 current=4 step="Rotate"
 expect linked doc 4: scan=2 steps=3 current=2 step="Rotate"
 right-click-id doc-1
 click-id strip-export-marked

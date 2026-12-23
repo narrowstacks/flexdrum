@@ -36,8 +36,8 @@ enum Row {
         act: Option<Act>,
     },
     Separator,
-    /// The Rating submenu: of the selection, or of one Library scan that is not open.
-    Rating(Option<i64>),
+    /// A submenu: its name, and what makes its rows.
+    Submenu(String, fn(Option<i64>) -> Vec<Row>, Option<i64>),
 }
 
 /// An action of the menu bar, under its name there.
@@ -168,7 +168,7 @@ impl Workspace {
         if several {
             rows.push(action("strip-sync", menus::SyncSettings));
         }
-        rows.push(action("strip-reset", menus::ResetEdits));
+        rows.push(Row::Submenu(t!("adjust-reset"), reset_rows, None));
         rows.push(Row::Separator);
         if several {
             rows.push(
@@ -193,7 +193,10 @@ impl Workspace {
         }
         // Only Edit rates the pictures of the filmstrip, and only the Library's.
         if self.mode() == Mode::Edit && !self.rating_targets().is_empty() {
-            rows.extend([Row::Separator, Row::Rating(None)]);
+            rows.extend([
+                Row::Separator,
+                Row::Submenu(t!("menu-rating"), rating_rows, None),
+            ]);
         }
         rows.extend([Row::Separator, action("strip-close", menus::CloseDocument)]);
         rows
@@ -227,7 +230,7 @@ impl Workspace {
                 w.library_open(scan, cx)
             }),
             Row::Separator,
-            Row::Rating(Some(scan)),
+            Row::Submenu(t!("menu-rating"), rating_rows, Some(scan)),
             Row::Separator,
             act("strip-reveal", crate::i18n::reveal_label(), move |_, cx| {
                 cx.reveal_path(&path)
@@ -293,47 +296,55 @@ fn add(
             }
             menu.item(item)
         }
-        Row::Rating(scan) => {
+        Row::Submenu(label, rows, scan) => {
             let this = this.clone();
-            menu.submenu(
-                t!("menu-rating"),
-                window,
-                cx,
-                move |mut menu, window, cx| {
-                    for (stars, (id, a)) in ratings().into_iter().enumerate() {
-                        let row = match scan {
-                            None => rating_action(id, a),
-                            Some(scan) => act(id, label_of(&*a).to_string(), move |w, cx| {
-                                w.rate_library_scan(scan, stars as u8, cx)
-                            }),
-                        };
-                        menu = add(menu, row, &this, window, cx);
-                    }
-                    menu
-                },
-            )
+            menu.submenu(label, window, cx, move |menu, window, cx| {
+                rows(scan)
+                    .into_iter()
+                    .fold(menu, |menu, row| add(menu, row, &this, window, cx))
+            })
         }
     }
 }
 
-fn rating_action(id: &'static str, a: Box<dyn Action>) -> Row {
-    Row::Item {
-        id,
-        label: label_of(&*a).to_string(),
-        enabled: true,
-        action: Some(a),
-        act: None,
-    }
+/// The ratings of the selection, or of one Library scan that is not open.
+fn rating_rows(scan: Option<i64>) -> Vec<Row> {
+    let rows = [
+        action("strip-rate-0", menus::RateNone),
+        action("strip-rate-1", menus::Rate1),
+        action("strip-rate-2", menus::Rate2),
+        action("strip-rate-3", menus::Rate3),
+        action("strip-rate-4", menus::Rate4),
+        action("strip-rate-5", menus::Rate5),
+    ];
+    let Some(scan) = scan else {
+        return rows.into();
+    };
+    (0u8..)
+        .zip(rows)
+        .map(|(stars, mut row)| {
+            if let Row::Item { action, act, .. } = &mut row {
+                // The action would rate the selection.
+                *action = None;
+                *act = Some(Box::new(move |w, cx| w.rate_library_scan(scan, stars, cx)));
+            }
+            row
+        })
+        .collect()
 }
 
-/// The rating actions, from no stars to five.
-fn ratings() -> [(&'static str, Box<dyn Action>); 6] {
-    [
-        ("strip-rate-0", Box::new(menus::RateNone)),
-        ("strip-rate-1", Box::new(menus::Rate1)),
-        ("strip-rate-2", Box::new(menus::Rate2)),
-        ("strip-rate-3", Box::new(menus::Rate3)),
-        ("strip-rate-4", Box::new(menus::Rate4)),
-        ("strip-rate-5", Box::new(menus::Rate5)),
+/// The resets, as Image > Reset has them.
+fn reset_rows(_: Option<i64>) -> Vec<Row> {
+    vec![
+        action("strip-reset-edits", menus::ResetEdits),
+        Row::Separator,
+        action("strip-reset-crops", menus::ResetCrops),
+        action("strip-reset-rotation", menus::ResetRotation),
+        action("strip-reset-film", menus::ResetFilmType),
+        action("strip-reset-conversion", menus::ResetConversion),
+        action("strip-reset-dust", menus::ResetDustMarks),
+        action("strip-reset-roll", menus::ResetRollFit),
+        Row::Separator,
+        action("strip-reset-everything", menus::ResetEverything),
     ]
 }

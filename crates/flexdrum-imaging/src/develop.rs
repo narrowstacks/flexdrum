@@ -830,7 +830,11 @@ pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting
 /// out the same keeps its id, so that a reset of a picture nobody edited changes nothing.
 pub fn reset_to(old: &ImageSetting, fresh: &ImageSetting) -> ImageSetting {
     let mut s = crate::paste::paste_groups(fresh, old, crate::paste::PasteGroups::look());
-    let old_roll = negative_params(old).and_then(|p| p.roll);
+    let output = negative_params(fresh).map(|p| p.output);
+    // A roll fit holds for its film type and output only (#442).
+    let old_roll = negative_params(old)
+        .filter(|p| Some(p.output) == output && film(old) == film(fresh))
+        .and_then(|p| p.roll);
     if let (Some(mut p), Some(mut roll)) = (negative_params(fresh), old_roll) {
         // Following the roll is how each of its frames starts.
         roll.follow = true;

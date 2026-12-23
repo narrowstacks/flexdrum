@@ -168,6 +168,9 @@ pub struct OpenDoc {
     doc: Arc<ScanDocument>,
     /// The setting the document opened with or was last saved with, for before/after.
     original: ImageSetting,
+    /// The oldest setting known: the one the scan was made or first opened with. Resets of the
+    /// film type, conversion and rotation go back to it.
+    start: ImageSetting,
     /// Downscaled linear copy that every edit re-renders.
     view: Arc<Image>,
     /// Settings changed since the document was last written.
@@ -192,6 +195,7 @@ impl OpenDoc {
             name,
             kind,
             original: doc.current(),
+            start: doc.current(),
             doc: Arc::new(doc),
             view,
             dirty: false,
@@ -213,6 +217,10 @@ impl OpenDoc {
 
     pub fn original(&self) -> &ImageSetting {
         &self.original
+    }
+
+    pub fn start(&self) -> &ImageSetting {
+        &self.start
     }
 
     pub fn view(&self) -> &Arc<Image> {
@@ -402,14 +410,44 @@ impl OpenDoc {
                 *o = from;
             }
         }
+        out.changed = self.replace(new, None);
+        out
+    }
+
+    /// Makes `new` the state as one undo step. False when that changes nothing.
+    fn replace(&mut self, new: Snapshot, label: Option<String>) -> bool {
+        let before = self.snapshot();
         if new == before {
-            return out;
+            return false;
         }
         self.record(Step::New);
         self.restore(new);
-        self.committed(&before.setting, None);
-        out.changed = true;
-        out
+        self.committed(&before.setting, label);
+        true
+    }
+
+    /// Takes on `setting` as one undo step named `label`, and for a preview also shows it
+    /// upright (`upright`, with the view turns to show a turned one with) and without its crops
+    /// (`no_crops`). False when that changes nothing.
+    pub fn reset(
+        &mut self,
+        setting: ImageSetting,
+        upright: Option<u8>,
+        no_crops: bool,
+        label: String,
+    ) -> bool {
+        let mut new = self.snapshot();
+        new.setting = setting;
+        if let Some((crops, display)) = &mut new.preview {
+            if no_crops {
+                crops.clear();
+            }
+            if let Some(turns) = upright.filter(|_| *display != Orient::IDENTITY) {
+                *display = Orient::IDENTITY;
+                new.view_turns = turns;
+            }
+        }
+        self.replace(new, Some(label))
     }
 
     /// How the document is shown: a scan as its setting asks, a preview as turned for display,
@@ -648,6 +686,7 @@ impl OpenDoc {
             preview: None,
             view_turns: 0,
         };
+        self.start = past.first().unwrap_or(&current).clone();
         let skip = past.len().saturating_sub(HISTORY);
         self.undo = past.into_iter().skip(skip).map(snap).collect();
         self.redo = future.into_iter().rev().map(snap).collect();
@@ -1206,6 +1245,32 @@ mod tests {
         assert!(d.undo() && d.undo() && d.undo());
         assert_eq!(d.setting(), s0);
         assert!(!d.undo());
+    }
+
+    #[test]
+    fn a_reset_of_a_preview_is_one_undo_step() {
+        let mut d = preview();
+        d.add_crop(crop(0.1));
+        d.rotate(1, false);
+        let steps = d.history_len().0;
+        let s = d.setting();
+        assert!(!d.reset(s.clone(), None, false, "r".into()));
+        assert!(d.reset(s, Some(0), true, "r".into()));
+        assert_eq!(d.history_len().0, steps + 1);
+        assert!(d.crops().is_empty());
+        assert_eq!(d.output_orientation(), Orient::IDENTITY);
+        assert!(d.undo());
+        assert_eq!(d.crops().len(), 1);
+        assert_eq!(d.output_orientation(), Orient::IDENTITY.rotated(1));
+    }
+
+    #[test]
+    fn the_start_is_the_oldest_step_of_a_seeded_history() {
+        let mut d = scan();
+        let s0 = d.setting();
+        let turned = Orient::IDENTITY.rotated(1).apply_to(s0.clone());
+        d.seed_history(vec![s0.clone(), turned.clone()], turned, Vec::new());
+        assert!(*d.start() == s0);
     }
 
     #[test]

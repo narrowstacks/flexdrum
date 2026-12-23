@@ -8,6 +8,7 @@ use gpui_kit::*;
 
 use gpui_kit::component::GlobalState;
 
+use super::reset::Reset;
 use super::{Sheet, Workspace, shortcuts};
 use crate::session::{Command, Source};
 
@@ -101,6 +102,13 @@ declare_actions! {
     "Image" EngineFlat conversion_label(EngineKind::Flat);
     "Image" AutoAdjust crate::t!("action-auto-adjust");
     "Image" ResetEdits crate::t!("action-reset-edits");
+    "Image" ResetCrops crate::t!("action-reset-crops");
+    "Image" ResetRotation crate::t!("action-reset-rotation");
+    "Image" ResetFilmType crate::t!("action-reset-film-type");
+    "Image" ResetConversion crate::t!("action-reset-conversion");
+    "Image" ResetDustMarks crate::t!("action-reset-dust-marks");
+    "Image" ResetRollFit crate::t!("action-reset-roll-fit");
+    "Image" ResetEverything crate::t!("action-reset-everything");
     "Image" PickScan crate::t!("action-pick-scan");
     "Image" RejectScan crate::t!("action-reject-scan");
     "Image" UnflagScan crate::t!("action-unflag-scan");
@@ -416,7 +424,22 @@ impl Workspace {
                     .disabled(!doc),
                 MenuItem::separator(),
                 menu_item(AutoAdjust).disabled(!doc),
-                menu_item(ResetEdits).disabled(!doc || self.in_library()),
+                MenuItem::submenu(Menu {
+                    name: crate::t!("adjust-reset").into(),
+                    items: vec![
+                        menu_item(ResetEdits),
+                        MenuItem::separator(),
+                        menu_item(ResetCrops),
+                        menu_item(ResetRotation),
+                        menu_item(ResetFilmType),
+                        menu_item(ResetConversion),
+                        menu_item(ResetDustMarks),
+                        menu_item(ResetRollFit),
+                        MenuItem::separator(),
+                        menu_item(ResetEverything),
+                    ],
+                    disabled: !doc || self.in_library(),
+                }),
                 MenuItem::separator(),
                 // Library only, as their keys (P, X, U) are; elsewhere they do nothing.
                 menu_item(PickScan),
@@ -660,7 +683,22 @@ impl Workspace {
         let d = on!(d, EngineFlat, |this, window, cx| this
             .set_engine(EngineKind::Flat, cx));
         let d = on!(d, AutoAdjust, |this, window, cx| this.auto_adjust(cx));
-        let d = on!(d, ResetEdits, |this, window, cx| this.reset_edits(cx));
+        let d = on!(d, ResetEdits, |this, window, cx| this
+            .reset(Reset::Edits, cx));
+        let d = on!(d, ResetCrops, |this, window, cx| this
+            .reset(Reset::Crops, cx));
+        let d = on!(d, ResetRotation, |this, window, cx| this
+            .reset(Reset::Rotation, cx));
+        let d = on!(d, ResetFilmType, |this, window, cx| this
+            .reset(Reset::Film, cx));
+        let d = on!(d, ResetConversion, |this, window, cx| this
+            .reset(Reset::Conversion, cx));
+        let d = on!(d, ResetDustMarks, |this, window, cx| this
+            .reset(Reset::DustMarks, cx));
+        let d = on!(d, ResetRollFit, |this, window, cx| this
+            .reset(Reset::RollFit, cx));
+        let d = on!(d, ResetEverything, |this, window, cx| this
+            .reset(Reset::Everything, cx));
         let d = on!(d, PickScan, |this, window, cx| this
             .flag_library_scan(flexdrum_library::Flag::Picked, cx));
         let d = on!(d, RejectScan, |this, window, cx| this

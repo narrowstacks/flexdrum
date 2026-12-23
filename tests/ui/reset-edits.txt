@@ -12,7 +12,7 @@ expect engine: Print
 expect-visible reset-edits
 # Nothing edited since the fit.
 click-id reset-edits
-wait-for No edits to reset.
+wait-for Reset Edits: nothing to reset.
 # Edits in two groups, and a turn.
 click-id setups-toggle
 click-id setup-search
@@ -26,7 +26,7 @@ keys secondary-]
 idle 30
 shot reset-edits-before.png
 click-id reset-edits
-wait-for Reset the edits of 1 picture
+wait-for Reset Edits: 1 picture
 idle 30
 expect-not modern_sharpen: amount=140
 expect engine: Print
