@@ -3,7 +3,6 @@
 //! saved from a picture, renamed, deleted, exported, and chosen as the defaults new positive and
 //! negative previews start from. The rules live in `flexdrum_imaging::setups`.
 
-use flexdrum_imaging::develop;
 use flexdrum_imaging::paste::PasteGroups;
 use flexdrum_imaging::setups::{self, Imported, Origin, Setup, SetupStore};
 use flexdrum_imaging::workflow::Film;
@@ -107,25 +106,13 @@ impl Workspace {
         }
     }
 
-    /// The documents a setup applies to: the marked ones, else the selected one.
-    fn setup_targets(&self) -> Vec<usize> {
-        let marked: Vec<usize> = (0..self.docs.len())
-            .filter(|&i| self.marked.contains(&self.docs[i].id))
-            .collect();
-        if marked.is_empty() {
-            self.selected.into_iter().collect()
-        } else {
-            marked
-        }
-    }
-
     /// Applies a setup to the selected documents, one undo step each.
     pub(super) fn apply_setup(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(setup) = self.setups.store.get(id).cloned() else {
             return;
         };
         let mut n = 0;
-        for i in self.setup_targets() {
+        for i in self.apply_targets() {
             let label = t!("setups-step", name = setup.name.clone());
             let s = setup.apply(&self.docs[i].setting());
             if self.docs[i].set_setting_labelled(s, label) {
@@ -133,22 +120,12 @@ impl Workspace {
                 n += 1;
             }
         }
-        if let Some(i) = self.selected {
-            let s = self.docs[i].setting();
-            self.engine = develop::engine(&s);
-            self.film = develop::film(&s);
-            if self.compare.is_some() {
-                self.ensure_before(i, cx);
-            }
-        }
-        self.pending_slider_sync = true;
         self.status = if n == 0 {
             t!("status-preset-no-change", name = setup.name.clone())
         } else {
             t!("status-setup-applied", name = setup.name.clone(), count = n)
         };
-        self.refresh_menus(cx);
-        cx.notify();
+        self.looks_applied(cx);
     }
 
     /// Saves the selected picture's look as a new setup and starts renaming it.
@@ -538,7 +515,7 @@ impl Workspace {
         let stored = !s.is_built_in();
         let is_pos = ui.store.default_positive.as_deref() == Some(s.id.as_str());
         let is_neg = ui.store.default_negative.as_deref() == Some(s.id.as_str());
-        let targets = self.setup_targets().len();
+        let targets = self.apply_targets().len();
         let origin = match s.origin {
             Origin::BuiltIn => t!("setups-origin-built-in"),
             Origin::Mine => t!("setups-origin-mine"),

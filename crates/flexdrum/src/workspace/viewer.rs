@@ -383,7 +383,8 @@ impl Workspace {
 
     /// Reshapes the selected crop to the aspect ratio around its center.
     /// Whether the crops of a preview can change: only in Scan (issue 720). Edit shows them
-    /// as lines and selects one for the histogram, but never moves, adds or removes one.
+    /// as lines and selects one for the histogram, but never moves, adds or removes one. The
+    /// exception is Reset Crops and Reset Everything (`reset.rs`), which name what they do.
     pub(super) fn crops_editable(&self) -> bool {
         self.mode() == super::Mode::Scan
     }

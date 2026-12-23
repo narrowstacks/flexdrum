@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::scan_progress::JobPhase;
+use super::strip_menu::StripCell;
 use super::testid::tid;
 use super::{Doc, Kind, SaveState, Workspace};
 use crate::icons::IconName;
@@ -386,6 +387,7 @@ impl Workspace {
                         })),
                 ));
             let cell = tid(format_args!("doc-{i}"), cell);
+            let cell = self.with_strip_menu(cell, StripCell::Doc(id), cx);
             if let Some(scan) = self
                 .library
                 .scan_of(d.id)
@@ -625,7 +627,8 @@ impl Workspace {
                         this.remove_crop(n, cx);
                     })),
             ));
-        tid(format_args!("crop-cell-{i}-{n}"), cell)
+        let cell = tid(format_args!("crop-cell-{i}-{n}"), cell);
+        self.with_strip_menu(cell, StripCell::Crop(d.id, n), cx)
     }
 }
 

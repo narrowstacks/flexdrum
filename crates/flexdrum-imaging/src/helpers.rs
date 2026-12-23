@@ -434,6 +434,40 @@ pub(crate) fn gaussian_blur_exact(src: &[f32], w: usize, h: usize, sigma: f32) -
     })
 }
 
+/// `src` (`w` wide) through `taps`, `step` pixels apart, along rows and then columns into `out`.
+/// `along` is room to work in. Edges are clamped. On this thread only, for planes the size of a tile.
+pub(crate) fn blur_spaced(
+    src: &[f32],
+    out: &mut [f32],
+    along: &mut [f32],
+    w: usize,
+    taps: &[f32],
+    step: usize,
+) {
+    let (h, r) = (src.len() / w, taps.len() / 2 * step);
+    let mut line = vec![0.0f32; w + 2 * r];
+    for (src, along) in src.chunks_exact(w).zip(along.chunks_exact_mut(w)) {
+        line[..r].fill(src[0]);
+        line[r..r + w].copy_from_slice(src);
+        line[r + w..].fill(src[w - 1]);
+        along.fill(0.0);
+        for (i, t) in taps.iter().enumerate() {
+            for (a, v) in along.iter_mut().zip(&line[i * step..]) {
+                *a += t * v;
+            }
+        }
+    }
+    for (y, out) in out.chunks_exact_mut(w).enumerate() {
+        out.fill(0.0);
+        for (i, t) in taps.iter().enumerate() {
+            let yy = (y + i * step).saturating_sub(r).min(h - 1);
+            for (o, v) in out.iter_mut().zip(&along[yy * w..][..w]) {
+                *o += t * v;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

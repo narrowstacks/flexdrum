@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::helpers::round14;
+use crate::helpers::{blur_spaced, round14};
 use crate::image::Image;
 use crate::pipeline::Engine;
 use crate::sharpen::modern::ASSUMED_DPI;
@@ -221,14 +221,14 @@ impl Denoise {
             let step = 1 << j;
             s.energy.fill(0.0);
             for (c, low) in s.smooth.iter_mut().zip(&mut s.low).take(N) {
-                blur(c, low, &mut s.along, w, &B3, step);
+                blur_spaced(c, low, &mut s.along, w, &B3, step);
                 // What is left of the smooth plane is this band's detail.
                 for ((c, low), e) in c.iter_mut().zip(&*low).zip(&mut s.energy) {
                     *c -= low;
                     *e += *c * *c;
                 }
             }
-            blur(&s.energy, &mut s.local, &mut s.along, w, &WINDOW, step);
+            blur_spaced(&s.energy, &mut s.local, &mut s.along, w, &WINDOW, step);
             let tones = luma.unwrap_or(&s.low[0]);
             let edges = (luma.is_none() && self.detail > 0.0).then_some(&s.low[0]);
             for y in 0..n / w {
@@ -307,33 +307,6 @@ impl Scratch {
             &mut self.along,
         ] {
             p.resize(n, 0.0);
-        }
-    }
-}
-
-/// `src` (`w` wide) through `taps`, `step` pixels apart, along rows and then columns into `out`.
-/// `along` is room to work in. Edges are clamped.
-fn blur(src: &[f32], out: &mut [f32], along: &mut [f32], w: usize, taps: &[f32], step: usize) {
-    let (h, r) = (src.len() / w, taps.len() / 2 * step);
-    let mut line = vec![0.0f32; w + 2 * r];
-    for (src, along) in src.chunks_exact(w).zip(along.chunks_exact_mut(w)) {
-        line[..r].fill(src[0]);
-        line[r..r + w].copy_from_slice(src);
-        line[r + w..].fill(src[w - 1]);
-        along.fill(0.0);
-        for (i, t) in taps.iter().enumerate() {
-            for (a, v) in along.iter_mut().zip(&line[i * step..]) {
-                *a += t * v;
-            }
-        }
-    }
-    for (y, out) in out.chunks_exact_mut(w).enumerate() {
-        out.fill(0.0);
-        for (i, t) in taps.iter().enumerate() {
-            let yy = (y + i * step).saturating_sub(r).min(h - 1);
-            for (o, v) in out.iter_mut().zip(&along[yy * w..][..w]) {
-                *o += t * v;
-            }
         }
     }
 }
