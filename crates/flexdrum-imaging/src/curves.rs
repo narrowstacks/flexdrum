@@ -269,7 +269,18 @@ pub fn final_luts_with(c: &ImageCorrection, neutral_on: bool) -> [Vec<u16>; 3] {
         let h = h.max(s + 1);
         // Levels sends the tones it clips to the dot values without the curves. When a curve's
         // end point lifts black or lowers white, they go there too, with the tones next to them.
-        let moved = |x: i32| curves && [&master, &rgb, &cmy].iter().any(|t| look(t, x) != x);
+        // By the points: a truncated Bezier can be a unit off at its ends.
+        let moved = |x: i32| {
+            curves
+                && [0, ch, ch + 3].iter().any(|&k| {
+                    let p = crate::tone::normalize(&crate::tone::curve(c, k));
+                    if x == 0 {
+                        p[0].1 > 0
+                    } else {
+                        p[p.len() - 1].1 < 255
+                    }
+                })
+        };
         let at = |x: i32| dlo + (look(&inner, x) as i64 * (dhi - dlo) as i64 / 16383) as i32;
         let (black, white) = (moved(0).then(|| at(0)), moved(MAX).then(|| at(MAX)));
         let hs = |x: i32| -> i32 {
@@ -392,6 +403,12 @@ mod tests {
             assert!((i32::from(lut[x]) - want).abs() <= 64, "{x}: {}", lut[x]);
         }
         assert!(lut.windows(2).all(|w| w[1] >= w[0]), "no step");
+        // A brighter middle does not lift black: Levels keeps its ramp up to the shadow dot.
+        crate::tone::set_curve(&mut c, 0, &[(0, 0), (128, 160), (255, 255)]);
+        let mut dots = c.dot_color();
+        dots[..7].fill(20);
+        c.dot_color = Some(dots.to_vec());
+        assert_eq!(final_luts(&c)[0][0], 0);
     }
 
     #[test]

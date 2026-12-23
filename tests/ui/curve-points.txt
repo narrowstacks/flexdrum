@@ -1,6 +1,8 @@
-# The arrow keys move the selected curve point one level, with Shift ten, one undo step each, and
-# only while the curve editor shows. Save keeps the curves alone as a setup, which gives them to
+# The arrow keys move the selected curve point one level, with Shift ten, a run of presses one
+# undo step, and only while the curve editor shows. Save keeps the curves alone as a setup, which gives them to
 # a picture again without its other adjustments (issue 211).
+# The pause that ends a run of presses is a timer: the clock must run.
+# env: FLEXDRUM_UITEST_ANIMATE=1
 sim
 idle 60
 click-id mode-edit
@@ -20,17 +22,29 @@ keys right
 keys shift-right
 idle 30
 expect curves: 0,0;139,
+expect undo=2 redo=0
+expect point=Some(1)
+shot curve-point-selected.png
+wait 800
+keys left
+idle 30
 expect undo=3 redo=0
+expect curves: 0,0;138,
+# A point that an undo took away is not selected, so the keys move nothing.
+keys secondary-z
 keys secondary-z
 idle 30
-expect curves: 0,0;129,
-shot curve-point-selected.png
+expect curves: 0,0;128,
+expect point=None
+keys right
+idle 30
+expect curves: 0,0;128,
 # Another group: the keys leave the curve alone.
 click-id devgroup-basic
 expect point=None
 keys right
 idle 30
-expect curves: 0,0;129,
+expect curves: 0,0;128,
 click-id devgroup-tone
 scroll-to curve-save
 click-id curve-save
@@ -46,4 +60,4 @@ click-id setups-toggle
 click-id setup-mine-1
 click-id setup-apply
 idle 30
-expect curves: 0,0;129,
+expect curves: 0,0;128,

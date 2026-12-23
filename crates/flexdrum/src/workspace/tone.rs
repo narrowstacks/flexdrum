@@ -57,6 +57,8 @@ const CURVE_TABS: [(&str, &str); 7] = [
     ("curve-y", "Y"),
 ];
 
+/// Arrow key presses on a curve point closer together than this are one undo step.
+const NUDGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
 /// Pointer distance (points) that grabs a curve point.
 const GRAB: f32 = 8.0;
 /// A curve's points and the plot sampled from them.
@@ -133,8 +135,11 @@ pub(super) struct ToneUi {
     pub hue_sample: Option<[u16; 3]>,
     curve_bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<CurveDrag>,
-    /// The curve point that the arrow keys move: its document, curve and place on the curve.
-    point: Option<(u64, usize, usize)>,
+    /// The curve point that the arrow keys move: its document, curve and position. A point that
+    /// is no longer there (a reset, an undo) is not selected.
+    point: Option<(u64, usize, (i64, i64))>,
+    /// Ends the undo step of a run of arrow key presses after a pause.
+    nudge_end: Option<Task<()>>,
     /// The curve input (0..255) under the pointer, for the readout under the curve.
     pub hover: Option<i64>,
     /// The histogram drawn behind the curve, for what it was made from.
@@ -400,7 +405,8 @@ impl Workspace {
         };
         let k = self.tone.curve;
         let s = self.docs[i].setting();
-        let mut pts = tone::curve(&s.correction, k);
+        // Old files can hold a curve with no points.
+        let mut pts = tone::normalize(&tone::curve(&s.correction, k));
         if pts.len() >= MAX_POINTS {
             self.status = t!("status-curve-full", max = MAX_POINTS);
             return cx.notify();
@@ -472,7 +478,7 @@ impl Workspace {
             Some(n) => {
                 let mut others = pts.clone();
                 others.remove(n);
-                self.tone.point = Some((doc, k, n));
+                self.tone.point = Some((doc, k, pts[n]));
                 self.tone.drag = Some(CurveDrag {
                     doc,
                     curve: k,
@@ -489,7 +495,7 @@ impl Workspace {
                 if rank == 0 || rank == pts.len() || pts.iter().any(|q| q.0 == x) {
                     return cx.notify();
                 }
-                self.tone.point = Some((doc, k, rank));
+                self.tone.point = Some((doc, k, (x, y)));
                 self.tone.drag = Some(CurveDrag {
                     doc,
                     curve: k,
@@ -518,6 +524,7 @@ impl Workspace {
             return;
         };
         let k = self.tone.curve;
+        self.tone.point = Some((d.doc, k, pts[d.rank]));
         self.edit_selected(Step::Continue, cx, |s| {
             tone::set_curve(&mut s.correction, k, &pts)
         });
@@ -526,7 +533,7 @@ impl Workspace {
     /// The curve point that the arrow keys move (its place among the shown curve's points), while
     /// the curve editor is on screen.
     fn selected_point(&self) -> Option<usize> {
-        let (doc, k, n) = self.tone.point?;
+        let (doc, k, at) = self.tone.point?;
         let d = &self.docs[self.selected?];
         let s = d.setting();
         let shown = if develop::is_gray(&s) {
@@ -534,17 +541,18 @@ impl Workspace {
         } else {
             self.tone.curve
         };
-        (d.id == doc
-            && k == shown
-            && self.curves_shown()
-            && n < tone::curve(&s.correction, k).len())
-        .then_some(n)
+        if d.id != doc || k != shown || !self.curves_shown() {
+            return None;
+        }
+        let pts = tone::curve(&s.correction, k);
+        pts.iter().position(|&p| p == at)
     }
 
-    /// The arrow keys: moves the selected curve point by `dx` to the right and `dy` down, as one
-    /// undo step. False when no curve point is selected.
+    /// The arrow keys: moves the selected curve point by `dx` to the right and `dy` down. Presses
+    /// (and key repeats) without a pause between them are one undo step. False when no curve
+    /// point is selected.
     pub(super) fn nudge_curve_point(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) -> bool {
-        let (Some(n), Some((_, k, _)), Some(i)) =
+        let (Some(n), Some((doc, k, _)), Some(i)) =
             (self.selected_point(), self.tone.point, self.selected)
         else {
             return false;
@@ -554,9 +562,19 @@ impl Workspace {
         if let Some(pts) = move_point(&pts, n, to) {
             // The readout shows the point, not the pointer that rests on the editor.
             self.tone.hover = None;
-            self.edit_selected(Step::New, cx, |s| {
+            self.tone.point = Some((doc, k, pts[n]));
+            self.edit_selected(Step::Continue, cx, |s| {
                 tone::set_curve(&mut s.correction, k, &pts)
             });
+            self.tone.nudge_end = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(NUDGE_PAUSE).await;
+                let _ = this.update(cx, |w, cx| {
+                    if let Some(i) = w.docs.iter().position(|d| d.id == doc) {
+                        w.docs[i].end_step();
+                        w.ensure_render(i, cx);
+                    }
+                });
+            }));
         }
         true
     }
