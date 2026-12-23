@@ -634,6 +634,15 @@ impl OpenDoc {
         self.gesture.is_some()
     }
 
+    /// Whether the gesture under way changes the dust repair (the Dust sliders), not only the
+    /// look after it.
+    pub fn gesture_changes_dust(&self) -> bool {
+        self.gesture.as_ref().is_some_and(|from| {
+            let key = |s| flexdrum_imaging::develop::repair_key(s, self.doc.dpi);
+            key(from) != key(&self.setting())
+        })
+    }
+
     /// Takes on a history kept elsewhere (the library's, when a scan is reopened): `past`
     /// becomes the undo steps (oldest first), `current` the setting, `future` the redo steps
     /// (next first). The document counts as unchanged: the library holds these edits.
@@ -1936,6 +1945,27 @@ mod tests {
         assert!(!d.set_setting_labelled(b6.clone(), "Setup: Warm".into()));
         assert_eq!(d.take_events(), [committed(&b6, Some("Setup: Warm"))]);
         assert!(d.take_events().is_empty());
+    }
+
+    #[test]
+    fn only_a_dust_gesture_changes_the_dust_repair() {
+        let mut d = scan();
+        let mut s = d.setting();
+        let dust = develop::Dust {
+            on: true,
+            level: 50,
+            ..develop::dust(&s)
+        };
+        develop::set_dust(&mut s, &dust);
+        d.set_setting(s, Step::New);
+        assert!(!d.gesture_changes_dust(), "no gesture");
+        d.set_setting(brightness(&d, 5), Step::Continue);
+        assert!(d.in_gesture() && !d.gesture_changes_dust());
+        d.end_step();
+        let mut s = d.setting();
+        develop::set_dust(&mut s, &develop::Dust { level: 70, ..dust });
+        d.set_setting(s, Step::Continue);
+        assert!(d.gesture_changes_dust());
     }
 
     #[test]
