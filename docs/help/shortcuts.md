@@ -46,6 +46,7 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Move Crop Right x10**: `⇧→` on macOS, `Shift+Right` on Windows and Linux
 - **Move Crop Up x10**: `⇧↑` on macOS, `Shift+Up` on Windows and Linux
 - **Move Crop Down x10**: `⇧↓` on macOS, `Shift+Down` on Windows and Linux
+- **Crop Scan**: `C`
 - **Next Crop Aspect**: `A`
 - **Swap Crop Orientation**: `X`
 

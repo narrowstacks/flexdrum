@@ -316,7 +316,9 @@ CaptureType, Exposure, Aperture, ResizeLevel, ISO, AutoFocus, FeederPosition.
 Crop units and meaning (**confirmed** from the decompile):
 
 - Centimeters, measured from the top-left of the stored 3F image (not film or holder
-  coordinates). `ScanPixWidth` 0x2f7e28 is `(CropRight - CropLeft) * resolution * zoom/100 / 2.54`
+  coordinates). `resolution` below is the description's own `Resolution` key. A scan sets it from
+  its dpi; `InitRawFile` writes 300 for a file without settings.
+  `ScanPixWidth` 0x2f7e28 is `(CropRight - CropLeft) * resolution * zoom/100 / 2.54`
   and `GetFileSize` 0x2f6f54 is `extent * resolution * zoom / 254` (zoom in percent);
   `CTaskServerSaveFrom3f::CalcCropRect` 0x3ea034 uses `resolution / 2.54`. `UnitScaling` returns
   1 when the binary-only `UnitCm` flag is set (the default) and 2.54 otherwise.
@@ -330,8 +332,11 @@ Crop units and meaning (**confirmed** from the decompile):
   then it resets the description to `(0, 0, width, height)`. Otherwise the whole frame is saved.
 - Also read by `CRawImageFile::CroppedSize` 0x3881b6 (size estimate) and
   `CThumbnailHandler::Save` 0x3f1b0e (crop as a fraction of the scanner's frame size).
-- Flexdrum writes 0 (#122): its own crop (`Crop::to_mm`) is film millimeters relative to the
-  preview, which FlexColor would misread.
+- Flexdrum reads and writes these keys with the same rounding (`fff_format::crop`, #122). It sets
+  `Resolution` to the scan's dpi with a crop, and writes 0 with a new scan. It applies every
+  crop, not only one under 90% of the image. A crop on a preview (`Crop::to_mm`) is another thing:
+  film millimeters relative to the preview, never written here. Not yet checked in a running
+  FlexColor.
 
 `ImageCorrection` keys are emitted by `EncodePartTo` 0x2eb514 in 13 groups (0 sliders, 1 curves,
 2 histogram, 3 color, 4 USM, 5 dust, 6 noise, 7 lens, 8 color temp, 9 EV, 10 mode, 11 color sync,

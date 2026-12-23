@@ -2,6 +2,8 @@
 //! and the 3F document built. The app and `flexctl` both finish scans here, and both fit a new
 //! scan or preview through [`fit`], which builds the fit's hints the one way.
 
+use std::sync::Arc;
+
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::catalog::Catalog;
 use flexdrum_imaging::detect;
@@ -12,6 +14,7 @@ use flexdrum_imaging::negative::NegativeParams;
 use flexdrum_imaging::orient::Orient;
 use flexdrum_imaging::roll;
 use flexdrum_imaging::settings::ImageSetting;
+use flexdrum_imaging::setups::{self, Setup};
 use flexdrum_imaging::workflow::{self, ScanDetails};
 
 /// The look a received scan starts from.
@@ -23,8 +26,13 @@ pub enum ScanLook {
     /// roll over the preview's crops) is kept and followed instead; an automatic one is not.
     Shared(ImageSetting),
     /// No shared setting (no preview, or a crop with its own film type or conversion): the
-    /// frame is fitted on its own from the film's defaults.
-    Own { film: Film, engine: EngineKind },
+    /// frame is fitted on its own from the film's defaults, with the setup new pictures of the
+    /// film start from, as a preview is.
+    Own {
+        film: Film,
+        engine: EngineKind,
+        setup: Option<Arc<Setup>>,
+    },
     /// Fitted by the caller (`flexctl`'s preset, engine and gray mix): kept as it is.
     Fitted(ImageSetting),
 }
@@ -46,9 +54,13 @@ impl ScanLook {
                 develop::auto_correct(&b, image, None, hints)
             }
             ScanLook::Shared(s) | ScanLook::Fitted(s) => s,
-            ScanLook::Own { film, engine } => {
-                fit_for(engine, workflow::default_setting(film), image, hints)
-            }
+            ScanLook::Own {
+                film,
+                engine,
+                setup,
+            } => setups::start(setup.as_deref(), film, engine, |s| {
+                fit_for(engine, s, image, hints)
+            }),
         }
     }
 }
@@ -353,7 +365,11 @@ mod tests {
         for (i, (base, film, engine)) in cases.into_iter().enumerate() {
             let look = match &base {
                 Some(b) => ScanLook::Shared(b.clone()),
-                None => ScanLook::Own { film, engine },
+                None => ScanLook::Own {
+                    film,
+                    engine,
+                    setup: None,
+                },
             };
             let ours = saved(&finish(look, Some(&p)), &format!("ours{i}"));
             let theirs = saved(&inline(base, film, engine, &p), &format!("inline{i}"));
@@ -652,11 +668,33 @@ mod tests {
     }
 
     #[test]
+    fn an_own_look_starts_from_its_setup() {
+        let vivid = setups::builtins()
+            .iter()
+            .find(|s| s.id == "flexdrum/vivid")
+            .unwrap();
+        for engine in [EngineKind::Classic, EngineKind::Print] {
+            let fit = |setup| {
+                ScanLook::Own {
+                    film: Film::ColorNegative,
+                    engine,
+                    setup,
+                }
+                .fit(&image(), (3.6, 2.4))
+            };
+            let s = fit(Some(Arc::new(vivid.clone())));
+            assert_eq!(develop::engine(&s), engine);
+            assert_eq!(s, vivid.apply_as_default(&fit(None)), "{engine:?}");
+        }
+    }
+
+    #[test]
     fn an_own_look_is_fitted_on_the_frame_with_its_size() {
         let doc = finish(
             ScanLook::Own {
                 film: Film::ColorNegative,
                 engine: EngineKind::Flat,
+                setup: None,
             },
             None,
         );
@@ -747,7 +785,12 @@ mod tests {
         ] {
             let start = workflow::default_setting(film);
             let ours = fit(start, &image, Some(cm), None, FitRequest::auto(engine)).unwrap();
-            let apps = ScanLook::Own { film, engine }.fit(&image, cm);
+            let apps = ScanLook::Own {
+                film,
+                engine,
+                setup: None,
+            }
+            .fit(&image, cm);
             assert_eq!(ours.setting, apps, "{film:?} {engine:?}");
             assert!(ours.notes.is_empty());
         }

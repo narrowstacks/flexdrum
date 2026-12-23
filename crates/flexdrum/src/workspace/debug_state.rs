@@ -153,17 +153,24 @@ impl Workspace {
                     format!("preview {} crops=[{}]{view}", frame.name, c.join(" "))
                 }
                 Kind::Scan { path } => format!(
-                    "scan {}",
+                    "scan {}{}{}",
                     path.as_ref()
                         .map(|p| p.display().to_string())
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    d.doc()
+                        .scan_size()
+                        .crop(&d.setting())
+                        .map_or(String::new(), |(x, y, w, h)| {
+                            format!(" crop={x},{y},{w}x{h}")
+                        }),
+                    if d.cropping() { " cropping" } else { "" }
                 ),
             };
-            let (iw, ih) = (d.doc().image.width(), d.doc().image.height());
+            let size = d.doc().scan_size();
             let (sw, sh) = if d.is_preview() {
-                d.orientation().size((iw, ih))
+                d.orientation().size((size.width, size.height))
             } else {
-                develop::oriented_size(iw, ih, &d.setting())
+                develop::oriented_size(size, &d.render_setting())
             };
             out += &format!(
                 "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh} rendered={} badges=[{}]\n",
@@ -358,6 +365,7 @@ impl Workspace {
             self.inspector_pins.borrow().shown.unwrap_or("none")
         );
         out += &self.setups_state();
+        out += &self.setup_preview_state();
         out += &self.scan_progress_state(cx);
         out += &self.densitometer_state();
         out += &self.negative_state();

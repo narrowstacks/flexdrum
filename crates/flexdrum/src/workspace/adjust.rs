@@ -383,7 +383,11 @@ impl Workspace {
         let s = self.docs[i].setting();
         self.engine = develop::engine(&s);
         self.film = develop::film(&s);
-        self.crop_sel = self.crop_sel.filter(|&c| c < self.docs[i].crops().len());
+        self.crop_sel = if self.docs[i].cropping() {
+            self.docs[i].scan_crop().map(|_| 0)
+        } else {
+            (self.crop_sel).filter(|&c| c < self.docs[i].crops().len())
+        };
         self.pending_slider_sync = true;
         self.ensure_render(i, cx);
         cx.notify();

@@ -28,7 +28,7 @@ Each slider shows its label, its value and a reset button on one row. Click the 
 
 **Reset** sets the sliders, the levels, the curves, the color, the sharpening and the dust settings back to the look of a new scan. If you have a setup for new previews, the look includes it. The other parts of the picture stay as they are. To reset them, click the arrow next to **Reset**:
 
-- **Reset Crops** removes the crops of a preview.
+- **Reset Crops** removes the crops of a preview, or the crop of a scan.
 - **Reset Rotation** removes the turns and flips of a preview. A scan goes back to the rotation that it had after the scan.
 - **Reset Film Type** and **Reset Conversion** go back to the film type or the conversion that the picture started with. If one of them changes, Flexdrum makes a new fit, and the adjustments also go back to the start.
 - **Reset Dust Marks** removes the marks of the dust brush.
@@ -123,7 +123,7 @@ The FlexColor sharpening works as in FlexColor 4.8: **Grain limit** protects fin
 
 ## Dust
 
-When **Remove dust** is off, the **Detector** and **Fill** choices show in gray, and you cannot change them. The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. It does not remove the wires and cables in the picture. This is also true where a wire goes through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
+When **Remove dust** is off, the **Detector** and **Fill** choices show in gray, and you cannot change them. The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. Dust is on the film, so its edges are sharp. The lens of the camera makes the edges of small things in the picture softer. **Auto** keeps these things, for example lamps, reflections, stands and cables. It also keeps wires that go through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
 
 While you move a slider, Flexdrum shows a smaller, less sharp picture without dust repair, so you can see dust in it. The repair shows again when you release the slider. The **Dust** sliders show the repair while you move them.
 
@@ -135,8 +135,17 @@ You can also click the clock button in the toolbar or select **View > History** 
 
 ## Setups
 
-A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked **+**, and new negative previews start from the setup marked **-**. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
+A setup is a named group of settings that you apply to the selected pictures. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
 
 A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, the saturation becomes the saturation of the engine, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
+
+To see a setup on the selected picture before you apply it, put the pointer on the setup in the list or on **Apply**. The viewer shows the picture with the setup and the name of the setup. The histogram does not change. When you move the pointer away, the picture shows as before. Click **Apply** to keep the setup.
+
+New pictures can start from a setup. Select a setup, then click a button in its box:
+
+- **Positive** or **Negative**: new positive or negative pictures start from this setup. The list marks it with **+** or **-**.
+- The short name of a film stock, for example **P400**: new pictures on this film stock start from this setup. The list marks it with the short name. This button shows when the current roll has a film stock that Flexdrum knows. The setup of the film stock is used before the **+** and **-** setups.
+
+A new preview starts from its setup, and so does the scan of a crop that has its own film type or conversion. The other crops use the adjustments of the preview. The film type and the conversion stay as you selected them for the scan. **Use film defaults** in **Roll** also applies the setup of the film stock to the selected picture.
 
 When the list of setups is longer than its box, the wheel scrolls the list.

@@ -11,6 +11,7 @@
 //! shipped: [`flexcolor_dirs`] finds them in the user's own FlexColor install, and
 //! [`read_path`] reads any folder or file of them (Mac `.xml`, Windows `.xml_2`).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -21,7 +22,9 @@ use crate::paste::{self, PasteGroup, PasteGroups};
 use crate::settings::{
     CurvePoint, Extra, FromPlist, Gradation, ImageCorrection, ImageSetting, ToPlist,
 };
+use crate::stocks::{self, Stock};
 use crate::tone;
+use crate::workflow;
 
 /// File name of the user's setups in the config folder.
 pub const USER_FILE: &str = "setups.json";
@@ -87,9 +90,26 @@ impl Setup {
     }
 
     /// `base`, a new picture's starting setting, with this setup applied without its film type
-    /// and conversion: those stay as the user picked them for the scan.
+    /// and conversion: those stay as the user picked them for the scan. A setup made on the same
+    /// Print or Flat engine still gives its adjustments; the film base and density ranges stay
+    /// the picture's own. One made on the FlexColor engine gives Print and Flat its contrast,
+    /// saturation, sharpening and curves, as a tool setup does.
     pub fn apply_as_default(&self, base: &ImageSetting) -> ImageSetting {
-        self.apply_groups(base, self.groups.with(PasteGroup::Engine, false))
+        let mut s = self.apply_groups(base, self.groups.with(PasteGroup::Engine, false));
+        if self.kind == SetupKind::Full && self.groups.contains(PasteGroup::Engine) {
+            if develop::engine(&self.setting) != EngineKind::Classic {
+                develop::copy_modern_adjustments(&self.setting, &mut s);
+            } else if develop::engine(base) != EngineKind::Classic {
+                for_modern(&self.setting.correction, base, &mut s);
+            }
+        }
+        s
+    }
+
+    /// The conversion a full setup sets with its film type; None for a setup that sets none.
+    pub fn engine(&self) -> Option<EngineKind> {
+        (self.kind == SetupKind::Full && self.groups.contains(PasteGroup::Engine))
+            .then(|| develop::engine(&self.setting))
     }
 
     fn apply_groups(&self, onto: &ImageSetting, groups: PasteGroups) -> ImageSetting {
@@ -358,6 +378,26 @@ pub struct SetupStore {
     pub default_positive: Option<String>,
     /// The setup new negative previews start from (FlexColor's "Negative Setup").
     pub default_negative: Option<String>,
+    /// The setup new pictures of a film stock start from, by the stock's normalized name
+    /// ([`stocks::normalize`]). None: no setup, though `stocks.toml` names one ([`Stock::setup`]).
+    pub by_stock: BTreeMap<String, Option<String>>,
+}
+
+/// The setting a new picture of `film` on `engine` starts with: the film's defaults with `setup`,
+/// fitted with `fit`. On the FlexColor engine the fit comes last, because it sets the levels. On
+/// Print and Flat the setup comes last, because its values become adjustments of the fit.
+pub fn start(
+    setup: Option<&Setup>,
+    film: Film,
+    engine: EngineKind,
+    fit: impl FnOnce(ImageSetting) -> ImageSetting,
+) -> ImageSetting {
+    let base = workflow::default_setting(film);
+    match setup {
+        None => fit(base),
+        Some(s) if engine == EngineKind::Classic => fit(s.apply_as_default(&base)),
+        Some(s) => s.apply_as_default(&fit(base)),
+    }
 }
 
 /// What a setup import found.
@@ -496,6 +536,7 @@ impl SetupStore {
                 *d = None;
             }
         }
+        self.by_stock.retain(|_, s| s.as_deref() != Some(id));
         self.setups.len() != before
     }
 
@@ -519,12 +560,56 @@ impl SetupStore {
         self.get(id.as_deref()?)
     }
 
-    /// `base` with the default setup for `film` applied, when there is one.
-    pub fn start_setting(&self, film: Film, base: ImageSetting) -> ImageSetting {
-        match self.default_for(film) {
-            Some(s) => s.apply_as_default(&base),
-            None => base,
+    /// Makes `id` the setup new pictures of `stock` start from, or none.
+    pub fn set_for_stock(&mut self, stock: &Stock, id: Option<&str>) {
+        let key = stocks::normalize(&stock.name);
+        if id.is_none() && stock.setup.is_none() {
+            self.by_stock.remove(&key);
+        } else {
+            self.by_stock.insert(key, id.map(str::to_string));
         }
+    }
+
+    /// The setup new pictures of `stock` start from: the one chosen in the app, else the one
+    /// `stocks.toml` names.
+    pub fn for_stock(&self, stock: &Stock) -> Option<&Setup> {
+        match self.by_stock.get(&stocks::normalize(&stock.name)) {
+            Some(id) => self.get(id.as_deref()?),
+            None => self.find(stock.setup.as_deref()?),
+        }
+    }
+
+    /// The setup a new picture of `film` starts from: that of its film stock, when it is a stock
+    /// of this film type with a setup, else the default for the film.
+    pub fn start_for(&self, film: Film, stock: Option<&Stock>) -> Option<&Setup> {
+        stock
+            .filter(|s| s.film() == film)
+            .and_then(|s| self.for_stock(s))
+            .or_else(|| self.default_for(film))
+    }
+
+    /// The setup a typed name means: its id, its folder and name ("Film Specific/KODAK/Gold
+    /// 100") or its name, any letter case. The user's own come first, then FlexColor's.
+    pub fn find(&self, name: &str) -> Option<&Setup> {
+        let q = name.trim().to_lowercase();
+        let all = || self.all().into_iter();
+        let rank = |s: &&Setup| match s.origin {
+            Origin::Mine => 0,
+            Origin::FlexColor => 1,
+            Origin::BuiltIn => 2,
+        };
+        all()
+            .find(|s| s.id == name.trim())
+            .or_else(|| {
+                all().find(|s| {
+                    !s.folder.is_empty() && format!("{}/{}", s.folder, s.name).to_lowercase() == q
+                })
+            })
+            .or_else(|| {
+                all()
+                    .filter(|s| s.name.to_lowercase() == q)
+                    .min_by_key(rank)
+            })
     }
 
     /// Adds imported setups; one with the id of a stored setup replaces it, so importing the
@@ -713,6 +798,9 @@ fn for_modern(tool: &ImageCorrection, onto: &ImageSetting, s: &mut ImageSetting)
     c.apply_histogram = o.apply_histogram;
     c.highlight = o.highlight.clone();
     c.shadow = o.shadow.clone();
+    c.gray = o.gray.clone();
+    c.dot_color = o.dot_color.clone();
+    c.end_points = o.end_points.clone();
     c.auto_highlight = o.auto_highlight;
     c.auto_shadow = o.auto_shadow;
     c.apply_cc = o.apply_cc;
@@ -1142,6 +1230,13 @@ mod tests {
         assert_eq!(c.dot_color(), dots);
         assert_eq!(c.end_points(), [0, 2]);
         assert_eq!(c.contrast, Some(9));
+
+        // Print does not read them, so its pictures keep their own.
+        let onto = on_engine(Film::ColorNegative, EngineKind::Print);
+        let c = found.setups[0].apply(&onto).correction;
+        assert_eq!(c.gray, onto.correction.gray);
+        assert_eq!(c.dot_color, onto.correction.dot_color);
+        assert_eq!(c.end_points, onto.correction.end_points);
     }
 
     /// A setting on the Print or Flat engine, fitted to a small synthetic negative.
@@ -1229,13 +1324,142 @@ mod tests {
         store.import(found.setups);
         let id = "flexcolor/Flextight/Standard/Positive test";
         store.set_default(true, Some(id));
-        let base = default_setting(Film::BwNegative);
-        let s = store.start_setting(Film::ColorNegative, base.clone());
+        let new = |film| {
+            start(
+                store.start_for(film, None),
+                film,
+                EngineKind::Classic,
+                |s| s,
+            )
+        };
+        let s = new(Film::BwNegative);
         assert_eq!(develop::film(&s), Film::BwNegative);
         assert_eq!(s.correction.saturation, Some(5));
-        assert_eq!(store.start_setting(Film::Positive, base.clone()), base);
+        assert_eq!(new(Film::Positive), default_setting(Film::Positive));
         assert!(store.delete(id));
         assert_eq!(store.default_negative, None);
+    }
+
+    fn fitted(setup: Option<&Setup>, film: Film, e: EngineKind) -> ImageSetting {
+        start(setup, film, e, |s| {
+            assert_eq!(develop::film(&s), film);
+            on_engine(film, e)
+        })
+    }
+
+    #[test]
+    fn a_new_print_picture_starts_with_a_tool_setups_values() {
+        for film in [Film::ColorNegative, Film::Positive] {
+            let plain = fitted(None, film, EngineKind::Print);
+            let s = fitted(Some(built_in("vivid")), film, EngineKind::Print);
+            assert_eq!(s, built_in("vivid").apply(&plain));
+            assert!((develop::saturation(&s).unwrap() - 1.25).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_new_print_picture_takes_a_saved_looks_adjustments_and_keeps_its_own_fit() {
+        let plain = on_engine(Film::ColorNegative, EngineKind::Print);
+        let mut look = plain.clone();
+        let mine = develop::Adjustments::Negative {
+            exposure: 0.4,
+            balance: [0.1, 0.0, -0.1],
+            print_contrast: Some(1.3),
+        };
+        develop::set_adjustments(&mut look, &mine);
+        develop::set_saturation(&mut look, 1.4);
+        let tone = crate::print_tone::PrintTone {
+            shadows: 0.5,
+            ..Default::default()
+        };
+        assert!(develop::set_print_tone(&mut look, tone));
+        let mut other_fit = develop::negative_params(&look).unwrap();
+        other_fit.base = [0.9; 3];
+        look.extra.insert(
+            develop::ENGINE_KEY.into(),
+            plist::to_value(&crate::pipeline::EngineChoice::Modern(other_fit)).unwrap(),
+        );
+        let mut store = SetupStore::default();
+        let id = store.add("Look", look, PasteGroups::look());
+        let setup = store.get(&id);
+
+        let s = fitted(setup, Film::ColorNegative, EngineKind::Print);
+        assert_eq!(develop::adjustments(&s), mine);
+        assert_eq!(develop::saturation(&s), Some(1.4));
+        assert_eq!(develop::print_tone(&s), Some(tone));
+        let base = |s| develop::negative_params(s).unwrap().base;
+        assert_eq!(base(&s), base(&plain));
+        // Another engine or film keeps its own.
+        let flat = fitted(setup, Film::ColorNegative, EngineKind::Flat);
+        assert_eq!(develop::saturation(&flat), Some(1.0));
+        let bw = fitted(setup, Film::BwNegative, EngineKind::Print);
+        assert_ne!(develop::adjustments(&bw), mine);
+    }
+
+    #[test]
+    fn a_flexcolor_film_setup_changes_a_new_print_picture() {
+        let found = read_path(&flexcolor_tree("t4"));
+        let setup = found
+            .setups
+            .iter()
+            .find(|s| s.name == "Maker Test 400")
+            .unwrap();
+        let s = fitted(Some(setup), Film::ColorNegative, EngineKind::Print);
+        assert_eq!(develop::engine(&s), EngineKind::Print);
+        assert!((develop::saturation(&s).unwrap() - 1.12).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_film_stocks_setup_wins_over_the_default() {
+        let db = stocks::StockDb::built_in();
+        let mut portra = db.find("Portra 400").unwrap().clone();
+        let velvia = db.find("Velvia 50").unwrap();
+        let mut store = SetupStore::default();
+        let (vivid, soft, muted) = ("flexdrum/vivid", "flexdrum/soft", "flexdrum/muted");
+        store.set_default(true, Some(vivid));
+        let id = |store: &SetupStore, film, stock: &Stock| {
+            store.start_for(film, Some(stock)).map(|s| s.id.clone())
+        };
+        let neg = Film::ColorNegative;
+        assert_eq!(id(&store, neg, &portra).as_deref(), Some(vivid));
+        // stocks.toml names one; the app's choice wins, and "none" does too.
+        portra.setup = Some("soft".into());
+        assert_eq!(id(&store, neg, &portra).as_deref(), Some(soft));
+        store.set_for_stock(&portra, Some(muted));
+        assert_eq!(id(&store, neg, &portra).as_deref(), Some(muted));
+        let json = serde_json::to_vec(&store).unwrap();
+        assert_eq!(serde_json::from_slice::<SetupStore>(&json).unwrap(), store);
+        store.set_for_stock(&portra, None);
+        assert!(store.for_stock(&portra).is_none());
+        assert_eq!(id(&store, neg, &portra).as_deref(), Some(vivid));
+        // A crop of another film type is not on this stock.
+        store.set_for_stock(velvia, Some(soft));
+        assert_eq!(id(&store, neg, velvia).as_deref(), Some(vivid));
+        assert_eq!(id(&store, Film::Positive, velvia).as_deref(), Some(soft));
+        store.set_for_stock(velvia, None);
+        assert!(!store.by_stock.contains_key("fujifilmvelvia50"));
+    }
+
+    #[test]
+    fn a_setup_is_found_by_id_folder_or_name_the_users_first() {
+        let mut store = SetupStore::default();
+        let id = |store: &SetupStore, n: &str| store.find(n).map(|s| s.id.clone());
+        assert_eq!(id(&store, "VIVID").as_deref(), Some("flexdrum/vivid"));
+        assert_eq!(
+            id(&store, "flexdrum/soft").as_deref(),
+            Some("flexdrum/soft")
+        );
+        assert_eq!(
+            id(&store, "flexdrum/sharpening/medium").as_deref(),
+            Some("flexdrum/sharp-medium")
+        );
+        assert_eq!(id(&store, "nothing"), None);
+        let mine = store.add(
+            "Vivid",
+            default_setting(Film::Positive),
+            PasteGroups::look(),
+        );
+        assert_eq!(id(&store, "vivid"), Some(mine));
     }
 
     #[test]

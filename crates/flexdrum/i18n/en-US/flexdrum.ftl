@@ -126,6 +126,8 @@ action-nudge-right-big = Move Crop Right x10
 action-nudge-up-big = Move Crop Up x10
 action-nudge-down-big = Move Crop Down x10
 action-cycle-aspect = Next Crop Aspect
+# Crops the scan open in Edit.
+action-crop-scan = Crop Scan
 action-swap-crop-orientation = Swap Crop Orientation
 
 # Scanner menu.
@@ -1844,6 +1846,15 @@ status-crop-portrait = Crop orientation: portrait
 status-crop-removed = Crop removed ({ $undo } brings it back)
 # $size: centimeters.
 status-crop-too-small = A crop must be at least { $size } cm across.
+status-crop-scan = Drag on the scan to crop it. The file keeps the full scan.
+# After Done. With a change that is not saved yet, with a saved crop, and without a crop.
+status-crop-scan-done = The viewer shows the crop. Save the file to keep it.
+status-crop-scan-shown = The viewer shows the crop.
+status-crop-scan-none = The scan has no crop.
+# The Crop button of the viewer's bar in Edit.
+viewer-crop-scan = Crop this scan
+viewer-crop-aspect = Aspect ratio of the crop
+viewer-crop-done = Done
 viewer-scan-job = Scan { $job }
 viewer-scanning = Scanning { $name }
 viewer-after = After
@@ -1903,6 +1914,7 @@ viewer-hist-highlights = Highlights
 
 # What Auto corrects on: a crop, or the whole image.
 tone-auto-crop = crop { $crop }
+tone-auto-scan-crop = the crop
 tone-auto-whole = the whole image
 status-auto-corrected = Auto corrected on { $what }.
 status-auto-unchanged = Auto on { $what }: the picture already has the automatic fit.
@@ -2012,7 +2024,7 @@ setups-items = { $count ->
 }
 setups-exported = Exported to { $path }
 setups-export-failed = Cannot export to { $path }: { $error }
-setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked +. New negative previews start from the setup marked -. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening and curves.
+setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive pictures start from the setup marked +. New negative pictures start from the setup marked -. A setup marked with the short name of a film stock is for new pictures on that stock. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening and curves.
 setups-save-tip = Save the selected picture's adjustments as a setup
 setups-mine = My setups
 setups-more = { $count } more. Search to make the list shorter.
@@ -2028,15 +2040,22 @@ setups-summary = { $origin }. { $summary }
 setups-ok = OK
 setups-apply-to = Apply to { $count }
 setups-apply = Apply
+# $name: the setup under the pointer, which the viewer shows on the picture for now.
+setups-preview = With "{ $name }" (not applied)
 setups-apply-tip = Apply to the selected pictures. A preview gives the setup to its batch.
 setups-default-positive-on = + Positive
 setups-default-positive = Positive
-setups-default-positive-on-tip = New positive previews start from this setup. Click to stop.
-setups-default-positive-tip = Start new positive previews from this setup
+setups-default-positive-on-tip = New positive pictures start from this setup. Click to stop.
+setups-default-positive-tip = Start new positive pictures from this setup
 setups-default-negative-on = - Negative
 setups-default-negative = Negative
-setups-default-negative-on-tip = New negative previews start from this setup. Click to stop.
-setups-default-negative-tip = Start new negative previews from this setup
+setups-default-negative-on-tip = New negative pictures start from this setup. Click to stop.
+setups-default-negative-tip = Start new negative pictures from this setup
+# $stock: the short name of a film stock, such as P400. The setup is the one for this stock.
+setups-default-stock-on = For { $stock }
+# $stock: the full name of a film stock.
+setups-default-stock-on-tip = New pictures on { $stock } start from this setup. Click to stop.
+setups-default-stock-tip = Start new pictures on { $stock } from this setup
 setups-rename = Rename
 setups-export-tip = Save as a { -flexcolor } setup file
 # $engine: the engine of the selected picture; $parts: what the setup sets that the engine does not use.
@@ -2077,13 +2096,17 @@ status-roll-assigned = { $count ->
 } on roll { $roll }. Save ({ $save }) to keep the roll in the files.
 # $kind: the film type; $engine: the develop engine's name.
 status-roll-stock-defaults = { $stock }: { $kind } with the { $engine } engine.
+# $setup: the name of the setup chosen for the film stock.
+status-roll-stock-setup = { $stock }: { $kind } with the { $engine } engine and the setup "{ $setup }".
 # $process: such as C-41; $discontinued: yes or no.
 roll-stock-line = { $stock }: { $kind }, ISO { $iso }, { $process }{ $discontinued ->
         [yes] { " " }(discontinued)
        *[no] {""}
     }
 roll-stock-defaults = Use film defaults
-roll-stock-defaults-tip = Set the film type and engine of this stock on the selected document
+roll-stock-defaults-tip = Set the film type, engine and setup of this stock on the selected document
+# $setup: the name of the setup chosen for the film stock.
+roll-stock-setup = New pictures start from the setup "{ $setup }".
 roll-stock-unknown = Not in the stock list.
 roll-newer = Newer roll
 roll-none = No roll

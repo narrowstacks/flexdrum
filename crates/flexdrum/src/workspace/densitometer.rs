@@ -22,6 +22,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
+use super::viewer::display_size;
 use super::{Doc, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
@@ -183,7 +184,8 @@ impl Workspace {
         }
         Region {
             label: t!("dens-frame"),
-            rect: (0.0, 0.0, 1.0, 1.0),
+            // What the picture shows of a cropped scan.
+            rect: (d.scan_crop()).map_or((0.0, 0.0, 1.0, 1.0), |c| (c.x, c.y, c.w, c.h)),
         }
     }
 
@@ -261,7 +263,7 @@ impl Workspace {
         if !(0.0..=1.0).contains(&view.0) || !(0.0..=1.0).contains(&view.1) {
             return None;
         }
-        Some(self.display().inverse().point(view))
+        Some(self.docs[self.selected?].film_at(view))
     }
 
     pub(super) fn dens_hover(&mut self, view: Option<(f32, f32)>, local: (f32, f32)) {
@@ -270,8 +272,10 @@ impl Workspace {
 
     /// A click (`to` close to `anchor`) pins a point; a drag measures the area. View coords.
     pub(super) fn dens_sample(&mut self, anchor: (f32, f32), to: (f32, f32), click: bool) {
-        let o = self.display().inverse();
-        let a = o.point((anchor.0.clamp(0.0, 1.0), anchor.1.clamp(0.0, 1.0)));
+        let Some(d) = self.selected.map(|i| &self.docs[i]) else {
+            return;
+        };
+        let a = d.film_at((anchor.0.clamp(0.0, 1.0), anchor.1.clamp(0.0, 1.0)));
         if click {
             if self.dens.pins.len() >= MAX_PINS {
                 self.status = t!("status-dens-pins-full", max = MAX_PINS);
@@ -280,7 +284,7 @@ impl Workspace {
             }
             return;
         }
-        let b = o.point((to.0.clamp(0.0, 1.0), to.1.clamp(0.0, 1.0)));
+        let b = d.film_at((to.0.clamp(0.0, 1.0), to.1.clamp(0.0, 1.0)));
         let (x, y) = (a.0.min(b.0), a.1.min(b.1));
         self.dens.area = Some((x, y, (a.0 - b.0).abs(), (a.1 - b.1).abs()));
     }
@@ -378,12 +382,11 @@ impl Workspace {
         };
         let p = palette(cx);
         let d = &self.docs[i];
-        let display = self.display();
         let mut out = Vec::new();
         let rect_el = |(rx, ry, rw, rh): (f32, f32, f32, f32), label: Option<&str>| {
             // Film rect to view rect: both corners, then sorted.
-            let a = display.point((rx, ry));
-            let b = display.point((rx + rw, ry + rh));
+            let a = d.view_at((rx, ry));
+            let b = d.view_at((rx + rw, ry + rh));
             let (vx, vy) = (a.0.min(b.0), a.1.min(b.1));
             let (vw, vh) = ((a.0 - b.0).abs(), (a.1 - b.1).abs());
             div()
@@ -415,9 +418,8 @@ impl Workspace {
             out.push(rect_el(a, Some(&area)).into_any_element());
         }
         if let Some(super::Gesture::Sample { anchor, to }) = self.gesture {
-            let o = display.inverse();
-            let a = o.point(anchor);
-            let b = o.point(to);
+            let a = d.film_at(anchor);
+            let b = d.film_at(to);
             let r = (
                 a.0.min(b.0),
                 a.1.min(b.1),
@@ -432,7 +434,10 @@ impl Workspace {
             &self.dens.pins[..]
         };
         for (n, f) in pins.iter().enumerate() {
-            let (vx, vy) = display.point(*f);
+            let (vx, vy) = d.view_at(*f);
+            if !(0.0..=1.0).contains(&vx) || !(0.0..=1.0).contains(&vy) {
+                continue;
+            }
             out.push(
                 div()
                     .absolute()
@@ -475,13 +480,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = palette(cx);
-        let (vx, vy) = self.display().point(film);
+        let (vx, vy) = d.view_at(film);
         // Zoom over the viewer's scale, but keep the magnified image a sane size.
         let k = LOUPE_ZOOM.min(30_000.0 / w.max(h).max(1.0)).max(1.0);
         let (mw, mh) = (w * k, h * k);
-        let (sw, _) = self
-            .display()
-            .size((d.doc().image.width() as f32, d.doc().image.height() as f32));
+        // The picture's own pixels across.
+        let sw = display_size(d).0 * d.doc().image.width() as f32 / d.view().width.max(1) as f32;
         let box_side = ((2 * self.dens.radius() + 1) as f32 * mw / sw.max(1.0)).max(4.0);
         let m = meter(d.doc());
         let base = self.base_now(d);
