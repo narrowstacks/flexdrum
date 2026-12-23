@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use flexdrum_imaging::develop::{self, Adjustments, FitHints};
+use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KnobId, knob};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::tone::{self, LEVEL_MAX, MAX_POINTS, Pick};
@@ -56,6 +57,8 @@ const CURVE_TABS: [(&str, &str); 7] = [
     ("curve-y", "Y"),
 ];
 
+/// Arrow key presses on a curve point closer together than this are one undo step.
+const NUDGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
 /// Pointer distance (points) that grabs a curve point.
 const GRAB: f32 = 8.0;
 /// A curve's points and the plot sampled from them.
@@ -76,10 +79,37 @@ fn plot(b: Bounds<Pixels>) -> (f32, f32, f32, f32) {
     )
 }
 
+/// The corner that end point `n` of a curve with `len` points starts in: black for the first,
+/// white for the last. None for a point between them.
+fn end_corner(n: usize, len: usize) -> Option<(i64, i64)> {
+    if n == 0 {
+        Some((0, 0))
+    } else {
+        (n + 1 == len).then_some((LEVEL_MAX, LEVEL_MAX))
+    }
+}
+
+/// `points` with point `n` moved to (`x`, `y`), held between its neighbors so that the points keep
+/// their order. None when there is no room for it, or no such point.
+fn move_point(points: &[(i64, i64)], n: usize, (x, y): (i64, i64)) -> Option<Vec<(i64, i64)>> {
+    points.get(n)?;
+    let lo = n.checked_sub(1).map_or(0, |r| points[r].0 + 1);
+    let hi = points.get(n + 1).map_or(LEVEL_MAX, |q| q.0 - 1);
+    if lo > hi {
+        return None;
+    }
+    let mut pts = points.to_vec();
+    pts[n] = (x.clamp(lo, hi), y.clamp(0, LEVEL_MAX));
+    Some(pts)
+}
+
 /// A curve point being dragged: the curve's other points, and where the dragged one sits among
 /// them.
 #[derive(Clone, Debug)]
 struct CurveDrag {
+    /// The document and the curve (see `CURVE_TABS`) it belongs to.
+    doc: u64,
+    curve: usize,
     others: Vec<(i64, i64)>,
     rank: usize,
 }
@@ -105,6 +135,11 @@ pub(super) struct ToneUi {
     pub hue_sample: Option<[u16; 3]>,
     curve_bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<CurveDrag>,
+    /// The curve point that the arrow keys move: its document, curve and position. A point that
+    /// is no longer there (a reset, an undo) is not selected.
+    point: Option<(u64, usize, (i64, i64))>,
+    /// Ends the undo step of a run of arrow key presses after a pause.
+    nudge_end: Option<Task<()>>,
     /// The curve input (0..255) under the pointer, for the readout under the curve.
     pub hover: Option<i64>,
     /// The histogram drawn behind the curve, for what it was made from.
@@ -370,9 +405,15 @@ impl Workspace {
         };
         let k = self.tone.curve;
         let s = self.docs[i].setting();
-        let mut pts = tone::curve(&s.correction, k);
+        // Old files can hold a curve with no points.
+        let mut pts = tone::normalize(&tone::curve(&s.correction, k));
         if pts.len() >= MAX_POINTS {
             self.status = t!("status-curve-full", max = MAX_POINTS);
+            return cx.notify();
+        }
+        // Outside the ends it would become the black or white point.
+        if v <= pts[0].0 || v >= pts[pts.len() - 1].0 {
+            self.status = t!("status-curve-outside");
             return cx.notify();
         }
         pts.push(tone::point_on_curve(&s.correction, k, v));
@@ -418,20 +459,32 @@ impl Workspace {
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(n, _)| n);
         self.docs[i].end_step();
+        let doc = self.docs[i].id;
+        self.tone.point = None;
         match hit {
             Some(n) if ev.click_count >= 2 => {
-                if pts.len() > 2 {
-                    let mut rest = pts.clone();
-                    rest.remove(n);
-                    self.edit_selected(Step::New, cx, |s| {
-                        tone::set_curve(&mut s.correction, k, &rest)
-                    });
+                // The ends are the black and white points: they go back to their corner.
+                let mut rest = pts.clone();
+                match end_corner(n, pts.len()) {
+                    Some(corner) => rest[n] = corner,
+                    None => {
+                        rest.remove(n);
+                    }
                 }
+                self.edit_selected(Step::New, cx, |s| {
+                    tone::set_curve(&mut s.correction, k, &rest)
+                });
             }
             Some(n) => {
                 let mut others = pts.clone();
                 others.remove(n);
-                self.tone.drag = Some(CurveDrag { others, rank: n });
+                self.tone.point = Some((doc, k, pts[n]));
+                self.tone.drag = Some(CurveDrag {
+                    doc,
+                    curve: k,
+                    others,
+                    rank: n,
+                });
             }
             None => {
                 if pts.len() >= MAX_POINTS {
@@ -442,7 +495,13 @@ impl Workspace {
                 if rank == 0 || rank == pts.len() || pts.iter().any(|q| q.0 == x) {
                     return cx.notify();
                 }
-                self.tone.drag = Some(CurveDrag { others: pts, rank });
+                self.tone.point = Some((doc, k, (x, y)));
+                self.tone.drag = Some(CurveDrag {
+                    doc,
+                    curve: k,
+                    others: pts,
+                    rank,
+                });
                 self.curve_drag_to(x, y, cx);
             }
         }
@@ -453,18 +512,71 @@ impl Workspace {
         let Some(d) = self.tone.drag.clone() else {
             return;
         };
-        // Between its neighbors, so the points keep their order.
-        let lo = d.rank.checked_sub(1).map_or(0, |r| d.others[r].0 + 1);
-        let hi = d.others.get(d.rank).map_or(LEVEL_MAX, |q| q.0 - 1);
-        if lo > hi {
+        // The picture or the curve changed in mid-drag: the points are not this one's.
+        let shown = self.selected.map(|i| self.docs[i].id);
+        if shown != Some(d.doc) || self.tone.curve != d.curve {
+            self.tone.drag = None;
             return;
         }
         let mut pts = d.others.clone();
-        pts.insert(d.rank, (x.clamp(lo, hi), y));
+        pts.insert(d.rank, (x, y));
+        let Some(pts) = move_point(&pts, d.rank, (x, y)) else {
+            return;
+        };
         let k = self.tone.curve;
+        self.tone.point = Some((d.doc, k, pts[d.rank]));
         self.edit_selected(Step::Continue, cx, |s| {
             tone::set_curve(&mut s.correction, k, &pts)
         });
+    }
+
+    /// The curve point that the arrow keys move (its place among the shown curve's points), while
+    /// the curve editor is on screen.
+    fn selected_point(&self) -> Option<usize> {
+        let (doc, k, at) = self.tone.point?;
+        let d = &self.docs[self.selected?];
+        let s = d.setting();
+        let shown = if develop::is_gray(&s) {
+            0
+        } else {
+            self.tone.curve
+        };
+        if d.id != doc || k != shown || !self.curves_shown() {
+            return None;
+        }
+        let pts = tone::curve(&s.correction, k);
+        pts.iter().position(|&p| p == at)
+    }
+
+    /// The arrow keys: moves the selected curve point by `dx` to the right and `dy` down. Presses
+    /// (and key repeats) without a pause between them are one undo step. False when no curve
+    /// point is selected.
+    pub(super) fn nudge_curve_point(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) -> bool {
+        let (Some(n), Some((doc, k, _)), Some(i)) =
+            (self.selected_point(), self.tone.point, self.selected)
+        else {
+            return false;
+        };
+        let pts = tone::curve(&self.docs[i].setting().correction, k);
+        let to = (pts[n].0 + dx as i64, pts[n].1 - dy as i64);
+        if let Some(pts) = move_point(&pts, n, to) {
+            // The readout shows the point, not the pointer that rests on the editor.
+            self.tone.hover = None;
+            self.tone.point = Some((doc, k, pts[n]));
+            self.edit_selected(Step::Continue, cx, |s| {
+                tone::set_curve(&mut s.correction, k, &pts)
+            });
+            self.tone.nudge_end = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(NUDGE_PAUSE).await;
+                let _ = this.update(cx, |w, cx| {
+                    if let Some(i) = w.docs.iter().position(|d| d.id == doc) {
+                        w.docs[i].end_step();
+                        w.ensure_render(i, cx);
+                    }
+                });
+            }));
+        }
+        true
     }
 
     fn curve_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -483,7 +595,8 @@ impl Workspace {
     }
 
     fn curve_leave(&mut self, cx: &mut Context<Self>) {
-        if self.tone.hover.take().is_some() {
+        // A drag goes on outside the editor.
+        if self.tone.drag.is_none() && self.tone.hover.take().is_some() {
             self.notify_right(cx);
         }
     }
@@ -512,32 +625,38 @@ impl Workspace {
         v
     }
 
-    /// The histogram behind curve `k`, on the curve's input axis (cached by its key). It comes
-    /// from the histogram the Histogram panel shows (the selected crop, else the frame; the
-    /// rendered picture even when the panel shows the raw data), taken back through the curves
-    /// so a curve edit does not move it.
+    /// The histogram behind curve `k`, on the curve's input axis (cached by its key). It counts
+    /// the picture before its curves (the selected crop, else the frame), so it is a fixed
+    /// reference while a curve changes.
     fn curve_hist(&self, s: &ImageSetting, k: usize) -> Option<Rc<Vec<f32>>> {
-        let i = self.selected?;
-        let hist = match self.hist_source {
-            crate::render::HistSource::Output => self.histogram_data()?.0,
-            crate::render::HistSource::Raw => self.docs[i].histogram.clone()?,
-        };
+        let d = &self.docs[self.selected?];
+        let from = d.curve_ref.as_ref()?;
+        let rect = self
+            .crop_sel
+            .and_then(|n| d.crops().get(n))
+            .map_or((0.0, 0.0, 1.0, 1.0), |c| {
+                let c = c.to_view(d.orientation());
+                (c.x, c.y, c.w, c.h)
+            });
         let key = CurveHistKey {
-            hist: Arc::as_ptr(&hist) as usize,
+            picture: from.output.clone(),
+            rect,
             curve: k,
-            points: (0..tone::CURVES)
-                .map(|n| tone::curve(&s.correction, n))
-                .collect(),
+            // Only a channel's axis depends on the master curve.
+            master: if k == 0 {
+                Vec::new()
+            } else {
+                tone::curve(&s.correction, 0)
+            },
         };
         if let Some((have, v)) = &*self.tone.hist.borrow()
             && *have == key
         {
             return Some(v.clone());
         }
-        let c = &s.correction;
-        let master = curves::gradation(&c.gradation(0));
-        let luts = curves::gradation_luts(c, hist.gray);
-        let v = Rc::new(curve_histogram(&hist, k, &master, luts.as_ref()));
+        let hist = Histogram::of_region(&from.output, from.gray, rect);
+        let master = curves::gradation(&s.correction.gradation(0));
+        let v = Rc::new(curve_histogram(&hist, k, &master));
         *self.tone.hist.borrow_mut() = Some((key, v.clone()));
         Some(v)
     }
@@ -795,15 +914,23 @@ impl Workspace {
         let hist_bins = self.curve_hist(&setting, k);
         let hist_fill = p.muted.opacity(0.25);
         let marker = self.tone.marker;
-        let readout = self.tone.hover.map(|x| {
-            let out = samples.get(x.clamp(0, LEVEL_MAX) as usize).copied();
-            (x, (out.unwrap_or(0.0) * LEVEL_MAX as f32).round() as i64)
-        });
+        let picked = self.selected_point();
+        let readout = self
+            .tone
+            .hover
+            .map(|x| {
+                let out = samples.get(x.clamp(0, LEVEL_MAX) as usize).copied();
+                (x, (out.unwrap_or(0.0) * LEVEL_MAX as f32).round() as i64)
+            })
+            .or(picked.map(|n| pts[n]));
+        let accent = p.accent;
         let bounds = self.tone.curve_bounds.clone();
         let points = pts.clone();
         // A readout left from a pointer that went away with the editor (another group, a
         // collapsed section) clears once the editor is drawn again with no pointer over it.
         let stale_check = self.tone.hover.is_some().then(|| cx.entity().downgrade());
+        // A drag that leaves the editor keeps moving its point, held to the edge.
+        let dragging = self.tone.drag.is_some().then(|| cx.entity().downgrade());
         let editor = canvas(
             move |b, _, _| bounds.set(b),
             move |b, _, window, cx| {
@@ -812,6 +939,20 @@ impl Workspace {
                 {
                     cx.defer(move |cx| {
                         let _ = this.update(cx, |w, cx| w.curve_leave(cx));
+                    });
+                }
+                if let Some(this) = dragging.clone() {
+                    // A drag whose mouse-up went elsewhere ends at the next press.
+                    let pressed = this.clone();
+                    window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let _ = pressed.update(cx, |w, cx| w.curve_up(cx));
+                        }
+                    });
+                    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture && !b.contains(&ev.position) {
+                            let _ = this.update(cx, |w, cx| w.curve_move(ev, cx));
+                        }
                     });
                 }
                 let (x0, y0, w, h) = plot(b);
@@ -864,16 +1005,21 @@ impl Workspace {
                     line(&polygon, 1.0, color.opacity(0.35), window);
                 }
                 line(&curve, 2.0, color, window);
-                for &(px_, py_) in &points {
+                for (n, &(px_, py_)) in points.iter().enumerate() {
                     let c = at(px_ as f32 / LEVEL_MAX as f32, py_ as f32 / LEVEL_MAX as f32);
-                    let r = px(4.0);
+                    let on = picked == Some(n);
+                    let r = px(if on { 5.0 } else { 4.0 });
                     window.paint_quad(
                         fill(
                             Bounds::new(point(c.x - r, c.y - r), size(r * 2.0, r * 2.0)),
                             color,
                         )
-                        .border_widths(px(1.0))
-                        .border_color(black().opacity(0.5)),
+                        .border_widths(px(if on { 2.0 } else { 1.0 }))
+                        .border_color(if on {
+                            accent
+                        } else {
+                            black().opacity(0.5)
+                        }),
                     );
                 }
             },
@@ -894,7 +1040,11 @@ impl Workspace {
                 .child(editor)
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, ev: &MouseDownEvent, _, cx| this.curve_down(ev, cx)),
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        // The arrow keys then move the point, not a field or a slider.
+                        window.focus(&this.focus, cx);
+                        this.curve_down(ev, cx)
+                    }),
                 )
                 .on_mouse_move(
                     cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.curve_move(ev, cx)),
@@ -949,7 +1099,17 @@ impl Workspace {
                 .disabled(!edited)
                 .on_click(cx.listener(|this, _, _, cx| this.reset_curve(cx))),
         ));
-        // The value under the pointer, else the marked tone; nothing when neither is there.
+        let any = tone::has_curves(&setting.correction);
+        row = row.child(tid(
+            "curve-save",
+            button("curve-save", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::BookmarkPlus))
+                .label(t!("curves-save"))
+                .tooltip(t!("curves-save-tip"))
+                .disabled(!any)
+                .on_click(cx.listener(|this, _, window, cx| this.save_curves(window, cx))),
+        ));
+        // The value under the pointer, else the selected point's, else the marked tone.
         let note = match (readout, marker) {
             (Some((x, out)), _) => Some(t!("curves-readout", input = x, output = out)),
             (None, Some(m)) => Some(t!("curves-marked", tone = m)),
@@ -1126,7 +1286,7 @@ impl Workspace {
     /// Lines for the UI test harness's `state`.
     pub(super) fn tone_state(&self) -> String {
         let head = format!(
-            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={} auto_done={} hover={:?}\n",
+            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={} auto_done={} hover={:?} point={:?}\n",
             self.tone.levels_channel,
             self.tone.curve,
             self.tone.tool,
@@ -1134,6 +1294,7 @@ impl Workspace {
             self.settings.auto_on_new_crop,
             self.selected.is_some_and(|i| self.auto_done(i)),
             self.tone.hover,
+            self.selected_point(),
         );
         let Some(i) = self.selected else {
             return head;
@@ -1173,68 +1334,58 @@ impl Workspace {
 }
 
 /// What the histogram behind the curve was made from.
-#[derive(PartialEq)]
 struct CurveHistKey {
-    hist: usize,
+    picture: Arc<Image>,
+    rect: Region,
     curve: usize,
-    points: Vec<Vec<(i64, i64)>>,
+    master: Vec<(i64, i64)>,
+}
+
+impl PartialEq for CurveHistKey {
+    fn eq(&self, o: &Self) -> bool {
+        Arc::ptr_eq(&self.picture, &o.picture)
+            && (self.rect, self.curve) == (o.rect, o.curve)
+            && self.master == o.master
+    }
 }
 
 /// The histogram that goes behind curve `k` (see `CURVE_TABS`), in [`BINS`] bins on the curve's
-/// input axis, each 0..1 of the tallest. `h` counts the finished picture, so each channel is
-/// taken back through its composed output curve (`luts`, None when no curve changes anything):
-/// each input level gets an equal share of the output bin it lands in. The master curve's axis
-/// is the input of all three channels (their mean); a channel curve's axis is after the master
-/// curve (`master`), and C, M and Y show their opposite channel. The two end bins (clipped
-/// black and white) do not set the scale.
-fn curve_histogram(
-    h: &Histogram,
-    k: usize,
-    master: &[i32],
-    luts: Option<&[Vec<u16>; 3]>,
-) -> Vec<f32> {
-    const LEVELS: usize = LEVEL_MAX as usize + 1;
-    let n14 = curves::MAX as usize + 1;
-    let level14 = |x: usize| (x << 6).min(curves::MAX as usize);
-    // The share of the picture at each input level (0..255) of channel `c`.
-    let input = |c: usize| -> [f32; LEVELS] {
-        let counts = h
-            .channels
-            .get(if h.gray { 0 } else { c })
-            .or(h.channels.first());
-        let Some(counts) = counts else {
-            return [0.0; LEVELS];
-        };
-        let out = |x: usize| -> usize {
-            let v = luts.map_or(level14(x), |l| l[c][level14(x)] as usize);
-            (v * BINS / n14).min(BINS - 1)
-        };
-        let mut hits = [0u32; BINS];
-        for x in 0..LEVELS {
-            hits[out(x)] += 1;
-        }
-        std::array::from_fn(|x| {
-            let b = out(x);
-            counts[b] as f32 / hits[b] as f32
-        })
+/// input axis, each 0..1 of the tallest. `h` counts the picture before its curves. The master
+/// curve's axis is the input of all three channels (their mean); a channel curve's axis is after
+/// the master curve (`master`), and C, M and Y show their opposite channel. The two end bins
+/// (clipped black and white) do not set the scale.
+fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f32> {
+    let count = |c: usize, b: usize| {
+        let ch = h.channels.get(c).or(h.channels.first());
+        ch.map_or(0.0, |ch| ch[b] as f32)
     };
-    let levels: [f32; LEVELS] = match k {
-        0 => {
-            let ch: Vec<[f32; LEVELS]> = (0..3).map(input).collect();
-            std::array::from_fn(|x| ch.iter().map(|c| c[x]).sum::<f32>() / 3.0)
+    let mut counts = vec![0.0f32; BINS];
+    if k == 0 {
+        for (b, v) in counts.iter_mut().enumerate() {
+            *v = (0..3).map(|c| count(c, b)).sum::<f32>() / 3.0;
         }
-        _ => {
-            let by_x = input((k - 1) % 3);
-            let mut by_t = [0.0; LEVELS];
-            for (x, v) in by_x.iter().enumerate() {
-                let t = (master[level14(x)].clamp(0, curves::MAX) as usize) >> 6;
-                by_t[t.min(LEVELS - 1)] += v;
+    } else {
+        // Each bin's count spreads evenly over where the master curve takes the bin.
+        let per = (curves::MAX as usize + 1) / BINS;
+        let to = |x: usize| {
+            let v = master[x.min(curves::MAX as usize)].clamp(0, curves::MAX);
+            v as f32 / per as f32
+        };
+        for b in 0..BINS {
+            let (p, q) = (to(b * per), to((b + 1) * per));
+            let (lo, hi) = (p.min(q), p.max(q));
+            let (first, last) = (lo as usize, (hi as usize).min(BINS - 1));
+            let n = count((k - 1) % 3, b);
+            if hi - lo < 1e-3 {
+                counts[first.min(BINS - 1)] += n;
+                continue;
             }
-            by_t
+            for (t, v) in counts.iter_mut().enumerate().take(last + 1).skip(first) {
+                let part = hi.min(t as f32 + 1.0) - lo.max(t as f32);
+                *v += n * part.max(0.0) / (hi - lo);
+            }
         }
-    };
-    let per = LEVELS / BINS;
-    let counts: Vec<f32> = levels.chunks(per).map(|c| c.iter().sum()).collect();
+    }
     let top = counts[1..BINS - 1].iter().copied().fold(0.0, f32::max);
     if top <= 0.0 {
         return vec![0.0; BINS];
@@ -1244,7 +1395,7 @@ fn curve_histogram(
 
 #[cfg(test)]
 mod tests {
-    use super::{BINS, Histogram, curve_histogram};
+    use super::{BINS, Histogram, curve_histogram, end_corner, move_point};
     use flexdrum_imaging::curves;
 
     fn hist() -> Histogram {
@@ -1259,37 +1410,56 @@ mod tests {
     }
 
     #[test]
-    fn with_no_curve_the_histogram_is_the_pictures() {
+    fn with_a_straight_master_every_curve_shows_the_pictures_histogram() {
         let h = hist();
         let id: Vec<i32> = (0..=curves::MAX).collect();
-        let v = curve_histogram(&h, 0, &id, None);
         let top = h.channels[0][1..BINS - 1].iter().copied().max().unwrap() as f32;
-        for b in 0..BINS {
-            let want = (h.channels[0][b] as f32 / top).min(1.0);
-            assert!((v[b] - want).abs() < 1e-4, "bin {b}: {} vs {want}", v[b]);
+        for k in 0..7 {
+            let v = curve_histogram(&h, k, &id);
+            for b in 0..BINS {
+                let want = (h.channels[0][b] as f32 / top).min(1.0);
+                // The last level of the last bin has no next one to end at.
+                let near = if b < BINS - 1 { 0.02 } else { 0.05 };
+                assert!(
+                    (v[b] - want).abs() < near,
+                    "{k} bin {b}: {} vs {want}",
+                    v[b]
+                );
+            }
         }
     }
 
     #[test]
-    fn a_curve_edit_does_not_move_the_histogram() {
-        // A picture whose input tones sit in one band. A curve that lifts the tones moves the
-        // finished picture's band up; taken back through the curve, it sits where it was.
-        let lift = |x: i32| ((x as f32 / curves::MAX as f32).sqrt() * curves::MAX as f32) as u16;
-        let lut: Vec<u16> = (0..=curves::MAX).map(lift).collect();
-        let band = 40..44;
-        let mut out = [0u32; BINS];
-        for b in band.clone() {
-            let x14 = (b * (curves::MAX as usize + 1) / BINS) as i32;
-            out[lift(x14) as usize * BINS / (curves::MAX as usize + 1)] += 100;
-        }
+    fn a_channel_curve_sees_the_tones_the_master_curve_moved() {
+        let mut c = [0u32; BINS];
+        c[40] = 100;
         let h = Histogram {
-            channels: vec![out; 3],
+            channels: vec![c; 3],
             gray: false,
         };
-        let id: Vec<i32> = (0..=curves::MAX).collect();
-        let luts = [lut.clone(), lut.clone(), lut];
-        let v = curve_histogram(&h, 0, &id, Some(&luts));
+        // A black point at 32 of 128 bins: bin 40 goes to 8 / 96 of the range.
+        let master = curves::point_curve(&[(64, 0), (255, 255)]);
+        let v = curve_histogram(&h, 1, &master);
         let peak = (0..BINS).max_by(|&a, &b| v[a].total_cmp(&v[b])).unwrap();
-        assert!(band.contains(&peak), "peak at {peak}");
+        assert!((10..=11).contains(&peak), "peak at {peak}");
+        let v = curve_histogram(&h, 0, &master);
+        assert_eq!(v[40], 1.0, "the master curve's own axis stays put");
+    }
+
+    #[test]
+    fn a_moved_point_stays_between_its_neighbors() {
+        let pts = [(0, 0), (100, 90), (102, 110), (255, 255)];
+        assert_eq!(move_point(&pts, 1, (50, 300)).unwrap()[1], (50, 255));
+        assert_eq!(move_point(&pts, 1, (200, 90)).unwrap()[1], (101, 90));
+        assert_eq!(move_point(&pts, 0, (-1, -1)).unwrap()[0], (0, 0));
+        assert_eq!(move_point(&pts, 3, (60, 255)).unwrap()[3], (103, 255));
+        assert_eq!(move_point(&pts, 4, (0, 0)), None);
+    }
+
+    #[test]
+    fn only_the_ends_have_a_corner() {
+        assert_eq!(end_corner(0, 3), Some((0, 0)));
+        assert_eq!(end_corner(1, 3), None);
+        assert_eq!(end_corner(2, 3), Some((255, 255)));
     }
 }

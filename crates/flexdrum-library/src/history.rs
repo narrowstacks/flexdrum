@@ -151,6 +151,18 @@ pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
         }
         _ => {}
     }
+    if let (Some(t0), Some(t1)) = (develop::print_tone(prev), develop::print_tone(next)) {
+        for (name, v0, v1) in [
+            ("Highlights", t0.highlights, t1.highlights),
+            ("Shadows", t0.shadows, t1.shadows),
+            ("Whites", t0.whites, t1.whites),
+            ("Blacks", t0.blacks, t1.blacks),
+        ] {
+            if v0 != v1 {
+                parts.push(format!("{name} {:+.0}", v1 * 100.0));
+            }
+        }
+    }
     if develop::noise_reduction(prev) != develop::noise_reduction(next)
         || develop::dust(prev).grain != develop::dust(next).grain
     {

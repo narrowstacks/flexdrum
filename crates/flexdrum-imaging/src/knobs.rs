@@ -52,6 +52,11 @@ pub enum KnobId {
     Green,
     Blue,
     PrintContrast,
+    /// The Print engine's tone sliders ([`crate::print_tone::PrintTone`]), percent.
+    PrintHighlights,
+    PrintShadows,
+    PrintWhites,
+    PrintBlacks,
     /// The Print and Flat engines' saturation, percent.
     PrintSaturation,
     /// White balance as temperature (kelvin) and tint, another view of Red, Green and Blue.
@@ -414,6 +419,22 @@ macro_rules! temp_tint {
     };
 }
 
+/// The get and set of one of a Print setting's tone sliders.
+macro_rules! print_tone {
+    ($field:ident) => {
+        (
+            |s| develop::print_tone(s).map(|t| t.$field * 100.0),
+            |s, v| {
+                let Some(mut t) = develop::print_tone(s) else {
+                    return false;
+                };
+                t.$field = v.clamp(-100.0, 100.0) / 100.0;
+                develop::set_print_tone(s, t)
+            },
+        )
+    };
+}
+
 /// The get and set of one field of a Print or Flat setting's modern sharpening.
 macro_rules! modern_sharpen {
     ($field:ident) => {
@@ -693,6 +714,42 @@ pub const KNOBS: &[Knob] = &[
         Format::Fixed2,
         negative!(|n| n.print_contrast.as_mut()),
     ),
+    centered(row(
+        KnobId::PrintHighlights,
+        "phigh",
+        "Highlights",
+        Section::Adjust,
+        (-100.0, 100.0, 1.0, 0.0),
+        Format::SignedInt,
+        print_tone!(highlights),
+    )),
+    centered(row(
+        KnobId::PrintShadows,
+        "pshad",
+        "Shadows",
+        Section::Adjust,
+        (-100.0, 100.0, 1.0, 0.0),
+        Format::SignedInt,
+        print_tone!(shadows),
+    )),
+    centered(row(
+        KnobId::PrintWhites,
+        "pwhite",
+        "Whites",
+        Section::Adjust,
+        (-100.0, 100.0, 1.0, 0.0),
+        Format::SignedInt,
+        print_tone!(whites),
+    )),
+    centered(row(
+        KnobId::PrintBlacks,
+        "pblack",
+        "Blacks",
+        Section::Adjust,
+        (-100.0, 100.0, 1.0, 0.0),
+        Format::SignedInt,
+        print_tone!(blacks),
+    )),
     color(row(
         KnobId::PrintSaturation,
         "nsat",
@@ -1173,6 +1230,10 @@ mod tests {
             [
                 "exp",
                 "pcon",
+                "phigh",
+                "pshad",
+                "pwhite",
+                "pblack",
                 "nsat",
                 "temp",
                 "tint",
@@ -1220,6 +1281,10 @@ mod tests {
             [
                 "exp",
                 "pcon",
+                "phigh",
+                "pshad",
+                "pwhite",
+                "pblack",
                 "noise-grain",
                 "noise-grain-size",
                 "noise-detail",
@@ -1278,6 +1343,44 @@ mod tests {
             assert!(k.set(&mut s, 140.0));
             assert!((develop::saturation(&s).unwrap() - 1.4).abs() < 1e-6);
             assert!(!k.set(&mut s, 140.0), "already 140 %");
+        }
+    }
+
+    /// Print has the tone sliders on negatives, gray or color, and on slides. Each changes the
+    /// picture its own way, and Auto keeps them.
+    #[test]
+    fn tone_sliders_change_print_pictures_and_stay_through_auto() {
+        let all = settings();
+        assert!(develop::print_tone(&all[0].1).is_none(), "not FlexColor");
+        assert!(develop::print_tone(&all[2].1).is_none(), "not Flat");
+        for i in [1, 3, 4] {
+            let film = develop::film(&all[i].1);
+            // A gray ramp, thin to dense, over an open base.
+            let data = (0..64 * 64)
+                .flat_map(|n| [(300 + n * 2) as u16; 3])
+                .collect();
+            let ramp = crate::image::Image::from_interleaved(64, data);
+            let fitted = develop::fit(default_setting(film), EngineKind::Print, &ramp, false);
+            let s = fitted.unwrap();
+            let sum = |s: &ImageSetting| -> u64 {
+                let out = develop::render_engine(s, 0.0, 3200.0, 1.0).render(&ramp);
+                out.data.iter().map(|&v| u64::from(v)).sum()
+            };
+            for id in [
+                KnobId::PrintHighlights,
+                KnobId::PrintShadows,
+                KnobId::PrintWhites,
+                KnobId::PrintBlacks,
+            ] {
+                let (mut up, mut down) = (s.clone(), s.clone());
+                assert!(knob(id).set(&mut up, 100.0));
+                assert!(knob(id).set(&mut down, -100.0));
+                assert!(!knob(id).set(&mut down, -100.0), "already -100");
+                let (d, n, u) = (sum(&down), sum(&s), sum(&up));
+                assert!(d < n && n < u, "{id:?} on {film:?}: {d} {n} {u}");
+                let auto = develop::auto_correct(&up, &ramp, None, Default::default());
+                assert_eq!(knob(id).get(&auto), Some(100.0));
+            }
         }
     }
 

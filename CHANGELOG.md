@@ -6,6 +6,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- The histogram behind the curve stays the same while you change the curve, so you always see the original tones. Drag the two end points to set the black point and the white point ([#822](https://github.com/narrowstacks/flexdrum/pull/822)).
+- Click a curve point and press the arrow keys to move it, with Shift for bigger steps. **Save** below the curve keeps the curves alone as a setup, to apply them to other pictures ([#211](https://github.com/narrowstacks/flexdrum/issues/211)).
 - The smaller, less sharp picture that shows while you move a slider has no dust repair now, so fine detail no longer goes away and comes back. You can see dust in it until you release the slider ([#823](https://github.com/narrowstacks/flexdrum/pull/823)).
 - After you click **Auto**, the button shows a check mark until the next change. A new preview already has the automatic fit, so **Auto** does not change it, and Flexdrum now says so ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
 - A Library with many scans scrolls more smoothly, and the picture follows the sliders faster for pictures that use **Print** or **Flat**. The pictures look the same as before ([#815](https://github.com/narrowstacks/flexdrum/pull/815)).
@@ -42,6 +44,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - **Noise reduction** in Edit > Detail: with **Print** and **Flat**, new sliders make film grain and color noise weaker and keep the detail. The **Color noise filter** and the **Grain filter** of the **FlexColor** conversion are now also in this section, and the grain filter works with **Remove dust** off ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
+- **Print** has four new sliders in **Adjust**, on negatives and on positives: **Highlights**, **Shadows**, **Whites** and **Blacks**. Each one makes one part of the tones brighter or darker ([#827](https://github.com/narrowstacks/flexdrum/pull/827)).
 - Right-click a picture in the filmstrip for a menu to rotate, flip, export, reset or close it and to copy and paste its adjustments. With several pictures selected, the menu works on all of them ([#821](https://github.com/narrowstacks/flexdrum/pull/821)).
 - **Reset** at the bottom of the **Develop** tab sets all adjustments of the selected pictures back to the look of a new scan. The menu next to it resets only the crops, rotation, film type, conversion, dust marks or roll fit, or everything. **Image > Reset** has the same commands, and **Undo** brings the edits back ([#819](https://github.com/narrowstacks/flexdrum/pull/819)).
 - **View > Survey** (N) shows 2 to 4 scans side by side, so you can compare frames or virtual copies and rate, flag or reject each one. In the Library, Shift-click and Cmd-click (Ctrl-click on Windows and Linux) now select more than one scan, and the rating and flag keys change all of them ([#759](https://github.com/narrowstacks/flexdrum/issues/759)).

@@ -22,6 +22,7 @@ use crate::paste::{self, PasteGroup, PasteGroups};
 use crate::settings::{
     CurvePoint, Extra, FromPlist, Gradation, ImageCorrection, ImageSetting, ToPlist,
 };
+use crate::tone;
 
 /// File name of the user's setups in the config folder.
 pub const USER_FILE: &str = "setups.json";
@@ -428,6 +429,33 @@ impl SetupStore {
     /// Saves `setting` as a new setup of the user's, pasting `groups`, named `name` (made unique
     /// with a number). Returns its id.
     pub fn add(&mut self, name: &str, setting: ImageSetting, groups: PasteGroups) -> String {
+        self.add_kind(name, setting, groups, SetupKind::Full)
+    }
+
+    /// Saves the gradation curves of `setting` alone as a new setup of the user's, as the files
+    /// in FlexColor's Gradation Curves folder hold them. Returns its id.
+    pub fn add_curves(&mut self, name: &str, setting: &ImageSetting) -> String {
+        let c = &setting.correction;
+        let curves = ImageCorrection {
+            apply_curves: Some(true),
+            gradations: Some((0..tone::CURVES).map(|i| c.gradation(i)).collect()),
+            ..Default::default()
+        };
+        self.add_kind(
+            name,
+            ImageSetting::new(name, curves),
+            PasteGroups::NONE,
+            SetupKind::Tool,
+        )
+    }
+
+    fn add_kind(
+        &mut self,
+        name: &str,
+        setting: ImageSetting,
+        groups: PasteGroups,
+        kind: SetupKind,
+    ) -> String {
         let n = self
             .setups
             .iter()
@@ -443,7 +471,7 @@ impl SetupStore {
             name,
             folder: String::new(),
             origin: Origin::Mine,
-            kind: SetupKind::Full,
+            kind,
             groups,
             setting,
         });
@@ -1025,6 +1053,32 @@ mod tests {
         put("Standard/broken.xml", "<plist><dict>".into());
         put("Standard/readme.txt", "not a setup".into());
         root
+    }
+
+    #[test]
+    fn saved_curves_change_only_the_curves_and_survive_a_file() {
+        let mut from = ImageSetting::new("a", ImageCorrection::positive());
+        from.correction.contrast = Some(30);
+        tone::set_curve(&mut from.correction, 0, &[(20, 0), (255, 240)]);
+        tone::set_curve(&mut from.correction, 2, &[(0, 0), (90, 120), (255, 255)]);
+        let mut store = SetupStore::default();
+        let id = store.add_curves("Soft print", &from);
+        let setup = store.get(&id).unwrap().clone();
+        let path = std::env::temp_dir().join(format!("curves-{}.xml", std::process::id()));
+        std::fs::write(&path, setup.to_file().unwrap()).unwrap();
+        let read = read_path(&path).setups.remove(0);
+        let _ = std::fs::remove_file(&path);
+        for setup in [setup, read] {
+            assert_eq!(setup.kind, SetupKind::Tool);
+            let mut onto = ImageSetting::new("b", ImageCorrection::positive());
+            onto.correction.contrast = Some(-5);
+            let got = setup.apply(&onto);
+            assert_eq!(got.correction.contrast, Some(-5));
+            for k in 0..tone::CURVES {
+                let want = tone::curve(&from.correction, k);
+                assert_eq!(tone::curve(&got.correction, k), want, "curve {k}");
+            }
+        }
     }
 
     #[test]

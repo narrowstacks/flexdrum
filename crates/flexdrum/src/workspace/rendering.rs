@@ -5,11 +5,32 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 
-use flexdrum_imaging::develop;
+use flexdrum_imaging::image::Image;
+use flexdrum_imaging::{develop, tone};
 
 use super::{HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
 use crate::render::{self, Draft, HistSource, Histogram};
+
+/// A picture rendered without its gradation curves: what the histogram behind the curve editor
+/// counts, so that it stays put while a curve changes.
+pub(super) struct CurveRef {
+    /// The [`render::view_key`] of the setting without curves.
+    key: u64,
+    /// The working copy it rendered, by address.
+    view: usize,
+    /// From a drag's draft, which a full-size render replaces.
+    draft: bool,
+    /// The render's subsample in the output space (`render::Rendered::output`).
+    pub output: Arc<Image>,
+    pub gray: bool,
+}
+
+impl CurveRef {
+    fn is(&self, key: u64, view: &Arc<Image>) -> bool {
+        self.key == key && self.view == Arc::as_ptr(view) as usize
+    }
+}
 
 impl Workspace {
     /// Shows or hides the histogram (the toolbar and viewer toggles, the View menu, Alt Cmd/Ctrl H).
@@ -96,13 +117,20 @@ impl Workspace {
         });
         let key = render::view_key(&setting, &color, draft.is_some());
         if d.rendered.is_some() && d.rendered_key == key {
+            if !d.in_gesture() {
+                self.ensure_curve_ref(i, cx);
+            }
             return;
         }
         d.rendering = true;
+        // With no curve the render is the curve editor's reference too.
+        let ref_key = (!tone::has_curves(&setting.correction))
+            .then(|| render::view_key(&tone::without_curves(&setting), &color, false));
         let mask_key = develop::mask_key(&setting, d.doc().dpi);
         let view = d.view().clone();
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
         let doc_id = d.id;
+        let shown = view.clone();
         let (cache, repairs) = (d.view_cache.clone(), d.repairs.clone());
         cx.spawn(async move |this, cx| {
             let (r, cache) = cx
@@ -118,6 +146,20 @@ impl Workspace {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
                     let d = &mut w.docs[i];
                     d.rendering = false;
+                    if let Some(key) = ref_key
+                        && !d
+                            .curve_ref
+                            .as_ref()
+                            .is_some_and(|c| c.is(key, &shown) && (draft.is_some() || !c.draft))
+                    {
+                        d.curve_ref = Some(CurveRef {
+                            key,
+                            view: Arc::as_ptr(&shown) as usize,
+                            draft: draft.is_some(),
+                            output: r.output.clone(),
+                            gray: r.histogram.gray,
+                        });
+                    }
                     d.rendered = Some(r.image);
                     d.nav_thumb = thumb;
                     d.histogram = Some(r.histogram);
@@ -144,6 +186,65 @@ impl Workspace {
                     }
                 }
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Renders document `i` without its curves in the background, when it has curves and the
+    /// reference behind the curve editor is not of its other settings. The one there stays until
+    /// the new one lands.
+    fn ensure_curve_ref(&mut self, i: usize, cx: &mut Context<Self>) {
+        let color = self.view_color();
+        let d = &mut self.docs[i];
+        let setting = d.render_setting();
+        if d.rendering_curve_ref || !tone::has_curves(&setting.correction) {
+            return;
+        }
+        let setting = tone::without_curves(&setting);
+        let key = render::view_key(&setting, &color, false);
+        let view = d.view().clone();
+        if let Some(c) = &d.curve_ref
+            && c.is(key, &view)
+            && !c.draft
+        {
+            return;
+        }
+        d.rendering_curve_ref = true;
+        let (doc_id, repairs) = (d.id, d.repairs.clone());
+        let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
+        cx.spawn(async move |this, cx| {
+            let made = cx
+                .background_executor()
+                .spawn(async move {
+                    let r = render::render_view(&view, &input, (false, false), &repairs);
+                    CurveRef {
+                        key,
+                        view: Arc::as_ptr(&view) as usize,
+                        draft: false,
+                        output: r.output,
+                        gray: r.histogram.gray,
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
+                    let color = w.view_color();
+                    let d = &mut w.docs[i];
+                    d.rendering_curve_ref = false;
+                    // A render that landed meanwhile may have left the current one.
+                    let plain = tone::without_curves(&d.render_setting());
+                    let now = render::view_key(&plain, &color, false);
+                    if !d.curve_ref.as_ref().is_some_and(|c| c.is(now, d.view())) || made.key == now
+                    {
+                        d.curve_ref = Some(made);
+                    }
+                    // The settings may have moved on while this rendered.
+                    if !w.docs[i].in_gesture() && !w.docs[i].rendering {
+                        w.ensure_curve_ref(i, cx);
+                    }
+                }
+                w.notify_right(cx);
             });
         })
         .detach();
