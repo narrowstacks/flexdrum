@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- **Auto** dust removal keeps small real things that it used to erase, such as stage lights, lamps, reflections, microphone stands and cables, and it finds more long fibers ([#219](https://github.com/narrowstacks/flexdrum/issues/219)).
 - The histogram behind the curve stays the same while you change the curve, so you always see the original tones. Drag the two end points to set the black point and the white point ([#822](https://github.com/narrowstacks/flexdrum/pull/822)).
 - Click a curve point and press the arrow keys to move it, with Shift for bigger steps. **Save** below the curve keeps the curves alone as a setup, to apply them to other pictures ([#211](https://github.com/narrowstacks/flexdrum/issues/211)).
 - The smaller, less sharp picture that shows while you move a slider has no dust repair now, so fine detail no longer goes away and comes back. You can see dust in it until you release the slider ([#823](https://github.com/narrowstacks/flexdrum/pull/823)).

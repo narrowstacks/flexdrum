@@ -105,7 +105,7 @@ The FlexColor sharpening works as in FlexColor 4.8: **Grain limit** protects fin
 
 ## Dust
 
-When **Remove dust** is off, the **Detector** and **Fill** choices show in gray, and you cannot change them. The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. It does not remove the wires and cables in the picture. This is also true where a wire goes through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
+When **Remove dust** is off, the **Detector** and **Fill** choices show in gray, and you cannot change them. The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. Dust is on the film, so its edges are sharp. The lens of the camera makes the edges of small things in the picture softer. **Auto** keeps these things, for example lamps, reflections, stands and cables. It also keeps wires that go through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
 
 While you move a slider, Flexdrum shows a smaller, less sharp picture without dust repair, so you can see dust in it. The repair shows again when you release the slider. The **Dust** sliders show the repair while you move them.
 
