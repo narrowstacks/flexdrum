@@ -1,0 +1,339 @@
+//! The right-click menu of the filmstrip's cells: the menu bar's picture actions for what is
+//! under the pointer. A right click selects the cell first, as a click does, so that the actions
+//! (which work on the selection) act on it; a cell of a selection of several keeps the selection.
+
+use gpui_kit::component::menu::{ContextMenu, ContextMenuExt, PopupMenu, PopupMenuItem};
+use gpui_kit::*;
+
+use super::menus::{self, dialog_label, label_of};
+use super::testid::tid;
+use super::{Kind, Mode, Workspace};
+use crate::t;
+use crate::theme::{TextRole, TextRoleExt, palette};
+
+/// What a filmstrip cell shows.
+#[derive(Clone, Copy)]
+pub(super) enum StripCell {
+    /// An open document, by id.
+    Doc(u64),
+    /// Crop `.1` of the preview with id `.0`.
+    Crop(u64, usize),
+    /// A Library scan that is not open.
+    Scan(i64),
+}
+
+type Act = Box<dyn Fn(&mut Workspace, &mut Context<Workspace>)>;
+
+/// One line of the menu, or a group of them.
+enum Row {
+    Item {
+        id: &'static str,
+        label: String,
+        enabled: bool,
+        /// Runs through the window's action handlers, and shows its shortcut.
+        action: Option<Box<dyn Action>>,
+        /// Runs in place of the action.
+        act: Option<Act>,
+    },
+    Separator,
+    /// The Rating submenu: of the selection, or of one Library scan that is not open.
+    Rating(Option<i64>),
+}
+
+/// An action of the menu bar, under its name there.
+fn action(id: &'static str, a: impl Action) -> Row {
+    Row::Item {
+        id,
+        label: label_of(&a).to_string(),
+        enabled: true,
+        action: Some(Box::new(a)),
+        act: None,
+    }
+}
+
+/// [`action`] for one that opens a dialog or sheet.
+fn dialog(id: &'static str, a: impl Action) -> Row {
+    let mut row = action(id, a);
+    if let Row::Item { label, .. } = &mut row {
+        *label = dialog_label(label.as_str());
+    }
+    row
+}
+
+fn act(
+    id: &'static str,
+    label: String,
+    f: impl Fn(&mut Workspace, &mut Context<Workspace>) + 'static,
+) -> Row {
+    Row::Item {
+        id,
+        label,
+        enabled: true,
+        action: None,
+        act: Some(Box::new(f)),
+    }
+}
+
+impl Row {
+    fn enabled(mut self, on: bool) -> Self {
+        if let Self::Item { enabled, .. } = &mut self {
+            *enabled = on;
+        }
+        self
+    }
+}
+
+impl Workspace {
+    /// Gives a filmstrip cell its right-click menu.
+    pub(super) fn with_strip_menu<E>(
+        &self,
+        cell: E,
+        of: StripCell,
+        cx: &Context<Self>,
+    ) -> ContextMenu<E>
+    where
+        E: InteractiveElement + ParentElement + Styled,
+    {
+        let this = cx.weak_entity();
+        cell.context_menu(move |menu, window, cx| {
+            let rows = this.update(cx, |w, cx| {
+                let rows = w.strip_menu_rows(of, cx);
+                w.sync_sliders(window, cx);
+                rows
+            });
+            rows.unwrap_or_default()
+                .into_iter()
+                .fold(menu, |menu, row| add(menu, row, &this, window, cx))
+        })
+        // The click that closes the menu must not also start a crop on the picture.
+        .occlude(true)
+    }
+
+    /// Selects the cell and lists what can be done with it. Empty when it is gone.
+    fn strip_menu_rows(&mut self, of: StripCell, cx: &mut Context<Self>) -> Vec<Row> {
+        let index = |w: &Self, id| w.docs.iter().position(|d| d.id == id);
+        match of {
+            StripCell::Doc(id) => index(self, id).map(|i| {
+                self.select_for_menu(i, cx);
+                self.doc_rows(i)
+            }),
+            StripCell::Crop(id, n) => index(self, id)
+                .filter(|&i| n < self.docs[i].crops().len())
+                .map(|i| {
+                    if self.selected != Some(i) || self.crop_sel != Some(n) {
+                        self.click_crop(i, n, cx);
+                    }
+                    self.crop_rows()
+                }),
+            StripCell::Scan(scan) => self.scan_rows(scan),
+        }
+        .unwrap_or_default()
+    }
+
+    /// Selects document `i` itself (not a crop on it). In a selection of several it becomes the
+    /// document shown and the others stay selected. One already shown keeps its zoom.
+    fn select_for_menu(&mut self, i: usize, cx: &mut Context<Self>) {
+        let several = self.marked.len() > 1 && self.marked.contains(&self.docs[i].id);
+        if !several {
+            if self.selected != Some(i) || self.marked.len() > 1 || self.crop_sel.is_some() {
+                self.select(Some(i), cx);
+            }
+        } else if self.selected != Some(i) {
+            self.selected = Some(i);
+            self.focus_doc(cx);
+        }
+    }
+
+    fn doc_rows(&self, i: usize) -> Vec<Row> {
+        let d = &self.docs[i];
+        let several = self.marked.len() > 1;
+        // With several selected the shortcut turns only the document shown, so it is not here.
+        let turn = |id, a: Box<dyn Action>, turns, mirror| Row::Item {
+            id,
+            label: label_of(&*a).to_string(),
+            enabled: true,
+            action: (!several).then_some(a),
+            act: Some(Box::new(move |w, cx| w.orient_marked(turns, mirror, cx))),
+        };
+        let can_paste = self.clipboard.is_some();
+        let mut rows = vec![
+            turn("strip-rotate-left", Box::new(menus::RotateLeft), -1, false),
+            turn("strip-rotate-right", Box::new(menus::RotateRight), 1, false),
+            turn("strip-flip", Box::new(menus::FlipHorizontal), 0, true),
+            Row::Separator,
+            action("strip-copy", menus::CopySettings),
+            action("strip-paste", menus::PasteSettings).enabled(can_paste),
+            dialog("strip-paste-some", menus::PasteSettingsSelectively).enabled(can_paste),
+        ];
+        if several {
+            rows.push(action("strip-sync", menus::SyncSettings));
+        }
+        rows.push(action("strip-reset", menus::ResetEdits));
+        rows.push(Row::Separator);
+        if several {
+            rows.push(
+                dialog("strip-export-marked", menus::ExportMarked)
+                    .enabled(!self.export_docs().is_empty()),
+            );
+        } else {
+            rows.push(dialog("strip-export", menus::ExportTiff));
+            rows.push(action("strip-export-output", menus::ExportToOutput));
+            rows.push(
+                action("strip-open-in-app", menus::OpenInApp)
+                    .enabled(self.openable_file().is_some()),
+            );
+            if let Kind::Scan { path: Some(p) } = d.kind() {
+                let p = p.clone();
+                rows.push(act(
+                    "strip-reveal",
+                    crate::i18n::reveal_label(),
+                    move |_, cx| cx.reveal_path(&p),
+                ));
+            }
+        }
+        // Only Edit rates the pictures of the filmstrip, and only the Library's.
+        if self.mode() == Mode::Edit && !self.rating_targets().is_empty() {
+            rows.extend([Row::Separator, Row::Rating(None)]);
+        }
+        rows.extend([Row::Separator, action("strip-close", menus::CloseDocument)]);
+        rows
+    }
+
+    fn crop_rows(&self) -> Vec<Row> {
+        vec![
+            action("strip-rotate-left", menus::RotateLeft),
+            action("strip-rotate-right", menus::RotateRight),
+            action("strip-flip", menus::FlipHorizontal),
+            Row::Separator,
+            action("strip-rotate-all-left", menus::RotateAllLeft),
+            action("strip-rotate-all-right", menus::RotateAllRight),
+            Row::Separator,
+            action("strip-delete-crop", menus::DeleteCrop).enabled(self.crops_editable()),
+        ]
+    }
+
+    /// A scan that is not open has no settings in the window to copy, turn or export: Open
+    /// comes first.
+    fn scan_rows(&self, scan: i64) -> Option<Vec<Row>> {
+        let path = self
+            .strip_scans()
+            .into_iter()
+            .find(|r| r.id == scan)?
+            .path
+            .clone();
+        let shown = path.display().to_string();
+        Some(vec![
+            act("strip-open", t!("strip-open"), move |w, cx| {
+                w.library_open(scan, cx)
+            }),
+            Row::Separator,
+            Row::Rating(Some(scan)),
+            Row::Separator,
+            act("strip-reveal", crate::i18n::reveal_label(), move |_, cx| {
+                cx.reveal_path(&path)
+            }),
+            act("strip-copy-path", t!("library-copy-path"), move |w, cx| {
+                w.copy_path(shown.clone(), cx)
+            }),
+        ])
+    }
+
+    /// Rotates (quarter turns, clockwise) or flips every selected document, one undo step each.
+    fn orient_marked(&mut self, turns: i64, mirror: bool, cx: &mut Context<Self>) {
+        for i in 0..self.docs.len() {
+            if self.selected != Some(i) && self.marked.contains(&self.docs[i].id) {
+                self.docs[i].rotate(turns, mirror);
+                self.docs[i].before = None;
+                self.ensure_render(i, cx);
+            }
+        }
+        self.orient_doc(turns, mirror, cx);
+    }
+}
+
+/// Adds `row` to the menu.
+fn add(
+    menu: PopupMenu,
+    row: Row,
+    this: &WeakEntity<Workspace>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    match row {
+        Row::Separator => menu.separator(),
+        Row::Item {
+            id,
+            label,
+            enabled,
+            action,
+            act,
+        } => {
+            let text = label.clone();
+            let mut item = PopupMenuItem::element(move |_, cx| {
+                let p = palette(cx);
+                tid(
+                    id,
+                    div()
+                        .flex_1()
+                        .pr_4()
+                        .text_role_with(TextRole::Body, &p)
+                        .child(text.clone()),
+                )
+            })
+            .accessibility_label(label)
+            .disabled(!enabled);
+            if let Some(a) = action {
+                item = item.action(a);
+            }
+            if let Some(act) = act {
+                let this = this.clone();
+                item = item.on_click(move |_, _, cx| {
+                    this.update(cx, |w, cx| act(w, cx)).ok();
+                });
+            }
+            menu.item(item)
+        }
+        Row::Rating(scan) => {
+            let this = this.clone();
+            menu.submenu(
+                t!("menu-rating"),
+                window,
+                cx,
+                move |mut menu, window, cx| {
+                    for (stars, (id, a)) in ratings().into_iter().enumerate() {
+                        let row = match scan {
+                            None => rating_action(id, a),
+                            Some(scan) => act(id, label_of(&*a).to_string(), move |w, cx| {
+                                w.rate_library_scan(scan, stars as u8, cx)
+                            }),
+                        };
+                        menu = add(menu, row, &this, window, cx);
+                    }
+                    menu
+                },
+            )
+        }
+    }
+}
+
+fn rating_action(id: &'static str, a: Box<dyn Action>) -> Row {
+    Row::Item {
+        id,
+        label: label_of(&*a).to_string(),
+        enabled: true,
+        action: Some(a),
+        act: None,
+    }
+}
+
+/// The rating actions, from no stars to five.
+fn ratings() -> [(&'static str, Box<dyn Action>); 6] {
+    [
+        ("strip-rate-0", Box::new(menus::RateNone)),
+        ("strip-rate-1", Box::new(menus::Rate1)),
+        ("strip-rate-2", Box::new(menus::Rate2)),
+        ("strip-rate-3", Box::new(menus::Rate3)),
+        ("strip-rate-4", Box::new(menus::Rate4)),
+        ("strip-rate-5", Box::new(menus::Rate5)),
+    ]
+}

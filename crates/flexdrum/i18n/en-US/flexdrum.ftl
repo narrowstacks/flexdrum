@@ -2438,6 +2438,8 @@ strip-file =
        *[none] {""}
     }
 strip-preview-badge = PREVIEW
+# In the right-click menu of a Library scan in the filmstrip.
+strip-open = Open
 strip-crop = Crop { $crop }
 
 ## DX code

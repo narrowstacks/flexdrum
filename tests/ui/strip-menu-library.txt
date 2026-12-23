@@ -1,0 +1,31 @@
+# The right-click menu of a Library scan in the Edit filmstrip: a scan that is not open can be
+# opened, rated and found on disk; an open one has the full menu, with Rating.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+click-id mode-edit
+idle 10
+right-click-id strip-lib-0
+expect selected: None
+expect-visible strip-open
+expect-visible strip-copy-path
+expect-hidden strip-rotate-left
+shot strip-menu-library.png
+click-id strip-copy-path
+expect status: The file path
+# Rating from the keyboard: Down to Open and Rating, Right into it, Down to three stars.
+right-click-id strip-lib-0
+keys down down right
+wait 100
+shot strip-menu-rating.png
+click-id strip-rate-3
+expect rating=3
+right-click-id strip-lib-0
+click-id strip-open
+wait-for selected: Some(0)
+idle 30
+right-click-id doc-0
+expect-visible strip-rotate-left
+expect-visible strip-reveal
+shot strip-menu-library-open.png

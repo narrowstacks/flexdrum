@@ -207,7 +207,7 @@ fn item(name: &str, a: impl Action) -> MenuItem {
 }
 
 /// The action's label from [`ACTIONS`].
-fn label_of(a: &dyn Action) -> &'static str {
+pub(super) fn label_of(a: &dyn Action) -> &'static str {
     shortcuts::label(a.name().trim_start_matches("flexdrum::"))
 }
 
@@ -216,9 +216,14 @@ fn menu_item(a: impl Action) -> MenuItem {
     MenuItem::action(label_of(&a), a)
 }
 
-/// A menu item that opens a dialog or sheet: its label with the platform's "...".
+/// The label of an item that opens a dialog or sheet: with the platform's "...".
+pub(super) fn dialog_label(label: &str) -> String {
+    crate::t!("menu-dialog-item", label = label)
+}
+
+/// A menu item that opens a dialog or sheet.
 fn dialog_item(a: impl Action) -> MenuItem {
-    MenuItem::action(crate::t!("menu-dialog-item", label = label_of(&a)), a)
+    MenuItem::action(dialog_label(label_of(&a)), a)
 }
 
 /// The macOS menus laid out the Windows way: no application menu; Settings ends Edit, Exit
