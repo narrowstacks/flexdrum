@@ -237,10 +237,12 @@ impl Workspace {
         ))
     }
 
-    /// The width / height on the film the chosen aspect holds crop `c` to, None when free.
+    /// The width / height on the film the chosen aspect holds the box of crop `c` to, None when
+    /// free.
     fn film_ratio(&self, c: Crop) -> Option<f32> {
         let r = self.aspect.ratio(self.portrait, self.frame_aspect())?;
-        Some(if c.orient.swaps() { 1.0 / r } else { r })
+        let r = if c.orient.swaps() { 1.0 / r } else { r };
+        Some(doc::box_ratio(r, c.skew))
     }
 
     /// A value typed in a crop field (Return or leaving the field): one undo step.

@@ -303,19 +303,13 @@ impl Workspace {
     // ---- crops ---------------------------------------------------------------------------
 
     /// Width / height in cm on screen for the chosen aspect, None when free. The aspect is
-    /// the output's: a crop turned a quarter against the screen gets the inverse on screen.
-    fn aspect_ratio(&self, rel: Orient) -> Option<f32> {
+    /// the output's: a crop turned a quarter against the screen gets the inverse on screen, and
+    /// the box of a crop with a fine rotation of `skew` degrees holds a picture of the aspect.
+    fn aspect_ratio(&self, rel: Orient, skew: f32) -> Option<f32> {
         self.aspect
             .ratio(self.portrait, self.frame_aspect())
             .map(|r| if rel.swaps() { 1.0 / r } else { r })
-            .map(|r| match self.selected {
-                // The box of a scan with a fine rotation is larger than the picture it gives:
-                // the picture gets the ratio.
-                Some(i) if self.cropping() => {
-                    doc::box_ratio(r, develop::skew(&self.docs[i].setting()))
-                }
-                _ => r,
-            })
+            .map(|r| doc::box_ratio(r, skew))
     }
 
     /// The nominal picture size of the selected preview's holder frame, for the Frame preset.
@@ -340,20 +334,24 @@ impl Workspace {
             .unwrap_or_default()
     }
 
-    /// The crop spanned from `anchor` toward `to` on screen, held to the aspect ratio (of an
-    /// output turned `rel` against the screen) and the image.
-    fn constrained(&self, anchor: (f32, f32), to: (f32, f32), rel: Orient) -> Crop {
-        doc::constrain(anchor, to, self.aspect_ratio(rel), self.selected_cm())
-    }
-
-    /// The new crop spanned from `anchor` toward `to` on screen. Its output is turned against
-    /// the screen when the preview is a strip lying down.
+    /// The new crop spanned from `anchor` toward `to` on screen, held to the aspect ratio and the
+    /// image. Its output is turned against the screen when the preview is a strip lying down.
+    /// A crop of a scan has the scan's fine rotation; a new one on a preview has none.
     fn drawn(&self, anchor: (f32, f32), to: (f32, f32)) -> Crop {
-        let rel = self.selected.map_or(Orient::IDENTITY, |i| {
+        let (rel, skew) = self.selected.map_or((Orient::IDENTITY, 0.0), |i| {
             let d = &self.docs[i];
-            d.output_orientation().after(d.orientation().inverse())
+            let skew = if d.is_preview() {
+                0.0
+            } else {
+                develop::skew(&d.setting())
+            };
+            (
+                d.output_orientation().after(d.orientation().inverse()),
+                skew,
+            )
         });
-        self.constrained(anchor, to, rel)
+        let ratio = self.aspect_ratio(rel, skew);
+        doc::constrain(anchor, to, ratio, self.selected_cm())
     }
 
     fn min_crop(&self) -> (f32, f32) {
@@ -423,7 +421,7 @@ impl Workspace {
         }
         if let (Some(ci), Some(i)) = (self.crop_sel, self.selected)
             && let Some(c) = self.view_crop(ci)
-            && let Some(r) = self.aspect_ratio(c.relative_to(self.display()))
+            && let Some(r) = self.aspect_ratio(c.relative_to(self.display()), c.skew)
         {
             let n = doc::fit_to_aspect(c, r, self.docs[i].view_size_cm());
             self.edit_crop(ci, n, Step::New);
@@ -739,7 +737,7 @@ impl Workspace {
                 // Shift keeps a free crop's own aspect; Alt resizes about the center.
                 let size = self.selected_cm();
                 let ratio = self
-                    .aspect_ratio(orig.relative_to(self.display()))
+                    .aspect_ratio(orig.relative_to(self.display()), orig.skew)
                     .or_else(|| {
                         ev.modifiers
                             .shift

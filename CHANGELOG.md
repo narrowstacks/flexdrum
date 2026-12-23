@@ -80,6 +80,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- A crop with a fine rotation now gives a scan with the aspect ratio that you select ([#833](https://github.com/narrowstacks/flexdrum/issues/833)).
 - The **Color noise filter** switch now goes into files as FlexColor writes it. FlexColor reads the switch from Flexdrum files, and Flexdrum reads it from FlexColor files. If a FlexColor file has the switch off, the filter is now off, also when you set its strength in an older version of Flexdrum. The strength goes up to 5 px, as in FlexColor ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 - New previews on the **Print** and **Flat** engines now get the look of the **Positive** or **Negative** setup. Before, most of the setup had no effect on them ([#275](https://github.com/narrowstacks/flexdrum/issues/275)).
 - With the **FlexColor** conversion, **Auto** on the preview of a negative strip reads the pictures only. Before, the holder and the gaps between the frames also changed the levels ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
