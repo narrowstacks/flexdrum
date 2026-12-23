@@ -34,6 +34,14 @@ expect pins=2
 click 600 330
 expect pins=2
 expect sel=Some(Point(0))
+# A shaky click leaves the point in place.
+drag 600 330 602 332
+expect sel=Some(Point(0)) at=[(0.592, 0.420),
+# Delete in the Library, where the points do not show, leaves them.
+click-id library
+keys delete
+expect pins=2
+click-id mode-scan
 # Delete removes the selected point, not the selected crop.
 click 660 400
 expect pins=3

@@ -58,10 +58,12 @@ pub(super) struct SpotRead {
     pub out: Option<Output>,
 }
 
-/// Everything the readings are made from. A document's pixels never change.
+/// Everything the readings are made from.
 #[derive(Clone, PartialEq)]
 struct ReadsKey {
     doc: u64,
+    /// Width and height of the pixels read: a small copy stands in until the file is loaded.
+    pixels: (usize, usize),
     setting: ImageSetting,
     color: ColorOptions,
     rounding: Rounding8,
@@ -170,6 +172,7 @@ impl Workspace {
     pub(super) fn spot_reads(&self, d: &Doc) -> Reads {
         let key = ReadsKey {
             doc: d.id,
+            pixels: (d.pixels().width, d.pixels().height),
             setting: d.setting(),
             color: self.export_color(),
             rounding: self.settings.export_rounding,
@@ -239,9 +242,16 @@ impl Workspace {
     /// The densitometer has a point or the area selected.
     pub(in crate::workspace) fn spot_selected(&self) -> bool {
         self.dens.on
+            && self.mode().shows_viewer()
             && self
                 .selected
                 .is_some_and(|i| self.dens.selected(&self.docs[i]).is_some())
+    }
+
+    /// Where point `n` of the selected picture shows (0..1 of the shown image).
+    pub(in crate::workspace) fn point_in_view(&self, n: usize) -> Option<(f32, f32)> {
+        let points = &self.dens.marks(&self.docs[self.selected?]).points;
+        Some(self.display().point(*points.get(n)?))
     }
 
     /// Moves point `n` to a view point (0..1 of the shown image).
@@ -262,12 +272,12 @@ impl Workspace {
         self.edit_marks(|_| {});
     }
 
-    /// Removes the selected point or the area. False when the densitometer is off or has none
-    /// selected, so the Delete key goes to the crop.
+    /// Removes the selected point or the area. False when the viewer does not show, or the
+    /// densitometer is off or has none selected, so the Delete key goes to the crop.
     pub(in crate::workspace) fn remove_spot(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(d) = self
             .selected
-            .filter(|_| self.dens.on)
+            .filter(|_| self.dens.on && self.mode().shows_viewer())
             .map(|i| &self.docs[i])
         else {
             return false;
@@ -359,6 +369,15 @@ impl Workspace {
             out += &format!("dens {name}: {} out={words}\n", r3(self.shown(r.d, base)));
         }
         out
+    }
+
+    /// The width the card takes at the left of the viewer: the notes in that corner move by it.
+    pub(in crate::workspace) fn dens_inset(&self) -> f32 {
+        if self.dens.on {
+            f32::from(INSET) + WIDTH
+        } else {
+            0.0
+        }
     }
 
     /// The card, while the densitometer is on.

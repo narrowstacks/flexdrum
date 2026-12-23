@@ -606,7 +606,7 @@ impl Workspace {
             div()
                 .absolute()
                 .top(px(10.))
-                .left(px(10.))
+                .left(px(self.dens_inset() + 10.))
                 .px_2()
                 .py_0p5()
                 .rounded(px(5.))

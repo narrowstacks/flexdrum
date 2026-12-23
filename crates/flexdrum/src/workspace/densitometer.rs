@@ -11,6 +11,7 @@ mod marks;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use flexdrum_imaging::color;
@@ -130,9 +131,9 @@ impl Densi {
         self.store.is_copy(doc, scan);
     }
 
-    /// `d` was saved, perhaps to its first file: keep its marks with it.
-    pub fn saved(&mut self, d: &Doc) {
-        self.store.keep(d);
+    /// `d` was saved at `path`, which may not be the file it came from: keep its marks with it.
+    pub fn saved(&mut self, d: &Doc, path: &Path) {
+        self.store.keep_at(d, path);
     }
 
     /// Statistics over a film-space rect of `d`, cached per document and pixel rect.
@@ -375,7 +376,7 @@ impl Workspace {
         let doc = self.selected.map(|i| &self.docs[i]);
         let marks = doc.map_or(&none, |d| self.dens.marks(d));
         let mut out = format!(
-            "densitometer: on={} pins={} area={} base={} relative={} size={} hide_points={} sel={:?}\n",
+            "densitometer: on={} pins={} area={} base={} relative={} size={} hide_points={} sel={:?} at={:.3?}\n",
             self.dens.on,
             marks.points.len(),
             marks.area.is_some(),
@@ -388,6 +389,7 @@ impl Workspace {
             SIZES[self.dens.size()].1,
             self.dens.hide_points,
             doc.and_then(|d| self.dens.selected(d)),
+            marks.points,
         );
         let Some(d) = doc else {
             return out;

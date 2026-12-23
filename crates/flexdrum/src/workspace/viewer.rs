@@ -33,6 +33,11 @@ const MAX_ZOOM: f32 = 16.0;
 /// Zooming in always reaches this magnification of the scan's own pixels.
 const MAX_PERCENT: f32 = 400.0;
 
+/// A press and a release this close together (points of travel) are a click, not a drag.
+fn is_click((dx, dy): (f32, f32)) -> bool {
+    dx.abs() < 4.0 && dy.abs() < 4.0
+}
+
 /// Width and height of the document as shown (quarter turns swap them).
 pub(super) fn display_size(d: &Doc) -> (f32, f32) {
     let (w, h) = (d.view().width, d.view().height);
@@ -557,7 +562,16 @@ impl Workspace {
             // On a point: a click selects it and a drag moves it.
             if let Some(index) = self.point_at(local) {
                 self.select_spot(super::densitometer::Spot::Point(index));
-                self.gesture = Some(Gesture::MovePoint { index });
+                if let (Some(grab), Some(orig)) =
+                    (self.to_image_coords(ev.position), self.point_in_view(index))
+                {
+                    self.gesture = Some(Gesture::MovePoint {
+                        index,
+                        grab,
+                        orig,
+                        moved: false,
+                    });
+                }
                 return cx.notify();
             }
             if let Some(p) = self.to_image_coords(ev.position) {
@@ -722,8 +736,27 @@ impl Workspace {
                 });
                 return self.notify_viewer(cx);
             }
-            Gesture::MovePoint { index } => {
-                self.move_point(index, p);
+            Gesture::MovePoint {
+                index,
+                grab,
+                orig,
+                moved,
+            } => {
+                let (dx, dy) = (p.0 - grab.0, p.1 - grab.1);
+                let moved = moved
+                    || self
+                        .selected_rect()
+                        .is_some_and(|(_, _, w, h)| !is_click((dx * w, dy * h)));
+                if !moved {
+                    return self.notify_viewer(cx);
+                }
+                self.gesture = Some(Gesture::MovePoint {
+                    index,
+                    grab,
+                    orig,
+                    moved,
+                });
+                self.move_point(index, (orig.0 + dx, orig.1 + dy));
                 return self.notify_viewer(cx);
             }
             Gesture::Navigate => {}
@@ -771,11 +804,10 @@ impl Workspace {
             self.brush_up(w, cx);
         }
         if let (Gesture::Sample { anchor, to }, Some((_, _, w, h))) = (g, self.selected_rect()) {
-            // Under 4 points of travel is a click.
-            let click = ((to.0 - anchor.0) * w).abs() < 4.0 && ((to.1 - anchor.1) * h).abs() < 4.0;
+            let click = is_click(((to.0 - anchor.0) * w, (to.1 - anchor.1) * h));
             self.dens_sample(anchor, to, click);
         }
-        if let Gesture::MovePoint { .. } = g {
+        if let Gesture::MovePoint { moved: true, .. } = g {
             self.point_moved();
         }
         if let (Gesture::Draw { anchor, to }, Some(i)) = (g, self.selected) {
@@ -1454,7 +1486,7 @@ impl Workspace {
                 div()
                     .absolute()
                     .top(px(12.))
-                    .left(px(12.))
+                    .left(px(self.dens_inset() + 12.))
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .child(t!("viewer-rendering")),
@@ -1481,6 +1513,10 @@ impl Workspace {
             // Releasing outside the viewer still finishes the gesture (a new crop is clamped).
             .on_mouse_up_out(
                 MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.on_up(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Middle,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| this.on_up(cx)),
             )
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.on_scroll(ev, cx)))

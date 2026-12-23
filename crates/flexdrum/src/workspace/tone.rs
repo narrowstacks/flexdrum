@@ -98,7 +98,8 @@ pub(super) struct ToneUi {
     /// `auto_done`).
     auto_done: Option<(u64, Option<Region>, ImageSetting)>,
     /// The tone the gradation picker found (0..255 on the shown curve's input).
-    pub marker: Option<i64>,
+    /// With the document it was read from: it does not show on another picture's curve.
+    pub marker: Option<(u64, i64)>,
     /// The hue region selective color edits (index into `color::HUES`).
     pub hue: usize,
     /// The color the dominant color picker read: 14-bit, after the tone curves.
@@ -298,6 +299,12 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The marked tone, when it was read from the selected picture.
+    fn curve_marker(&self) -> Option<i64> {
+        let id = self.docs[self.selected?].id;
+        self.tone.marker.filter(|m| m.0 == id).map(|m| m.1)
+    }
+
     /// Marks the tone of a film-space area of document `i` on the shown curve.
     pub(super) fn mark_on_curve(&mut self, i: usize, rect: Region) {
         let s = self.docs[i].setting();
@@ -308,7 +315,7 @@ impl Workspace {
         };
         let patch = tone::patch(self.docs[i].pixels(), rect);
         let v = tone::curve_input(&s, self.docs[i].doc().dark_std_dev(), &patch, k);
-        self.tone.marker = Some(v);
+        self.tone.marker = Some((self.docs[i].id, v));
         self.status = t!("status-tone-marked", value = v);
     }
 
@@ -383,7 +390,7 @@ impl Workspace {
 
     /// Adds a point on the shown curve at the marked tone.
     fn add_marker_point(&mut self, cx: &mut Context<Self>) {
-        let (Some(i), Some(v)) = (self.selected, self.tone.marker) else {
+        let (Some(i), Some(v)) = (self.selected, self.curve_marker()) else {
             return;
         };
         let k = self.tone.curve;
@@ -812,7 +819,7 @@ impl Workspace {
         // The picture's histogram behind the curve, on the curve's input axis.
         let hist_bins = self.curve_hist(&setting, k);
         let hist_fill = p.muted.opacity(0.25);
-        let marker = self.tone.marker;
+        let marker = self.curve_marker();
         let readout = self.tone.hover.map(|x| {
             let out = samples.get(x.clamp(0, LEVEL_MAX) as usize).copied();
             (x, (out.unwrap_or(0.0) * LEVEL_MAX as f32).round() as i64)
@@ -1148,7 +1155,7 @@ impl Workspace {
             self.tone.levels_channel,
             self.tone.curve,
             self.tone.tool,
-            self.tone.marker,
+            self.curve_marker(),
             self.settings.auto_on_new_crop,
             self.selected.is_some_and(|i| self.auto_done(i)),
             self.tone.hover,

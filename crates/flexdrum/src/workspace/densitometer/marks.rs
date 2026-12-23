@@ -84,6 +84,15 @@ impl Kept {
     }
 }
 
+/// None for a path that is not UTF-8, which JSON cannot hold.
+fn file_key(path: &Path, copy: Option<i64>) -> Option<Key> {
+    path.to_str()?;
+    Some(Key {
+        path: std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()),
+        copy,
+    })
+}
+
 pub(super) struct Store {
     kept: Kept,
     /// The marks changed or read since the start, by document id.
@@ -105,12 +114,7 @@ impl Store {
         let Kind::Scan { path: Some(path) } = d.kind() else {
             return None;
         };
-        // JSON cannot hold a path that is not UTF-8.
-        path.to_str()?;
-        Some(Key {
-            path: std::path::absolute(path).unwrap_or_else(|_| path.clone()),
-            copy: self.copies.get(&d.id).copied(),
-        })
+        file_key(path, self.copies.get(&d.id).copied())
     }
 
     pub fn get(&self, d: &Doc) -> &Marks {
@@ -148,6 +152,31 @@ impl Store {
             self.kept.put(key, marks);
             self.write();
         }
+    }
+
+    /// Keeps the marks of `d` with the file it was just written to. A file that is not its own
+    /// (a saved preview, a copy saved elsewhere) gets them too, in place of any it had.
+    pub fn keep_at(&mut self, d: &Doc, path: &Path) {
+        self.keep(d);
+        if self.copy_to(d, path) {
+            self.write();
+        }
+    }
+
+    /// Gives the marks of `d` to another file; false when that changes nothing.
+    fn copy_to(&mut self, d: &Doc, path: &Path) -> bool {
+        let own = self.key(d);
+        let Some(key) =
+            file_key(path, None).filter(|key| own.is_none_or(|own| own.path != key.path))
+        else {
+            return false;
+        };
+        let marks = self.get(d).clone();
+        let changed = self.kept.get(&key).unwrap_or(&NONE) != &marks;
+        if changed {
+            self.kept.put(key, &marks);
+        }
+        changed
     }
 
     fn write(&self) {
@@ -189,6 +218,35 @@ mod tests {
         k.put(key("a.fff", None), &Marks::default());
         assert_eq!(k.get(&key("a.fff", None)), None);
         assert_eq!(k.pictures.len(), 2);
+    }
+
+    #[test]
+    fn a_file_saved_elsewhere_gets_the_marks() {
+        use flexdrum_imaging::document::DateTime;
+        use flexdrum_imaging::image::Image;
+        use flexdrum_imaging::workflow::{Film, ScanDetails, default_setting, document_from_scan};
+        let doc = document_from_scan(
+            Image::new(2, 2),
+            &ScanDetails::default(),
+            default_setting(Film::ColorNegative),
+            DateTime::from_unix(0),
+        );
+        let own = Path::new("/scans/own.fff");
+        let kind = Kind::Scan {
+            path: Some(own.into()),
+        };
+        let view = std::sync::Arc::new(Image::new(2, 2));
+        let d = Doc::with_view(1, "own".into(), kind, doc, view);
+        let mut s = Store {
+            kept: Kept::default(),
+            open: HashMap::from([(1, at(0.1))]),
+            copies: HashMap::new(),
+        };
+        let saved = Path::new("/scans/saved.fff");
+        assert!(s.copy_to(&d, saved));
+        assert_eq!(s.kept.get(&key("/scans/saved.fff", None)), Some(&at(0.1)));
+        assert!(!s.copy_to(&d, saved));
+        assert!(!s.copy_to(&d, own));
     }
 
     #[test]
