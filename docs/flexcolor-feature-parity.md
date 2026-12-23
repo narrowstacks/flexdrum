@@ -346,7 +346,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Modern negative engines** (Print and Flat): density-domain inversion, film base from the
   rebate, roll fit shared across frames, crosstalk correction, white balance picker, white
   balance as temperature (kelvin) and tint and a saturation slider for Print and Flat on
-  negatives and slides (`img/white_balance.rs`)
+  negatives and slides (`img/white_balance.rs`), Highlights, Shadows, Whites and Blacks sliders
+  for Print on negatives and slides (`img/print_tone.rs`)
   (`img/negative.rs`, `img/rebate.rs`, `app/workspace/negative.rs`;
   [modern-negative-engines](roadmap/modern-negative-engines.md)).
 - **Modern slide engine** (Print and Flat for positives): white balance and exposure in linear

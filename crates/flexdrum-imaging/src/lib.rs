@@ -36,6 +36,7 @@ pub mod negative;
 pub mod orient;
 pub mod paste;
 pub mod pipeline;
+pub mod print_tone;
 pub mod provenance;
 pub mod rebate;
 pub mod reference;

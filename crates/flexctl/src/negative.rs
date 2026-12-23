@@ -58,6 +58,12 @@ pub fn fit_json(p: &NegativeParams) -> serde_json::Value {
         "exposure": num(p.exposure),
         "balance": nums(p.balance),
         "crosstalk": num(p.crosstalk),
+        "tone": {
+            "highlights": num(p.tone.highlights),
+            "shadows": num(p.tone.shadows),
+            "whites": num(p.tone.whites),
+            "blacks": num(p.tone.blacks),
+        },
         "roll": p.roll.as_ref().map(|r| serde_json::json!({
             "id": r.id,
             "frames": r.frames,
@@ -246,6 +252,7 @@ mod tests {
             balance: [0.0; 3],
             crosstalk: 0.7,
             saturation: 1.0,
+            tone: Default::default(),
             rebate_base: true,
             gray_line: false,
             roll: None,

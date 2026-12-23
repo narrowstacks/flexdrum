@@ -55,7 +55,14 @@ For negatives, **Sample neutral** sets the color balance from a gray or white in
 
 ## Adjust
 
-**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. A new preview or a single scan already has this fit, so **Auto** does not change it. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
+**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. A new preview or a single scan already has this fit, so **Auto** does not change it. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast, tone and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
+
+With **Print**, on negatives and on positives, four more sliders change one part of the tones each. At 0 a slider changes nothing. A positive value makes its tones brighter, and a negative value makes them darker.
+
+- **Highlights** changes the bright tones. Pure white does not change.
+- **Shadows** changes the dark tones. Pure black does not change.
+- **Whites** changes the brightest tones, up to pure white. If the brightest parts are white with no detail, set a negative value. If the scan has detail there, it comes back.
+- **Blacks** changes the darkest tones, down to pure black. If the darkest parts are black with no detail, set a positive value.
 
 With **Print** and **Flat**, these sliders also change the color:
 
@@ -68,7 +75,7 @@ The fit already balances the colors of each frame, so a fitted picture shows 550
 
 ## Levels
 
-Levels shows only when **Conversion** is **FlexColor**. The **Print** and **Flat** conversions use Curves for the tone.
+Levels shows only when **Conversion** is **FlexColor**. **Print** has the tone sliders in Adjust, and **Print** and **Flat** can use Curves.
 
 **Shadow** and **Highlight** are the input levels that become black and white, on the FlexColor scale of 0 to 255. **Auto** sets them from the histogram of the selected crop.
 
