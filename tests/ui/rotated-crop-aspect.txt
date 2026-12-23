@@ -1,0 +1,31 @@
+# A crop with a fine rotation gives a scan of the selected aspect (issue 833): the box around the
+# turned picture has another shape than the picture.
+# env: FLEXDRUM_SIM_STRIP=35mm,skew=4
+sim
+idle 60
+click-id detect-frames
+expect skew=+4
+click-id crop-del-0
+click-id crop-del-0
+click-id crop-del-0
+click-id crop-del-0
+click-id aspect-1-1
+click-id aspect-5-4
+idle 10
+shot rotated-crop-aspect.png
+expect out=6405x8007
+# A typed size keeps the aspect too.
+click-id crop-mm-w
+keys secondary-a
+type 25
+keys enter
+idle 10
+expect out=5717x7146
+keys secondary-z
+click-id res-dropdown
+click-id res-1600
+keys secondary-r
+idle 300
+expect save=Saved
+# 5:4, as a portrait. Its scanned box is 2316 x 2811.
+expect shown=2135x2669
