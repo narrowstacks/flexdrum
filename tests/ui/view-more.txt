@@ -4,14 +4,15 @@ idle 60
 click-id preview
 idle 60
 expect-visible zoom-fit
+expect-visible view-rotate-left
+expect-visible view-rotate-right
 expect-visible compare
 expect-visible clip-lo
 expect-visible clip-hi
-expect-hidden view-rotate-left
+expect-hidden view-flip
 expect-hidden grid
 shot view-more-bar.png
 click-id view-more
-expect-visible view-rotate-left
 expect-visible view-flip
 expect-visible focus-map
 expect-visible histogram

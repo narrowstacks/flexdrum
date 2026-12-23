@@ -34,10 +34,8 @@ keys secondary-z
 keys secondary-z
 expect crops=[(0.010,0.367 0.119x0.132) (0.536,0.367 0.158x0.117)]
 # The viewer bar turns the preview itself on screen, not the crops.
-click-id view-more
 click-id view-rotate-right
 expect orient=r1
-click-id view-more
 click-id view-rotate-left
 expect orient=r0
 # Back to fit, then the first crop.

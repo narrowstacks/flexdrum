@@ -28,7 +28,7 @@ impl Workspace {
     /// densitometer is never hidden.
     pub(super) fn view_more(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let doc = self.selected.is_some();
-        let (turn, tools) = (self.turn_rows(doc), self.tool_rows(doc, cx));
+        let (turn, tools) = (vec![self.flip_row(doc)], self.tool_rows(doc, cx));
         let on = tools.iter().any(|r| r.on && r.id != "histogram");
         let this = cx.entity().downgrade();
         let groups = std::rc::Rc::new([turn, tools]);
@@ -75,41 +75,21 @@ impl Workspace {
         tid("view-more", div().child(button))
     }
 
-    /// Rotate and flip. A preview turns on screen only (its crops keep their own turn); a scan
-    /// stores it.
-    fn turn_rows(&self, doc: bool) -> Vec<Row> {
-        let [left, right, flip] = if self.is_preview_selected() {
-            [
-                t!("viewer-preview-rotate-left"),
-                t!("viewer-preview-rotate-right"),
-                t!("viewer-preview-flip"),
-            ]
-        } else {
-            [
-                t!("viewer-image-rotate-left"),
-                t!("viewer-image-rotate-right"),
-                t!("viewer-image-flip"),
-            ]
-        };
-        let row = |id, icon, label, act| Row {
-            id,
-            icon,
-            label,
+    /// Flip. A preview flips on screen only (its crops keep their own flip); a scan stores it.
+    /// Rotate is in the bar itself.
+    fn flip_row(&self, doc: bool) -> Row {
+        Row {
+            id: "view-flip",
+            icon: IconName::FlipHorizontal2,
+            label: if self.is_preview_selected() {
+                t!("viewer-preview-flip")
+            } else {
+                t!("viewer-image-flip")
+            },
             on: false,
             enabled: doc,
-            act,
-        };
-        vec![
-            row("view-rotate-left", IconName::RotateCcw, left, |w, cx| {
-                w.orient_doc(-1, false, cx)
-            }),
-            row("view-rotate-right", IconName::RotateCw, right, |w, cx| {
-                w.orient_doc(1, false, cx)
-            }),
-            row("view-flip", IconName::FlipHorizontal2, flip, |w, cx| {
-                w.orient_doc(0, true, cx)
-            }),
-        ]
+            act: |w, cx| w.orient_doc(0, true, cx),
+        }
     }
 
     /// The overlays and the densitometer.

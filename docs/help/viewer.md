@@ -16,9 +16,9 @@ Previews stay at the left end of the filmstrip, so you can always select a previ
 
 The preview of a film strip shows from left to right, with the first frame on the left, so the frames are larger. Use **Strip** in the bar to change to **Vertical**, and Flexdrum keeps your selection for the next strips. This turns only the view: the crops and the direction of your scans do not change. The place and size fields of a crop always follow the film in the holder. In a horizontal strip, the width of a crop thus goes up and down on the screen.
 
-The bar at the bottom left of the viewer has the zoom, before and after, and the clipping overlays. The last button (three dots) opens a menu with more tools:
+The bar at the bottom left of the viewer has the zoom, the rotate buttons, before and after, and the clipping overlays. The rotate buttons turn a preview only on the screen, and its crops keep their position on the film. The last button (three dots) opens a menu with more tools:
 
-- Rotate or flip the picture. A preview turns only on the screen, and its crops keep their position on the film.
+- Flip the picture. A preview flips only on the screen, and its crops keep their position on the film.
 - **Focus map** shows the sharpness across the frame, from red (soft) to green (sharp).
 - **Grid** shows lines over the picture.
 - **Histogram** shows or hides the histogram.
