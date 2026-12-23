@@ -17,7 +17,8 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::develop::{self, EngineKind, Film, ModernSharpening};
+use crate::develop::{self, EngineKind, Film, ModernSharpening, NoiseReduction};
+use crate::knobs::{KnobId, knob};
 use crate::paste::{self, PasteGroup, PasteGroups};
 use crate::settings::{
     CurvePoint, Extra, FromPlist, Gradation, ImageCorrection, ImageSetting, ToPlist,
@@ -132,8 +133,8 @@ impl Setup {
     }
 
     /// The parts of this setup that change nothing on `onto`'s engine. A tool setup holds
-    /// FlexColor's keys: on the Print and Flat engines its contrast and sharpening become
-    /// theirs, and the rest only the FlexColor engine reads. A full setup sets its own engine,
+    /// FlexColor's keys: on the Print and Flat engines its contrast, sharpening and color noise
+    /// filter become theirs, and the rest only the FlexColor engine reads. A full setup sets its own engine,
     /// so all of it applies.
     pub fn ignored_parts(&self, onto: &ImageSetting) -> Vec<SummaryPart> {
         let engine = develop::engine(onto);
@@ -147,10 +148,9 @@ impl Setup {
                 SummaryPart::Slider(_, 0) => false,
                 SummaryPart::Slider(Slider::Contrast, _) => engine != EngineKind::Print,
                 SummaryPart::Slider(Slider::Saturation, _) => false,
-                SummaryPart::Slider(..)
-                | SummaryPart::Levels
-                | SummaryPart::ColorCorrection
-                | SummaryPart::ColorNoise => true,
+                SummaryPart::Slider(..) | SummaryPart::Levels | SummaryPart::ColorCorrection => {
+                    true
+                }
                 _ => false,
             })
             .collect()
@@ -230,6 +230,12 @@ impl Setup {
             parts.push(SummaryPart::ModernSharpening {
                 amount: m.amount,
                 radius_um: m.radius_um,
+            });
+        }
+        if let Some(n) = develop::noise_reduction(&self.setting).filter(NoiseReduction::active) {
+            parts.push(SummaryPart::NoiseReduction {
+                grain: n.grain,
+                color: n.color,
             });
         }
         parts
@@ -322,6 +328,11 @@ pub enum SummaryPart {
         amount: f32,
         radius_um: f32,
     },
+    /// The Print and Flat engines' noise reduction, in percent of the grain and color noise.
+    NoiseReduction {
+        grain: f32,
+        color: f32,
+    },
 }
 
 impl SummaryPart {
@@ -354,6 +365,9 @@ impl SummaryPart {
             SummaryPart::ColorNoise => "color noise filter".into(),
             SummaryPart::ModernSharpening { amount, radius_um } => {
                 format!("modern sharpening {amount:.0}% at {radius_um:.0} \u{b5}m")
+            }
+            SummaryPart::NoiseReduction { grain, color } => {
+                format!("noise reduction (grain {grain:.0}%, color {color:.0}%)")
             }
         }
     }
@@ -784,9 +798,10 @@ fn read_file(path: &Path, folder: &str) -> Result<Option<Setup>, String> {
 
 /// A tool setup applied to a picture on the Print or Flat engine (`s` is `onto` with the
 /// setup's keys overlaid). Those engines do not read FlexColor's sliders, levels, color
-/// correction or unsharp mask, so they keep `onto`'s values, and what has an equivalent
+/// correction, unsharp mask or color noise filter, so they keep `onto`'s values, and what has an equivalent
 /// becomes it: contrast is the Print engine's contrast, saturation the engines' saturation,
-/// and the unsharp mask the modern sharpening. Brightness has no equivalent.
+/// the unsharp mask the modern sharpening, and the color noise filter the noise reduction of
+/// color. Brightness has no equivalent.
 fn for_modern(tool: &ImageCorrection, onto: &ImageSetting, s: &mut ImageSetting) {
     let o = &onto.correction;
     let c = &mut s.correction;
@@ -842,10 +857,39 @@ fn for_modern(tool: &ImageCorrection, onto: &ImageSetting, s: &mut ImageSetting)
     if let Some(m) = develop::modern_sharpening(s).and_then(|m| modern_from_usm(tool, m)) {
         develop::set_modern_sharpening(s, &m);
     }
+    if let Some(n) = develop::noise_reduction(s).and_then(|n| modern_from_cnf(tool, n)) {
+        develop::set_noise_reduction(s, &n);
+    }
+}
+
+/// The noise reduction that matches a tool setup's color noise filter, from `current`; None when
+/// the setup does not set the filter. FlexColor's filter blurs the color by a Gaussian of
+/// `ColorNoiseRadius`, which fades specks up to about twice that size.
+fn modern_from_cnf(tool: &ImageCorrection, current: NoiseReduction) -> Option<NoiseReduction> {
+    let radius = match (tool.apply_color_noise, tool.color_noise_radius) {
+        (Some(false), _) => 0,
+        (_, radius) => radius?,
+    };
+    if radius <= 0 {
+        return Some(NoiseReduction {
+            color: 0.0,
+            ..current
+        });
+    }
+    let size = knob(KnobId::NoiseColorSize);
+    Some(NoiseReduction {
+        color: 100.0,
+        color_size: size.fit(2.0 * radius as f32 / 10.0 * UM_PER_PX),
+        ..current
+    })
 }
 
 /// The Print engine's contrast range, as its slider has it.
 const PRINT_CONTRAST: (f32, f32) = (0.4, 2.5);
+
+/// Microns on the film for each pixel of a FlexColor radius, at the resolution the modern filters
+/// assume for an unknown scan.
+const UM_PER_PX: f32 = (25_400.0 / crate::sharpen::modern::ASSUMED_DPI) as f32;
 
 /// The modern sharpening that matches a tool setup's unsharp mask, from `current`; None when
 /// the setup sets no sharpening. The amount is the same percent. The radius is in pixels at
@@ -859,10 +903,9 @@ fn modern_from_usm(tool: &ImageCorrection, current: ModernSharpening) -> Option<
         });
     }
     let amount = tool.usm_amount?;
-    let um_per_px = (25_400.0 / crate::sharpen::modern::ASSUMED_DPI) as f32;
     let radius_um = tool
         .usm_radius
-        .map_or(current.radius_um, |r| r as f32 / 10.0 * um_per_px);
+        .map_or(current.radius_um, |r| r as f32 / 10.0 * UM_PER_PX);
     let grain_limit = tool
         .usm_noise_limit
         .map_or(current.grain_limit, |t| t as f32 / 255.0 * 100.0);
@@ -1270,6 +1313,30 @@ mod tests {
             // None turns it off again.
             let off = built_in("sharp-off").apply(&s);
             assert_eq!(develop::modern_sharpening(&off).unwrap().amount, 0.0);
+
+            // The color noise filter becomes the noise reduction of color: 1.5 px is specks up
+            // to 3 px, 24 µm.
+            let tool = |on, radius| Setup {
+                setting: ImageSetting::new(
+                    "Color noise",
+                    ImageCorrection {
+                        apply_color_noise: on,
+                        color_noise_radius: radius,
+                        ..Default::default()
+                    },
+                ),
+                ..built_in("sharp-medium").clone()
+            };
+            let s = tool(Some(true), Some(15)).apply(&onto);
+            let n = develop::noise_reduction(&s).unwrap();
+            assert_eq!((n.grain, n.color, n.color_size), (0.0, 100.0, 24.0));
+            assert_eq!(
+                s.correction.color_noise_radius,
+                onto.correction.color_noise_radius
+            );
+            for off in [tool(None, Some(0)), tool(Some(false), Some(15))] {
+                assert!(!develop::noise_reduction(&off.apply(&s)).unwrap().active());
+            }
 
             // Contrast becomes the Print engine's contrast; saturation has no equivalent.
             let v = built_in("vivid").apply(&onto);

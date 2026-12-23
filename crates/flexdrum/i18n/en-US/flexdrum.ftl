@@ -250,6 +250,7 @@ section-output-levels = Output levels
 section-curves = Curves
 section-color = Color
 section-negative = Negative
+section-noise = Noise reduction
 section-sharpening = Sharpening
 section-dust = Dust
 section-history = History
@@ -322,6 +323,7 @@ setup-part-no-sharpening = no sharpening
 setup-part-sharpening = sharpening { $amount }% at { $radius } px
 setup-part-color-noise = color noise filter
 setup-part-modern-sharpening = modern sharpening { $amount }% at { $radius } µm
+setup-part-noise-reduction = noise reduction (grain { $grain }%, color { $color }%)
 # What the status line says when a scanner step fails. $failed is one of the step-failed messages.
 step-failed-connect = Cannot connect
 step-failed-reconnect = Cannot reconnect
@@ -2024,7 +2026,7 @@ setups-items = { $count ->
 }
 setups-exported = Exported to { $path }
 setups-export-failed = Cannot export to { $path }: { $error }
-setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive pictures start from the setup marked +. New negative pictures start from the setup marked -. A setup marked with the short name of a film stock is for new pictures on that stock. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening and curves.
+setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive pictures start from the setup marked +. New negative pictures start from the setup marked -. A setup marked with the short name of a film stock is for new pictures on that stock. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening, color noise and curves.
 setups-save-tip = Save the selected picture's adjustments as a setup
 setups-mine = My setups
 setups-more = { $count } more. Search to make the list shorter.
@@ -2286,7 +2288,6 @@ dust-size-large = Large
 dust-on = Remove dust
 dust-detector = Detector
 dust-fill = Fill
-dust-grain = Grain filter
 dust-show = Show dust mask
     .info = Dust is green, scratches are yellow, brush marks are magenta. Click a spot to reject or restore it. Shift-drag to reject more than one.
 dust-off = Off.
@@ -2492,12 +2493,22 @@ detail-scanning = Scanning detail at { $dpi } dpi...
 detail-label = Detail { $dpi } dpi, { $width } x { $height } px
 detail-remove = Remove the detail
 
+## Noise reduction
+
+noise-modern-help = Grain and Color noise make noise weaker. The sizes are on the film, so the result is the same at all resolutions. View at 100% to judge it. If edges become soft, increase Keep detail. If large grain or color spots stay, increase the size.
+noise-classic-help = As in { -flexcolor } 4.8. The color noise filter makes the color smooth and does not change the brightness. Small previews do not use the filter. View at 100% to judge it.
+noise-color-filter = Color noise filter
+noise-grain-filter = Grain filter
+    .info = This is the grain filter of { -flexcolor }. The filter works on the scan data, before the conversion. In { -flexcolor }, the filter works only with dust removal on. In { -app-name }, the filter also works with Remove dust off.
+# The two ends of the slider that moves the noise reduction to one part of the tones.
+noise-light-tones = Highlights
+noise-dark-tones = Shadows
+
 ## Sharpening
 
 sharpen-modern-help = Sharpens brightness in linear light. Radius is on the film, so the result is the same at all resolutions. View at 100% to judge it. Grain limit does not sharpen detail that is fainter than this value.
 sharpen-usm = Unsharp mask
-sharpen-color-noise = Color noise filter
-sharpen-classic-help = As in { -flexcolor } 4.8. Grain limit protects fine grain, and Dark limit protects the shadows. Small previews do not use the color noise filter.
+sharpen-classic-help = As in { -flexcolor } 4.8. Grain limit protects fine grain, and Dark limit protects the shadows.
 
 ## Filmstrip
 
@@ -3149,21 +3160,21 @@ fixity-missing = Missing
 paste-group-tone = Tone
 paste-group-color = Color
 paste-group-engine = Film and engine
-paste-group-sharpening = Sharpening
+paste-group-sharpening = Sharpening and noise
 paste-group-dust = Dust and grain
 paste-group-crop = Crops
 paste-group-orientation = Orientation
 paste-group-tone-detail = Brightness, contrast, curves, levels, gamma
 paste-group-color-detail = Saturation and color correction
 paste-group-engine-detail = Film type, negative engine, exposure and balance
-paste-group-sharpening-detail = Unsharp mask, color noise and the modern sharpener
+paste-group-sharpening-detail = Unsharp mask, modern sharpener and noise reduction
 paste-group-dust-detail = Dust repair and the grain filter
 paste-group-crop-detail = The crops drawn on a preview, as fractions of the frame
 paste-group-orientation-detail = Rotation, mirroring and straightening
 paste-inline-tone = tone
 paste-inline-color = color
 paste-inline-engine = film and engine
-paste-inline-sharpening = sharpening
+paste-inline-sharpening = sharpening and noise
 paste-inline-dust = dust and grain
 paste-inline-crop = crops
 paste-inline-orientation = orientation

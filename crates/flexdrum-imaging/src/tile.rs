@@ -589,8 +589,16 @@ mod tests {
             },
         );
         for rotation in [0, 1] {
-            let s = oriented(s.clone(), rotation, rotation == 1);
+            let mut s = oriented(s.clone(), rotation, rotation == 1);
             check(&scan, &s, 2400.0, 32, &format!("modern r{rotation}"));
+            // And after the noise reduction.
+            let noise = develop::NoiseReduction {
+                grain: 70.0,
+                color: 90.0,
+                ..Default::default()
+            };
+            assert!(develop::set_noise_reduction(&mut s, &noise));
+            check(&scan, &s, 2400.0, 32, &format!("denoised r{rotation}"));
         }
     }
 
@@ -660,6 +668,14 @@ mod tests {
                 }
             }
         }
+        // The grain filter without the repair.
+        let mut s = dusty(oriented(sharp(), 1, false), DustDetector::Classic, true);
+        let alone = Dust {
+            on: false,
+            ..develop::dust(&s)
+        };
+        develop::set_dust(&mut s, &alone);
+        check(&scan, &s, 2400.0, 32, "grain alone");
     }
 
     #[test]

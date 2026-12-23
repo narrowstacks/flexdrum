@@ -45,6 +45,7 @@ gpui_kit::assets::icon_assets!(
         FolderInput,
         FolderOpen,
         Frame,
+        Grip,
         Grid3x3,
         Hand,
         HardDriveDownload,

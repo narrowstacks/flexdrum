@@ -3,7 +3,7 @@ title: Develop a scan
 description: The sections of the Develop tab, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, section-film, section-conversion, section-levels, section-outputlevels, section-curves, section-sharpening, section-dust, section-setups, develop-shelf, history
+elements: inspector, section-film, section-conversion, section-levels, section-outputlevels, section-curves, section-noise, section-sharpening, section-dust, section-setups, develop-shelf, history
 ---
 In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
@@ -12,7 +12,7 @@ The tools are in four groups. Click a group above the tools to show it:
 - **Basic**: Film, Conversion and Adjust.
 - **Tone**: Levels and Output levels (only with the **FlexColor** conversion) and Curves.
 - **Color**: Color and, for negatives, Negative.
-- **Detail**: Sharpening and Dust.
+- **Detail**: Noise reduction, Sharpening and Dust.
 
 When you scroll the tools, the name of the section at the top stays in view. Click it to go back to the start of that section.
 
@@ -116,6 +116,23 @@ To move a point one level at a time, click it and press an arrow key. Hold Shift
 ## Color
 
 See [Color and color management](help:color).
+
+## Noise reduction
+
+Film grain and color specks are easiest to see at 100%. Set the noise reduction in that view.
+
+With **Print** and **Flat**, all changes start with these sliders:
+
+- **Grain** makes the grain in the brightness weaker. **Color noise** makes color specks weaker and does not change the brightness. At 0%, each one is off.
+- **Grain size** and **Color size** set how large the grain and the specks can be. The sizes are in microns on the film, so the result is the same at all resolutions. If large grain or color spots stay, increase the size.
+- **Keep detail** protects edges from the grain reduction. If edges become soft, increase the value.
+- **Highlights / Shadows** moves the effect to the light tones or to the dark tones. In the center, all tones get the same effect.
+
+In a small view, the grain is too small to see, and the noise reduction does not change the picture. The noise reduction comes before the sharpening, so the sharpening does not bring back the grain.
+
+With **FlexColor**, this section has the **Color noise filter** of FlexColor. **Strength** is the size of the filter in pixels, from 0 to 5. At 0, the filter does nothing. The filter does not work in small previews. Files keep these settings as FlexColor does, so FlexColor can read them.
+
+**Grain filter** is also from FlexColor. The filter works on the scan data before the conversion, with all three conversions. In FlexColor, this filter works only with dust removal on. In Flexdrum, the filter also works when **Remove dust** is off. FlexColor does not save the grain filter in its files, so a file that you save for FlexColor does not contain it.
 
 ## Sharpening
 

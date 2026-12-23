@@ -116,6 +116,18 @@ fn take<T: FromPlist>(
         .transpose()
 }
 
+/// The key Flexdrum up to 0.1.2 wrote for the color noise filter's switch. FlexColor never knew
+/// it: its own is `ApplyCNFilter`.
+const OLD_COLOR_NOISE_KEY: &str = "ApplyColorNoise";
+
+/// Moves [`OLD_COLOR_NOISE_KEY`] to FlexColor's key. It wins over FlexColor's when a file has
+/// both, because Flexdrum rendered the picture by it and kept FlexColor's unread.
+fn rename_old_keys(d: &mut plist::Dictionary) {
+    if let Some(v) = d.remove(OLD_COLOR_NOISE_KEY) {
+        d.insert("ApplyCNFilter".into(), v);
+    }
+}
+
 /// A plist dictionary type: `req` keys default when absent, `opt` keys are `Option`s, unknown
 /// keys land in `extra` and are written back.
 macro_rules! plist_struct {
@@ -147,6 +159,7 @@ macro_rules! plist_struct {
         impl FromPlist for $name {
             fn from_plist(v: &plist::Value) -> std::result::Result<Self, String> {
                 let mut d = v.as_dictionary().ok_or(concat!(stringify!($name), " is not a dictionary"))?.clone();
+                rename_old_keys(&mut d);
                 Ok($name {
                     $( $rf: take(&mut d, $rk)?.unwrap_or_default(), )*
                     $( $of: take(&mut d, $ok)?, )*
@@ -219,7 +232,9 @@ plist_struct! {
     apply_histogram: bool = "ApplyHistogram",
     apply_sliders: bool = "ApplySliders",
     apply_usm: bool = "ApplyUSM",
-    apply_color_noise: bool = "ApplyColorNoise",
+    /// The color noise filter's switch: FlexColor's `_kKeyApplyColorNoise`, whose string is
+    /// this. Flexdrum 0.1 wrote [`OLD_COLOR_NOISE_KEY`]; the decoder still reads it.
+    apply_color_noise: bool = "ApplyCNFilter",
     auto_highlight: i64 = "AutoHighlight",
     auto_shadow: i64 = "AutoShadow",
     brightness: i64 = "Brightness",
@@ -1250,6 +1265,25 @@ pub(crate) mod tests {
         };
         let back = SettingsList::from_xml(&list.to_xml().unwrap()).unwrap();
         assert_eq!(back, list);
+    }
+
+    #[test]
+    fn the_color_noise_switch_uses_flexcolors_key() {
+        let decode = |keys: &[(&str, bool)]| {
+            let mut d = plist::Dictionary::new();
+            for (k, v) in keys {
+                d.insert((*k).into(), plist::Value::Boolean(*v));
+            }
+            ImageCorrection::from_plist(&plist::Value::Dictionary(d)).unwrap()
+        };
+        let off = decode(&[("ApplyCNFilter", false)]);
+        assert_eq!(off.apply_color_noise, Some(false));
+        // Written back under FlexColor's key only, from an old Flexdrum file too.
+        let old = decode(&[("ApplyCNFilter", true), ("ApplyColorNoise", false)]);
+        assert_eq!(old, off);
+        let d = old.to_plist().into_dictionary().unwrap();
+        assert_eq!(d.get("ApplyCNFilter").unwrap().as_boolean(), Some(false));
+        assert!(!d.contains_key("ApplyColorNoise"));
     }
 
     /// Every preset shipped with FlexColor 4.8.13 decodes (when the vendor bundle is extracted).

@@ -18,6 +18,7 @@ use crate::image::Image;
 use crate::negative::{
     self, DEFAULT_CROSSTALK, MAX_CROSSTALK, MAX_SATURATION, NegOutput, NegativeParams,
 };
+use crate::noise::{Denoise, Denoised};
 use crate::orient::Orient;
 use crate::pipeline::{self, EngineChoice};
 use crate::print_tone::PrintTone;
@@ -42,8 +43,11 @@ pub(crate) const GRAY_MIX_KEY: &str = "FlexdrumGrayMix";
 /// FlexColor save flavor drops it and keeps the unturned bounding box.
 pub(crate) const SKEW_KEY: &str = "FlexdrumSkew";
 /// Settings key for FlexColor's GrainReduction, which FlexColor keeps out of its settings plist.
-/// Dropped like `ENGINE_KEY`.
+/// `true` is the filter as part of the dust repair, as in FlexColor: off while `ApplyDust` is.
+/// [`GRAIN_ALONE`] is the filter without the repair. Dropped like `ENGINE_KEY`.
 pub(crate) const GRAIN_KEY: &str = "FlexdrumGrainFilter";
+/// The value of [`GRAIN_KEY`] for the grain filter with dust repair off.
+const GRAIN_ALONE: &str = "Alone";
 /// Settings key choosing Flexdrum's dust detector over FlexColor's. Dropped like `ENGINE_KEY`.
 pub(crate) const DUST_DETECTOR_KEY: &str = "FlexdrumDustDetector";
 /// Settings key choosing how the dust repair fills, when not the detector's default ("Classic"
@@ -54,6 +58,9 @@ pub(crate) const DUST_FILL_KEY: &str = "FlexdrumDustFill";
 pub(crate) const DUST_EDITS_KEY: &str = "FlexdrumDustEdits";
 /// The Print and Flat engines' sharpening ([`ModernSharpening`]).
 pub(crate) const SHARPEN_KEY: &str = "FlexdrumSharpen";
+/// Settings key for the Print and Flat engines' noise reduction ([`NoiseReduction`]). Dropped like
+/// `ENGINE_KEY`.
+pub(crate) const NOISE_KEY: &str = "FlexdrumNoise";
 
 /// The film a setting is for. B&W positive has no FlexColor film type of its own: it is stored as
 /// FlexColor would, a positive (FilmType 0) with a gray Mode.
@@ -660,7 +667,7 @@ pub fn set_temp_tint(s: &mut ImageSetting, wb: TempTint) -> bool {
 }
 
 /// The classic engine's unsharp mask and color noise filter, in FlexColor's own units (the
-/// setting's `ApplyUSM`, `USMAmount`, `USMRadius`, `USMNoiseLimit`, `ApplyColorNoise` and
+/// setting's `ApplyUSM`, `USMAmount`, `USMRadius`, `USMNoiseLimit`, `ApplyCNFilter` and
 /// `ColorNoiseRadius`). The dark limit stays as the setting has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sharpening {
@@ -712,6 +719,33 @@ pub fn set_modern_sharpening(s: &mut ImageSetting, m: &ModernSharpening) -> bool
         s.extra.remove(SHARPEN_KEY);
     } else if let Ok(v) = plist::to_value(m) {
         s.extra.insert(SHARPEN_KEY.into(), v);
+    }
+    true
+}
+
+pub use crate::noise::NoiseReduction;
+
+/// The noise reduction of a Print or Flat setting (off when it has none stored); None for the
+/// classic engine, which has FlexColor's color noise filter ([`Sharpening`]) only.
+pub fn noise_reduction(s: &ImageSetting) -> Option<NoiseReduction> {
+    matches!(choice(s), EngineChoice::Modern(_) | EngineChoice::Slide(_)).then(|| {
+        s.extra
+            .get(NOISE_KEY)
+            .and_then(|v| plist::from_value(v).ok())
+            .unwrap_or_default()
+    })
+}
+
+/// Stores the noise reduction of a Print or Flat setting; false when nothing changed (a classic
+/// setting, or the same values). The defaults are stored as no key.
+pub fn set_noise_reduction(s: &mut ImageSetting, n: &NoiseReduction) -> bool {
+    if noise_reduction(s).is_none_or(|old| old == *n) {
+        return false;
+    }
+    if *n == NoiseReduction::DEFAULT {
+        s.extra.remove(NOISE_KEY);
+    } else if let Ok(v) = plist::to_value(n) {
+        s.extra.insert(NOISE_KEY.into(), v);
     }
     true
 }
@@ -967,9 +1001,11 @@ pub enum DustDetector {
 /// grain filter and detector choice in Flexdrum keys. Runs on the linear scan before any engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dust {
+    /// Whether dust and scratches are found and repaired.
     pub on: bool,
     /// 0 to 100; 50 marks pixels two standard deviations darker than their surroundings.
     pub level: i64,
+    /// FlexColor's grain filter. Runs with or without the dust repair.
     pub grain: bool,
     pub detector: DustDetector,
     /// How marked pixels are filled; None follows the detector (see [`Dust::fill`]).
@@ -989,11 +1025,15 @@ impl Dust {
 
 pub fn dust(s: &ImageSetting) -> Dust {
     let c = &s.correction;
-    let flag = |k: &str| s.extra.get(k).and_then(plist::Value::as_boolean);
+    let on = c.apply_dust.unwrap_or(false);
     Dust {
-        on: c.apply_dust.unwrap_or(false),
+        on,
         level: c.dust_level.unwrap_or(50).clamp(0, 100),
-        grain: flag(GRAIN_KEY).unwrap_or(false),
+        grain: match s.extra.get(GRAIN_KEY) {
+            Some(plist::Value::Boolean(v)) => *v && on,
+            Some(v) => v.as_string() == Some(GRAIN_ALONE),
+            None => false,
+        },
         detector: match s
             .extra
             .get(DUST_DETECTOR_KEY)
@@ -1010,13 +1050,21 @@ pub fn dust(s: &ImageSetting) -> Dust {
     }
 }
 
+/// Stores `d`. A setting from Flexdrum up to 0.1.2 can hold a grain filter that waits for the
+/// repair: it stays while the repair is off and comes back when the repair goes on, as it did
+/// there.
 pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
+    let waiting = !s.correction.apply_dust.unwrap_or(false)
+        && s.extra.get(GRAIN_KEY) == Some(&plist::Value::Boolean(true));
     s.correction.apply_dust = Some(d.on);
     s.correction.dust_level = Some(d.level.clamp(0, 100));
     if d.grain {
-        s.extra
-            .insert(GRAIN_KEY.into(), plist::Value::Boolean(true));
-    } else {
+        let v = match d.on {
+            true => plist::Value::Boolean(true),
+            false => plist::Value::String(GRAIN_ALONE.into()),
+        };
+        s.extra.insert(GRAIN_KEY.into(), v);
+    } else if !waiting {
         s.extra.remove(GRAIN_KEY);
     }
     match d.detector {
@@ -1061,23 +1109,26 @@ pub fn set_dust_edits(s: &mut ImageSetting, e: Option<&DustEdits>) {
 /// the brush edits laid over what it finds.
 pub(crate) struct RepairPlan {
     pub(crate) p: repair::Params,
+    /// Whether dust is looked for; off when only the grain filter runs.
+    detect: bool,
     pub(crate) detector: DustDetector,
     pub(crate) edits: Option<DustEdits>,
 }
 
 /// The repair a setting asks for on an image of `dpi`, None when it changes nothing. Brush edits
-/// run the repair even when the level finds nothing.
+/// run the repair even when the level finds nothing; the grain filter runs without the repair.
 pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<RepairPlan> {
     let d = dust(s);
     let p = repair::Params {
-        level: d.level as f64 / 100.0,
+        level: if d.on { d.level as f64 / 100.0 } else { 0.0 },
         dpi,
         grain: d.grain,
         fill: d.fill(),
     };
-    let edits = dust_edits(s);
-    (d.on && (p.active() || (edits.is_some() && dpi > 0.0))).then_some(RepairPlan {
+    let edits = dust_edits(s).filter(|_| d.on);
+    (p.active() || (edits.is_some() && dpi > 0.0)).then_some(RepairPlan {
         p,
+        detect: d.on,
         detector: d.detector,
         edits,
     })
@@ -1086,6 +1137,9 @@ pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<RepairPlan> {
 /// What the plan's detector finds, before the brush edits: neither detector makes a full-size
 /// mask.
 fn plan_detection(linear: &Image, plan: &RepairPlan) -> Marks {
+    if !plan.detect {
+        return Marks::new(linear.width, linear.height);
+    }
     match plan.detector {
         DustDetector::Classic => repair::detect_marks(linear, &plan.p),
         DustDetector::Auto => crate::dust::detect_marks(linear, plan.p.dpi, plan.p.level),
@@ -1109,7 +1163,7 @@ pub fn detect_key(s: &ImageSetting, dpi: f64) -> Option<RepairKey> {
     let d = dust(s);
     Some(RepairKey {
         dust: Dust {
-            on: true,
+            on: d.on,
             level: d.level,
             grain: false,
             detector: d.detector,
@@ -1229,7 +1283,7 @@ pub fn repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Repaired> {
 }
 
 /// The dust mask a setting finds on linear data at `dpi`, brush edits applied (unrepaired, not
-/// oriented); None when the setting's dust removal is off.
+/// oriented); None when the setting repairs nothing.
 pub fn dust_mask(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Mask> {
     let plan = repair_params(s, dpi)?;
     Some(plan_marks(&plan_detection(linear, &plan), &plan).to_mask())
@@ -1258,7 +1312,8 @@ pub fn set_gray_mix(s: &mut ImageSetting, mix: GrayMix) {
 
 /// A developed image: 14-bit gamma-encoded RGB, and whether the setting is a gray mode. Gray
 /// images have three equal channels; exports write one of them. `dust` is the mask the dust
-/// repair used, oriented like the image, when the setting removes dust.
+/// repair used, oriented like the image, when the setting removes dust; an empty one when only the
+/// grain filter ran.
 pub struct Developed {
     pub image: Image,
     pub gray: bool,
@@ -1364,13 +1419,14 @@ pub fn flat_positive(
     set_choice(&mut out, &EngineChoice::Modern(flat.params.clone()))?;
     out.correction.apply_curves = Some(false);
     out.extra.remove(SHARPEN_KEY);
+    out.extra.remove(NOISE_KEY);
     Ok(Some((out, flat)))
 }
 
-/// The engine that renders a setting: [`pipeline::engine`], followed by the modern sharpener when
-/// a Print or Flat setting sharpens. `dpi` is the full scan's and `scale` the render's size over
-/// it: the classic sharpener's radius scales as FlexColor's preview does, the modern one is
-/// sized in microns on the film. Every develop, banded export and tile builds its engine here.
+/// The engine that renders a setting: [`pipeline::engine`], followed by the noise reduction and
+/// the modern sharpener when a Print or Flat setting has them. `dpi` is the full scan's and
+/// `scale` the render's size over it: the classic filters' radii scale as FlexColor's preview
+/// does, the modern ones are sized in microns on the film. Every develop, banded export and tile builds its engine here.
 pub fn render_engine(
     s: &ImageSetting,
     dark_std_dev: f32,
@@ -1378,7 +1434,12 @@ pub fn render_engine(
     scale: f32,
 ) -> Box<dyn pipeline::Engine> {
     let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), scale);
-    let modern = modern_sharpening(s).and_then(|m| ModernSharpen::new(&m, dpi * f64::from(scale)));
+    let dpi = dpi * f64::from(scale);
+    let engine = match noise_reduction(s).and_then(|n| Denoise::new(&n, dpi)) {
+        Some(n) => Box::new(Denoised::new(engine, n)),
+        None => engine,
+    };
+    let modern = modern_sharpening(s).and_then(|m| ModernSharpen::new(&m, dpi));
     match modern {
         Some(m) => Box::new(Sharpened::new(engine, m)),
         None => engine,
@@ -1386,8 +1447,8 @@ pub fn render_engine(
 }
 
 /// The per-pixel part of a setting's render: its engine at full size with the classic unsharp
-/// mask, color noise filter and modern sharpener off (they look at neighbors). Dust and grain repair and orientation
-/// are not in it either. Where the setting has none of those, `render` equals [`develop`]
+/// mask and color noise filter off, and no modern noise reduction or sharpener (they look at
+/// neighbors). Dust and grain repair and orientation are not in it either. Where the setting has none of those, `render` equals [`develop`]
 /// without orientation. What a look LUT samples (`lut` module).
 pub fn look_engine(s: &ImageSetting, dark_std_dev: f32) -> Box<dyn pipeline::Engine> {
     let mut c = s.correction.clone();
@@ -2615,6 +2676,39 @@ mod tests {
         };
         set_dust(&mut s, &d);
         assert_eq!(dust(&s), d);
+        // The grain filter works without the repair, but a file from when it did not keeps its
+        // look: `true` with the repair off is off.
+        let mut old = s.clone();
+        old.correction.apply_dust = Some(false);
+        assert!(!dust(&old).grain);
+        assert!(repair_params(&old, 3200.0).is_none());
+        // It waits for the repair through other changes, and comes back with it.
+        let level = Dust {
+            level: 30,
+            ..dust(&old)
+        };
+        set_dust(&mut old, &level);
+        assert_eq!(dust(&old), level);
+        set_dust(&mut old, &Dust { on: true, ..level });
+        assert!(dust(&old).grain);
+        old.correction.apply_dust = Some(false);
+        let alone = Dust { on: false, ..d };
+        set_dust(&mut old, &alone);
+        assert_eq!(dust(&old), alone);
+        assert!(!flexcolor_setting(&old).extra.contains_key(GRAIN_KEY));
+        let scan = grainy();
+        let (plain, grain) = (
+            develop(
+                &scan,
+                &default_setting(Film::ColorNegative),
+                2.0,
+                3200.0,
+                false,
+            ),
+            develop(&scan, &old, 2.0, 3200.0, false),
+        );
+        assert!(plain.image != grain.image);
+        assert_eq!(grain.dust.unwrap().marked(), 0);
         let fc = flexcolor_setting(&s);
         assert_eq!(
             (fc.correction.apply_dust, fc.correction.dust_level),
@@ -2660,7 +2754,12 @@ mod tests {
         // Off, or no resolution: the stage is skipped and no mask is reported.
         let scan = crate::repair::tests::grainy(40, 40, 1);
         assert!(develop(&scan, &s, 2.0, 0.0, false).dust.is_none());
-        set_dust(&mut s, &Dust { on: false, ..d });
+        let off = Dust {
+            on: false,
+            grain: false,
+            ..d
+        };
+        set_dust(&mut s, &off);
         assert!(develop(&scan, &s, 2.0, 3200.0, false).dust.is_none());
     }
 

@@ -418,7 +418,7 @@ Details settled with the decompile and the real file (FlexColor 4.8.13 Mac, §14
   `EncodePartTo` never writes it, so it is binary only.
 * FilmMidpoint, FilmShadowComp, FilmHighlightComp (0x5d2..0x5d6) are binary only, default 50
   (`ResetSetup`), 50 in the real file.
-* Fields only in XML: ApplyCurves, ApplyHistogram, ApplySliders, ApplyColorNoise,
+* Fields only in XML: ApplyCurves, ApplyHistogram, ApplySliders,
   ColorNoiseRadius, ApplyCNFilter, NoiseFilterBias, FilmCurve, ColorModel, ColorTemperature, Tint,
   EV, LensCorrection, VignetteAmount, and DotColor indices 3..7 and 10..14.
 * Strings are written as stored (ASCII in the real file); a non-ASCII name's encoding in the

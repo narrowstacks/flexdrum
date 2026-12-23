@@ -420,6 +420,11 @@ fn setup_part(p: &SummaryPart) -> String {
             amount = decimal(f64::from(amount), 0),
             radius = decimal(f64::from(radius_um), 0)
         ),
+        SummaryPart::NoiseReduction { grain, color } => t!(
+            "setup-part-noise-reduction",
+            grain = decimal(f64::from(grain), 0),
+            color = decimal(f64::from(color), 0)
+        ),
     }
 }
 
