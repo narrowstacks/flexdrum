@@ -107,7 +107,7 @@ impl Workspace {
         }
         panel = panel
             .child(
-                div().py_1().child(tid(
+                div().pt_1().pb_2().child(tid(
                     "cc-on",
                     switch("cc-on", cx)
                         .label(t!("color-apply"))

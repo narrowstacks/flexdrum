@@ -246,6 +246,7 @@ section-film = Film
 section-conversion = Conversion
 section-adjust = Adjust
 section-levels = Levels
+section-output-levels = Output levels
 section-curves = Curves
 section-color = Color
 section-negative = Negative
@@ -361,6 +362,7 @@ registration-covers = covers { $percent }% of the scan
 
 adjust-auto = Auto
 adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop or the whole image
+adjust-apply-sliders = Contrast, brightness, shadow depth
 adjust-reset = Reset
 adjust-reset-tooltip = Set all adjustments of the selected pictures back to the start look. The crops, rotation, film type and conversion do not change.
 adjust-reset-more = Reset one part, or everything
@@ -1931,6 +1933,7 @@ status-neutral-unchanged = The sampled area is already the neutral point.
 status-curve-full = A curve has a maximum of { $max } points.
 status-curve-outside = The marked tone is not between the black point and the white point
 levels-help = Shadow and Highlight are the input levels that become black and white, on the { -flexcolor } scale of 0 to 255. Auto sets them from the histogram of the selected crop. Enhanced shadow detail makes color noise near black gray on positives. On negatives, Enhanced shadow detail makes the inversion wider.
+levels-apply = Levels and midtone
 levels-rgb = RGB
 levels-red = Red
 levels-green = Green
@@ -1944,13 +1947,16 @@ levels-pick-white-tip = Click the lightest point to make it white. Hold Alt to s
 levels-neutral-point = Neutral point { $red } { $green } { $blue }
 levels-neutral-clear = Clear
 levels-neutral-clear-tip = Remove the neutral point
-levels-cast = Auto removes cast:
+# The caption over the two sliders Shadow and Highlight: how much Auto cuts off at each end.
+levels-auto-percent = Auto %
+levels-cast = Remove cast:
 levels-cast-shadow = Shadow
 levels-cast-highlight = Highlight
 levels-enhanced-shadow = Enhanced shadow detail
 curves-help = The { -flexcolor } gradation curves, from 0 to 255. Click the curve to add a point, up to 10 points. Drag a point to move it, or double-click it to remove it. The two end points are the black point and the white point. RGB changes all channels. C, M and Y remove from the opposite channel.
 # A curve tab whose curve was changed; $channel is RGB, R, G, B, C, M or Y.
 curves-tab-edited = { $channel }*
+curves-apply = Use the curves
 curves-find-tone = Find tone
 curves-find-tone-tip = Click the picture to mark that tone on the curve
 curves-add-point = Add point
@@ -1962,6 +1968,15 @@ curves-reset-tip = Make this curve straight again
 curves-marked = Marked tone: { $tone }.
 # $input and $output: 0 to 255 on the curve, under the pointer.
 curves-readout = Input { $input }, output { $output }
+output-levels-help = Minimum and Maximum are the values that Shadow and Highlight get in the picture, from 0 to 255. Use them to keep detail in the paper white or in the darkest ink. Cut-off keeps the tones past the limit at the limit. Round-off spreads the tones evenly between the limit and black or white. Force makes the tones fully black or white.
+output-levels-below = Tones below Shadow
+output-levels-above = Tones above Highlight
+output-levels-cut-off = Cut-off
+output-levels-round-off = Round-off
+output-levels-force-min = Force black
+output-levels-force-max = Force white
+output-levels-reset = Reset
+output-levels-reset-tip = Set the output levels back to 0 and 255
 levels-flexcolor-only = Levels is available only with the { -flexcolor } conversion. Print and Flat use Curves.
 # The default name of a saved neutral; it is saved in Settings.
 neutral-preset-name = Neutral of { $name }

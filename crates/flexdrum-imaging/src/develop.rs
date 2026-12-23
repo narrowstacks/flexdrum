@@ -792,6 +792,13 @@ pub fn set_adjustments(s: &mut ImageSetting, a: &Adjustments) {
             }
             let n = Sharpening::NEUTRAL;
             let c = &mut s.correction;
+            // An edit of a tool that is off turns it on, so that the edit shows.
+            if c.saturation.unwrap_or(0) != saturation {
+                crate::tone::enable(&mut c.apply_cc);
+            }
+            if (c.contrast.unwrap_or(0), c.brightness.unwrap_or(0)) != (contrast, brightness) {
+                crate::tone::enable(&mut c.apply_sliders);
+            }
             put(&mut c.saturation, 0, saturation);
             put(&mut c.contrast, 0, contrast);
             put(&mut c.brightness, 0, brightness);

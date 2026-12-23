@@ -798,6 +798,9 @@ fn for_modern(tool: &ImageCorrection, onto: &ImageSetting, s: &mut ImageSetting)
     c.apply_histogram = o.apply_histogram;
     c.highlight = o.highlight.clone();
     c.shadow = o.shadow.clone();
+    c.gray = o.gray.clone();
+    c.dot_color = o.dot_color.clone();
+    c.end_points = o.end_points.clone();
     c.auto_highlight = o.auto_highlight;
     c.auto_shadow = o.auto_shadow;
     c.apply_cc = o.apply_cc;
@@ -1192,6 +1195,48 @@ mod tests {
         assert_eq!(t.correction.usm_radius, Some(12));
         assert_eq!(t.correction.saturation, Some(12));
         assert_eq!(sharp.film(), None);
+    }
+
+    /// FlexColor's Histogram tool presets carry a scan's neutral point, output levels and
+    /// endpoints: importing one sets them and leaves the other tools.
+    #[test]
+    fn a_histogram_tool_setup_brings_the_neutral_point_and_output_levels() {
+        let ints = |v: &[i64]| -> String {
+            v.iter()
+                .map(|n| format!("<integer>{n}</integer>"))
+                .collect()
+        };
+        let dots = [5, 6, 7, 0, 0, 0, 0, 250, 251, 252, 255, 255, 255, 255];
+        let root = temp("histogram-tool").join("Histogram");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("Test histogram.xml"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                 <key>Gray</key><array>{}</array><key>DotColor</key><array>{}</array>\
+                 <key>EndPoints</key><array>{}</array></dict></plist>",
+                ints(&[128, 120, 130, 140]),
+                ints(&dots),
+                ints(&[0, 2]),
+            ),
+        )
+        .unwrap();
+        let found = read_path(&root);
+        assert_eq!(found.setups.len(), 1, "{:?}", found.skipped);
+        let mut onto = default_setting(Film::Positive);
+        onto.correction.contrast = Some(9);
+        let c = found.setups[0].apply(&onto).correction;
+        assert_eq!(crate::tone::neutral(&c), [120, 130, 140]);
+        assert_eq!(c.dot_color(), dots);
+        assert_eq!(c.end_points(), [0, 2]);
+        assert_eq!(c.contrast, Some(9));
+
+        // Print does not read them, so its pictures keep their own.
+        let onto = on_engine(Film::ColorNegative, EngineKind::Print);
+        let c = found.setups[0].apply(&onto).correction;
+        assert_eq!(c.gray, onto.correction.gray);
+        assert_eq!(c.dot_color, onto.correction.dot_color);
+        assert_eq!(c.end_points, onto.correction.end_points);
     }
 
     /// A setting on the Print or Flat engine, fitted to a small synthetic negative.

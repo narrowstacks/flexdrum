@@ -44,6 +44,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- The **FlexColor** conversion has the controls of the original that were missing: **Output levels** for each channel, a neutral point slider for each channel, switches to turn off the levels, the curves or the contrast sliders, and the full range of values for saturation, selective color, the unsharp mask and Auto % ([#829](https://github.com/narrowstacks/flexdrum/pull/829)).
 - Put the pointer on a setup in the Develop tab, and the viewer shows the selected picture with it before you apply it ([#274](https://github.com/narrowstacks/flexdrum/issues/274)).
 - A film stock can have its own setup: select a setup, then click the short name of the stock (for example **P400**), and new pictures on this film start from the setup. The **Positive** and **Negative** setups now also apply to crops that have their own film type or conversion. `flexctl --preset` also accepts the name of a setup ([#275](https://github.com/narrowstacks/flexdrum/issues/275)).
 - **Print** has four new sliders in **Adjust**, on negatives and on positives: **Highlights**, **Shadows**, **Whites** and **Blacks**. Each one makes one part of the tones brighter or darker ([#827](https://github.com/narrowstacks/flexdrum/pull/827)).
