@@ -161,6 +161,8 @@ struct Doc {
     hist_cache: RefCell<Option<(HistKey, Arc<Histogram>)>>,
     clipping: Option<render::Clipping>,
     dust: Option<render::DustOverlay>,
+    /// What `dust` was made for; a draft without dust repair keeps it while it still fits.
+    dust_for: Option<flexdrum_imaging::develop::MaskKey>,
     /// The scan's focus map and peaking, measured once when first needed.
     focus: Option<Arc<render::Focus>>,
     measuring_focus: bool,
@@ -262,6 +264,7 @@ impl Doc {
             hist_cache: RefCell::new(None),
             clipping: None,
             dust: None,
+            dust_for: None,
             focus: None,
             measuring_focus: false,
             pixels: PixelLoad::Idle,
