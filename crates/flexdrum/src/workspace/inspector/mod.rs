@@ -534,6 +534,17 @@ impl Workspace {
             })
     }
 
+    /// Whether the Tone group's curve editor is in the inspector now (it can be scrolled away).
+    pub(in crate::workspace) fn curves_shown(&self) -> bool {
+        let mode = self.mode();
+        self.settings.show_right
+            && !mode.inspector_tabs().is_empty()
+            && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::Develop
+            && !self.setups_shelf_open()
+            && self.settings.develop_group == DevelopGroup::Tone
+            && !self.collapsed.contains(fold_key("Curves", mode))
+    }
+
     /// The selected document's histogram, pinned above the tabs so every tab shows it. With
     /// `edge` (Scan, which has no tabs under it, and no pinned section header), a gap and a
     /// line end it, so the scrolled controls under it clip at a clear edge and do not look
