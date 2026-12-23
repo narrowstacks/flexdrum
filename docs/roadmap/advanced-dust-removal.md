@@ -290,11 +290,35 @@ within 10 % of the film's (the 32 px criterion above asks 15 %), and its error o
 texture is 5 to 9 times lower; on 160 Mpx it takes 0.6 s at 0.1 % marked. The Dust section has
 a Fill choice (FlexColor or Texture); FlexColor's detector keeps FlexColor's fill.
 
+## Done (#219)
+
+Auto marked small things of the picture: on a stage at 3200 dpi, the lamps, reflections,
+microphone stands, cables, the truss and the stage's edge.
+
+- What tells them from dust is blur. The camera's lens and the emulsion blurred the picture;
+  dust and scratches pass only the scanner's lens. `Candidate::rise_px` is the excess density
+  over its slope where the edge is steepest (the lower quartile over the edge's pixels, each
+  against the densest pixel within 4 px, so a fiber's faint parts count as sharp). On nine of the
+  owner's scans (color and B&W, 24x36 and 6x6, all at about 3200 dpi) it has two groups: dust
+  and fibers at 2.7 to 3.6 px, picture at 4 to 10. Above 3.6 it costs score, above 4.5 the
+  candidate is dropped at every level. It replaces the 20 to 80 % edge width for candidates of
+  25 px and up; smaller ones have too little edge and keep that cue.
+- A small speck that grew over a faint dense patch is cut back to the speck (`dense_core`), so
+  the repair no longer covers the patch.
+- Lines, at an angle and along the axes, get a cross-section averaged along them with each run
+  centred (`Section`): over 4 px of rise, or a tint over 0.35 for a dense line, is picture. The
+  real scratches and hairs seen had 2.9 to 3.6 px and a tint up to 0.16.
+- A line that goes on as a picture's line past something in front of it, or that meets another
+  end to end at a corner, is the picture's (`join_picture_lines`).
+- At level 50, all 12 lines marked on the five stage scans were picture and none is marked now;
+  the one real line on the four others still is. Still marked at times: short sharp pieces of
+  strings and cables, about ten on the five stage scans.
+
 ## Decisions
 
 - Scoring sits after today's tests (size, isolated and neutral): it can only remove marks, so
   recall can only fall where a score is low, and the gates stay as they are.
-- Edge sharpness is judged against a fixed 2.6 px (20 to 80 %), weighed by how point-like the
+- (Until #219, and now for candidates under 25 px.) Edge sharpness is judged against a fixed 2.6 px (20 to 80 %), weighed by how point-like the
   profile is: the 848 zooms to each dpi, so its spread in pixels is about constant; measuring it
   per scan was unstable. At preview sizes the cue weakens and previews may mark a little more.
 - Frame edges: frame detection's pictures are used only at confidence 0.5 and above and at least

@@ -172,6 +172,8 @@ pub struct Line {
     /// The strongest other line or edge along it nearby (in the mean profile across it, beyond
     /// its sides) over its contrast: picture lines run beside other picture structure.
     pub clutter: f32,
+    /// Its cross-section, when it passed the tests before (None too when it is too short to tell).
+    pub section: Option<Section>,
     /// On a frame or film edge.
     pub on_edge: bool,
     /// Less dense than the film (an emulsion scratch, or a dark wire on a negative).
@@ -251,18 +253,21 @@ pub(super) fn search(
         }
     }
     resolve_ends(&mut seen);
-    // A picture's line is held at both ends; a light one needs a free end seen, since dark wires
+    // A picture's line is blurred or colored ([`Section`]), or held at both ends; a light one needs a free end seen, since dark wires
     // on a negative are common and emulsion scratches end anywhere.
-    let held: Vec<bool> = seen
+    let mut held: Vec<bool> = seen
         .iter()
         .map(|s| {
-            if s.line.light {
-                !s.line.ends.contains(&End::Free)
-            } else {
-                s.line.ends == [End::Held; 2]
-            }
+            let light = s.line.light;
+            s.line.section.is_some_and(|c| c.is_picture(light))
+                || if light {
+                    !s.line.ends.contains(&End::Free)
+                } else {
+                    s.line.ends == [End::Held; 2]
+                }
         })
         .collect();
+    join_picture_lines(&seen, &mut held, (dpi / 25.4) as f32);
     let along = along_picture_lines(&seen, &held);
     for ((s, held), along) in seen.into_iter().zip(held).zip(along) {
         let mut line = s.line;
@@ -276,6 +281,77 @@ pub(super) fn search(
     }
     (out, dropped)
 }
+
+/// Adds to the picture's lines (`held`) those that one of them goes on as, past something in front
+/// of it (a person before a wall's seam), and those that meet another line end to end at a corner
+/// (a truss, a roof): scratches do neither.
+fn join_picture_lines(seen: &[Seen], held: &mut [bool], px_mm: f32) {
+    /// Widest gap in front of a line that goes on, and at a corner, mm.
+    const GAP_MM: f32 = 5.0;
+    const CORNER_MM: f32 = 0.8;
+    /// Turn (degrees) up to which a line goes on, and those of a corner.
+    const STRAIGHT: f32 = 2.5;
+    const CORNER: std::ops::Range<f32> = 8.0..60.0;
+    /// How far off the path a line may go on: pixels, and a share of the gap.
+    const OFF: (f32, f32) = (4.0, 0.03);
+    // Each end: the tip, and the direction the line leaves it in, over its last 2 mm.
+    let tips: Vec<Option<[Tip; 2]>> = seen
+        .iter()
+        .map(|s| {
+            let tip = |tip: (f32, f32), back: &mut dyn Iterator<Item = &(f32, f32)>| {
+                let far = back
+                    .take_while(|p| (p.0 - tip.0).hypot(p.1 - tip.1) <= 2.0 * px_mm)
+                    .last()?;
+                let (dx, dy) = (tip.0 - far.0, tip.1 - far.1);
+                let len = dx.hypot(dy);
+                (len > 1.0).then(|| (tip, (dx / len, dy / len)))
+            };
+            let p = &s.line.points;
+            let (first, last) = (*p.first()?, *p.last()?);
+            let ends = [tip(first, &mut p.iter())?, tip(last, &mut p.iter().rev())?];
+            s.line.kept.then_some(ends)
+        })
+        .collect();
+    // How two ends meet: whether one goes on as the other, and whether they form a corner.
+    let meet = |(a, da): Tip, (b, db): Tip| {
+        let (gx, gy) = (b.0 - a.0, b.1 - a.1);
+        let gap = gx.hypot(gy);
+        let turn = (-(da.0 * db.0 + da.1 * db.1))
+            .clamp(-1.0, 1.0)
+            .acos()
+            .to_degrees();
+        let ahead = gx * da.0 + gy * da.1 > 0.0;
+        let off = (gx * da.1 - gy * da.0).abs();
+        let on = gap <= GAP_MM * px_mm && turn <= STRAIGHT && ahead && off <= OFF.0 + OFF.1 * gap;
+        (on, gap <= CORNER_MM * px_mm && CORNER.contains(&turn))
+    };
+    let mut on = Vec::new();
+    for (i, a) in tips.iter().enumerate() {
+        for (j, b) in tips.iter().enumerate().skip(i + 1) {
+            let (Some(a), Some(b)) = (a, b) else { continue };
+            if seen[i].line.light != seen[j].line.light {
+                continue;
+            }
+            for (goes_on, corner) in a.iter().flat_map(|&a| b.iter().map(move |&b| meet(a, b))) {
+                if corner {
+                    held[i] = true;
+                    held[j] = true;
+                }
+                if goes_on {
+                    on.push((i, j));
+                }
+            }
+        }
+    }
+    // As far as the pieces go.
+    while let Some(&(i, j)) = on.iter().find(|&&(i, j)| held[i] != held[j]) {
+        held[i] = true;
+        held[j] = true;
+    }
+}
+
+/// A line's end, and the unit direction the line leaves it in.
+type Tip = ((f32, f32), (f32, f32));
 
 /// Which lines lie mostly along a line of the picture: one that passes the line tests and is
 /// held at its ends (`held`), of the same sign. The search can find a wire twice, or in a piece
@@ -574,6 +650,9 @@ fn signed(
         if line.length_mm < MIN_LEN_MM as f32 {
             continue;
         }
+        if like {
+            line.section = section(d, sign, (w, h), &line.points);
+        }
         line.ends = ends(d, (w, h), (c0, linear.height), g, &line, film, t);
         // Whether it is held at its ends is judged once every band is searched.
         line.kept = like;
@@ -856,6 +935,146 @@ fn profile(
         clutter = clutter.max(ridge).max(step);
     }
     line.clutter = clutter / contrast.max(1e-6);
+}
+
+/// The cross-section of a line, averaged along it with each short run of it centred first, so a
+/// path that is a pixel off does not blur it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Section {
+    /// Its contrast over the steepest slope of its sides, pixels: the wider or the more blurred,
+    /// the more. A scratch is imaged only by the scanner's lens; a cable, a pole or a rail
+    /// passed the camera's first.
+    pub rise_px: f32,
+    /// The difference between its contrast in the channels where it is most and least, over the
+    /// mean. Dirt and scratches in the film's base block or scatter light of every color alike.
+    pub tint: f32,
+}
+
+impl Section {
+    /// On the owner's color and black-and-white scans at 3200 dpi (#219), fibers and scratches
+    /// had 2.9 to 3.6, and most cables, poles and rails 4.5 to 7.
+    const PICTURE_RISE_PX: f32 = 4.0;
+    /// There too, poles, cables and seams of a stage had 0.4 and more.
+    const PICTURE_TINT: f32 = 0.35;
+
+    /// Whether it is a line of the picture. An emulsion scratch (`light`) takes some of the
+    /// color layers off, so its tint tells nothing.
+    pub(super) fn is_picture(&self, light: bool) -> bool {
+        self.rise_px > Self::PICTURE_RISE_PX || (!light && self.tint > Self::PICTURE_TINT)
+    }
+}
+
+/// The [`Section`] of the line through `points` (band coordinates, `w` x `h`; density times
+/// `sign`). None when under four runs of it have film to both sides.
+pub(super) fn section(
+    d: Dens,
+    sign: f32,
+    (w, h): (usize, usize),
+    points: &[(f32, f32)],
+) -> Option<Section> {
+    /// Length of a run, px.
+    const RUN: usize = 24;
+    /// Half the width of the mean section, how far off its path the line may be, and the inner
+    /// and outer distance of the film beside it, half pixels.
+    const HALF: usize = 28;
+    const OFF: usize = 8;
+    const FILM: std::ops::RangeInclusive<usize> = 22..=HALF;
+    let path = smooth_path(points);
+    let reach = (HALF + OFF + 2) as f32 / 2.0;
+    let mut mean = [0f32; 2 * HALF + 1];
+    let mut color = [0f32; 3];
+    let mut runs = 0usize;
+    for run in path.windows(RUN + 1).step_by(RUN) {
+        let (a, b) = (run[0], run[RUN]);
+        let len = (b.0 - a.0).hypot(b.1 - a.1);
+        if len < 1.0 {
+            continue;
+        }
+        let (nx, ny) = (-(b.1 - a.1) / len, (b.0 - a.0) / len);
+        let inside = |(x, y): (f32, f32)| {
+            [-reach, reach].iter().all(|o| {
+                let (x, y) = (x + nx * o, y + ny * o);
+                x >= 0.0 && y >= 0.0 && x <= (w - 2) as f32 && y <= (h - 2) as f32
+            })
+        };
+        if !inside(a) || !inside(b) {
+            continue;
+        }
+        let at = |k: usize| (k as f32 - (HALF + OFF) as f32) / 2.0;
+        let row: Vec<f32> = (0..=2 * (HALF + OFF))
+            .map(|k| {
+                let o = at(k);
+                let v = |p: &(f32, f32)| between(d, w, h, p.0 + nx * o, p.1 + ny * o);
+                sign * run[..RUN].iter().map(v).sum::<f32>() / RUN as f32
+            })
+            .collect();
+        // Centred on its peak, over two pixels.
+        let near = |k: usize| row[k - 2..=k + 2].iter().sum::<f32>();
+        let top = (HALF..=HALF + 2 * OFF).max_by(|&a, &b| near(a).total_cmp(&near(b)))?;
+        for (m, v) in mean.iter_mut().zip(&row[top - HALF..]) {
+            *m += v;
+        }
+        let film = |k: usize| FILM.contains(&k.abs_diff(top));
+        let mut sums = [([0f32; 3], 0usize); 2];
+        for k in (top - HALF..=top + HALF).filter(|&k| film(k) || k.abs_diff(top) <= 2) {
+            let (sum, n) = &mut sums[usize::from(film(k))];
+            for p in &run[..RUN] {
+                let c = d.channels(w, p.0 + nx * at(k), p.1 + ny * at(k));
+                sum.iter_mut().zip(c).for_each(|(s, c)| *s += c);
+                *n += 1;
+            }
+        }
+        for (c, v) in color.iter_mut().enumerate() {
+            let avg = |(sum, n): ([f32; 3], usize)| sum[c] / n.max(1) as f32;
+            *v += sign * (avg(sums[0]) - avg(sums[1]));
+        }
+        runs += 1;
+    }
+    if runs < 4 {
+        return None;
+    }
+    let mean = mean.map(|v| v / runs as f32);
+    let side = |k: usize| (mean[k - 2] + mean[k - 1] + mean[k] + mean[k + 1] + mean[k + 2]) / 5.0;
+    let contrast = mean[HALF] - (side(2) + side(2 * HALF - 2)) / 2.0;
+    // Half pixels, so two steps apart is a pixel.
+    let slope = mean
+        .windows(3)
+        .map(|p| (p[2] - p[0]).abs())
+        .fold(1e-6, f32::max);
+    let total = color.iter().sum::<f32>() / 3.0;
+    let (lo, hi) = color
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    Some(Section {
+        rise_px: contrast / slope,
+        tint: (hi - lo) / total.max(1e-6),
+    })
+}
+
+/// `points` a pixel apart along their path, each the mean of those within some pixels.
+fn smooth_path(points: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    const NEAR: usize = 9;
+    let mut path: Vec<(f32, f32)> = Vec::new();
+    let mut left = 0f32;
+    for p in points.windows(2) {
+        let (dx, dy) = (p[1].0 - p[0].0, p[1].1 - p[0].1);
+        let len = dx.hypot(dy);
+        while left < len {
+            path.push((p[0].0 + dx * left / len, p[0].1 + dy * left / len));
+            left += 1.0;
+        }
+        left -= len;
+    }
+    (0..path.len())
+        .map(|i| {
+            // As many each side, so an end is not pulled along the line.
+            let r = NEAR.min(i).min(path.len() - 1 - i);
+            let near = &path[i - r..=i + r];
+            let n = near.len() as f32;
+            let (x, y) = near.iter().fold((0.0, 0.0), |(x, y), p| (x + p.0, y + p.1));
+            (x / n, y / n)
+        })
+        .collect()
 }
 
 /// Extends `line` (band coordinates, `w` x `h`; density times `sign`) past each end for as long
@@ -1926,5 +2145,87 @@ mod tests {
         println!("insulated wire {a} px, wire across the roof {b} px, scratch {cover:.2}");
         assert_eq!((a, b), (0, 0));
         assert!(cover >= 0.85, "light scratch {cover:.2} marked");
+    }
+
+    /// #219: lines of a picture that end in plain film, as a stage shows them: a stand (wide,
+    /// blurred by the camera's lens), a cable colored by its light, a truss with a corner, and a
+    /// seam from the scan's border that goes on past a person who stands before it.
+    /// None is marked; a scratch of the truss's width that ends in plain film is.
+    #[test]
+    fn stands_cables_and_trusses_that_end_in_plain_film_are_not_marked() {
+        let (w, h) = (1800usize, 1500usize);
+        let mut rng = Rng::new(53);
+        let gauss = |d: f64, s: f64| (-d * d / (2.0 * s * s)).exp();
+        let stand = ((300.0, 300.0), (330.0, 900.0));
+        let cable = ((500.0, 300.0), (560.0, 850.0));
+        let truss = [
+            ((800.0, 150.0), (820.0, 700.0)),
+            ((835.0, 745.0), (1060.0, 1250.0)),
+        ];
+        let seam = [
+            ((1180.0, 0.0), (1206.0, 520.0)),
+            ((1218.0, 760.0), (1242.0, 1240.0)),
+        ];
+        let scratch = ((1350.0, 300.0), (1650.0, 1000.0));
+        let mut dd = vec![0f64; w * h];
+        let mut tint = vec![0f64; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let p = (x as f64, y as f64);
+                let on = |(a, b): ((f64, f64), (f64, f64)), s: f64| gauss(to_segment(p, a, b), s);
+                let i = y * w + x;
+                let d = to_segment(p, stand.0, stand.1);
+                dd[i] += 0.25 / (1.0 + ((d - 4.5) / 1.7).exp());
+                tint[i] = 0.12 * on(cable, 1.6);
+                dd[i] += truss.iter().map(|&t| 0.12 * on(t, 1.8)).fold(0.0, f64::max);
+                dd[i] += seam.iter().map(|&t| 0.12 * on(t, 1.8)).fold(0.0, f64::max);
+                dd[i] += 0.12 * on(scratch, 1.8);
+                // The person before the seam.
+                if (1170..1250).contains(&x) && (520..760).contains(&y) {
+                    dd[i] = 0.5;
+                }
+            }
+        }
+        let mut img = render(&dd, w, h, &mut rng);
+        // The cable: most in blue, least in red.
+        for (i, t) in tint.iter().enumerate().filter(|(_, t)| **t > 1e-4) {
+            for (c, k) in [0.7, 1.0, 1.3].into_iter().enumerate() {
+                let v = &mut img.data[i * 3 + c];
+                *v = (f64::from(*v) * 10f64.powf(-t * k)) as u16;
+            }
+        }
+        for l in super::super::lines(&img, 3200.0, 0.5) {
+            println!(
+                "{:?} to {:?} ends {:?} {:?} kept {}",
+                l.points[0],
+                l.points[l.points.len() - 1],
+                l.ends,
+                l.section,
+                l.kept
+            );
+        }
+        let m = detect(&img, 3200.0, 0.5);
+        let marked = |(a, b): ((f64, f64), (f64, f64)), r: usize| {
+            let pts = along(a, b);
+            let on = |&&(x, y): &&(usize, usize)| {
+                (y.saturating_sub(r)..(y + r + 1).min(h)).any(|yy| {
+                    (x.saturating_sub(r)..(x + r + 1).min(w))
+                        .any(|xx| m.get(xx, yy) == state::SCRATCH)
+                })
+            };
+            pts.iter().filter(on).count() as f64 / pts.len() as f64
+        };
+        for (name, line) in [
+            ("stand", stand),
+            ("cable", cable),
+            ("truss", truss[0]),
+            ("truss", truss[1]),
+            ("seam", seam[0]),
+            ("seam", seam[1]),
+        ] {
+            assert_eq!(marked(line, 6), 0.0, "{name}");
+        }
+        let found = marked(scratch, 1);
+        assert!(found >= 0.85, "scratch {found:.2} marked");
     }
 }
