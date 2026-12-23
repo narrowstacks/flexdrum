@@ -396,7 +396,7 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   tile cache, scan memory, worker pool, live scan rate, animation and JPEG path for older Intel
   Macs, each still changeable; Auto picks it from the machine (`app/performance.rs`, #352).
 - **Filmstrip multi-select** with copy, paste (all, or chosen groups) and apply adjustments,
-  filmstrip badges, one unsaved-changes prompt for a closed selection; per-crop rotation.
+  filmstrip badges, a right-click menu, one unsaved-changes prompt for a closed selection; per-crop rotation.
 - **Custom keyboard shortcuts**, themes (JSON files, plus twelve included palette themes), accent color with dark and light values,
   Rich (soft shadows on floating things, thin light edges, a tinted selection, a ring on Scan
   while it scans) or Flat style (the default), text size.

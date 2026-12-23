@@ -95,6 +95,7 @@ mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
 mod stats;
+mod strip_menu;
 mod strip_view;
 mod survey;
 mod tasks;
