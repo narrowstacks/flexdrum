@@ -1895,6 +1895,7 @@ status-pick-unchanged = The sampled point does not change the levels.
 status-neutral-picked = Neutral point set on the sampled area.
 status-neutral-unchanged = The sampled area is already the neutral point.
 status-curve-full = A curve has a maximum of { $max } points.
+status-curve-outside = The marked tone is not between the black point and the white point
 levels-help = Shadow and Highlight are the input levels that become black and white, on the { -flexcolor } scale of 0 to 255. Auto sets them from the histogram of the selected crop. Enhanced shadow detail makes color noise near black gray on positives. On negatives, Enhanced shadow detail makes the inversion wider.
 levels-rgb = RGB
 levels-red = Red

@@ -267,9 +267,13 @@ pub fn normalize(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
     p
 }
 
-/// Whether a curve's points change nothing: points on the diagonal draw straight lines on it.
+/// Whether a curve's points change nothing: points on the diagonal draw straight lines on it,
+/// and ends in the corners clip nothing.
 pub fn is_identity(points: &[(i64, i64)]) -> bool {
-    points.iter().all(|p| p.0 == p.1)
+    points.len() < 2
+        || points.iter().all(|p| p.0 == p.1)
+            && points[0].0 <= 0
+            && points[points.len() - 1].0 >= LEVEL_MAX
 }
 
 /// Sets gradation curve `i` (points as [`normalize`] keeps them). The Gradations key gets all

@@ -218,8 +218,16 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
-                    w.docs[i].rendering_curve_ref = false;
-                    w.docs[i].curve_ref = Some(made);
+                    let color = w.view_color();
+                    let d = &mut w.docs[i];
+                    d.rendering_curve_ref = false;
+                    // A render that landed meanwhile may have left the current one.
+                    let plain = tone::without_curves(&d.render_setting());
+                    let now = render::view_key(&plain, &color, false);
+                    if !d.curve_ref.as_ref().is_some_and(|c| c.is(now, d.view())) || made.key == now
+                    {
+                        d.curve_ref = Some(made);
+                    }
                     // The settings may have moved on while this rendered.
                     if !w.docs[i].in_gesture() && !w.docs[i].rendering {
                         w.ensure_curve_ref(i, cx);

@@ -91,6 +91,9 @@ fn end_corner(n: usize, len: usize) -> Option<(i64, i64)> {
 /// them.
 #[derive(Clone, Debug)]
 struct CurveDrag {
+    /// The document and the curve (see `CURVE_TABS`) it belongs to.
+    doc: u64,
+    curve: usize,
     others: Vec<(i64, i64)>,
     rank: usize,
 }
@@ -386,6 +389,11 @@ impl Workspace {
             self.status = t!("status-curve-full", max = MAX_POINTS);
             return cx.notify();
         }
+        // Outside the ends it would become the black or white point.
+        if v <= pts[0].0 || v >= pts[pts.len() - 1].0 {
+            self.status = t!("status-curve-outside");
+            return cx.notify();
+        }
         pts.push(tone::point_on_curve(&s.correction, k, v));
         self.edit_selected(Step::New, cx, |s| {
             tone::set_curve(&mut s.correction, k, &pts)
@@ -429,6 +437,7 @@ impl Workspace {
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(n, _)| n);
         self.docs[i].end_step();
+        let doc = self.docs[i].id;
         match hit {
             Some(n) if ev.click_count >= 2 => {
                 // The ends are the black and white points: they go back to their corner.
@@ -446,7 +455,12 @@ impl Workspace {
             Some(n) => {
                 let mut others = pts.clone();
                 others.remove(n);
-                self.tone.drag = Some(CurveDrag { others, rank: n });
+                self.tone.drag = Some(CurveDrag {
+                    doc,
+                    curve: k,
+                    others,
+                    rank: n,
+                });
             }
             None => {
                 if pts.len() >= MAX_POINTS {
@@ -457,7 +471,12 @@ impl Workspace {
                 if rank == 0 || rank == pts.len() || pts.iter().any(|q| q.0 == x) {
                     return cx.notify();
                 }
-                self.tone.drag = Some(CurveDrag { others: pts, rank });
+                self.tone.drag = Some(CurveDrag {
+                    doc,
+                    curve: k,
+                    others: pts,
+                    rank,
+                });
                 self.curve_drag_to(x, y, cx);
             }
         }
@@ -468,6 +487,12 @@ impl Workspace {
         let Some(d) = self.tone.drag.clone() else {
             return;
         };
+        // The picture or the curve changed in mid-drag: the points are not this one's.
+        let shown = self.selected.map(|i| self.docs[i].id);
+        if shown != Some(d.doc) || self.tone.curve != d.curve {
+            self.tone.drag = None;
+            return;
+        }
         // Between its neighbors, so the points keep their order.
         let lo = d.rank.checked_sub(1).map_or(0, |r| d.others[r].0 + 1);
         let hi = d.others.get(d.rank).map_or(LEVEL_MAX, |q| q.0 - 1);
@@ -839,6 +864,13 @@ impl Workspace {
                     });
                 }
                 if let Some(this) = dragging.clone() {
+                    // A drag whose mouse-up went elsewhere ends at the next press.
+                    let pressed = this.clone();
+                    window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let _ = pressed.update(cx, |w, cx| w.curve_up(cx));
+                        }
+                    });
                     window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
                         if phase == DispatchPhase::Capture && !b.contains(&ev.position) {
                             let _ = this.update(cx, |w, cx| w.curve_move(ev, cx));
