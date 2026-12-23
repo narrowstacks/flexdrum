@@ -4,10 +4,6 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
-### Added
-
-- The **FlexColor** conversion has the controls of the original that were missing: **Output levels** for each channel, a neutral point slider for each channel, switches to turn off the levels, the curves or the contrast sliders, and the full range of values for saturation, selective color, the unsharp mask and Auto % ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
-
 ### Changed
 
 - After you click **Auto**, the button shows a check mark until the next change. A new preview already has the automatic fit, so **Auto** does not change it, and Flexdrum now says so ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
@@ -44,6 +40,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- The **FlexColor** conversion has the controls of the original that were missing: **Output levels** for each channel, a neutral point slider for each channel, switches to turn off the levels, the curves or the contrast sliders, and the full range of values for saturation, selective color, the unsharp mask and Auto % ([#829](https://github.com/narrowstacks/flexdrum/pull/829)).
 - Right-click a picture in the filmstrip for a menu to rotate, flip, export, reset or close it and to copy and paste its adjustments. With several pictures selected, the menu works on all of them ([#821](https://github.com/narrowstacks/flexdrum/pull/821)).
 - **Reset** at the bottom of the **Develop** tab sets all adjustments of the selected pictures back to the look of a new scan. The menu next to it resets only the crops, rotation, film type, conversion, dust marks or roll fit, or everything. **Image > Reset** has the same commands, and **Undo** brings the edits back ([#819](https://github.com/narrowstacks/flexdrum/pull/819)).
 - **View > Survey** (N) shows 2 to 4 scans side by side, so you can compare frames or virtual copies and rate, flag or reject each one. In the Library, Shift-click and Cmd-click (Ctrl-click on Windows and Linux) now select more than one scan, and the rating and flag keys change all of them ([#759](https://github.com/narrowstacks/flexdrum/issues/759)).
