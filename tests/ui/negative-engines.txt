@@ -66,6 +66,14 @@ expect-not saturation=1.00
 click-id reset-nsat
 idle 30
 expect saturation=1.00
+# The tone sliders of the Print conversion: highlights, shadows, whites, blacks.
+expect tone=[+0.00, +0.00, +0.00, +0.00]
+drag-id slider-pwhite -200 0
+idle 30
+expect tone=[+0.00, +0.00, -1.00, +0.00]
+click-id reset-pwhite
+idle 30
+expect tone=[+0.00, +0.00, +0.00, +0.00]
 # The Negative section (open by default): crosstalk off and back as single steps.
 click-id devgroup-color
 scroll-to roll-fit

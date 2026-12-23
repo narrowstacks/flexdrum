@@ -1919,6 +1919,7 @@ status-pick-unchanged = The sampled point does not change the levels.
 status-neutral-picked = Neutral point set on the sampled area.
 status-neutral-unchanged = The sampled area is already the neutral point.
 status-curve-full = A curve has a maximum of { $max } points.
+status-curve-outside = The marked tone is not between the black point and the white point
 levels-help = Shadow and Highlight are the input levels that become black and white, on the { -flexcolor } scale of 0 to 255. Auto sets them from the histogram of the selected crop. Enhanced shadow detail makes color noise near black gray on positives. On negatives, Enhanced shadow detail makes the inversion wider.
 levels-apply = Levels and midtone
 levels-rgb = RGB
@@ -1940,7 +1941,7 @@ levels-cast = Remove cast:
 levels-cast-shadow = Shadow
 levels-cast-highlight = Highlight
 levels-enhanced-shadow = Enhanced shadow detail
-curves-help = The { -flexcolor } gradation curves, from 0 to 255. Click the curve to add a point, up to 10 points. Drag a point to move it. Double-click a point to remove it. RGB changes all channels. C, M and Y remove from the opposite channel.
+curves-help = The { -flexcolor } gradation curves, from 0 to 255. Click the curve to add a point, up to 10 points. Drag a point to move it, or double-click it to remove it. The two end points are the black point and the white point. RGB changes all channels. C, M and Y remove from the opposite channel.
 # A curve tab whose curve was changed; $channel is RGB, R, G, B, C, M or Y.
 curves-tab-edited = { $channel }*
 curves-apply = Use the curves
@@ -1948,6 +1949,8 @@ curves-find-tone = Find tone
 curves-find-tone-tip = Click the picture to mark that tone on the curve
 curves-add-point = Add point
 curves-add-point-tip = Add a point on the curve at the marked tone
+curves-save = Save
+curves-save-tip = Save all the curves of this picture as a setup
 curves-reset = Reset
 curves-reset-tip = Make this curve straight again
 curves-marked = Marked tone: { $tone }.
@@ -1980,6 +1983,8 @@ setups-read-failed = Cannot read the setups: { $error }
 setups-search = Search setups
 setups-name = Setup name
 setups-save-failed = Cannot save the setups: { $error }
+# The default name of a setup that holds only curves; it is saved in Settings.
+setups-curves-name = Curves of { $name }
 # A history step: a setup applied to the picture.
 setups-step = Setup: { $name }
 status-setup-applied = Applied the setup "{ $name }" to { $count ->

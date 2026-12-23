@@ -55,7 +55,14 @@ For negatives, **Sample neutral** sets the color balance from a gray or white in
 
 ## Adjust
 
-**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. A new preview or a single scan already has this fit, so **Auto** does not change it. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
+**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. A new preview or a single scan already has this fit, so **Auto** does not change it. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast, tone and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
+
+With **Print**, on negatives and on positives, four more sliders change one part of the tones each. At 0 a slider changes nothing. A positive value makes its tones brighter, and a negative value makes them darker.
+
+- **Highlights** changes the bright tones. Pure white does not change.
+- **Shadows** changes the dark tones. Pure black does not change.
+- **Whites** changes the brightest tones, up to pure white. If the brightest parts are white with no detail, set a negative value. If the scan has detail there, it comes back.
+- **Blacks** changes the darkest tones, down to pure black. If the darkest parts are black with no detail, set a positive value.
 
 With **Print** and **Flat**, these sliders also change the color:
 
@@ -70,7 +77,7 @@ The fit already balances the colors of each frame, so a fitted picture shows 550
 
 ## Levels
 
-Levels shows only when **Conversion** is **FlexColor**. The **Print** and **Flat** conversions use Curves for the tone.
+Levels shows only when **Conversion** is **FlexColor**. **Print** has the tone sliders in Adjust, and **Print** and **Flat** can use Curves.
 
 **Shadow** and **Highlight** are the input levels that become black and white, on the FlexColor scale of 0 to 255. **Auto** sets them from the histogram of the selected crop.
 
@@ -92,13 +99,19 @@ The two rows below the sliders set what occurs to tones outside Shadow and Highl
 
 ## Curves
 
-The FlexColor gradation curves, from 0 to 255. The histogram of the picture shows behind the curve. R, G and B show the histogram of their channel. C, M and Y show the histogram of the opposite channel. When you move the pointer over the curve, the input and the output show below it.
+The FlexColor gradation curves, from 0 to 255. The histogram of the picture before the curves shows behind the curve. It stays the same while you change the curve, so you always see the original tones. R, G and B show the histogram of their channel. C, M and Y show the histogram of the opposite channel. When you move the pointer over the curve, the input and the output show below it.
 
 1. Click the curve to add a point. A curve can have up to 10 points.
 2. Drag a point to move it.
 3. Double-click a point to remove it.
 
+The two end points are the black point and the white point. To make the dark tones black, drag the lower left point to the right. To make the bright tones white, drag the upper right point to the left. To make black lighter or white darker, drag an end point up or down. Double-click an end point to put it back in its corner.
+
+To move a point one level at a time, click it and press an arrow key. Hold Shift to move it 10 levels.
+
 **RGB** changes all the channels together. The switch **Use the curves** turns all the curves off and keeps their points.
+
+**Save** keeps all the curves of the picture as a setup, without the other adjustments. To use these curves on a different picture, click **Setups**, select the setup and click **Apply**. To write the setup as a FlexColor file, click **Export...** in the list. The curve files of FlexColor (its Gradation Curves folder) show in the same list after you import them.
 
 ## Color
 
@@ -111,6 +124,8 @@ The FlexColor sharpening works as in FlexColor 4.8: **Grain limit** protects fin
 ## Dust
 
 When **Remove dust** is off, the **Detector** and **Fill** choices show in gray, and you cannot change them. The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. It does not remove the wires and cables in the picture. This is also true where a wire goes through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
+
+While you move a slider, Flexdrum shows a smaller, less sharp picture without dust repair, so you can see dust in it. The repair shows again when you release the slider. The **Dust** sliders show the repair while you move them.
 
 ## History
 

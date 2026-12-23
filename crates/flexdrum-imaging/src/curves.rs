@@ -105,7 +105,11 @@ fn fill_segment(t: &mut Table, (x0, y0): (i32, i32), (x1, y1): (i32, i32)) {
 }
 
 /// `CPointCurve` (Gradations, Lightness): piecewise linear for 2 points or a diagonal, otherwise
-/// one Bezier of degree n-1 through the control polygon.
+/// one Bezier of degree n-1 through the control polygon. Tones outside the end
+/// points (the black and white points) hold their outputs. FlexColor differs there: its Bezier
+/// runs on to (0, 0) and (255, 255), so clipped highlights stay white above a lowered white
+/// point, and its 2-point branch does not write those entries at all. Curves that end at the
+/// corners, and Beziers whose ends only moved sideways, are the same.
 pub fn point_curve(points: &[(i64, i64)]) -> Table {
     let mut pts: Vec<(i32, i32)> = points
         .iter()
@@ -118,14 +122,16 @@ pub fn point_curve(points: &[(i64, i64)]) -> Table {
         return t;
     }
     let to14 = |v: i32| if v == 255 { MAX } else { v << 6 };
+    let (first, last) = (pts[0], pts[pts.len() - 1]);
+    let (start, end) = ((0, to14(first.1)), (MAX, to14(last.1)));
     if pts.len() < 3 || pts.iter().all(|p| p.0 == p.1) {
-        for w in pts.windows(2) {
-            fill_segment(
-                &mut t,
-                (to14(w[0].0), to14(w[0].1)),
-                (to14(w[1].0), to14(w[1].1)),
-            );
+        let mut prev = start;
+        for &(x, y) in &pts {
+            let p = (to14(x), to14(y));
+            fill_segment(&mut t, prev, p);
+            prev = p;
         }
+        fill_segment(&mut t, prev, end);
         return t;
     }
     // Bernstein basis of degree n-1, each term truncated as FlexColor's ComputePoint does.
@@ -133,7 +139,7 @@ pub fn point_curve(points: &[(i64, i64)]) -> Table {
     let binom: Vec<f64> = (0..n)
         .map(|i| (0..i).fold(1.0, |acc, k| acc * (n - 1 - k) as f64 / (k + 1) as f64))
         .collect();
-    let mut prev = (0, 0);
+    let mut prev = start;
     for j in 1..MAX {
         let s = j as f64 / 16383.0;
         let (mut x, mut y) = (0i32, 0i32);
@@ -146,7 +152,7 @@ pub fn point_curve(points: &[(i64, i64)]) -> Table {
         fill_segment(&mut t, prev, p);
         prev = p;
     }
-    fill_segment(&mut t, prev, (MAX, MAX));
+    fill_segment(&mut t, prev, end);
     t
 }
 
@@ -261,20 +267,39 @@ pub fn final_luts_with(c: &ImageCorrection, neutral_on: bool) -> [Vec<u16>; 3] {
             (0, MAX, 0, MAX, 0, 0)
         };
         let h = h.max(s + 1);
+        // Levels sends the tones it clips to the dot values without the curves. When a curve's
+        // end point lifts black or lowers white, they go there too, with the tones next to them.
+        // By the points: a truncated Bezier can be a unit off at its ends.
+        let moved = |x: i32| {
+            curves
+                && [0, ch, ch + 3].iter().any(|&k| {
+                    let p = crate::tone::normalize(&crate::tone::curve(c, k));
+                    if x == 0 {
+                        p[0].1 > 0
+                    } else {
+                        p[p.len() - 1].1 < 255
+                    }
+                })
+        };
+        let at = |x: i32| dlo + (look(&inner, x) as i64 * (dhi - dlo) as i64 / 16383) as i32;
+        let (black, white) = (moved(0).then(|| at(0)), moved(MAX).then(|| at(MAX)));
         let hs = |x: i32| -> i32 {
             if x < s {
-                match sm {
-                    0 => dlo,
-                    1 => x * dlo / s.max(1),
+                match (black, sm) {
+                    (Some(b), _) => b,
+                    (None, 0) => dlo,
+                    (None, 1) => x * dlo / s.max(1),
                     _ => 0,
                 }
             } else if x < h {
-                let u = ((x - s) as i64 * 16383 / (h - s) as i64) as i32;
-                dlo + (look(&inner, u) as i64 * (dhi - dlo) as i64 / 16383) as i32
+                at(((x - s) as i64 * 16383 / (h - s) as i64) as i32)
             } else {
-                match hm {
-                    0 => dhi,
-                    1 => dhi + ((x - h) as i64 * (MAX - dhi) as i64 / (16384 - h) as i64) as i32,
+                match (white, hm) {
+                    (Some(w), _) => w,
+                    (None, 0) => dhi,
+                    (None, 1) => {
+                        dhi + ((x - h) as i64 * (MAX - dhi) as i64 / (16384 - h) as i64) as i32
+                    }
                     _ => MAX,
                 }
             }
@@ -342,6 +367,48 @@ mod tests {
         assert!(t.windows(2).all(|w| w[1] + 8 >= w[0]));
         assert_eq!(t[MAX as usize], MAX);
         assert!(t[64 << 6] > 64 << 6);
+    }
+
+    #[test]
+    fn moved_end_points_set_black_and_white() {
+        let at = |t: &Table, x: usize| t[(x << 6).min(MAX as usize)];
+        // Straight, and as a Bezier with a point between the ends.
+        for mid in [None, Some((128, 120))] {
+            let curve = |a, b| {
+                let pts: Vec<_> = [Some(a), mid, Some(b)].into_iter().flatten().collect();
+                point_curve(&pts)
+            };
+            let t = curve((64, 0), (200, 255));
+            assert!((0..64).all(|x| at(&t, x) == 0), "black below the point");
+            assert!((200..=255).all(|x| at(&t, x) >= 254 << 6), "white above");
+            // Per-term truncation can jitter a Bezier sample by a few units.
+            assert!(t.windows(2).all(|w| w[1] + 8 >= w[0]), "no step back");
+            // Lifted black, lowered white: held to the ends, wherever the points are.
+            for (a, b) in [((0, 40), (255, 200)), ((9, 40), (250, 200))] {
+                let t = curve(a, b);
+                assert!((t[0] - (40 << 6)).abs() <= 8, "{}", t[0]);
+                assert!((t[MAX as usize] - (200 << 6)).abs() <= 8);
+                assert!(t.iter().all(|y| ((40 << 6) - 8..=200 << 6).contains(y)));
+            }
+        }
+    }
+
+    #[test]
+    fn tones_that_levels_clip_follow_a_moved_end_point() {
+        let mut c = ImageCorrection::positive();
+        crate::tone::set_curve(&mut c, 0, &[(0, 40), (255, 200)]);
+        let lut = &final_luts(&c)[0];
+        // Master alone: each channel keeps its value (§I.4.0).
+        for (x, want) in [(0, 40 << 6), (MAX as usize, 200 << 6)] {
+            assert!((i32::from(lut[x]) - want).abs() <= 64, "{x}: {}", lut[x]);
+        }
+        assert!(lut.windows(2).all(|w| w[1] >= w[0]), "no step");
+        // A brighter middle does not lift black: Levels keeps its ramp up to the shadow dot.
+        crate::tone::set_curve(&mut c, 0, &[(0, 0), (128, 160), (255, 255)]);
+        let mut dots = c.dot_color();
+        dots[..7].fill(20);
+        c.dot_color = Some(dots.to_vec());
+        assert_eq!(final_luts(&c)[0][0], 0);
     }
 
     #[test]
