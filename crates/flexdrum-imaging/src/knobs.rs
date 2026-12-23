@@ -40,6 +40,13 @@ pub enum KnobId {
     ModernAmount,
     ModernRadius,
     ModernGrain,
+    /// The Print and Flat engines' noise reduction ([`develop::NoiseReduction`]).
+    NoiseGrain,
+    NoiseGrainSize,
+    NoiseDetail,
+    NoiseColor,
+    NoiseColorSize,
+    NoiseShadows,
     Exposure,
     Red,
     Green,
@@ -66,6 +73,7 @@ pub enum Section {
     Conversion,
     Adjust,
     Levels,
+    Noise,
     Sharpening,
     Negative,
     Dust,
@@ -422,6 +430,22 @@ macro_rules! modern_sharpen {
     };
 }
 
+/// The get and set of one field of a Print or Flat setting's noise reduction.
+macro_rules! noise {
+    ($field:ident) => {
+        (
+            |s| develop::noise_reduction(s).map(|n| n.$field),
+            |s, v| {
+                let Some(mut n) = develop::noise_reduction(s) else {
+                    return false;
+                };
+                n.$field = v;
+                develop::set_noise_reduction(s, &n)
+            },
+        )
+    };
+}
+
 /// The selective color knob of ColorCorr entry `$k` (row-major, §I.5.1), in FlexColor's percent.
 macro_rules! cc {
     ($k:literal, $id:literal, $label:literal) => {
@@ -773,12 +797,67 @@ pub const KNOBS: &[Knob] = &[
     row(
         KnobId::ColorNoise,
         "cnf-strength",
-        "Filter strength",
-        Section::Sharpening,
-        (0.0, 40.0, 1.0, 0.0),
+        "Strength",
+        Section::Noise,
+        (0.0, 50.0, 1.0, 0.0),
         Format::TenthsPx,
         classic!(sharpen.color_noise_radius),
     ),
+    // Print and Flat engines' noise reduction.
+    row(
+        KnobId::NoiseGrain,
+        "noise-grain",
+        "Grain",
+        Section::Noise,
+        (0.0, 100.0, 1.0, 0.0),
+        Format::Percent,
+        noise!(grain),
+    ),
+    row(
+        KnobId::NoiseGrainSize,
+        "noise-grain-size",
+        "Grain size",
+        Section::Noise,
+        (5.0, 40.0, 1.0, 15.0),
+        Format::Microns,
+        noise!(grain_size),
+    ),
+    row(
+        KnobId::NoiseDetail,
+        "noise-detail",
+        "Keep detail",
+        Section::Noise,
+        (0.0, 100.0, 1.0, 50.0),
+        Format::Percent,
+        noise!(detail),
+    ),
+    color(row(
+        KnobId::NoiseColor,
+        "noise-color",
+        "Color noise",
+        Section::Noise,
+        (0.0, 100.0, 1.0, 0.0),
+        Format::Percent,
+        noise!(color),
+    )),
+    color(row(
+        KnobId::NoiseColorSize,
+        "noise-color-size",
+        "Color size",
+        Section::Noise,
+        (5.0, 80.0, 1.0, 30.0),
+        Format::Microns,
+        noise!(color_size),
+    )),
+    centered(row(
+        KnobId::NoiseShadows,
+        "noise-shadows",
+        "Highlights / Shadows",
+        Section::Noise,
+        (-100.0, 100.0, 1.0, 0.0),
+        Format::SignedInt,
+        noise!(shadows),
+    )),
     // Print and Flat engines' sharpening.
     row(
         KnobId::ModernAmount,
@@ -1100,6 +1179,12 @@ mod tests {
                 "red",
                 "green",
                 "blue",
+                "noise-grain",
+                "noise-grain-size",
+                "noise-detail",
+                "noise-color",
+                "noise-color-size",
+                "noise-shadows",
                 "msharp-amount",
                 "msharp-radius",
                 "msharp-grain",
@@ -1117,6 +1202,12 @@ mod tests {
                 "red",
                 "green",
                 "blue",
+                "noise-grain",
+                "noise-grain-size",
+                "noise-detail",
+                "noise-color",
+                "noise-color-size",
+                "noise-shadows",
                 "msharp-amount",
                 "msharp-radius",
                 "msharp-grain",
@@ -1129,6 +1220,10 @@ mod tests {
             [
                 "exp",
                 "pcon",
+                "noise-grain",
+                "noise-grain-size",
+                "noise-detail",
+                "noise-shadows",
                 "msharp-amount",
                 "msharp-radius",
                 "msharp-grain",

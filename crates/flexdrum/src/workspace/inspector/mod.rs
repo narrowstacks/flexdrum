@@ -161,6 +161,7 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Curves" => crate::t!("section-curves"),
         "Color" => crate::t!("section-color"),
         "Negative" => crate::t!("section-negative"),
+        "Noise" => crate::t!("section-noise"),
         "Sharpening" => crate::t!("section-sharpening"),
         "Dust" => crate::t!("section-dust"),
         "History" => crate::t!("section-history"),
@@ -360,6 +361,10 @@ impl Workspace {
                 Some((t!("hue-blue"), t!("hue-yellow"))),
                 Some((ink(2), ink(5))),
             ),
+            KnobId::NoiseShadows => (
+                Some((t!("noise-light-tones"), t!("noise-dark-tones"))),
+                None,
+            ),
             KnobId::Temperature => (None, Some((ink(2), rgba(WARM_INK).into()))),
             KnobId::Tint => (None, Some((ink(1), ink(4)))),
             _ => (None, None),
@@ -483,6 +488,7 @@ impl Workspace {
                     self.negative_section(panel, cx)
                 }
                 DevelopGroup::Detail => {
+                    let panel = self.noise_section(panel, cx);
                     let panel = self.sharpening_section(panel, cx);
                     self.dust_section(panel, cx)
                 }

@@ -235,6 +235,15 @@ impl Workspace {
                 m.amount, m.radius_um, m.grain_limit
             );
         }
+        if let Some(n) = self
+            .selected
+            .and_then(|i| develop::noise_reduction(&self.docs[i].setting()))
+        {
+            out += &format!(
+                "noise: grain={} size={} detail={} color={} color_size={} shadows={}\n",
+                n.grain, n.grain_size, n.detail, n.color, n.color_size, n.shadows
+            );
+        }
         if let Some(line) = self.crop_entry_state() {
             out += &line;
         }

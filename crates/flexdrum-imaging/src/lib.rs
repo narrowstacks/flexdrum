@@ -33,6 +33,7 @@ pub mod lut;
 pub mod metadata;
 pub mod naming;
 pub mod negative;
+pub mod noise;
 pub mod orient;
 pub mod paste;
 pub mod pipeline;

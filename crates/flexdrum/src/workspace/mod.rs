@@ -63,6 +63,7 @@ mod names;
 mod nav_shortcuts;
 mod negative;
 mod network;
+mod noise;
 mod notifications;
 mod onboarding;
 mod one_preview;

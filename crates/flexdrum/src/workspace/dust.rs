@@ -1,6 +1,5 @@
 //! The Dust section of the adjustments panel: FlexColor's dust and scratch repair (`ApplyDust`,
-//! `DustLevel`), its grain filter, the choice of detector and of fill, a viewer overlay of what
-//! the repair marked, and a brush that adds marks or clears them on top of what the detector
+//! `DustLevel`), the choice of detector and of fill, a viewer overlay of what the repair marked, and a brush that adds marks or clears them on top of what the detector
 //! found (one undo step per stroke, stored with the setting in scan pixels). With the overlay
 //! shown and the brush away, a click on a detected spot rejects it whole (another click restores
 //! it) and a shift-drag rejects every spot under the stroke.
@@ -70,7 +69,12 @@ impl Default for DustUi {
 }
 
 impl Workspace {
-    fn set_dust(&mut self, f: impl FnOnce(&mut Dust), step: Step, cx: &mut Context<Self>) {
+    pub(super) fn set_dust(
+        &mut self,
+        f: impl FnOnce(&mut Dust),
+        step: Step,
+        cx: &mut Context<Self>,
+    ) {
         self.edit_selected(step, cx, |s| {
             let old = develop::dust(s);
             let mut d = old;
@@ -476,18 +480,6 @@ impl Workspace {
                     .child(t!("dust-fill")),
             )
             .child(fills)
-            .child(
-                div().py_1().child(tid(
-                    "dust-grain",
-                    checkbox("dust-grain")
-                        .label(t!("dust-grain"))
-                        .checked(d.grain)
-                        .disabled(!on)
-                        .on_click(cx.listener(|this, _: &bool, _, cx| {
-                            this.set_dust(|d| d.grain = !d.grain, Step::New, cx)
-                        })),
-                )),
-            )
             .child(
                 // What the mask colors mean and how to reject a spot go in an info card, so
                 // the line under it only counts the spots (issue 721).

@@ -12,6 +12,7 @@ wait 300
 shot info-cards-negative-card.png
 keys escape
 click-id devgroup-detail
+expect-visible help-noise
 expect-visible help-sharpening
 shot info-cards-detail.png
 open tests/ui/fixtures/dusty.tif

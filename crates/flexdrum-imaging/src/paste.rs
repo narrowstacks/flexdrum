@@ -7,7 +7,8 @@
 use plist::Value;
 
 use crate::develop::{
-    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, SHARPEN_KEY, SKEW_KEY,
+    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, NOISE_KEY, SHARPEN_KEY,
+    SKEW_KEY,
 };
 use crate::settings::{ImageDescription, ImageSetting};
 
@@ -19,7 +20,7 @@ pub enum PasteGroup {
     Color,
     /// Film type, the negative engine and its look.
     Engine,
-    /// Unsharp mask and color noise filtering.
+    /// Sharpening and noise reduction.
     Sharpening,
     /// Dust repair and grain filter.
     Dust,
@@ -45,7 +46,7 @@ impl PasteGroup {
             PasteGroup::Tone => "Tone",
             PasteGroup::Color => "Color",
             PasteGroup::Engine => "Film and engine",
-            PasteGroup::Sharpening => "Sharpening",
+            PasteGroup::Sharpening => "Sharpening and noise",
             PasteGroup::Dust => "Dust and grain",
             PasteGroup::Crop => "Crops",
             PasteGroup::Orientation => "Orientation",
@@ -58,7 +59,7 @@ impl PasteGroup {
             PasteGroup::Tone => "Brightness, contrast, curves, levels, gamma",
             PasteGroup::Color => "Saturation and color correction",
             PasteGroup::Engine => "Film type, negative engine, exposure and balance",
-            PasteGroup::Sharpening => "Unsharp mask, color noise and the modern sharpener",
+            PasteGroup::Sharpening => "Unsharp mask, modern sharpener and noise reduction",
             PasteGroup::Dust => "Dust repair and the grain filter",
             PasteGroup::Crop => "The crops drawn on a preview, as fractions of the frame",
             PasteGroup::Orientation => "Rotation, mirroring and straightening",
@@ -194,7 +195,7 @@ pub fn paste_groups(from: &ImageSetting, onto: &ImageSetting, groups: PasteGroup
         copy_extra(from, &mut s, &[ENGINE_KEY, GRAY_MIX_KEY]);
     }
     if groups.contains(PasteGroup::Sharpening) {
-        copy_extra(from, &mut s, &[SHARPEN_KEY]);
+        copy_extra(from, &mut s, &[SHARPEN_KEY, NOISE_KEY]);
     }
     if groups.contains(PasteGroup::Dust) {
         copy_extra(from, &mut s, &[GRAIN_KEY, DUST_DETECTOR_KEY, DUST_FILL_KEY]);
@@ -337,7 +338,7 @@ mod tests {
         assert!(!g.contains(PasteGroup::Crop) && !g.contains(PasteGroup::Orientation));
         assert_eq!(
             g.summary(),
-            "tone, color, film and engine, sharpening, dust and grain"
+            "tone, color, film and engine, sharpening and noise, dust and grain"
         );
     }
 }
