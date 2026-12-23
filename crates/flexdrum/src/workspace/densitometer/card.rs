@@ -220,16 +220,16 @@ impl Workspace {
             return None;
         }
         let (x, y, w, h) = self.selected_rect()?;
-        let display = self.display();
+        let d = &self.docs[self.selected?];
         self.dens
-            .marks(&self.docs[self.selected?])
+            .marks(d)
             .points
             .iter()
             .enumerate()
-            .map(|(n, &p)| {
-                let (vx, vy) = display.point(p);
-                (n, (x + vx * w - local.0).hypot(y + vy * h - local.1))
-            })
+            .map(|(n, &p)| (n, d.view_at(p)))
+            // A cropped scan can leave a point out: it is not drawn.
+            .filter(|(_, (vx, vy))| (0.0..=1.0).contains(vx) && (0.0..=1.0).contains(vy))
+            .map(|(n, (vx, vy))| (n, (x + vx * w - local.0).hypot(y + vy * h - local.1)))
             .filter(|&(_, far)| far <= GRAB)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(n, _)| n)
@@ -250,19 +250,17 @@ impl Workspace {
 
     /// Where point `n` of the selected picture shows (0..1 of the shown image).
     pub(in crate::workspace) fn point_in_view(&self, n: usize) -> Option<(f32, f32)> {
-        let points = &self.dens.marks(&self.docs[self.selected?]).points;
-        Some(self.display().point(*points.get(n)?))
+        let d = &self.docs[self.selected?];
+        Some(d.view_at(*self.dens.marks(d).points.get(n)?))
     }
 
     /// Moves point `n` to a view point (0..1 of the shown image).
     pub(in crate::workspace) fn move_point(&mut self, n: usize, to: (f32, f32)) {
-        let p = self
-            .display()
-            .inverse()
-            .point((to.0.clamp(0.0, 1.0), to.1.clamp(0.0, 1.0)));
-        if let Some(i) = self.selected
-            && let Some(point) = self.dens.store.get_mut(&self.docs[i]).points.get_mut(n)
-        {
+        let Some(d) = self.selected.map(|i| &self.docs[i]) else {
+            return;
+        };
+        let p = d.film_at((to.0.clamp(0.0, 1.0), to.1.clamp(0.0, 1.0)));
+        if let Some(point) = self.dens.store.get_mut(d).points.get_mut(n) {
             *point = p;
         }
     }

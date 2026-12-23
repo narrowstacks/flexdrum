@@ -126,6 +126,8 @@ action-nudge-right-big = Move Crop Right x10
 action-nudge-up-big = Move Crop Up x10
 action-nudge-down-big = Move Crop Down x10
 action-cycle-aspect = Next Crop Aspect
+# Crops the scan open in Edit.
+action-crop-scan = Crop Scan
 action-swap-crop-orientation = Swap Crop Orientation
 
 # Scanner menu.
@@ -244,6 +246,7 @@ section-film = Film
 section-conversion = Conversion
 section-adjust = Adjust
 section-levels = Levels
+section-output-levels = Output levels
 section-curves = Curves
 section-color = Color
 section-negative = Negative
@@ -359,6 +362,7 @@ registration-covers = covers { $percent }% of the scan
 
 adjust-auto = Auto
 adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop or the whole image
+adjust-apply-sliders = Contrast, brightness, shadow depth
 adjust-reset = Reset
 adjust-reset-tooltip = Set all adjustments of the selected pictures back to the start look. The crops, rotation, film type and conversion do not change.
 adjust-reset-more = Reset one part, or everything
@@ -1842,6 +1846,15 @@ status-crop-portrait = Crop orientation: portrait
 status-crop-removed = Crop removed ({ $undo } brings it back)
 # $size: centimeters.
 status-crop-too-small = A crop must be at least { $size } cm across.
+status-crop-scan = Drag on the scan to crop it. The file keeps the full scan.
+# After Done. With a change that is not saved yet, with a saved crop, and without a crop.
+status-crop-scan-done = The viewer shows the crop. Save the file to keep it.
+status-crop-scan-shown = The viewer shows the crop.
+status-crop-scan-none = The scan has no crop.
+# The Crop button of the viewer's bar in Edit.
+viewer-crop-scan = Crop this scan
+viewer-crop-aspect = Aspect ratio of the crop
+viewer-crop-done = Done
 viewer-scan-job = Scan { $job }
 viewer-scanning = Scanning { $name }
 viewer-after = After
@@ -1901,6 +1914,7 @@ viewer-hist-highlights = Highlights
 
 # What Auto corrects on: a crop, or the whole image.
 tone-auto-crop = crop { $crop }
+tone-auto-scan-crop = the crop
 tone-auto-whole = the whole image
 status-auto-corrected = Auto corrected on { $what }.
 status-auto-unchanged = Auto on { $what }: the picture already has the automatic fit.
@@ -1919,6 +1933,7 @@ status-neutral-unchanged = The sampled area is already the neutral point.
 status-curve-full = A curve has a maximum of { $max } points.
 status-curve-outside = The marked tone is not between the black point and the white point
 levels-help = Shadow and Highlight are the input levels that become black and white, on the { -flexcolor } scale of 0 to 255. Auto sets them from the histogram of the selected crop. Enhanced shadow detail makes color noise near black gray on positives. On negatives, Enhanced shadow detail makes the inversion wider.
+levels-apply = Levels and midtone
 levels-rgb = RGB
 levels-red = Red
 levels-green = Green
@@ -1932,13 +1947,16 @@ levels-pick-white-tip = Click the lightest point to make it white. Hold Alt to s
 levels-neutral-point = Neutral point { $red } { $green } { $blue }
 levels-neutral-clear = Clear
 levels-neutral-clear-tip = Remove the neutral point
-levels-cast = Auto removes cast:
+# The caption over the two sliders Shadow and Highlight: how much Auto cuts off at each end.
+levels-auto-percent = Auto %
+levels-cast = Remove cast:
 levels-cast-shadow = Shadow
 levels-cast-highlight = Highlight
 levels-enhanced-shadow = Enhanced shadow detail
 curves-help = The { -flexcolor } gradation curves, from 0 to 255. Click the curve to add a point, up to 10 points. Drag a point to move it, or double-click it to remove it. The two end points are the black point and the white point. RGB changes all channels. C, M and Y remove from the opposite channel.
 # A curve tab whose curve was changed; $channel is RGB, R, G, B, C, M or Y.
 curves-tab-edited = { $channel }*
+curves-apply = Use the curves
 curves-find-tone = Find tone
 curves-find-tone-tip = Click the picture to mark that tone on the curve
 curves-add-point = Add point
@@ -1950,6 +1968,15 @@ curves-reset-tip = Make this curve straight again
 curves-marked = Marked tone: { $tone }.
 # $input and $output: 0 to 255 on the curve, under the pointer.
 curves-readout = Input { $input }, output { $output }
+output-levels-help = Minimum and Maximum are the values that Shadow and Highlight get in the picture, from 0 to 255. Use them to keep detail in the paper white or in the darkest ink. Cut-off keeps the tones past the limit at the limit. Round-off spreads the tones evenly between the limit and black or white. Force makes the tones fully black or white.
+output-levels-below = Tones below Shadow
+output-levels-above = Tones above Highlight
+output-levels-cut-off = Cut-off
+output-levels-round-off = Round-off
+output-levels-force-min = Force black
+output-levels-force-max = Force white
+output-levels-reset = Reset
+output-levels-reset-tip = Set the output levels back to 0 and 255
 levels-flexcolor-only = Levels is available only with the { -flexcolor } conversion. Print and Flat use Curves.
 # The default name of a saved neutral; it is saved in Settings.
 neutral-preset-name = Neutral of { $name }
@@ -1997,7 +2024,7 @@ setups-items = { $count ->
 }
 setups-exported = Exported to { $path }
 setups-export-failed = Cannot export to { $path }: { $error }
-setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked +. New negative previews start from the setup marked -. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening and curves.
+setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive pictures start from the setup marked +. New negative pictures start from the setup marked -. A setup marked with the short name of a film stock is for new pictures on that stock. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening and curves.
 setups-save-tip = Save the selected picture's adjustments as a setup
 setups-mine = My setups
 setups-more = { $count } more. Search to make the list shorter.
@@ -2013,15 +2040,22 @@ setups-summary = { $origin }. { $summary }
 setups-ok = OK
 setups-apply-to = Apply to { $count }
 setups-apply = Apply
+# $name: the setup under the pointer, which the viewer shows on the picture for now.
+setups-preview = With "{ $name }" (not applied)
 setups-apply-tip = Apply to the selected pictures. A preview gives the setup to its batch.
 setups-default-positive-on = + Positive
 setups-default-positive = Positive
-setups-default-positive-on-tip = New positive previews start from this setup. Click to stop.
-setups-default-positive-tip = Start new positive previews from this setup
+setups-default-positive-on-tip = New positive pictures start from this setup. Click to stop.
+setups-default-positive-tip = Start new positive pictures from this setup
 setups-default-negative-on = - Negative
 setups-default-negative = Negative
-setups-default-negative-on-tip = New negative previews start from this setup. Click to stop.
-setups-default-negative-tip = Start new negative previews from this setup
+setups-default-negative-on-tip = New negative pictures start from this setup. Click to stop.
+setups-default-negative-tip = Start new negative pictures from this setup
+# $stock: the short name of a film stock, such as P400. The setup is the one for this stock.
+setups-default-stock-on = For { $stock }
+# $stock: the full name of a film stock.
+setups-default-stock-on-tip = New pictures on { $stock } start from this setup. Click to stop.
+setups-default-stock-tip = Start new pictures on { $stock } from this setup
 setups-rename = Rename
 setups-export-tip = Save as a { -flexcolor } setup file
 # $engine: the engine of the selected picture; $parts: what the setup sets that the engine does not use.
@@ -2062,13 +2096,17 @@ status-roll-assigned = { $count ->
 } on roll { $roll }. Save ({ $save }) to keep the roll in the files.
 # $kind: the film type; $engine: the develop engine's name.
 status-roll-stock-defaults = { $stock }: { $kind } with the { $engine } engine.
+# $setup: the name of the setup chosen for the film stock.
+status-roll-stock-setup = { $stock }: { $kind } with the { $engine } engine and the setup "{ $setup }".
 # $process: such as C-41; $discontinued: yes or no.
 roll-stock-line = { $stock }: { $kind }, ISO { $iso }, { $process }{ $discontinued ->
         [yes] { " " }(discontinued)
        *[no] {""}
     }
 roll-stock-defaults = Use film defaults
-roll-stock-defaults-tip = Set the film type and engine of this stock on the selected document
+roll-stock-defaults-tip = Set the film type, engine and setup of this stock on the selected document
+# $setup: the name of the setup chosen for the film stock.
+roll-stock-setup = New pictures start from the setup "{ $setup }".
 roll-stock-unknown = Not in the stock list.
 roll-newer = Newer roll
 roll-none = No roll

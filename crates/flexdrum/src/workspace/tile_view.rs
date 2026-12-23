@@ -35,12 +35,7 @@ impl Workspace {
     /// None when the scaled view is enough.
     fn tile_plan(&self) -> Option<((usize, usize), Vec<TileId>)> {
         let d = &self.docs[self.selected?];
-        let img = &d.doc().image;
-        let full = flexdrum_imaging::develop::oriented_size(
-            img.width(),
-            img.height(),
-            &d.render_setting(),
-        );
+        let full = develop::oriented_size(d.doc().scan_size(), &d.render_setting());
         self.plan_for(full, 1.0)
     }
 

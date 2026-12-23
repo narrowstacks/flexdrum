@@ -127,14 +127,6 @@ impl Workspace {
         let p = palette(cx);
         let k = knob(id);
         let shown = k.format.show(self.sliders[&id].read(cx).value().start());
-        if !k.format.typed() {
-            return div()
-                .text_role(TextRole::Caption, cx)
-                .numeric()
-                .text_color(p.muted)
-                .child(shown)
-                .into_any_element();
-        }
         tid(
             format_args!("value-{test_id}"),
             div()

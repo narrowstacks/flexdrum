@@ -318,7 +318,7 @@ pub fn export_linear_tiff(
         return Ok(p.notes);
     }
     let setting = doc.current();
-    let size = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
+    let size = develop::oriented_size(doc.scan_size(), &setting);
     let icc = icc::linear_srgb_icc()?;
     let json = crate::document::provenance_json(doc);
     let plain = crate::document::PlainTiff {
@@ -332,10 +332,10 @@ pub fn export_linear_tiff(
         },
         meta: None,
     };
-    let image = doc.image.load()?;
+    let (image, dpi) = (doc.image.load()?, doc.dpi);
     let samples = p.samples;
     let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
-        develop::orient_bands(&image, &setting, &mut |band: &Image| {
+        develop::orient_bands(&image, &setting, dpi, &mut |band: &Image| {
             sink(&samples.image(band))
         })
     });
@@ -409,7 +409,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     let o = ByteOrder::Little;
     let setting = doc.current();
     let p = plan(doc, opts)?;
-    let (w, h) = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
+    let (w, h) = develop::oriented_size(doc.scan_size(), &setting);
 
     // "Imacon Flextight 848" from the scanner's inquiry data: the maker goes in Make. The
     // scanner stays the camera of a DNG (raw editors key profiles on it); the roll's camera goes
@@ -425,14 +425,14 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
         Entry::longs(o, tag::WHITE_LEVEL, &[p.white; 3]),
     ];
     raw_entries.extend(resolution(o, doc.dpi));
-    let pixels = doc.image.load()?;
+    let (pixels, dpi) = (doc.image.load()?, doc.dpi);
     let image: &Image = &pixels;
     let samples = &p.samples;
     let setting_ref = &setting;
     let raw_pixels: tiff::PixelWriter = Box::new(move |wr: &mut dyn Write| {
         let mut buf = Vec::with_capacity(w * 6);
         let mut row = vec![0u16; w * 3];
-        develop::orient_bands(image, setting_ref, &mut |band: &Image| {
+        develop::orient_bands(image, setting_ref, dpi, &mut |band: &Image| {
             for y in 0..band.height {
                 for (s, d) in band
                     .row(y)
@@ -472,7 +472,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     }
 
     // Preview and camera tags in IFD0.
-    let small = develop::orient_image(pixels.downscale(PREVIEW_SIDE), &setting);
+    let small = develop::orient_image(pixels.downscale(PREVIEW_SIDE), &setting, doc.scan_size());
     let preview = render_srgb8(&p.samples.image(&small), &p);
     let color_matrix = invert(&p.forward);
     let mut ifd0 = vec![

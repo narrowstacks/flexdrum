@@ -968,7 +968,7 @@ same corrected image, and each one is optional.
 | `--engine` | `classic` | `classic` (FlexColor 4.8's pipeline), `flat` (density-based, low contrast, unclipped), `print` (density-based with a print-like curve). On positives, `flat` and `print` use the slide engine. |
 | `--gray-mix` | `luminance` | How Flat and Print make gray for B&W film: `luminance`, `red`, `green`, `blue`. |
 | `--restore-fade AMOUNT` | | Restore faded dyes on a color slide (positive film on the Print or Flat engine): how much of the fitted restoration applies, 0 to 1. Other scans get a note and no change. |
-| `--preset FILE` | | Start from a FlexColor preset `.xml` instead of the defaults. |
+| `--preset FILE\|SETUP` | | Start from a FlexColor preset `.xml` instead of the defaults, or from a setup by its name: one of Flexdrum's own (`Vivid`) or one from the app, also with its folder (`"Film Specific/KODAK/Gold 100"`). A setup gives its film type when `--film` does not. The engine is always `--engine`, and the levels are fitted to the scan. |
 
 **The 3F file**
 
@@ -1050,6 +1050,7 @@ and `convert` then:
 
 - use the defaults in the tables above, not `settings.json`;
 - never link an export to its scan (`--link` is an error) and never open or create the library;
+- find only Flexdrum's own setups with `--preset`;
 - name files only with the built-in presets, and refuse a template that uses the naming counters
   (`{seq}` and the like), which live in the config folder.
 

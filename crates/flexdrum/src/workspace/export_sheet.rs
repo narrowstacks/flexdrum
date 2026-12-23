@@ -2,6 +2,7 @@
 //! grouped by kind; change its kind, format, size and quality on the right, where only the rows
 //! that apply show; save the result as a preset, then choose where to write. The rules are in `export_draft.rs`; this file draws them.
 
+use flexdrum_imaging::develop;
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::export::{Format, OutputSharpening};
 use flexdrum_imaging::icc::OutputSpace;
@@ -236,11 +237,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The pixel size of the selected document's image.
+    /// The pixel size that the selected document exports at.
     fn export_scan_size(&self) -> (usize, usize) {
         self.selected
             .and_then(|i| self.docs.get(i))
-            .map(|d| (d.doc().image.width(), d.doc().image.height()))
+            .map(|d| develop::oriented_size(d.doc().scan_size(), &d.setting()))
             .unwrap_or((1, 1))
     }
 

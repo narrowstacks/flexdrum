@@ -5,6 +5,7 @@
 //! shown and the brush away, a click on a detected spot rejects it whole (another click restores
 //! it) and a shift-drag rejects every spot under the stroke.
 
+use flexdrum_imaging::crop::ScanSize;
 use flexdrum_imaging::develop::{self, Dust, DustDetector};
 use flexdrum_imaging::dust_edits::{self, DustEdits, Mode, Stroke};
 use flexdrum_imaging::knobs::KnobId;
@@ -133,6 +134,12 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn put_brush_away(&mut self) {
+        self.dust_ui.brush = Brush::Off;
+        self.dust_ui.rejecting = false;
+        self.dust_ui.stroke.clear();
+    }
+
     /// A stroke starts at `view` (0..1 of the shown image).
     pub(super) fn brush_down(&mut self, view: (f32, f32)) {
         self.dust_ui.stroke = vec![view];
@@ -186,14 +193,14 @@ impl Workspace {
             return;
         }
         let size = self.dust_ui.size;
-        self.push_dust_stroke(cx, |s, (w, h)| {
-            let (shown_w, _) = develop::oriented_size(w, h, s);
+        self.push_dust_stroke(cx, |s, scan| {
+            let (shown_w, _) = develop::oriented_size(scan, s);
             Stroke {
                 mode,
                 radius: size / 2.0 * shown_w as f32 / rect_w,
                 points: points
                     .iter()
-                    .map(|&v| develop::scan_point(w, h, s, v))
+                    .map(|&v| develop::scan_point(scan, s, v))
                     .collect(),
             }
         });
@@ -224,8 +231,8 @@ impl Workspace {
         // The mask's pixel, as a disk just wider than it: whatever the scan's size, it touches
         // the spot the pixel shows.
         let at = ((x as f32 + 0.5) / mw, (y as f32 + 0.5) / mh);
-        self.push_dust_stroke(cx, |s, (w, h)| {
-            let (shown_w, _) = develop::oriented_size(w, h, s);
+        self.push_dust_stroke(cx, |s, scan| {
+            let (shown_w, _) = develop::oriented_size(scan, s);
             Stroke {
                 mode: if rejected {
                     Mode::Restore
@@ -233,24 +240,24 @@ impl Workspace {
                     Mode::Reject
                 },
                 radius: 0.75 * shown_w as f32 / mw,
-                points: vec![develop::scan_point(w, h, s, at)],
+                points: vec![develop::scan_point(scan, s, at)],
             }
         });
         true
     }
 
-    /// Adds the stroke `make` gives (from the setting and the scan's size) to the selected
+    /// Adds the stroke `make` gives (from the setting shown and the scan's size) to the selected
     /// scan's dust edits, as one undo step.
     fn push_dust_stroke(
         &mut self,
         cx: &mut Context<Self>,
-        make: impl FnOnce(&ImageSetting, (usize, usize)) -> Stroke,
+        make: impl FnOnce(&ImageSetting, ScanSize) -> Stroke,
     ) {
         let Some(i) = self.selected else { return };
-        let img = &self.docs[i].doc().image;
-        let (w, h) = (img.width(), img.height());
+        let scan = self.docs[i].doc().scan_size();
+        let (w, h) = (scan.width, scan.height);
+        let stroke = make(&self.docs[i].render_setting(), scan);
         self.edit_selected(Step::New, cx, |s| {
-            let stroke = make(s, (w, h));
             let mut e = develop::dust_edits(s)
                 .filter(|e| (e.width, e.height) == (w, h))
                 .unwrap_or_else(|| DustEdits::new(w, h));

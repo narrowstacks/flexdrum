@@ -3,14 +3,14 @@ title: Develop a scan
 description: The sections of the Develop tab, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, section-film, section-conversion, section-levels, section-curves, section-sharpening, section-dust, section-setups, develop-shelf, history
+elements: inspector, section-film, section-conversion, section-levels, section-outputlevels, section-curves, section-sharpening, section-dust, section-setups, develop-shelf, history
 ---
 In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
 The tools are in four groups. Click a group above the tools to show it:
 
 - **Basic**: Film, Conversion and Adjust.
-- **Tone**: Levels (only with the **FlexColor** conversion) and Curves.
+- **Tone**: Levels and Output levels (only with the **FlexColor** conversion) and Curves.
 - **Color**: Color and, for negatives, Negative.
 - **Detail**: Sharpening and Dust.
 
@@ -22,13 +22,13 @@ Under the tools, a shelf stays in view when you scroll:
 - **Reset** sets all adjustments of the selected pictures back to the look of a new scan. The arrow next to it resets one part only, or everything. The section **Reset** below explains each one.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
-Each slider shows its label, its value and a reset button on one row. Click the reset button to set the slider back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value.
+Each slider shows its label, its value and a reset button on one row. Click the reset button to set the slider back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
 
 ## Reset
 
 **Reset** sets the sliders, the levels, the curves, the color, the sharpening and the dust settings back to the look of a new scan. If you have a setup for new previews, the look includes it. The other parts of the picture stay as they are. To reset them, click the arrow next to **Reset**:
 
-- **Reset Crops** removes the crops of a preview.
+- **Reset Crops** removes the crops of a preview, or the crop of a scan.
 - **Reset Rotation** removes the turns and flips of a preview. A scan goes back to the rotation that it had after the scan.
 - **Reset Film Type** and **Reset Conversion** go back to the film type or the conversion that the picture started with. If one of them changes, Flexdrum makes a new fit, and the adjustments also go back to the start.
 - **Reset Dust Marks** removes the marks of the dust brush.
@@ -71,6 +71,8 @@ With **Print** and **Flat**, these sliders also change the color:
 - **Tint** corrects a green or magenta cast. If the light was green, for example from fluorescent tubes, set a positive value to add magenta. Set a negative value to add green.
 - The three color sliders (**Red** to **Cyan**, **Green** to **Magenta** and **Blue** to **Yellow**) set the balance of each color. The two colors show at the two ends of each slider, and the slider shows the colors from one end to the other. Move it toward the color that you want more of. The **Temperature** slider goes from blue to amber and the **Tint** slider from green to magenta. They change the same balance as Temperature and Tint, so all five sliders move together. Use them for a cast that Temperature and Tint do not correct.
 
+With **FlexColor**, the sliders are the ones of the original application. The switch **Contrast, brightness, shadow depth** turns these three sliders off and keeps their values, so that you can compare. When you move one of the sliders, the switch turns on again.
+
 The fit already balances the colors of each frame, so a fitted picture shows 5500 K, whatever the light was. Temperature and Tint are corrections from the fit, not measurements of the light. **Sample neutral** also moves Temperature and Tint.
 
 ## Levels
@@ -78,6 +80,22 @@ The fit already balances the colors of each frame, so a fitted picture shows 550
 Levels shows only when **Conversion** is **FlexColor**. **Print** has the tone sliders in Adjust, and **Print** and **Flat** can use Curves.
 
 **Shadow** and **Highlight** are the input levels that become black and white, on the FlexColor scale of 0 to 255. **Auto** sets them from the histogram of the selected crop.
+
+Select **Red**, **Green** or **Blue** to set the levels of one channel. **Neutral point** also shows then: it sets the gray of that channel, the same value that the **Gray** picker sets.
+
+**Shadow** and **Highlight** below **Auto %** set how much of the histogram **Auto** cuts off at each end. A negative value keeps free space at that end instead.
+
+The switch **Levels and midtone** turns off the levels, Midtone, the neutral point and the output levels, and keeps their values.
+
+## Output levels
+
+Output levels also shows only with the **FlexColor** conversion. **Minimum** and **Maximum** are the values that Shadow and Highlight get in the picture, from 0 to 255. For example, set Maximum to 245 to keep detail in paper white. You can set all channels together, or one channel.
+
+The two rows below the sliders set what occurs to tones outside Shadow and Highlight. They change the picture only when Minimum is more than 0, or Maximum is less than 255.
+
+- **Cut-off**: the tones stay at Minimum or Maximum.
+- **Round-off**: the tones spread evenly between Minimum and black, or between Maximum and white.
+- **Force black** and **Force white**: the tones become fully black or fully white.
 
 ## Curves
 
@@ -91,7 +109,7 @@ The two end points are the black point and the white point. To make the dark ton
 
 To move a point one level at a time, click it and press an arrow key. Hold Shift to move it 10 levels.
 
-**RGB** changes all the channels together.
+**RGB** changes all the channels together. The switch **Use the curves** turns all the curves off and keeps their points.
 
 **Save** keeps all the curves of the picture as a setup, without the other adjustments. To use these curves on a different picture, click **Setups**, select the setup and click **Apply**. To write the setup as a FlexColor file, click **Export...** in the list. The curve files of FlexColor (its Gradation Curves folder) show in the same list after you import them.
 
@@ -105,7 +123,7 @@ The FlexColor sharpening works as in FlexColor 4.8: **Grain limit** protects fin
 
 ## Dust
 
-When **Remove dust** is off, the **Detector** and **Fill** choices show in gray, and you cannot change them. The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. It does not remove the wires and cables in the picture. This is also true where a wire goes through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
+When **Remove dust** is off, the **Detector** and **Fill** choices show in gray, and you cannot change them. The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. Dust is on the film, so its edges are sharp. The lens of the camera makes the edges of small things in the picture softer. **Auto** keeps these things, for example lamps, reflections, stands and cables. It also keeps wires that go through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
 
 While you move a slider, Flexdrum shows a smaller, less sharp picture without dust repair, so you can see dust in it. The repair shows again when you release the slider. The **Dust** sliders show the repair while you move them.
 
@@ -117,8 +135,17 @@ You can also click the clock button in the toolbar or select **View > History** 
 
 ## Setups
 
-A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked **+**, and new negative previews start from the setup marked **-**. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
+A setup is a named group of settings that you apply to the selected pictures. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
 
 A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, the saturation becomes the saturation of the engine, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
+
+To see a setup on the selected picture before you apply it, put the pointer on the setup in the list or on **Apply**. The viewer shows the picture with the setup and the name of the setup. The histogram does not change. When you move the pointer away, the picture shows as before. Click **Apply** to keep the setup.
+
+New pictures can start from a setup. Select a setup, then click a button in its box:
+
+- **Positive** or **Negative**: new positive or negative pictures start from this setup. The list marks it with **+** or **-**.
+- The short name of a film stock, for example **P400**: new pictures on this film stock start from this setup. The list marks it with the short name. This button shows when the current roll has a film stock that Flexdrum knows. The setup of the film stock is used before the **+** and **-** setups.
+
+A new preview starts from its setup, and so does the scan of a crop that has its own film type or conversion. The other crops use the adjustments of the preview. The film type and the conversion stay as you selected them for the scan. **Use film defaults** in **Roll** also applies the setup of the film stock to the selected picture.
 
 When the list of setups is longer than its box, the wheel scrolls the list.

@@ -293,6 +293,7 @@ impl Workspace {
             return;
         }
         self.close_survey(cx);
+        self.end_cropping(cx);
         let was_scan = self.settings.mode == super::Mode::Scan;
         self.settings.mode = mode;
         let to_scan = mode == super::Mode::Scan;
@@ -1075,18 +1076,20 @@ impl Workspace {
                 let doc = d.doc();
                 let view = d.view().clone();
                 let dpi = doc.dpi_resized(doc.image.width(), view.width);
-                changed.push((scan, view, doc.dark_std_dev(), dpi, d.setting()));
+                let size = doc.scan_size();
+                changed.push((scan, view, doc.dark_std_dev(), dpi, size, d.setting()));
             }
         }
         let Some(lib) = lib else { return };
-        for (scan, view, dark, dpi, setting) in changed {
+        for (scan, view, dark, dpi, size, setting) in changed {
             self.library.forget_thumb(scan);
             let lib = lib.clone();
             cx.background_executor()
                 .spawn(async move {
                     let small = view.downscale(flexdrum_library::THUMB_SIDE * 2);
-                    let dev = develop::develop(&small, &setting, dark, dpi, true);
-                    if let Err(e) = lib.set_thumbnail(scan, &Thumb::from_developed(&dev.image)) {
+                    let dev = develop::develop(&small, &setting, dark, dpi, false);
+                    let shown = develop::orient_image(dev.image, &setting, size);
+                    if let Err(e) = lib.set_thumbnail(scan, &Thumb::from_developed(&shown)) {
                         log::warn!("library thumbnail: {e}");
                     }
                 })

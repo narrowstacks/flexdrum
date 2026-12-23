@@ -2,10 +2,12 @@
 //! waiting ones, and the time estimates measured from earlier jobs.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use flexdrum_acquisition::FramePlan;
 use flexdrum_imaging::catalog::Catalog;
 use flexdrum_imaging::develop::{EngineKind, Film};
+use flexdrum_imaging::setups::Setup;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
@@ -33,6 +35,8 @@ pub(super) struct Again {
     setting: Option<ImageSetting>,
     film: Option<Film>,
     engine: Option<EngineKind>,
+    /// What the scan starts from when it does not take the preview's look.
+    pub(super) setup: Option<Arc<Setup>>,
     holder: Option<u16>,
 }
 
@@ -78,6 +82,7 @@ impl Workspace {
             setting: self.batch_setting.clone(),
             film: Some(self.batch_film),
             engine: Some(self.batch_engine),
+            setup: self.new_job_setup(id),
             holder: self.holder_for_job(),
         }
     }

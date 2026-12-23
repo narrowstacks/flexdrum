@@ -258,6 +258,7 @@ impl Workspace {
             if self.in_library() || self.editor.is_some() || !self.scan_settings_known() {
                 return;
             }
+            self.end_cropping(cx);
             self.settings.show_right = true;
             self.settings.mode = crate::workspace::Mode::Scan;
             self.save_settings(cx);

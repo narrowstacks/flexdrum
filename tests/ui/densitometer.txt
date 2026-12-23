@@ -125,3 +125,34 @@ expect-not [scan tests/ui/fixtures/dusty.tif]
 open tests/ui/fixtures/dusty.tif
 idle 30
 expect pins=2
+# On a cropped scan a point stays under the pointer: a second click selects it. The crop tool and
+# the densitometer turn each other off.
+click-id mode-edit
+keys c
+idle 20
+expect cropping
+expect densitometer: on=false pins=2
+drag-id viewer-image 150 120
+idle 10
+keys d
+idle 30
+expect-not cropping
+expect densitometer: on=true pins=2
+click 700 500
+expect pins=3
+expect sel=Some(Point(2))
+click 640 440
+expect pins=4
+click 700 500
+expect pins=4
+expect sel=Some(Point(2))
+shot densitometer-cropped.png
+# Saved to a new file, the picture has the same points when that file opens.
+answer out:points.fff
+keys secondary-s
+idle 30
+expect status: Saved
+open out:points.fff
+idle 30
+expect points [scan
+expect pins=4

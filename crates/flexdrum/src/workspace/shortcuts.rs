@@ -119,6 +119,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("shift-right", "NudgeRightBig"),
     ("shift-up", "NudgeUpBig"),
     ("shift-down", "NudgeDownBig"),
+    ("c", "CropScan"),
     ("a", "CycleAspect"),
     ("x", "SwapCropOrientation"),
     ("p", "PickScan"),

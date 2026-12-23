@@ -49,6 +49,7 @@ impl Render for Workspace {
         self.ensure_pixels(cx);
         self.ensure_focus(cx);
         self.settle_hidden_panels(cx);
+        self.end_unseen_setup_preview();
         if !self.settings.show_right {
             // Closed another way than by History, so History has no inspector to hide again.
             self.before_history.inspector = true;

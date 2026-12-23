@@ -349,6 +349,9 @@ pub struct AppSettings {
     /// The Negative section (roll fit, crosstalk) starts collapsed once, like Sharpening.
     #[serde(default)]
     pub negative_section_seen: bool,
+    /// The Output levels section starts collapsed once, like Sharpening.
+    #[serde(default)]
+    pub output_levels_section_seen: bool,
     /// The user's changes to the keyboard shortcuts.
     pub shortcuts: crate::workspace::shortcuts::Overrides,
     /// The Settings pane shown last, shown again when Settings opens.
@@ -752,6 +755,7 @@ impl Default for AppSettings {
             effects_rate: EffectsRate::default(),
             sharpening_section_seen: true,
             negative_section_seen: true,
+            output_levels_section_seen: false,
             shortcuts: Default::default(),
             settings_pane: SettingsPane::default(),
             frame_margin_mm: 0.0,
