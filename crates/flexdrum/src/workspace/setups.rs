@@ -154,15 +154,41 @@ impl Workspace {
     /// Saves the selected picture's look as a new setup and starts renaming it.
     fn save_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        // A preview's setup is named after its frame, not "Preview <frame>".
-        let name = match self.docs[i].kind() {
-            crate::doc::Kind::Preview { frame, .. } => frame.name.to_string(),
-            _ => self.docs[i].name.clone(),
-        };
+        let name = self.setup_source_name(i);
         let id = self
             .setups
             .store
             .add(&name, self.docs[i].setting(), PasteGroups::look());
+        self.name_saved_setup(id, window, cx);
+    }
+
+    /// Saves the selected picture's curves alone as a new setup, and shows it in the setups list
+    /// to name it.
+    pub(super) fn save_curves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let name = t!("setups-curves-name", name = self.setup_source_name(i));
+        let setting = self.docs[i].setting();
+        let id = self.setups.store.add_curves(&name, &setting);
+        // An earlier search could hide it.
+        if let Some(search) = self.setups.search.clone() {
+            search.update(cx, |st, cx| st.set_value("", window, cx));
+        }
+        self.setups.query.clear();
+        self.setups.shelf_open = true;
+        self.name_saved_setup(id, window, cx);
+    }
+
+    /// What a setup saved from document `i` is named after: a preview's frame, not "Preview
+    /// <frame>".
+    fn setup_source_name(&self, i: usize) -> String {
+        match self.docs[i].kind() {
+            crate::doc::Kind::Preview { frame, .. } => frame.name.to_string(),
+            _ => self.docs[i].name.clone(),
+        }
+    }
+
+    /// Keeps the setup just added, selects it and starts its rename.
+    fn name_saved_setup(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.save_setups();
         let name = self.setups.store.get(&id).map(|s| s.name.clone());
         self.setups.notice = name.map(|n| t!("setups-saved", name = n));

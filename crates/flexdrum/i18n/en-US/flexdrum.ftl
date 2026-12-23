@@ -1921,6 +1921,8 @@ curves-find-tone = Find tone
 curves-find-tone-tip = Click the picture to mark that tone on the curve
 curves-add-point = Add point
 curves-add-point-tip = Add a point on the curve at the marked tone
+curves-save = Save
+curves-save-tip = Save all the curves of this picture as a setup
 curves-reset = Reset
 curves-reset-tip = Make this curve straight again
 curves-marked = Marked tone: { $tone }.
@@ -1944,6 +1946,8 @@ setups-read-failed = Cannot read the setups: { $error }
 setups-search = Search setups
 setups-name = Setup name
 setups-save-failed = Cannot save the setups: { $error }
+# The default name of a setup that holds only curves; it is saved in Settings.
+setups-curves-name = Curves of { $name }
 # A history step: a setup applied to the picture.
 setups-step = Setup: { $name }
 status-setup-applied = Applied the setup "{ $name }" to { $count ->

@@ -87,6 +87,20 @@ fn end_corner(n: usize, len: usize) -> Option<(i64, i64)> {
     }
 }
 
+/// `points` with point `n` moved to (`x`, `y`), held between its neighbors so that the points keep
+/// their order. None when there is no room for it, or no such point.
+fn move_point(points: &[(i64, i64)], n: usize, (x, y): (i64, i64)) -> Option<Vec<(i64, i64)>> {
+    points.get(n)?;
+    let lo = n.checked_sub(1).map_or(0, |r| points[r].0 + 1);
+    let hi = points.get(n + 1).map_or(LEVEL_MAX, |q| q.0 - 1);
+    if lo > hi {
+        return None;
+    }
+    let mut pts = points.to_vec();
+    pts[n] = (x.clamp(lo, hi), y.clamp(0, LEVEL_MAX));
+    Some(pts)
+}
+
 /// A curve point being dragged: the curve's other points, and where the dragged one sits among
 /// them.
 #[derive(Clone, Debug)]
@@ -119,6 +133,8 @@ pub(super) struct ToneUi {
     pub hue_sample: Option<[u16; 3]>,
     curve_bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<CurveDrag>,
+    /// The curve point that the arrow keys move: its document, curve and place on the curve.
+    point: Option<(u64, usize, usize)>,
     /// The curve input (0..255) under the pointer, for the readout under the curve.
     pub hover: Option<i64>,
     /// The histogram drawn behind the curve, for what it was made from.
@@ -438,6 +454,7 @@ impl Workspace {
             .map(|(n, _)| n);
         self.docs[i].end_step();
         let doc = self.docs[i].id;
+        self.tone.point = None;
         match hit {
             Some(n) if ev.click_count >= 2 => {
                 // The ends are the black and white points: they go back to their corner.
@@ -455,6 +472,7 @@ impl Workspace {
             Some(n) => {
                 let mut others = pts.clone();
                 others.remove(n);
+                self.tone.point = Some((doc, k, n));
                 self.tone.drag = Some(CurveDrag {
                     doc,
                     curve: k,
@@ -471,6 +489,7 @@ impl Workspace {
                 if rank == 0 || rank == pts.len() || pts.iter().any(|q| q.0 == x) {
                     return cx.notify();
                 }
+                self.tone.point = Some((doc, k, rank));
                 self.tone.drag = Some(CurveDrag {
                     doc,
                     curve: k,
@@ -493,18 +512,53 @@ impl Workspace {
             self.tone.drag = None;
             return;
         }
-        // Between its neighbors, so the points keep their order.
-        let lo = d.rank.checked_sub(1).map_or(0, |r| d.others[r].0 + 1);
-        let hi = d.others.get(d.rank).map_or(LEVEL_MAX, |q| q.0 - 1);
-        if lo > hi {
-            return;
-        }
         let mut pts = d.others.clone();
-        pts.insert(d.rank, (x.clamp(lo, hi), y));
+        pts.insert(d.rank, (x, y));
+        let Some(pts) = move_point(&pts, d.rank, (x, y)) else {
+            return;
+        };
         let k = self.tone.curve;
         self.edit_selected(Step::Continue, cx, |s| {
             tone::set_curve(&mut s.correction, k, &pts)
         });
+    }
+
+    /// The curve point that the arrow keys move (its place among the shown curve's points), while
+    /// the curve editor is on screen.
+    fn selected_point(&self) -> Option<usize> {
+        let (doc, k, n) = self.tone.point?;
+        let d = &self.docs[self.selected?];
+        let s = d.setting();
+        let shown = if develop::is_gray(&s) {
+            0
+        } else {
+            self.tone.curve
+        };
+        (d.id == doc
+            && k == shown
+            && self.curves_shown()
+            && n < tone::curve(&s.correction, k).len())
+        .then_some(n)
+    }
+
+    /// The arrow keys: moves the selected curve point by `dx` to the right and `dy` down, as one
+    /// undo step. False when no curve point is selected.
+    pub(super) fn nudge_curve_point(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) -> bool {
+        let (Some(n), Some((_, k, _)), Some(i)) =
+            (self.selected_point(), self.tone.point, self.selected)
+        else {
+            return false;
+        };
+        let pts = tone::curve(&self.docs[i].setting().correction, k);
+        let to = (pts[n].0 + dx as i64, pts[n].1 - dy as i64);
+        if let Some(pts) = move_point(&pts, n, to) {
+            // The readout shows the point, not the pointer that rests on the editor.
+            self.tone.hover = None;
+            self.edit_selected(Step::New, cx, |s| {
+                tone::set_curve(&mut s.correction, k, &pts)
+            });
+        }
+        true
     }
 
     fn curve_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -842,10 +896,16 @@ impl Workspace {
         let hist_bins = self.curve_hist(&setting, k);
         let hist_fill = p.muted.opacity(0.25);
         let marker = self.tone.marker;
-        let readout = self.tone.hover.map(|x| {
-            let out = samples.get(x.clamp(0, LEVEL_MAX) as usize).copied();
-            (x, (out.unwrap_or(0.0) * LEVEL_MAX as f32).round() as i64)
-        });
+        let picked = self.selected_point();
+        let readout = self
+            .tone
+            .hover
+            .map(|x| {
+                let out = samples.get(x.clamp(0, LEVEL_MAX) as usize).copied();
+                (x, (out.unwrap_or(0.0) * LEVEL_MAX as f32).round() as i64)
+            })
+            .or(picked.map(|n| pts[n]));
+        let accent = p.accent;
         let bounds = self.tone.curve_bounds.clone();
         let points = pts.clone();
         // A readout left from a pointer that went away with the editor (another group, a
@@ -927,16 +987,21 @@ impl Workspace {
                     line(&polygon, 1.0, color.opacity(0.35), window);
                 }
                 line(&curve, 2.0, color, window);
-                for &(px_, py_) in &points {
+                for (n, &(px_, py_)) in points.iter().enumerate() {
                     let c = at(px_ as f32 / LEVEL_MAX as f32, py_ as f32 / LEVEL_MAX as f32);
-                    let r = px(4.0);
+                    let on = picked == Some(n);
+                    let r = px(if on { 5.0 } else { 4.0 });
                     window.paint_quad(
                         fill(
                             Bounds::new(point(c.x - r, c.y - r), size(r * 2.0, r * 2.0)),
                             color,
                         )
-                        .border_widths(px(1.0))
-                        .border_color(black().opacity(0.5)),
+                        .border_widths(px(if on { 2.0 } else { 1.0 }))
+                        .border_color(if on {
+                            accent
+                        } else {
+                            black().opacity(0.5)
+                        }),
                     );
                 }
             },
@@ -957,7 +1022,11 @@ impl Workspace {
                 .child(editor)
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, ev: &MouseDownEvent, _, cx| this.curve_down(ev, cx)),
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        // The arrow keys then move the point, not a field or a slider.
+                        window.focus(&this.focus, cx);
+                        this.curve_down(ev, cx)
+                    }),
                 )
                 .on_mouse_move(
                     cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.curve_move(ev, cx)),
@@ -1012,7 +1081,17 @@ impl Workspace {
                 .disabled(!edited)
                 .on_click(cx.listener(|this, _, _, cx| this.reset_curve(cx))),
         ));
-        // The value under the pointer, else the marked tone; nothing when neither is there.
+        let any = tone::has_curves(&setting.correction);
+        row = row.child(tid(
+            "curve-save",
+            button("curve-save", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::BookmarkPlus))
+                .label(t!("curves-save"))
+                .tooltip(t!("curves-save-tip"))
+                .disabled(!any)
+                .on_click(cx.listener(|this, _, window, cx| this.save_curves(window, cx))),
+        ));
+        // The value under the pointer, else the selected point's, else the marked tone.
         let note = match (readout, marker) {
             (Some((x, out)), _) => Some(t!("curves-readout", input = x, output = out)),
             (None, Some(m)) => Some(t!("curves-marked", tone = m)),
@@ -1189,7 +1268,7 @@ impl Workspace {
     /// Lines for the UI test harness's `state`.
     pub(super) fn tone_state(&self) -> String {
         let head = format!(
-            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={} auto_done={} hover={:?}\n",
+            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={} auto_done={} hover={:?} point={:?}\n",
             self.tone.levels_channel,
             self.tone.curve,
             self.tone.tool,
@@ -1197,6 +1276,7 @@ impl Workspace {
             self.settings.auto_on_new_crop,
             self.selected.is_some_and(|i| self.auto_done(i)),
             self.tone.hover,
+            self.selected_point(),
         );
         let Some(i) = self.selected else {
             return head;
@@ -1297,7 +1377,7 @@ fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BINS, Histogram, curve_histogram, end_corner};
+    use super::{BINS, Histogram, curve_histogram, end_corner, move_point};
     use flexdrum_imaging::curves;
 
     fn hist() -> Histogram {
@@ -1346,6 +1426,16 @@ mod tests {
         assert!((10..=11).contains(&peak), "peak at {peak}");
         let v = curve_histogram(&h, 0, &master);
         assert_eq!(v[40], 1.0, "the master curve's own axis stays put");
+    }
+
+    #[test]
+    fn a_moved_point_stays_between_its_neighbors() {
+        let pts = [(0, 0), (100, 90), (102, 110), (255, 255)];
+        assert_eq!(move_point(&pts, 1, (50, 300)).unwrap()[1], (50, 255));
+        assert_eq!(move_point(&pts, 1, (200, 90)).unwrap()[1], (101, 90));
+        assert_eq!(move_point(&pts, 0, (-1, -1)).unwrap()[0], (0, 0));
+        assert_eq!(move_point(&pts, 3, (60, 255)).unwrap()[3], (103, 255));
+        assert_eq!(move_point(&pts, 4, (0, 0)), None);
     }
 
     #[test]

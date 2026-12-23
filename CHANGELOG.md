@@ -7,6 +7,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Changed
 
 - The histogram behind the curve stays the same while you change the curve, so you always see the original tones. Drag the two end points to set the black point and the white point ([#822](https://github.com/narrowstacks/flexdrum/pull/822)).
+- Click a curve point and press the arrow keys to move it, with Shift for bigger steps. **Save** below the curve keeps the curves alone as a setup, to apply them to other pictures ([#211](https://github.com/narrowstacks/flexdrum/issues/211)).
 - After you click **Auto**, the button shows a check mark until the next change. A new preview already has the automatic fit, so **Auto** does not change it, and Flexdrum now says so ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
 - A Library with many scans scrolls more smoothly, and the picture follows the sliders faster for pictures that use **Print** or **Flat**. The pictures look the same as before ([#815](https://github.com/narrowstacks/flexdrum/pull/815)).
 - The preview of a film strip shows from left to right, so its frames are much larger on the screen. **Strip** in the viewer's bar changes it back to **Vertical**. The crops and the files stay as they were ([#751](https://github.com/narrowstacks/flexdrum/issues/751)).

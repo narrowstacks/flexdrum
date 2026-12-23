@@ -439,9 +439,10 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Moves the selected crop by `dx`, `dy` screen points.
+    /// The arrow keys: moves the selected curve point, else the selected crop, by `dx`, `dy`
+    /// screen points (levels for a curve point).
     pub(super) fn nudge(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
-        if self.step_survey(dx, dy, cx) {
+        if self.step_survey(dx, dy, cx) || self.nudge_curve_point(dx, dy, cx) {
             return;
         }
         let (Some(ci), Some((_, _, w, h)), true) =

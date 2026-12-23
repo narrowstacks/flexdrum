@@ -1,0 +1,49 @@
+# The arrow keys move the selected curve point one level, with Shift ten, one undo step each, and
+# only while the curve editor shows. Save keeps the curves alone as a setup, which gives them to
+# a picture again without its other adjustments (issue 211).
+sim
+idle 60
+click-id mode-edit
+click-id tab-develop
+click-id film-neg
+click-id eng-print
+idle 30
+click-id devgroup-tone
+scroll-to curve-editor
+expect point=None
+drag-id curve-editor 0 -40
+idle 30
+expect point=Some(1)
+expect curves: 0,0;128,
+expect undo=1 redo=0
+keys right
+keys shift-right
+idle 30
+expect curves: 0,0;139,
+expect undo=3 redo=0
+keys secondary-z
+idle 30
+expect curves: 0,0;129,
+shot curve-point-selected.png
+# Another group: the keys leave the curve alone.
+click-id devgroup-basic
+expect point=None
+keys right
+idle 30
+expect curves: 0,0;129,
+click-id devgroup-tone
+scroll-to curve-save
+click-id curve-save
+expect setups: stored=1 selected=mine/1 renaming=mine/1
+shot curve-saved.png
+click-id setup-rename-ok
+click-id devgroup-tone
+scroll-to curve-reset
+click-id curve-reset
+idle 30
+expect curves: - | -
+click-id setups-toggle
+click-id setup-mine-1
+click-id setup-apply
+idle 30
+expect curves: 0,0;129,
