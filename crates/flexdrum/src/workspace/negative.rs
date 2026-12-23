@@ -71,7 +71,9 @@ impl Workspace {
             return s.clone();
         }
         let (cm, nominal) = self.film_size(i);
-        let s = Arc::new(rebate::sample(view, cm, nominal));
+        // From the copy `develop::fit_with` reads, so that this sample gives the same fit as a new
+        // preview or scan got without it, and Auto on one changes nothing.
+        let s = Arc::new(rebate::sample(&view.downscale(1024), cm, nominal));
         let mut cache = self.neg_ui.samples.borrow_mut();
         if cache.len() > 64 {
             cache.clear();
@@ -80,10 +82,24 @@ impl Workspace {
         s
     }
 
+    /// The film sample a fit of document `i` as `film` with `engine` reads, as its first fit did. FlexColor's
+    /// levels take a preview's pictures without the holder and the gaps, but a scan whole
+    /// (`ScanLook::fit`).
+    pub(super) fn fit_sample(
+        &self,
+        engine: EngineKind,
+        film: develop::Film,
+        i: usize,
+    ) -> Option<Arc<FilmSample>> {
+        let reads =
+            engine != EngineKind::Classic || (self.docs[i].is_preview() && !film.is_positive());
+        reads.then(|| self.film_sample(i))
+    }
+
     /// `s` fitted to document `i` with `engine`: for the Print and Flat engines the film base
     /// comes from the rebate and the ranges from the pictures when frame detection finds them.
     pub(super) fn fit_doc(&self, engine: EngineKind, s: ImageSetting, i: usize) -> ImageSetting {
-        let sample = (engine != EngineKind::Classic).then(|| self.film_sample(i));
+        let sample = self.fit_sample(engine, develop::film(&s), i);
         let hints = FitHints {
             sample: sample.as_deref(),
             ..FitHints::default()
