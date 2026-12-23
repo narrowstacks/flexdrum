@@ -106,6 +106,8 @@ A setup is a named group of settings that you apply to the selected pictures. Yo
 
 A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, the saturation becomes the saturation of the engine, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
 
+To see a setup on the selected picture before you apply it, put the pointer on the setup in the list or on **Apply**. The viewer shows the picture with the setup and the name of the setup. The histogram does not change. When you move the pointer away, the picture shows as before. Click **Apply** to keep the setup.
+
 New pictures can start from a setup. Select a setup, then click a button in its box:
 
 - **Positive** or **Negative**: new positive or negative pictures start from this setup. The list marks it with **+** or **-**.

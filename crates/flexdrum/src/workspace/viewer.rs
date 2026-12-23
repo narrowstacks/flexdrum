@@ -970,6 +970,9 @@ impl Workspace {
         // Full-resolution tiles, with their own overlays, over the view's.
         v = self.tile_layer(v, (x, y, w, h));
         v = self.tile_bounds_layer(v, (x, y, w, h), cx);
+        if let Some(preview) = self.setup_preview_of(d) {
+            v = self.setup_preview_layer(v, preview, (x, y, w, h), cx);
+        }
         v = self.focus_layer(v, d, (x, y, w, h), cx);
         let scan_mode = self.mode() == super::Mode::Scan;
         if d.is_preview() && scan_mode {

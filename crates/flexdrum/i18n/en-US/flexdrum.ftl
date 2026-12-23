@@ -2008,6 +2008,8 @@ setups-summary = { $origin }. { $summary }
 setups-ok = OK
 setups-apply-to = Apply to { $count }
 setups-apply = Apply
+# $name: the setup under the pointer, which the viewer shows on the picture for now.
+setups-preview = With "{ $name }" (not applied)
 setups-apply-tip = Apply to the selected pictures. A preview gives the setup to its batch.
 setups-default-positive-on = + Positive
 setups-default-positive = Positive

@@ -351,12 +351,18 @@ impl Workspace {
         self.setups.shelf_open
     }
 
+    pub(super) fn setup(&self, id: &str) -> Option<&Setup> {
+        self.setups.store.get(id)
+    }
+
     pub(in crate::workspace) fn close_setups_shelf(&mut self) {
         self.setups.shelf_open = false;
+        self.end_setup_preview();
     }
 
     pub(in crate::workspace) fn toggle_setups_shelf(&mut self, cx: &mut Context<Self>) {
         self.setups.shelf_open = !self.setups.shelf_open;
+        self.end_setup_preview();
         cx.notify();
     }
 
@@ -510,7 +516,20 @@ impl Workspace {
         panel
     }
 
-    /// One setup: its name, its default marks, and what it sets on hover. A click selects it;
+    /// Shows the setup on the picture while the pointer is on an element.
+    fn points_at_setup(
+        &self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static + use<> {
+        let id = id.to_string();
+        let this = cx.entity().downgrade();
+        move |over, _, cx| {
+            let _ = this.update(cx, |w, cx| w.point_at_setup(&id, *over, cx));
+        }
+    }
+
+    /// One setup: its name, its default marks, and what it sets on hover, there and in the viewer. A click selects it;
     /// a double click applies it.
     fn setup_row(&self, s: &Setup, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = palette(cx);
@@ -556,6 +575,7 @@ impl Workspace {
                     )
                 })
                 .tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx))
+                .on_hover(self.points_at_setup(&s.id, cx))
                 .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                     if e.click_count() > 1 {
                         this.apply_setup(&id, cx);
@@ -663,17 +683,22 @@ impl Workspace {
             .h_flex()
             .flex_wrap()
             .gap_1()
-            .child(tid(
-                "setup-apply",
-                button("setup-apply", ButtonKind::Primary, ButtonSize::XSmall, cx)
-                    .label(apply_label)
-                    .tooltip(t!("setups-apply-tip"))
-                    .disabled(targets == 0)
-                    .on_click({
-                        let id = id.clone();
-                        cx.listener(move |this, _, _, cx| this.apply_setup(&id, cx))
-                    }),
-            ))
+            .child(
+                div()
+                    .id("setup-apply-hover")
+                    .on_hover(self.points_at_setup(&s.id, cx))
+                    .child(tid(
+                        "setup-apply",
+                        button("setup-apply", ButtonKind::Primary, ButtonSize::XSmall, cx)
+                            .label(apply_label)
+                            .tooltip(t!("setups-apply-tip"))
+                            .disabled(targets == 0)
+                            .on_click({
+                                let id = id.clone();
+                                cx.listener(move |this, _, _, cx| this.apply_setup(&id, cx))
+                            }),
+                    )),
+            )
             .child(tid(
                 "setup-default-pos",
                 button(

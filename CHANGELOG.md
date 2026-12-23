@@ -40,6 +40,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- Put the pointer on a setup in the Develop tab, and the viewer shows the selected picture with it before you apply it ([#274](https://github.com/narrowstacks/flexdrum/issues/274)).
 - A film stock can have its own setup: select a setup, then click the short name of the stock (for example **P400**), and new pictures on this film start from the setup. The **Positive** and **Negative** setups now also apply to crops that have their own film type or conversion. `flexctl --preset` also accepts the name of a setup ([#275](https://github.com/narrowstacks/flexdrum/issues/275)).
 - **Reset** at the bottom of the **Develop** tab sets all adjustments of the selected pictures back to the look of a new scan. The menu next to it resets only the crops, rotation, film type, conversion, dust marks or roll fit, or everything. **Image > Reset** has the same commands, and **Undo** brings the edits back ([#819](https://github.com/narrowstacks/flexdrum/pull/819)).
 - **View > Survey** (N) shows 2 to 4 scans side by side, so you can compare frames or virtual copies and rate, flag or reject each one. In the Library, Shift-click and Cmd-click (Ctrl-click on Windows and Linux) now select more than one scan, and the rating and flag keys change all of them ([#759](https://github.com/narrowstacks/flexdrum/issues/759)).

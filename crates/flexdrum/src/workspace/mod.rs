@@ -89,6 +89,7 @@ mod scan_progress;
 mod selective_color;
 mod session_events;
 mod settings_links;
+mod setup_preview;
 mod setup_sheet;
 mod setups;
 mod sharpening;
@@ -761,6 +762,7 @@ pub struct Workspace {
     library: library::LibraryUi,
     /// Named settings: the Setups section of the Develop tab.
     setups: setups::SetupsUi,
+    setup_preview: setup_preview::SetupPreview,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
     /// The application that opens 3F scans on a double-click (Settings > Export).
@@ -809,6 +811,7 @@ impl Workspace {
     /// True when no scan, render or save is in flight (used by the UI test harness).
     pub fn is_idle(&self) -> bool {
         !self.busy
+            && !self.setup_preview.busy()
             && self.docs.iter().all(|d| {
                 !d.rendering
                     && !d.rendering_before
@@ -1067,6 +1070,7 @@ impl Workspace {
             open_app: Default::default(),
             library,
             setups: setups::SetupsUi::load(),
+            setup_preview: Default::default(),
             fw: firmware::FirmwareUi::load(),
             scan_default: Default::default(),
             setup: Default::default(),
