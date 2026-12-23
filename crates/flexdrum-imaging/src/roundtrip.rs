@@ -667,7 +667,7 @@ pub struct Exported {
 }
 
 fn output_size(doc: &ScanDocument, setting: &ImageSetting, spec: &ExportSpec) -> (usize, usize) {
-    let (w, h) = crate::develop::oriented_size(doc.image.width(), doc.image.height(), setting);
+    let (w, h) = crate::develop::oriented_size(doc.scan_size(), setting);
     spec.output_size(w, h)
 }
 

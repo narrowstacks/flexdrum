@@ -8,6 +8,7 @@
 //! * [`document`]: the 3F container, [`ScanDocument`]: open, import a re-saved TIFF, read the
 //!   stored previews, and write in two flavors ([`Flavor::FlexColor`], strict, for FlexColor
 //!   itself; [`Flavor::Flexdrum`], lossless, with Flexdrum's metadata).
+//! * [`crop`]: the crop inside a stored scan, in cm in the settings and in pixels.
 //! * [`image`]: the 14-bit RGB image the documents hold.
 //! * [`hash`]: a file's content and scan data hashes, made while a 3F is written or read back.
 //!
@@ -16,6 +17,7 @@
 //!
 //! Part of Flexdrum. Not affiliated with, made by or endorsed by Hasselblad.
 
+pub mod crop;
 pub mod document;
 pub mod hash;
 pub mod image;
@@ -23,6 +25,7 @@ pub mod pixels;
 pub mod settings;
 pub mod tiff;
 
+pub use crop::ScanSize;
 pub use document::{Flavor, PreviewDeveloper, SaveOptions, ScanDocument, Uncorrected};
 pub use image::Image;
 pub use pixels::ScanPixels;
