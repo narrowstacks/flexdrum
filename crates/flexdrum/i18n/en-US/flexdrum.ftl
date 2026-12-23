@@ -367,6 +367,11 @@ status-reset = { $action }: { $count ->
     [one] { $count } picture
    *[other] { $count } pictures
 }
+# The user changed these pictures while the reset ran, so it left them alone.
+status-reset-changed = { $action }: { $count ->
+    [one] { $count } picture
+   *[other] { $count } pictures
+} changed during the reset. Do the reset again.
 status-reset-unchanged = { $action }: nothing to reset.
 adjust-copy = Copy
 adjust-copy-tooltip = Copy adjustments
