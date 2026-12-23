@@ -3,6 +3,7 @@
 use flexdrum_imaging::develop::{self, GrayMix};
 use flexdrum_imaging::knobs::{KNOBS, KnobId, Section};
 use flexdrum_imaging::workflow::{EngineKind, Film};
+use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -12,6 +13,11 @@ use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, checkbox, segment, segmented};
 use crate::workspace::Workspace;
+use crate::workspace::menus::{
+    ResetConversion, ResetCrops, ResetDustMarks, ResetEverything, ResetFilmType, ResetRollFit,
+    ResetRotation, label_of,
+};
+use crate::workspace::reset::Reset;
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
 
@@ -259,7 +265,7 @@ impl Workspace {
     }
 
     /// The shelf under the Develop tab's tools, which does not scroll away: Setups (which shows
-    /// the setups in place of the tools), and copy and paste of
+    /// the setups in place of the tools), Reset, and copy and paste of
     /// adjustments.
     pub(in crate::workspace) fn develop_shelf(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = palette(cx);
@@ -283,7 +289,54 @@ impl Workspace {
                 .toggle_on(setups_open, IconName::Bookmark, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_setups_shelf(cx))),
         ));
-        shelf.child(toggles).child(self.copy_paste_row(cx))
+        let reset = tid(
+            "reset-edits",
+            button("reset-edits", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::RotateCcw))
+                .label(crate::t!("adjust-reset"))
+                .tooltip(shortcuts::with_hint(
+                    &crate::t!("adjust-reset-tooltip"),
+                    "ResetEdits",
+                    cx,
+                ))
+                .disabled(self.selected.is_none())
+                .on_click(cx.listener(|this, _, _, cx| this.reset(Reset::Edits, cx))),
+        );
+        shelf
+            .child(
+                toggles
+                    .justify_between()
+                    .child(div().h_flex().child(reset).child(self.reset_menu(cx))),
+            )
+            .child(self.copy_paste_row(cx))
+    }
+
+    /// The menu next to Reset: each part on its own, and everything.
+    fn reset_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let focus = self.focus.clone();
+        tid(
+            "reset-menu",
+            button("reset-menu", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::ChevronDown))
+                .tooltip(crate::t!("adjust-reset-more"))
+                .disabled(self.selected.is_none())
+                .dropdown_menu_with_anchor(Anchor::BottomRight, move |mut menu, _, _| {
+                    menu = menu.action_context(focus.clone());
+                    let parts: [Box<dyn Action>; 6] = [
+                        Box::new(ResetCrops),
+                        Box::new(ResetRotation),
+                        Box::new(ResetFilmType),
+                        Box::new(ResetConversion),
+                        Box::new(ResetDustMarks),
+                        Box::new(ResetRollFit),
+                    ];
+                    for a in parts {
+                        menu = menu.menu(label_of(&*a), a);
+                    }
+                    menu.separator()
+                        .menu(label_of(&ResetEverything), Box::new(ResetEverything))
+                }),
+        )
     }
 
     /// Copy, Paste and Paste some of the selected document's adjustments.

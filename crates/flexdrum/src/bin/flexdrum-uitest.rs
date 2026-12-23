@@ -22,6 +22,7 @@
 //! runs everywhere else (for what only one platform has, such as the system accent color).
 //!
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
+//!   right-click-id ID      right click on ID (opens its context menu)
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
 //!   drag X1 Y1 X2 Y2 [MODS]
 //!                          left-button drag in 12 steps, MODS held throughout
@@ -918,6 +919,16 @@ impl Harness {
                 let m = Self::modifiers(parts)?;
                 let placed = self.reveal(id)?;
                 self.click_at(placed.bounds.center(), m);
+            }
+            "right-click-id" => {
+                let at = self.reveal(rest.trim())?.bounds.center();
+                self.cx
+                    .simulate_mouse_move(w, at, None, Modifiers::default());
+                self.cx
+                    .simulate_mouse_down(w, at, MouseButton::Right, Modifiers::default());
+                self.cx
+                    .simulate_mouse_up(w, at, MouseButton::Right, Modifiers::default());
+                self.pump(50);
             }
             "scroll-to" => {
                 self.reveal(rest.trim())?;

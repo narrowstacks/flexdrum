@@ -29,18 +29,26 @@ impl Workspace {
         self.focus_doc(cx);
     }
 
-    /// Makes `selected` the document shown, keeping the filmstrip marks.
+    /// Makes `selected` the document shown, keeping the filmstrip marks, and scrolls the
+    /// filmstrip to it.
     pub(super) fn focus_doc(&mut self, cx: &mut Context<Self>) {
+        if let Some(i) = self.selected {
+            let previews = self.docs.iter().map(|d| d.is_preview());
+            if let Some(child) = super::filmstrip::strip_child(previews, i) {
+                self.filmstrip_scroll.scroll_to_item(child);
+            }
+        }
+        self.show_doc(cx);
+    }
+
+    /// [`Self::focus_doc`] with the filmstrip left where it is.
+    pub(super) fn show_doc(&mut self, cx: &mut Context<Self>) {
         self.gesture = None;
         self.crop_sel = None;
         self.view_zoom = 1.0;
         self.end_crop_zoom(cx);
         self.pan = (0.0, 0.0);
         if let Some(i) = self.selected {
-            let previews = self.docs.iter().map(|d| d.is_preview());
-            if let Some(child) = super::filmstrip::strip_child(previews, i) {
-                self.filmstrip_scroll.scroll_to_item(child);
-            }
             self.docs[i].seen = std::time::Instant::now();
             self.trim_pixels();
             self.marked.insert(self.docs[i].id);

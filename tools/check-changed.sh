@@ -1,9 +1,9 @@
 #!/bin/sh
-# The fast part of `just check`, for the files this branch changed: rustfmt and clippy on the
-# changed crates, the UI text checks when the app crate or its Fluent messages changed, and the
-# justfile format when the justfile changed. "Changed" means committed since this branch left
+# The fast part of `just check`, for the files this branch changed: em dashes, rustfmt and clippy
+# on the changed crates, the UI text checks when the app crate or its Fluent messages changed, and
+# the justfile format when the justfile changed. "Changed" means committed since this branch left
 # origin/main, staged, unstaged or untracked. CI still runs the whole workspace; this only
-# catches the common slips before a push. The Claude Code Stop hook (.claude/hooks/stop-checks.sh)
+# catches the common slips before a push. The Claude Code Stop hook (.claude/hooks/on-stop.sh)
 # runs it before a cloud session may finish.
 #
 # Prints nothing and exits 0 when nothing it checks changed.
@@ -49,6 +49,8 @@ run() {
         failed="$failed $name"
     fi
 }
+
+run em-dash tools/check-em-dash.sh
 
 packages=""
 for c in $crates; do

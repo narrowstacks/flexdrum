@@ -851,6 +851,40 @@ pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting
     s
 }
 
+/// `old` with its look taken back to `fresh`, the setting a new picture of the same scan starts
+/// with. What is not the look stays: name, dates, input profile, orientation and dust brush marks.
+/// So does a roll fit that `fresh` cannot make again, so that the frame still matches its roll:
+/// one the user made, or one over the scans of a batch. An automatic fit over a strip that comes
+/// out the same keeps its id, so that a reset of a picture nobody edited changes nothing.
+pub fn reset_to(old: &ImageSetting, fresh: &ImageSetting) -> ImageSetting {
+    let mut s = crate::paste::paste_groups(fresh, old, crate::paste::PasteGroups::look());
+    // A roll fit holds for its film type and kind of output only (#442), whatever the contrast.
+    let kind = |p: &NegativeParams| std::mem::discriminant(&p.output);
+    let output = negative_params(fresh).as_ref().map(kind);
+    let old_roll = negative_params(old)
+        .filter(|p| Some(kind(p)) == output && film(old) == film(fresh))
+        .and_then(|p| p.roll);
+    if let (Some(mut p), Some(mut roll)) = (negative_params(fresh), old_roll) {
+        // Following the roll is how each of its frames starts.
+        roll.follow = true;
+        match &mut p.roll {
+            Some(new) if !roll.explicit => {
+                let id = std::mem::replace(&mut new.id, roll.id.clone());
+                if *new != roll {
+                    new.id = id;
+                }
+            }
+            _ => {
+                let own = p.clone();
+                p.roll = Some(roll);
+                p.follow_roll(true, &own);
+            }
+        }
+        let _ = set_choice(&mut s, &EngineChoice::Modern(p));
+    }
+    s
+}
+
 /// The setting as FlexColor understands it: Flexdrum's keys removed, so it develops classic.
 pub fn flexcolor_setting(s: &ImageSetting) -> ImageSetting {
     crate::settings::flexcolor_setting(s)
@@ -1961,6 +1995,66 @@ mod tests {
         let kept = keep_orientation(&from, default_setting(Film::ColorNegative));
         assert_eq!(kept.description, from.description);
         assert_eq!(film(&kept), Film::ColorNegative);
+    }
+
+    /// A reset drops the edits and keeps the turn; an unedited strip stays equal, roll id
+    /// included, and a roll fit the user made stays.
+    #[test]
+    fn reset_drops_edits_and_keeps_the_frame() {
+        let scan = negative_scan();
+        let sample = FilmSample {
+            base: None,
+            pictures: vec![negative::pixels(&scan), negative::pixels(&scan)],
+        };
+        let hints = FitHints {
+            sample: Some(&sample),
+            ..FitHints::default()
+        };
+        let base = default_setting(Film::ColorNegative);
+        let fresh = || fit_with(base.clone(), EngineKind::Print, &scan, false, hints).unwrap();
+
+        let mut start = fresh();
+        start.description = Some(ImageDescription {
+            rotation: Some(1),
+            ..Default::default()
+        });
+        // Not the look: a reset leaves these.
+        start.extra.insert("Created".into(), "then".into());
+        start.info = Some(String::new());
+        start
+            .correction
+            .extra
+            .insert("InputProfile".into(), "Flextight Input".into());
+        assert_eq!(reset_to(&start, &fresh()), start);
+
+        let mut edited = start.clone();
+        assert!(set_saturation(&mut edited, 0.4));
+        set_crosstalk(&mut edited, 0.1);
+        let tone = PrintTone {
+            whites: -0.5,
+            ..PrintTone::default()
+        };
+        assert!(set_print_tone(&mut edited, tone));
+        assert_eq!(reset_to(&edited, &fresh()), start);
+
+        // The user's roll over a strip's fresh fit, and a batch's roll over a fit of one frame.
+        let one = fit(base.clone(), EngineKind::Print, &scan, false).unwrap();
+        assert_eq!(negative_params(&one).unwrap().roll, None);
+        let mut roll = negative_params(&start).unwrap();
+        roll.d_max[0] += 0.2;
+        for (explicit, fresh) in [(true, fresh()), (false, one)] {
+            let mut start = start.clone();
+            assert!(join_roll(&mut start, "mine", 5, &roll, explicit));
+            let mut edited = start.clone();
+            assert!(set_saturation(&mut edited, 0.4));
+            let mut p = negative_params(&edited).unwrap();
+            p.output = NegOutput::Print { contrast: 1.7 };
+            set_choice(&mut edited, &EngineChoice::Modern(p)).unwrap();
+            let p = negative_params(&reset_to(&edited, &fresh)).unwrap();
+            assert_eq!(p.saturation, 1.0);
+            assert_eq!(p.roll, negative_params(&start).unwrap().roll);
+            assert_eq!(p.d_max, roll.d_max);
+        }
     }
 
     #[test]
