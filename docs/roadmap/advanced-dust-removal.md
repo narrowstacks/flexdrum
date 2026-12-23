@@ -304,12 +304,20 @@ microphone stands, cables, the truss and the stage's edge.
   candidate is dropped at every level. It replaces the 20 to 80 % edge width for candidates of
   25 px and up; smaller ones have too little edge and keep that cue.
 - A small speck that grew over a faint dense patch is cut back to the speck (`dense_core`), so
-  the repair no longer covers the patch.
+  the repair no longer covers the patch. A long thin candidate is not cut: it is a fiber with a
+  dense knot.
+- The rises are in pixels of 3200 dpi: a finer scan's are divided by its dpi over 3200, because
+  the same blur on the film covers more pixels there. No finer scan was checked. In a coarser
+  scan the pixels limit the sharpest edge, so less picture is told apart.
 - Lines, at an angle and along the axes, get a cross-section averaged along them with each run
-  centred (`Section`): over 4 px of rise, or a tint over 0.35 for a dense line, is picture. The
-  real scratches and hairs seen had 2.9 to 3.6 px and a tint up to 0.16.
+  centred between its half heights (`Section`): over 4 px of rise, or a tint over 0.35 for a dense line, is picture. The
+  real scratches and hairs seen had 2.9 to 3.8 px and a tint up to 0.16. A
+  channel near either end of the scan's range is left out of the tint. The parts of an axis line
+  that several bands show are judged as one line.
 - A line that goes on as a picture's line past something in front of it, or that meets another
-  end to end at a corner, is the picture's (`join_picture_lines`).
+  end to end at a corner, is the picture's (`join_picture_lines`), if one of the two shows it is
+  picture by its section, or at a corner by a held end. A kinked hair and a scratch that an
+  object interrupts show neither.
 - At level 50, all 12 lines marked on the five stage scans were picture and none is marked now;
   the one real line on the four others still is. Still marked at times: short sharp pieces of
   strings and cables, about ten on the five stage scans.
