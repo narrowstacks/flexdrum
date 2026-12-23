@@ -151,6 +151,11 @@ pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
         }
         _ => {}
     }
+    if develop::noise_reduction(prev) != develop::noise_reduction(next)
+        || develop::dust(prev).grain != develop::dust(next).grain
+    {
+        parts.push("Noise reduction".into());
+    }
     if parts.is_empty() {
         "Edit".into()
     } else {
@@ -396,5 +401,12 @@ mod tests {
         let bw = workflow::default_setting(Film::BwNegative);
         assert_eq!(describe(Some(&a), &bw), "Film: B&W negative");
         assert_eq!(describe(Some(&a), &a), "Edit");
+        let mut grain = a.clone();
+        let dust = develop::Dust {
+            grain: true,
+            ..develop::dust(&a)
+        };
+        develop::set_dust(&mut grain, &dust);
+        assert_eq!(describe(Some(&a), &grain), "Noise reduction");
     }
 }

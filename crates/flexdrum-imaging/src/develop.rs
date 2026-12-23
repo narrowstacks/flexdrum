@@ -978,7 +978,12 @@ pub fn dust(s: &ImageSetting) -> Dust {
     }
 }
 
+/// Stores `d`. A setting from Flexdrum up to 0.1.2 can hold a grain filter that waits for the
+/// repair: it stays while the repair is off and comes back when the repair goes on, as it did
+/// there.
 pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
+    let waiting = !s.correction.apply_dust.unwrap_or(false)
+        && s.extra.get(GRAIN_KEY) == Some(&plist::Value::Boolean(true));
     s.correction.apply_dust = Some(d.on);
     s.correction.dust_level = Some(d.level.clamp(0, 100));
     if d.grain {
@@ -987,7 +992,7 @@ pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
             false => plist::Value::String(GRAIN_ALONE.into()),
         };
         s.extra.insert(GRAIN_KEY.into(), v);
-    } else {
+    } else if !waiting {
         s.extra.remove(GRAIN_KEY);
     }
     match d.detector {
@@ -2547,6 +2552,16 @@ mod tests {
         old.correction.apply_dust = Some(false);
         assert!(!dust(&old).grain);
         assert!(repair_params(&old, 3200.0).is_none());
+        // It waits for the repair through other changes, and comes back with it.
+        let level = Dust {
+            level: 30,
+            ..dust(&old)
+        };
+        set_dust(&mut old, &level);
+        assert_eq!(dust(&old), level);
+        set_dust(&mut old, &Dust { on: true, ..level });
+        assert!(dust(&old).grain);
+        old.correction.apply_dust = Some(false);
         let alone = Dust { on: false, ..d };
         set_dust(&mut old, &alone);
         assert_eq!(dust(&old), alone);
