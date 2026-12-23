@@ -4,53 +4,34 @@ on:
   push:
     branches: [claude/project-thread-4304h8]
     paths: [.github/workflows/linux-smoke.yml, .github/smoke/**]
-env:
-  RUN_ID: "51232208851"
-  OLD: https://github.com/narrowstacks/flexdrum/releases/download/v0.1.2
 permissions:
   contents: read
   actions: read
 jobs:
-  deb:
-    name: .deb on Ubuntu ${{ matrix.arch }}
+  appimage:
+    name: AppImage on Fedora ${{ matrix.tag }} ${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: amd64, zip: x86_64, os: ubuntu-24.04 }
-          - { arch: arm64, zip: aarch64, os: ubuntu-24.04-arm }
+          - { tag: latest, arch: x86_64, os: ubuntu-24.04 }
+          - { tag: "43", arch: x86_64, os: ubuntu-24.04 }
+          - { tag: latest, arch: aarch64, os: ubuntu-24.04-arm }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { name: release, path: pkg, run-id: "${{ env.RUN_ID }}", github-token: "${{ github.token }}" }
-      - name: Checksums
-        run: cd pkg && ls -la && sha256sum -c SHA256SUMS
-      - name: Install 0.1.2
-        run: |
-          curl -fsSLO $OLD/flexdrum_0.1.2_${{ matrix.arch }}.deb
-          curl -fsSLO $OLD/flexctl-0.1.2-linux-${{ matrix.zip }}.zip
-          sudo apt-get update -q
-          sudo apt-get install -y ./flexdrum_0.1.2_${{ matrix.arch }}.deb xvfb openbox xdotool sqlite3 imagemagick mesa-vulkan-drivers desktop-file-utils >/dev/null
-          dpkg-query -W flexdrum; cp -r /usr/bin/flexdrum old-flexdrum
-      - name: Upgrade the package and check its files
-        run: |
-          sudo apt-get install -y ./pkg/flexdrum_0.2.0_${{ matrix.arch }}.deb 2>&1 | tail -5
-          dpkg-query -W flexdrum; flexctl --version; dpkg -L flexdrum | head -30
-          test "$(flexctl --version)" = "flexctl 0.2.0"
-          udevadm verify /usr/lib/udev/rules.d/60-flexdrum.rules || true
-          sudo udevadm control --reload-rules
-          desktop-file-validate /usr/share/applications/org.flexdrum.Flexdrum.desktop
-          ldd "$(command -v flexdrum)" | grep 'not found' && exit 1 || echo "no missing libraries"
-      - name: flexctl scan, convert and self-update
-        run: |
-          export HOME=$(mktemp -d)
-          for f in negative positive bw; do flexctl scan --sim --dpi 800 --film $f --engine print -o $f.fff --tiff $f.tif 2>&1 | tail -1; identify $f.tif[0]; done
-          flexctl convert negative.fff --export out.jpg 2>&1 | tail -1; identify out.jpg
-          mkdir c && cd c && unzip -q ../flexctl-0.1.2-linux-${{ matrix.zip }}.zip && b=$(find . -name flexctl -type f) && chmod +x $b
-          $b --version; $b self-update --from "$GITHUB_WORKSPACE/pkg/flexctl-0.2.0-linux-${{ matrix.zip }}.zip"; $b --version | grep 0.2.0
-      - name: 0.1.2 then 0.2.0 on the same library
-        run: |
-          export HOME=$(mktemp -d)
-          bash .github/smoke/upgrade.sh "$PWD/old-flexdrum" flexdrum
+        with: { name: release, path: pkg, run-id: "51232208851", github-token: "${{ github.token }}" }
+      - run: |
+          chmod +x pkg/*.AppImage
+          cat > in.sh <<'S'
+          grep PRETTY /etc/os-release
+          for i in 1 2 3; do
+            timeout 120 dnf -y --setopt=install_weak_deps=False --setopt=timeout=15 --setopt=max_parallel_downloads=10 install mesa-vulkan-drivers xorg-x11-server-Xvfb openbox xdotool sqlite ImageMagick python3 libxkbcommon-x11 fontconfig dejavu-sans-fonts procps-ng findutils </dev/null 2>&1 | tail -4 && command -v xdotool Xvfb import && break
+            echo "dnf attempt $i did not finish"
+          done
+          mkdir /t; cd /t; export HOME=/t/home APPIMAGE_EXTRACT_AND_RUN=1
+          timeout 200 bash /w/.github/smoke/upgrade.sh "" /w/pkg/Flexdrum-0.2.0-linux-$ARCH.AppImage
+          S
+          docker run --rm --shm-size 1g -e ARCH=${{ matrix.arch }} -v "$PWD:/w" fedora:${{ matrix.tag }} bash /w/in.sh
