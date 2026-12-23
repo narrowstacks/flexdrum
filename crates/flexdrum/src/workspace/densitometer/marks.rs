@@ -244,7 +244,7 @@ mod tests {
         };
         let saved = Path::new("/scans/saved.fff");
         assert!(s.copy_to(&d, saved));
-        assert_eq!(s.kept.get(&key("/scans/saved.fff", None)), Some(&at(0.1)));
+        assert_eq!(s.kept.get(&file_key(saved, None).unwrap()), Some(&at(0.1)));
         assert!(!s.copy_to(&d, saved));
         assert!(!s.copy_to(&d, own));
     }
