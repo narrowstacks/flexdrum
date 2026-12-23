@@ -19,6 +19,18 @@ idle 30
 expect status: Auto on the whole image: the picture already has the automatic fit.
 expect auto_done=true
 expect undo=0 redo=0
+# The FlexColor levels come from the pictures of the strip too, with Auto as with the first fit.
+click-id eng-classic
+idle 30
+expect engine: Classic
+expect undo=1 redo=0
+click-id auto
+idle 30
+expect auto_done=true
+expect undo=1 redo=0
+keys secondary-z
+idle 30
+expect engine: Print
 # The picker: the next click in the picture balances on it, as one undo step.
 click-id mode-edit
 click-id tab-develop

@@ -67,6 +67,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- With the **FlexColor** conversion, **Auto** on the preview of a negative strip reads the pictures only. Before, the holder and the gaps between the frames also changed the levels ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
 - After a preview, once you draw crops, the status line names the Scan button (for example "2 crops. Click Scan 2 crops.") and no longer tells you to draw crops ([#714](https://github.com/narrowstacks/flexdrum/issues/714)).
 - The color balance sliders show their two colors at the two ends of the track, so "Magenta / Green" no longer wraps and pushes the last slider out of view. These sliders, Temperature and Tint show their colors on the track ([#722](https://github.com/narrowstacks/flexdrum/issues/722)).
 - In Scan, a line under the histogram now ends it, so the controls that scroll up under it no longer look half drawn under the card ([#728](https://github.com/narrowstacks/flexdrum/issues/728)).

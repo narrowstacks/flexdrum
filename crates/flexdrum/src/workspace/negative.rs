@@ -82,10 +82,24 @@ impl Workspace {
         s
     }
 
+    /// The film sample a fit of document `i` as `film` with `engine` reads, as its first fit did. FlexColor's
+    /// levels take a preview's pictures without the holder and the gaps, but a scan whole
+    /// (`ScanLook::fit`).
+    pub(super) fn fit_sample(
+        &self,
+        engine: EngineKind,
+        film: develop::Film,
+        i: usize,
+    ) -> Option<Arc<FilmSample>> {
+        let reads =
+            engine != EngineKind::Classic || (self.docs[i].is_preview() && !film.is_positive());
+        reads.then(|| self.film_sample(i))
+    }
+
     /// `s` fitted to document `i` with `engine`: for the Print and Flat engines the film base
     /// comes from the rebate and the ranges from the pictures when frame detection finds them.
     pub(super) fn fit_doc(&self, engine: EngineKind, s: ImageSetting, i: usize) -> ImageSetting {
-        let sample = (engine != EngineKind::Classic).then(|| self.film_sample(i));
+        let sample = self.fit_sample(engine, develop::film(&s), i);
         let hints = FitHints {
             sample: sample.as_deref(),
             ..FitHints::default()

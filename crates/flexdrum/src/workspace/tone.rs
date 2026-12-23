@@ -84,6 +84,9 @@ struct CurveDrag {
     rank: usize,
 }
 
+/// An area of an image in fractions of it: left, top, width, height.
+type Region = (f32, f32, f32, f32);
+
 #[derive(Default)]
 pub(super) struct ToneUi {
     /// Levels shown: 0 all channels, 1..3 R, G, B.
@@ -91,8 +94,9 @@ pub(super) struct ToneUi {
     /// Curve shown (see `CURVE_TABS`).
     pub curve: usize,
     pub tool: Option<ToneTool>,
-    /// The document Auto last ran on and the setting it left there (see `auto_done`).
-    auto_done: Option<(u64, ImageSetting)>,
+    /// The document Auto last ran on, the area it fitted and the setting it left there (see
+    /// `auto_done`).
+    auto_done: Option<(u64, Option<Region>, ImageSetting)>,
     /// The tone the gradation picker found (0..255 on the shown curve's input).
     pub marker: Option<i64>,
     /// The hue region selective color edits (index into `color::HUES`).
@@ -117,7 +121,7 @@ pub(in crate::workspace) const CHANNEL_INK: [u32; 6] = [
 
 impl Workspace {
     /// The area Auto fits: the selected crop of a preview, else the whole image.
-    pub(super) fn auto_region(&self, i: usize) -> Option<(f32, f32, f32, f32)> {
+    pub(super) fn auto_region(&self, i: usize) -> Option<Region> {
         let d = &self.docs[i];
         if !d.is_preview() {
             return None;
@@ -127,7 +131,7 @@ impl Workspace {
     }
 
     fn auto_corrected(&self, i: usize, s: &ImageSetting) -> ImageSetting {
-        let sample = (develop::engine(s) != EngineKind::Classic).then(|| self.film_sample(i));
+        let sample = self.fit_sample(develop::engine(s), develop::film(s), i);
         let hints = FitHints {
             sample: sample.as_deref(),
             ..FitHints::default()
@@ -147,7 +151,7 @@ impl Workspace {
             }
             _ => t!("tone-auto-whole"),
         };
-        self.tone.auto_done = Some((self.docs[i].id, s.clone()));
+        self.tone.auto_done = Some((self.docs[i].id, self.auto_region(i), s.clone()));
         let changed = self.edit_selected(Step::New, cx, |cur| {
             *cur = s;
             true
@@ -161,13 +165,12 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Whether document `i` still has the setting Auto left there. Its button then shows a check
+    /// Whether document `i` still has the setting Auto left there, for the same area. Its button then shows a check
     /// mark, because a picture that already had the automatic fit does not change.
     pub(super) fn auto_done(&self, i: usize) -> bool {
-        self.tone
-            .auto_done
-            .as_ref()
-            .is_some_and(|(id, s)| *id == self.docs[i].id && *s == self.docs[i].setting())
+        self.tone.auto_done.as_ref().is_some_and(|(id, area, s)| {
+            *id == self.docs[i].id && *area == self.auto_region(i) && *s == self.docs[i].setting()
+        })
     }
 
     /// "Auto on new crop": a crop was just drawn. A frame that follows its roll's fit keeps it.
