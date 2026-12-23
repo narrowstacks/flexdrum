@@ -388,6 +388,34 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The documents that a setup or a reset applies to: the marked ones, else the selected one.
+    pub(super) fn apply_targets(&self) -> Vec<usize> {
+        let marked: Vec<usize> = (0..self.docs.len())
+            .filter(|&i| self.marked.contains(&self.docs[i].id))
+            .collect();
+        if marked.is_empty() {
+            self.selected.into_iter().collect()
+        } else {
+            marked
+        }
+    }
+
+    /// Settings of whole documents changed (a setup, a reset): the panel follows the selected
+    /// document's.
+    pub(super) fn looks_applied(&mut self, cx: &mut Context<Self>) {
+        if let Some(i) = self.selected {
+            let s = self.docs[i].setting();
+            self.engine = develop::engine(&s);
+            self.film = develop::film(&s);
+            if self.compare.is_some() {
+                self.ensure_before(i, cx);
+            }
+        }
+        self.pending_slider_sync = true;
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
     pub(super) fn copy_settings(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         self.clipboard = Some((self.docs[i].name.clone(), self.docs[i].clip()));
