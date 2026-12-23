@@ -29,7 +29,7 @@ use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 use flexdrum_imaging::ScanDocumentExt;
-use flexdrum_imaging::develop::Film;
+use flexdrum_imaging::develop::{EngineKind, Film};
 
 /// One text field of the section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -550,6 +550,11 @@ impl Workspace {
             stock.apply_contrast(&mut s);
             if let Some(setup) = &setup {
                 s = setup.apply_as_default(&s);
+                // The FlexColor engine's levels come from the picture, not from the setup, as
+                // on a new picture (`setups::start`).
+                if self.engine == EngineKind::Classic {
+                    s = self.fit_doc(self.engine, s, i);
+                }
             }
             if s != old {
                 self.docs[i].set_setting(s, Step::New);

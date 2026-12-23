@@ -429,7 +429,7 @@ impl Workspace {
             (None, film, engine) => ScanLook::Own {
                 film,
                 engine,
-                setup: self.job_setup(job, film),
+                setup: self.job_setup(job),
             },
         }
     }

@@ -545,19 +545,29 @@ pub fn copy_modern_adjustments(from: &ImageSetting, onto: &mut ImageSetting) -> 
     if film(from) != film(onto) || engine(from) != engine(onto) {
         return false;
     }
-    match (choice(from), choice(onto)) {
-        (EngineChoice::Modern(f), EngineChoice::Modern(_)) => {
-            set_adjustments(onto, &adjustments(from));
-            set_crosstalk(onto, f.crosstalk);
-            set_saturation(onto, f.saturation);
+    let new = match (choice(from), choice(onto)) {
+        (EngineChoice::Modern(mut f), EngineChoice::Modern(own)) => {
+            // The balance as it is over the picture's own ranges.
+            f.take_ranges(own.d_min, own.d_max, own.gray_line);
+            EngineChoice::Modern(NegativeParams {
+                exposure: f.exposure,
+                balance: f.balance,
+                output: f.output,
+                crosstalk: f.crosstalk,
+                saturation: f.saturation,
+                ..own
+            })
         }
-        (EngineChoice::Slide(f), EngineChoice::Slide(_)) => {
-            set_adjustments(onto, &adjustments(from));
-            set_saturation(onto, f.saturation);
-        }
+        (EngineChoice::Slide(f), EngineChoice::Slide(own)) => EngineChoice::Slide(SlideParams {
+            exposure: f.exposure,
+            balance: f.balance,
+            output: f.output,
+            saturation: f.saturation,
+            ..own
+        }),
         _ => return false,
-    }
-    true
+    };
+    set_choice(onto, &new).is_ok()
 }
 
 /// The balance of a Print or Flat setting as a gain per channel in stops, in the engine's linear

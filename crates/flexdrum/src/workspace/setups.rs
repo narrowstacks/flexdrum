@@ -22,6 +22,7 @@ use super::Workspace;
 use super::pick::{PickKind, pick_new_path, pick_paths};
 use super::prefs::config_dir;
 use super::testid::tid;
+use crate::batch::CropLook;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -78,12 +79,19 @@ impl Workspace {
         Some(Arc::new(s.clone()))
     }
 
-    /// The setup job `job`'s scan starts from when it does not take the preview's look: by the
-    /// stock of the roll the job got when its batch started.
-    pub(super) fn job_setup(&self, job: u64, film: Film) -> Option<Arc<Setup>> {
-        let plan = self.job_plans.get(job);
-        let catalog = plan.as_ref().and_then(|p| p.frame.catalog.as_ref());
+    /// The setup for the job `job` that is about to be queued, by its crop's film type and the
+    /// stock of the roll it got. The job keeps it, so a batch does not change while it runs.
+    pub(super) fn new_job_setup(&self, job: u64) -> Option<Arc<Setup>> {
+        let look = (self.job_crops.get(&job)).map_or(CropLook::BATCH, |(_, c)| c.look);
+        let (film, _) = look.resolve(self.batch_film, self.batch_engine);
+        let catalog = self.job_plans.catalog(job);
         self.start_setup(film, catalog.and_then(|c| self.stock_of(c)))
+    }
+
+    /// The setup job `job`'s scan starts from when it does not take the preview's look.
+    pub(super) fn job_setup(&self, job: u64) -> Option<Arc<Setup>> {
+        let q = self.queue.iter().find(|q| q.id == job)?;
+        q.again.setup.clone()
     }
 
     /// The setup document `i` starts from when it is made again as `film`: a preview by the

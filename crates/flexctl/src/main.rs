@@ -669,6 +669,8 @@ struct ScanRun<'a> {
     dev: &'a DeviceArgs,
     spec: ScanSpec,
     out: &'a Output,
+    /// From `out`, read before the scan: a problem with it must not cost the scan.
+    base: Base,
     output: Option<&'a Path>,
     no_serial: bool,
     keep_partial: bool,
@@ -693,6 +695,7 @@ fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
         Err(e) => {
             return scan_failed(
                 e,
+                run.base.clone(),
                 run.keep_partial,
                 out,
                 run.output,
@@ -712,7 +715,13 @@ fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
     }
     let details = flexdrum_acquisition::scan_details(&scan.info, !run.no_serial);
     let frame = scan.info.frame.name;
-    let doc = scan_document(scan, &details, out, run.spec.preview.then_some(frame))?;
+    let doc = scan_document(
+        scan,
+        &details,
+        out,
+        run.base.clone(),
+        run.spec.preview.then_some(frame),
+    )?;
     if run.spec.frame.is_none() {
         eprintln!("frame {frame} (from the holder)");
     }
@@ -757,19 +766,14 @@ fn scan_document(
     scan: LinearScan,
     details: &ScanDetails,
     out: &Output,
+    base: Base,
     preview_frame: Option<&str>,
 ) -> Result<ScanDocument> {
     let mut data = scan.data;
     // The API hands 14-bit samples shifted to 16; the 3F keeps them as the scanner sent them.
     data.iter_mut().for_each(|v| *v >>= 2);
     let image = Image::from_interleaved(scan.width as usize, data);
-    let setting = fit_setting(
-        base_setting(out, develop::Film::Positive)?,
-        out,
-        &image,
-        Some(scan.dpi),
-        preview_frame,
-    )?;
+    let setting = fit_setting(base, out, &image, Some(scan.dpi), preview_frame)?;
     Ok(flexdrum_acquisition::finish_scan(
         image,
         details,
@@ -783,6 +787,7 @@ fn scan_document(
 /// with `json`, the error printed. Still a failure: returns the scan's error.
 fn scan_failed(
     e: api::ScanError,
+    base: Base,
     keep: bool,
     out: &Output,
     output: Option<&Path>,
@@ -806,7 +811,7 @@ fn scan_failed(
             dng: None,
             ..out.clone()
         };
-        let written = scan_document(p.scan, &details, out, None)
+        let written = scan_document(p.scan, &details, out, base, None)
             .and_then(|doc| write_outputs(&doc, &only_3f, output, frame, None));
         match written {
             Ok(w) => {
@@ -935,7 +940,7 @@ impl Observer for &Progress {
 }
 
 /// What a scan's setting is fitted from.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Base {
     /// The defaults of a film, or a preset file.
     Setting(Box<ImageSetting>),
@@ -989,11 +994,9 @@ impl Film {
     }
 }
 
-/// The film to scan: `--film`, else the setup's, else positive. Fails before the scan when
-/// `--preset` cannot be used.
-fn scan_film(out: &Output) -> Result<api::Film> {
-    let base = base_setting(out, develop::Film::Positive)?;
-    Ok(match (out.film, base) {
+/// The film to scan: `--film`, else the setup's, else positive.
+fn scan_film(out: &Output, base: &Base) -> api::Film {
+    match (out.film, base) {
         (Some(f), _) => f.api(),
         (None, Base::Setting(_)) => api::Film::Positive,
         (None, Base::Setup(film, _)) => match film {
@@ -1002,7 +1005,7 @@ fn scan_film(out: &Output) -> Result<api::Film> {
             develop::Film::BwNegative => api::Film::BwNegative,
             develop::Film::BwPositive => api::Film::BwPositive,
         },
-    })
+    }
 }
 
 /// The setting `convert` re-derives from: `--film` when given, else the film stored in the file
@@ -1697,12 +1700,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             sim_fault,
             json,
         } => {
-            let spec = scan_spec(&geo, scan_film(&out)?, autofocus);
+            let base = base_setting(&out, develop::Film::Positive)?;
+            let spec = scan_spec(&geo, scan_film(&out, &base), autofocus);
             return run_scan(
                 &ScanRun {
                     dev: &dev,
                     spec,
                     out: &out,
+                    base,
                     output: output.as_deref(),
                     no_serial,
                     keep_partial,
@@ -1721,12 +1726,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             sim_fault,
             json,
         } => {
-            let spec = preview_spec(frame, scan_film(&out)?);
+            let base = base_setting(&out, develop::Film::Positive)?;
+            let spec = preview_spec(frame, scan_film(&out, &base));
             return run_scan(
                 &ScanRun {
                     dev: &dev,
                     spec,
                     out: &out,
+                    base,
                     output: output.as_deref(),
                     no_serial,
                     keep_partial: false,

@@ -91,11 +91,16 @@ impl Setup {
     /// `base`, a new picture's starting setting, with this setup applied without its film type
     /// and conversion: those stay as the user picked them for the scan. A setup made on the same
     /// Print or Flat engine still gives its adjustments; the film base and density ranges stay
-    /// the picture's own.
+    /// the picture's own. One made on the FlexColor engine gives Print and Flat its contrast,
+    /// saturation, sharpening and curves, as a tool setup does.
     pub fn apply_as_default(&self, base: &ImageSetting) -> ImageSetting {
         let mut s = self.apply_groups(base, self.groups.with(PasteGroup::Engine, false));
         if self.kind == SetupKind::Full && self.groups.contains(PasteGroup::Engine) {
-            develop::copy_modern_adjustments(&self.setting, &mut s);
+            if develop::engine(&self.setting) != EngineKind::Classic {
+                develop::copy_modern_adjustments(&self.setting, &mut s);
+            } else if develop::engine(base) != EngineKind::Classic {
+                for_modern(&self.setting.correction, base, &mut s);
+            }
         }
         s
     }
@@ -1284,6 +1289,19 @@ mod tests {
         assert_eq!(develop::saturation(&flat), Some(1.0));
         let bw = fitted(setup, Film::BwNegative, EngineKind::Print);
         assert_ne!(develop::adjustments(&bw), mine);
+    }
+
+    #[test]
+    fn a_flexcolor_film_setup_changes_a_new_print_picture() {
+        let found = read_path(&flexcolor_tree("t4"));
+        let setup = found
+            .setups
+            .iter()
+            .find(|s| s.name == "Maker Test 400")
+            .unwrap();
+        let s = fitted(Some(setup), Film::ColorNegative, EngineKind::Print);
+        assert_eq!(develop::engine(&s), EngineKind::Print);
+        assert!((develop::saturation(&s).unwrap() - 1.12).abs() < 1e-4);
     }
 
     #[test]

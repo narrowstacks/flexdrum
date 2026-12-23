@@ -628,7 +628,7 @@ impl Workspace {
                         setting,
                         film,
                         engine,
-                        setup: self.job_setup(job, film),
+                        setup: self.job_setup(job),
                     }
                 },
                 self.job_crops.get(&job).copied(),
