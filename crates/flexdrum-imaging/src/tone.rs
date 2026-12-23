@@ -271,9 +271,13 @@ pub fn normalize(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
     p
 }
 
-/// Whether a curve's points change nothing: points on the diagonal draw straight lines on it.
+/// Whether a curve's points change nothing: points on the diagonal draw straight lines on it,
+/// and ends in the corners clip nothing.
 pub fn is_identity(points: &[(i64, i64)]) -> bool {
-    points.iter().all(|p| p.0 == p.1)
+    points.len() < 2
+        || points.iter().all(|p| p.0 == p.1)
+            && points[0].0 <= 0
+            && points[points.len() - 1].0 >= LEVEL_MAX
 }
 
 /// Sets gradation curve `i` (points as [`normalize`] keeps them). The Gradations key gets all
@@ -305,6 +309,15 @@ pub fn set_curve(c: &mut ImageCorrection, i: usize, points: &[(i64, i64)]) -> bo
 /// Whether any gradation curve changes the picture.
 pub fn has_curves(c: &ImageCorrection) -> bool {
     c.apply_curves() && (0..CURVES).any(|i| !is_identity(&curve(c, i)))
+}
+
+/// `s` with every gradation curve off: the picture the curves start from. The same for any
+/// curves, so it can key what is made from it.
+pub fn without_curves(s: &ImageSetting) -> ImageSetting {
+    let mut s = s.clone();
+    s.correction.gradations = None;
+    s.correction.apply_curves = Some(false);
+    s
 }
 
 /// Where a point on curve `i` should go when the gradation picker reads `v` (0..255) on it: at

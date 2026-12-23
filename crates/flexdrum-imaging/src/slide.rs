@@ -26,6 +26,7 @@ use crate::helpers::{BLOCK, interpolate, look_up, percentile, round14};
 use crate::image::Image;
 use crate::negative::NegOutput;
 use crate::pipeline::{Engine, band_rows, par_bands};
+use crate::print_tone::PrintTone;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SlideParams {
@@ -49,6 +50,13 @@ pub struct SlideParams {
     /// Saturation factor in linear light: 1 keeps the film's colors.
     #[serde(rename = "Saturation", default = "one")]
     pub saturation: f32,
+    /// The Print engine's tone sliders; Flat ignores them.
+    #[serde(
+        rename = "Tone",
+        default,
+        skip_serializing_if = "PrintTone::is_neutral"
+    )]
+    pub tone: PrintTone,
     /// Faded-dye restoration: the fit's per-channel correction and how much of it applies.
     #[serde(rename = "Fade", default)]
     pub fade: Fade,
@@ -229,6 +237,7 @@ impl SlideParams {
             exposure: 0.0,
             balance: [0.0; 3],
             saturation: 1.0,
+            tone: PrintTone::default(),
             fade,
         }
     }
@@ -242,6 +251,7 @@ impl SlideParams {
             exposure: 0.0,
             balance: [0.0; 3],
             saturation: 1.0,
+            tone: PrintTone::default(),
             fade: Fade::default(),
         }
     }
@@ -272,11 +282,17 @@ impl SlideParams {
         std::array::from_fn(|c| e * 10f32.powf(-self.balance[c]) / self.white[c].max(1e-6))
     }
 
-    /// The tone curve: normalized norm (1 = white) to output linear, 0..1.
+    /// The tone curve: normalized norm (1 = white) to output linear, 0..1. The tone sliders work
+    /// on the square root of the norm, which is near even steps of brightness.
     fn tone(&self, m: f32) -> f32 {
         match self.output {
             NegOutput::Flat => m.min(1.0),
             NegOutput::Print { contrast } => {
+                let m = if self.tone.is_neutral() {
+                    m
+                } else {
+                    self.tone.apply(m.sqrt()).max(0.0).powi(2)
+                };
                 let x = MID_GRAY * (m / MID_GRAY).powf(contrast.max(0.1));
                 if x <= KNEE {
                     x
@@ -322,6 +338,9 @@ pub struct SlideEngine {
     /// Output over input of the tone curve, at norms spaced evenly in their square root up to
     /// [`NORM_MAX`].
     gain: Arc<Vec<f32>>,
+    /// Output linear at no light, above 0 only when Blacks lifts it. The gain holds the curve
+    /// without it, and every channel gets it alike, so lifted shadows stay neutral.
+    lift: f32,
     gray: Option<GrayMix>,
     curves: Option<Arc<[Vec<u16>; 3]>>,
 }
@@ -339,12 +358,16 @@ impl SlideEngine {
                 })
                 .collect()
         }));
+        let lift = params.tone(0.0);
+        // The gain of a lifted curve grows without end toward no light: the first step takes the
+        // second's.
+        let first = usize::from(lift > 0.0);
         let gain = Arc::new(
             (0..TONE_STEPS)
                 .map(|i| {
-                    let u = i as f32 / (TONE_STEPS - 1) as f32;
+                    let u = i.max(first) as f32 / (TONE_STEPS - 1) as f32;
                     let m = (u * u * NORM_MAX).max(1e-9);
-                    params.tone(m) / m
+                    (params.tone(m) - lift) / m
                 })
                 .collect(),
         );
@@ -352,6 +375,7 @@ impl SlideEngine {
             params,
             norm,
             gain,
+            lift,
             gray,
             curves: None,
         }
@@ -404,14 +428,17 @@ impl SlideEngine {
         for (t, m) in t.iter_mut().zip(&m) {
             *t *= m;
         }
+        let lift = self.lift;
+        let black = round14(lift.sqrt() * 16383.0);
         for (c, p) in p.iter().enumerate() {
             for (((d, v), m), t) in dst.iter_mut().zip(p).zip(&m).zip(&t) {
-                let toward_white = ((t - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
+                let top = lift + t;
+                let toward_white = ((top - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
                 let w = toward_white * toward_white;
-                let o = v * (t / m);
-                let o = o + w * (t - o);
+                let o = lift + v * (t / m);
+                let o = o + w * (top - o);
                 let o = round14(o.clamp(0.0, 1.0).sqrt() * 16383.0);
-                d[c] = if *m <= 0.0 { 0 } else { o };
+                d[c] = if *m <= 0.0 { black } else { o };
             }
         }
     }
@@ -486,14 +513,15 @@ mod tests {
         }
         let m = x[0].max(x[1]).max(x[2]);
         if m <= 0.0 {
-            return [0; 3];
+            return [(e.lift.sqrt() * 16383.0).round() as u16; 3];
         }
         let t = m * gain_at(e, m);
-        let toward_white = ((t - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
+        let top = e.lift + t;
+        let toward_white = ((top - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
         let w = toward_white * toward_white;
         x.map(|v| {
-            let o = v * (t / m);
-            let o = o + w * (t - o);
+            let o = e.lift + v * (t / m);
+            let o = o + w * (top - o);
             (o.clamp(0.0, 1.0).sqrt() * 16383.0).round() as u16
         })
     }
@@ -504,9 +532,13 @@ mod tests {
         img.data[..9].copy_from_slice(&[0, 0, 0, u16::MAX, 16383, 0, 5, 0, 0]);
         for output in [NegOutput::Flat, PRINT] {
             for saturation in [1.0, 0.0, 1.8] {
-                for black in [[0.0; 3], [0.02, 0.4, 0.1]] {
+                for (black, blacks) in [([0.0; 3], 0.0), ([0.02, 0.4, 0.1], 0.0), ([0.0; 3], 0.8)] {
                     let p = SlideParams {
                         saturation,
+                        tone: PrintTone {
+                            blacks,
+                            ..PrintTone::default()
+                        },
                         black,
                         white: [0.5, 0.7, 0.9],
                         exposure: 0.8,
@@ -710,5 +742,23 @@ mod tests {
         d.insert("Output".into(), plist::to_value(&NegOutput::Flat).unwrap());
         let min: SlideParams = plist::from_value(&plist::Value::Dictionary(d)).unwrap();
         assert_eq!(min, SlideParams::identity(NegOutput::Flat));
+    }
+
+    /// Blacks up lifts no light to a neutral gray, and the darkest samples rise from there.
+    #[test]
+    fn lifted_blacks_are_neutral_and_rise() {
+        let p = SlideParams {
+            tone: PrintTone {
+                blacks: 1.0,
+                ..PrintTone::default()
+            },
+            ..SlideParams::identity(PRINT)
+        };
+        let px: Vec<[u16; 3]> = (0..400).map(|v| [v, v / 2, v / 4]).collect();
+        let out = SlideEngine::new(p, None).render(&image(&px));
+        let out = out.data.as_chunks::<3>().0;
+        assert!(out[0][0] > 2000 && out[0] == [out[0][0]; 3], "{:?}", out[0]);
+        assert!(out.windows(2).all(|w| w[1][0] >= w[0][0]));
+        assert!(out[399][0] > out[399][2]);
     }
 }
