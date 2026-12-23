@@ -191,7 +191,7 @@ The app bundle includes Quick Look extensions (3F thumbnails and previews in Fin
 ## Testing
 
 ```sh
-just check      # cargo fmt --check, clippy with warnings as errors, and the UI text checks
+just check      # no em dashes, cargo fmt --check, clippy with warnings as errors, UI text checks
 just test       # unit tests (cargo test --workspace); `just test -p CRATE [FILTER]` for one crate
 just ui-test    # scripted UI tests (tools/ui-test.sh)
 ```

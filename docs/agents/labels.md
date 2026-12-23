@@ -15,6 +15,12 @@ Issues and PRs carry triage labels (`docs/agents/triage-labels.md`) plus topic l
 | `area: cli` | `flexctl` |
 | `area: file formats` | `fff-format`: 3F, TIFF, DNG reading and writing |
 | `area: library` | Rolls, catalog, history and the library database |
+| `area: network` | Network scanning: the scanner host, discovery and pairing |
+| `area: performance` | Speed and memory work (with `performance`) |
+| `area: docs` | Help topics, READMEs and developer docs |
+| `area: ci` | GitHub Actions workflows |
+| `area: release` | Packaging, signing, updates and the release scripts |
+| `area: tooling` | The `justfile`, `tools/` and the Claude Code setup |
 
 ## Goal
 
@@ -22,6 +28,9 @@ Issues and PRs carry triage labels (`docs/agents/triage-labels.md`) plus topic l
 | --- | --- |
 | `goal: feature parity` | Matches a FlexColor feature (`docs/flexcolor-feature-parity.md`) |
 | `goal: beyond parity` | Goes past FlexColor (modern engines, library, roadmap proposals) |
+| `goal: usability` | Easier or clearer to use |
+| `goal: workflow` | Fewer steps for a job people repeat |
+| `goal: release` | Needed for a release |
 | `compatibility` | 3F/FlexColor file round trips and interop with other software |
 
 ## Platform
@@ -37,5 +46,6 @@ Issues and PRs carry triage labels (`docs/agents/triage-labels.md`) plus topic l
 | `testing` | Unit, golden and offscreen UI tests and the harness |
 | `needs hardware` | Can only be built or verified with a real Flextight connected |
 | `simulator` | The built-in Flextight 848 simulator |
+| `no-changelog` | A PR that needs no `CHANGELOG.md` entry (tooling, refactor, tests, CI) |
 
 Apply with `gh issue edit <n> --add-label "area: imaging"` or `gh pr edit <n> --add-label ...`.
