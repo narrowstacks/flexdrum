@@ -538,6 +538,28 @@ pub fn set_saturation(s: &mut ImageSetting, v: f32) -> bool {
     set_choice(s, &new).is_ok()
 }
 
+/// Puts `from`'s exposure, balance, Print contrast, crosstalk and saturation on `onto`, which
+/// keeps its own film base and density ranges. False, with nothing changed, unless both have the
+/// same film type and use the same Print or Flat engine.
+pub fn copy_modern_adjustments(from: &ImageSetting, onto: &mut ImageSetting) -> bool {
+    if film(from) != film(onto) || engine(from) != engine(onto) {
+        return false;
+    }
+    match (choice(from), choice(onto)) {
+        (EngineChoice::Modern(f), EngineChoice::Modern(_)) => {
+            set_adjustments(onto, &adjustments(from));
+            set_crosstalk(onto, f.crosstalk);
+            set_saturation(onto, f.saturation);
+        }
+        (EngineChoice::Slide(f), EngineChoice::Slide(_)) => {
+            set_adjustments(onto, &adjustments(from));
+            set_saturation(onto, f.saturation);
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// The balance of a Print or Flat setting as a gain per channel in stops, in the engine's linear
 /// light (None for classic): what temperature and tint are read from.
 fn balance_log_gains(c: &EngineChoice) -> Option<[f32; 3]> {

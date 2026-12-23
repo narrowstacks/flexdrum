@@ -6,6 +6,7 @@ use flexdrum_acquisition::finish::{self, FitRequest, size_cm};
 use flexdrum_acquisition::{ScanLook, scan_details};
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::Flavor;
+use flexdrum_imaging::setups;
 use flexdrum_imaging::workflow;
 use flextight::discovery::{Discovery, ScsiSource};
 use flextight::holders::Detection;
@@ -210,16 +211,15 @@ impl Workspace {
                     self.guess_film(&image);
                 }
                 let details = scan_details(&info, self.settings.include_serial);
-                let start = workflow::default_setting(self.film);
-                let start = self.setups.start_setting(self.film, start);
+                let setup = self.start_setup(self.film, self.roll_ui.stock());
                 let cm = Some(size_cm(&image, info.plan.dpi));
                 let req = FitRequest::auto(self.engine);
                 // Fitted on the view, as scans are and as Auto does: Auto then changes nothing.
                 let view = Arc::new(image.downscale(self.settings.performance.working_side()));
-                let setting = match finish::fit(start.clone(), &view, cm, Some(frame.name), req) {
-                    Ok(f) => f.setting,
-                    Err(_) => start,
-                };
+                let setting = setups::start(setup.as_deref(), self.film, self.engine, |s| {
+                    finish::fit(s.clone(), &view, cm, Some(frame.name), req)
+                        .map_or(s, |f| f.setting)
+                });
                 let doc = workflow::document_from_scan(image, &details, setting, header_time(now));
                 // One preview at a time: the new one replaces the previews before it
                 // (`one_preview`), shown turned as the last of its frame was. Scans made from
@@ -426,7 +426,11 @@ impl Workspace {
     pub(super) fn scan_look(&self, job: u64) -> ScanLook {
         match self.job_look(job) {
             (Some(base), _, _) => ScanLook::Shared(base),
-            (None, film, engine) => ScanLook::Own { film, engine },
+            (None, film, engine) => ScanLook::Own {
+                film,
+                engine,
+                setup: self.job_setup(job, film),
+            },
         }
     }
 

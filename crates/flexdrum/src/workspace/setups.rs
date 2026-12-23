@@ -1,10 +1,16 @@
 //! Setups in the Develop tab: a searchable list of named settings (Flexdrum's own, the user's,
 //! and FlexColor's imported from its install or a folder), applied to the selected pictures,
 //! saved from a picture, renamed, deleted, exported, and chosen as the defaults new positive and
-//! negative previews start from. The rules live in `flexdrum_imaging::setups`.
+//! negative pictures and those of a film stock start from. The rules live in
+//! `flexdrum_imaging::setups`.
 
+use std::sync::Arc;
+
+use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::catalog::Catalog;
 use flexdrum_imaging::paste::PasteGroups;
 use flexdrum_imaging::setups::{self, Imported, Origin, Setup, SetupStore};
+use flexdrum_imaging::stocks::Stock;
 use flexdrum_imaging::workflow::Film;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -59,17 +65,43 @@ impl SetupsUi {
         }
     }
 
-    /// `base` for a new preview of `film`, with the default setup for that film applied.
-    pub(super) fn start_setting(
-        &self,
-        film: Film,
-        base: flexdrum_imaging::settings::ImageSetting,
-    ) -> flexdrum_imaging::settings::ImageSetting {
-        self.store.start_setting(film, base)
+    /// The setup chosen for a film stock.
+    pub(super) fn for_stock(&self, stock: &Stock) -> Option<&Setup> {
+        self.store.for_stock(stock)
     }
 }
 
 impl Workspace {
+    /// The setup a new picture of `film`, on a roll of `stock`, starts from.
+    pub(super) fn start_setup(&self, film: Film, stock: Option<&Stock>) -> Option<Arc<Setup>> {
+        let s = self.setups.store.start_for(film, stock)?;
+        Some(Arc::new(s.clone()))
+    }
+
+    /// The setup job `job`'s scan starts from when it does not take the preview's look: by the
+    /// stock of the roll the job got when its batch started.
+    pub(super) fn job_setup(&self, job: u64, film: Film) -> Option<Arc<Setup>> {
+        let plan = self.job_plans.get(job);
+        let catalog = plan.as_ref().and_then(|p| p.frame.catalog.as_ref());
+        self.start_setup(film, catalog.and_then(|c| self.stock_of(c)))
+    }
+
+    /// The setup document `i` starts from when it is made again as `film`: a preview by the
+    /// current roll's stock, a scan by its own roll's.
+    pub(super) fn doc_setup(&self, i: usize, film: Film) -> Option<Arc<Setup>> {
+        let d = &self.docs[i];
+        let stock = if d.is_preview() {
+            self.roll_ui.stock()
+        } else {
+            d.doc().catalog().and_then(|c| self.stock_of(&c))
+        };
+        self.start_setup(film, stock)
+    }
+
+    fn stock_of(&self, c: &Catalog) -> Option<&Stock> {
+        self.roll_ui.stocks.find(c.roll.stock.as_deref()?)
+    }
+
     /// Creates the search and name fields once (they need the window).
     pub(super) fn setups_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.setups.search.is_some() {
@@ -201,6 +233,19 @@ impl Workspace {
         };
         let on = current.as_deref() != Some(id);
         store.set_default(negative, on.then_some(id));
+        self.save_setups();
+        cx.notify();
+    }
+
+    /// Makes the setup the one new pictures of the current roll's stock start from, or stops it
+    /// being that.
+    fn toggle_stock_setup(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(stock) = self.roll_ui.stock() else {
+            return;
+        };
+        let store = &mut self.setups.store;
+        let on = store.for_stock(stock).is_none_or(|s| s.id != id);
+        store.set_for_stock(stock, on.then_some(id));
         self.save_setups();
         cx.notify();
     }
@@ -470,6 +515,14 @@ impl Workspace {
         if ui.store.default_negative.as_deref() == Some(s.id.as_str()) {
             marks.push('-');
         }
+        if let Some(stock) = self.roll_ui.stock()
+            && ui.store.for_stock(stock).is_some_and(|f| f.id == s.id)
+        {
+            if !marks.is_empty() {
+                marks.push(' ');
+            }
+            marks.push_str(stock_mark(stock));
+        }
         let summary = SharedString::from(crate::labels::setup_summary(s));
         let id = s.id.clone();
         let row = row_id(&s.id);
@@ -658,7 +711,32 @@ impl Workspace {
                     let id = id.clone();
                     cx.listener(move |this, _, _, cx| this.toggle_default(&id, true, cx))
                 }),
-            ));
+            ))
+            .children(self.roll_ui.stock().map(|stock| {
+                let on = ui.store.for_stock(stock).is_some_and(|f| f.id == s.id);
+                let name = stock.name.clone();
+                let id = id.clone();
+                tid(
+                    "setup-default-stock",
+                    button(
+                        "setup-default-stock",
+                        ButtonKind::Ghost,
+                        ButtonSize::XSmall,
+                        cx,
+                    )
+                    .label(if on {
+                        t!("setups-default-stock-on", stock = stock_mark(stock))
+                    } else {
+                        stock_mark(stock).to_string()
+                    })
+                    .tooltip(if on {
+                        t!("setups-default-stock-on-tip", stock = name)
+                    } else {
+                        t!("setups-default-stock-tip", stock = name)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_stock_setup(&id, cx))),
+                )
+            }));
         let row2 = div()
             .h_flex()
             .flex_wrap()
@@ -706,13 +784,16 @@ impl Workspace {
             .map(|s| s.name.as_str())
             .collect();
         format!(
-            "setups: stored={} selected={} renaming={} default+={} default-={} query={:?} \
+            "setups: stored={} selected={} renaming={} default+={} default-={} stock={} query={:?} \
              shown_stored=[{}] list_scroll={}\nsetup notice: {}\nsetup look: {}\n",
             ui.store.setups.len(),
             ui.selected.as_deref().unwrap_or("-"),
             ui.renaming.as_deref().unwrap_or("-"),
             ui.store.default_positive.as_deref().unwrap_or("-"),
             ui.store.default_negative.as_deref().unwrap_or("-"),
+            (self.roll_ui.stock())
+                .and_then(|s| ui.store.for_stock(s))
+                .map_or("-", |s| s.id.as_str()),
             ui.query,
             shown.join(", "),
             f32::from(-ui.scroll.offset().y).round() as i32,
@@ -731,6 +812,15 @@ impl Workspace {
                 )
             }),
         )
+    }
+}
+
+/// How a stock shows on its setup's row and button: its abbreviation, else its name.
+fn stock_mark(s: &Stock) -> &str {
+    if s.short.is_empty() {
+        &s.name
+    } else {
+        &s.short
     }
 }
 

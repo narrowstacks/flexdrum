@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use flexdrum_imaging::catalog::{Catalog, FrameMeta, Place, Roll, StoredRoll, When};
 use flexdrum_imaging::metadata::parse_keywords;
+use flexdrum_imaging::setups::Setup;
 use flexdrum_imaging::stocks::{self, Stock, StockDb};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
@@ -530,27 +531,49 @@ impl Workspace {
         self.roll_ui.stocks = stocks::shared();
     }
 
-    /// Film type and engine (and Print contrast) from the roll's stock.
+    /// Film type and engine (and Print contrast) from the roll's stock, then the setup chosen for
+    /// it, whose conversion wins over the stock's.
     pub(super) fn use_stock_defaults(&mut self, cx: &mut Context<Self>) {
         let Some(stock) = self.roll_ui.stock().cloned() else {
             return;
         };
         self.set_film(stock.film(), cx);
-        self.set_engine(stock.engine(), cx);
+        let setup = self.setups.for_stock(&stock).cloned();
+        let engine = setup
+            .as_ref()
+            .filter(|s| s.film() == Some(stock.film()))
+            .and_then(Setup::engine);
+        self.set_engine(engine.unwrap_or(stock.engine()), cx);
         if let Some(i) = self.selected {
-            let mut s = self.docs[i].setting();
-            if stock.apply_contrast(&mut s) {
+            let old = self.docs[i].setting();
+            let mut s = old.clone();
+            stock.apply_contrast(&mut s);
+            if let Some(setup) = &setup {
+                s = setup.apply_as_default(&s);
+            }
+            if s != old {
                 self.docs[i].set_setting(s, Step::New);
                 self.pending_slider_sync = true;
                 self.ensure_render(i, cx);
             }
         }
-        self.status = t!(
-            "status-roll-stock-defaults",
-            stock = stock.name.clone(),
-            kind = crate::labels::stock_type(stock.kind),
-            engine = format!("{:?}", self.engine)
-        );
+        let kind = crate::labels::stock_type(stock.kind);
+        let engine = crate::labels::engine(self.engine);
+        self.status = match setup {
+            Some(setup) => t!(
+                "status-roll-stock-setup",
+                stock = stock.name,
+                kind = kind,
+                engine = engine,
+                setup = setup.name
+            ),
+            None => t!(
+                "status-roll-stock-defaults",
+                stock = stock.name,
+                kind = kind,
+                engine = engine
+            ),
+        };
         cx.notify();
     }
 
@@ -698,6 +721,12 @@ impl Workspace {
                     process = s.process.to_string(),
                     discontinued = if s.discontinued { "yes" } else { "no" }
                 )));
+                if let Some(setup) = self.setups.for_stock(s) {
+                    out = out.child(tid(
+                        "roll-stock-setup",
+                        note(t!("roll-stock-setup", setup = setup.name.clone())),
+                    ));
+                }
                 out = out.child(tid(
                     "roll-stock-defaults",
                     button(

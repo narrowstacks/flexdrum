@@ -1,0 +1,62 @@
+# The setups new pictures start from (issue 275): the negative default is on a new Print preview
+# and on the scan of a crop with its own conversion; a film stock's setup replaces it for a roll
+# of that stock, also with "Use film defaults".
+sim
+idle 60
+expect engine: Print
+click-id mode-edit
+click-id tab-develop
+click-id setups-toggle
+click-id setup-search
+type muted
+click-id setup-flexdrum-muted
+# No roll, so no button for its film stock.
+expect-hidden setup-default-stock
+click-id setup-default-neg
+expect default-=flexdrum/muted stock=-
+click-id mode-scan
+click-id preview
+idle 60
+expect saturation=0.75
+# A roll of Portra 400: the setup's box has a button for the stock.
+scroll-to roll-row-change
+click-id roll-row-change
+click-id roll-new
+click-id roll-stock
+type portra 400
+click-id mode-edit
+click-id setup-search
+keys secondary-a
+type vivid
+click-id setup-flexdrum-vivid
+expect-visible setup-default-stock
+click-id setup-default-stock
+expect default-=flexdrum/muted stock=flexdrum/vivid
+shot setups-start-stock.png
+# The new preview starts from the stock's setup, not from the negative default.
+click-id mode-scan
+click-id preview
+idle 60
+expect saturation=1.25
+scroll-to roll-stock-setup
+expect-visible roll-stock-setup
+shot setups-start-roll.png
+# A crop with its own conversion does too, though it does not take the preview's look.
+drag 400 120 650 370
+scroll-to crop-row-0
+click-id crop-row-0
+click-id crop-engine
+click-id crop-engine-flat
+click-id res-dropdown
+click-id res-1600
+click-id scan
+idle 300
+expect engine=Flat
+click-id doc-1
+idle 30
+expect saturation=1.25
+# Click again: the stock has no setup.
+click-id doc-0
+click-id mode-edit
+click-id setup-default-stock
+expect default-=flexdrum/muted stock=-
