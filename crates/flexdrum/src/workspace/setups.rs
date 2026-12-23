@@ -21,6 +21,7 @@ use gpui_kit::*;
 use super::Workspace;
 use super::pick::{PickKind, pick_new_path, pick_paths};
 use super::prefs::config_dir;
+use super::setup_preview::Pointed;
 use super::testid::tid;
 use crate::batch::CropLook;
 use crate::icons::IconName;
@@ -520,17 +521,21 @@ impl Workspace {
     fn points_at_setup(
         &self,
         id: &str,
+        apply: bool,
         cx: &mut Context<Self>,
     ) -> impl Fn(&bool, &mut Window, &mut App) + 'static + use<> {
-        let id = id.to_string();
+        let at = Pointed {
+            id: id.to_string(),
+            apply,
+        };
         let this = cx.entity().downgrade();
         move |over, _, cx| {
-            let _ = this.update(cx, |w, cx| w.point_at_setup(&id, *over, cx));
+            let _ = this.update(cx, |w, cx| w.point_at_setup(&at, *over, cx));
         }
     }
 
-    /// One setup: its name, its default marks, and what it sets on hover, there and in the viewer. A click selects it;
-    /// a double click applies it.
+    /// One setup: its name, its default marks, and what it sets on hover, there and in the
+    /// viewer. A click selects it; a double click applies it.
     fn setup_row(&self, s: &Setup, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = palette(cx);
         let ui = &self.setups;
@@ -575,7 +580,7 @@ impl Workspace {
                     )
                 })
                 .tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx))
-                .on_hover(self.points_at_setup(&s.id, cx))
+                .on_hover(self.points_at_setup(&s.id, false, cx))
                 .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                     if e.click_count() > 1 {
                         this.apply_setup(&id, cx);
@@ -686,7 +691,7 @@ impl Workspace {
             .child(
                 div()
                     .id("setup-apply-hover")
-                    .on_hover(self.points_at_setup(&s.id, cx))
+                    .on_hover(self.points_at_setup(&s.id, true, cx))
                     .child(tid(
                         "setup-apply",
                         button("setup-apply", ButtonKind::Primary, ButtonSize::XSmall, cx)

@@ -131,6 +131,10 @@ impl Workspace {
                     if w.compare.is_some() && w.selected == Some(i) {
                         w.ensure_before(i, cx);
                     }
+                    // The setup under the pointer goes on the picture as it is now.
+                    if w.selected == Some(i) {
+                        w.ensure_setup_preview(cx);
+                    }
                 }
                 cx.notify();
             });

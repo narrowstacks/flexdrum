@@ -24,11 +24,19 @@ const KEPT: usize = 4;
 /// How long they are kept after the pointer left the setups.
 const KEEP: Duration = Duration::from_secs(20);
 
+/// The element under the pointer: its setup's id, and whether it is the Apply button and not the
+/// setup's row.
+#[derive(Clone, PartialEq)]
+pub(super) struct Pointed {
+    pub id: String,
+    pub apply: bool,
+}
+
 /// The setup under the pointer and the last renders.
 #[derive(Default)]
 pub(super) struct SetupPreview {
-    /// The setup's id.
-    pointed: Option<String>,
+    /// What the pointer is on.
+    pointed: Option<Pointed>,
     /// Rises with each change of `pointed`, so that a rest that ended early starts nothing.
     turn: u64,
     /// The render shown, or about to be: its key ([`render::view_key`]).
@@ -66,11 +74,12 @@ fn setting_with(d: &Doc, setup: &flexdrum_imaging::setups::Setup) -> ImageSettin
 }
 
 impl Workspace {
-    /// The pointer came on (`over`) or left setup `id`.
-    pub(super) fn point_at_setup(&mut self, id: &str, over: bool, cx: &mut Context<Self>) {
+    /// The pointer came on (`over`) or left a setup's row or its Apply button.
+    pub(super) fn point_at_setup(&mut self, at: &Pointed, over: bool, cx: &mut Context<Self>) {
         let p = &mut self.setup_preview;
-        let on_it = p.pointed.as_deref() == Some(id);
-        // The next row's "came on" can arrive before this row's "left".
+        let on_it = p.pointed.as_ref() == Some(at);
+        // The next element's "came on" can arrive before this one's "left", also from a row to
+        // the Apply button of the same setup.
         if over == on_it {
             return;
         }
@@ -79,7 +88,7 @@ impl Workspace {
             self.notify_viewer(cx);
         }
         let p = &mut self.setup_preview;
-        p.pointed = over.then(|| id.to_string());
+        p.pointed = over.then(|| at.clone());
         p.turn += 1;
         let turn = p.turn;
         cx.spawn(async move |this, cx| {
@@ -128,10 +137,10 @@ impl Workspace {
     /// render runs at a time; when it lands, the setup then under the pointer is next.
     pub(super) fn ensure_setup_preview(&mut self, cx: &mut Context<Self>) {
         let p = &self.setup_preview;
-        let (Some(id), Some(i)) = (&p.pointed, self.selected) else {
+        let (Some(at), Some(i)) = (&p.pointed, self.selected) else {
             return;
         };
-        let Some(setup) = self.setup(id).filter(|_| self.setups_on_screen()) else {
+        let Some(setup) = self.setup(&at.id).filter(|_| self.setups_on_screen()) else {
             return;
         };
         let color = self.view_color();
@@ -160,7 +169,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.setup_preview.rendering = false;
-                w.setup_preview.keep(doc_id, key, r.image);
+                // Nothing clears a render that lands after the pointer left.
+                if w.setup_preview.pointed.is_some() {
+                    w.setup_preview.keep(doc_id, key, r.image);
+                }
                 w.ensure_setup_preview(cx);
             });
         })
@@ -172,7 +184,7 @@ impl Workspace {
     pub(super) fn setup_preview_of(&self, d: &Doc) -> Option<(&str, &Arc<RenderImage>)> {
         let p = &self.setup_preview;
         let key = p.want.filter(|&k| k != d.rendered_key)?;
-        let setup = self.setup(p.pointed.as_deref()?)?;
+        let setup = self.setup(&p.pointed.as_ref()?.id)?;
         let image = p.image(d.id, key).filter(|_| self.setups_on_screen())?;
         Some((&setup.name, image))
     }

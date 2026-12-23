@@ -1,5 +1,6 @@
 # Pointing at a setup shows the selected picture with it (issue 274): no undo step, the picture's
 # own look comes back when the pointer leaves, and Apply keeps the setup.
+# env: FLEXDRUM_UITEST_ANIMATE=1
 sim
 idle 60
 click-id mode-edit
@@ -30,6 +31,11 @@ expect setup preview: Vivid
 click-id setup-apply
 idle 60
 expect saturation=1.25
+expect setup preview: -
+# A key press ends a hover, so undo shows the picture's own look.
+keys secondary-z
+idle 60
+expect saturation=1.00
 expect setup preview: -
 # A list that closes under the pointer ends it.
 hover-id setup-flexdrum-muted
