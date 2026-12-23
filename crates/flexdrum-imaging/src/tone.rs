@@ -1,6 +1,7 @@
 //! The classic engine's tone tools as the app edits them: levels (Highlight and Shadow per
 //! channel, in FlexColor's 8-bit units), Midtone (the Gamma key), Shadow depth (Lightness), the
-//! black, white and gray point pickers, and the gradation curves. Each edit writes FlexColor's own
+//! black, white and gray point pickers, the output levels and what happens beyond Shadow and
+//! Highlight (DotColor, EndPoints), and the gradation curves. Each edit writes FlexColor's own
 //! keys the way FlexColor's tool windows write them (docs/re/image-pipeline.md §I.1, §I.3, §I.4),
 //! so FlexColor shows the same picture. The curves also apply to the Print and Flat engines.
 
@@ -42,7 +43,7 @@ fn arr(v: [i64; 4]) -> Option<Vec<i64>> {
 }
 
 /// Turns a FlexColor `Apply*` switch on when it was stored off, so an edit shows.
-fn enable(flag: &mut Option<bool>) {
+pub(crate) fn enable(flag: &mut Option<bool>) {
     if *flag == Some(false) {
         *flag = Some(true);
     }
@@ -112,6 +113,115 @@ pub fn set_level(c: &mut ImageCorrection, ch: usize, end: End, v: i64) -> bool {
     true
 }
 
+/// The output level of `end` for channel `ch` (0 all, 1..3 R, G, B), 0..255: what Shadow and
+/// Highlight become in the picture (FlexColor's DotColor key, its Setup window's Dot values). For
+/// all channels: the lowest shadow or the highest highlight of the three.
+pub fn output(c: &ImageCorrection, ch: usize, end: End) -> i64 {
+    let d = c.dot_color();
+    let d = match end {
+        End::Shadow => &d[0..3],
+        End::Highlight => &d[7..10],
+    };
+    let v = match (ch, end) {
+        (0, End::Shadow) => d.iter().min(),
+        (0, End::Highlight) => d.iter().max(),
+        (i, _) => d.get(i.min(3) - 1),
+    };
+    v.copied().unwrap_or(0).clamp(0, LEVEL_MAX)
+}
+
+/// Sets an output level (see [`output`]); for all channels the three get the same value, as in
+/// FlexColor's histogram window. The other end moves out of the way, so the picture is never
+/// inverted. False when the level is already `v`.
+pub fn set_output(c: &mut ImageCorrection, ch: usize, end: End, v: i64) -> bool {
+    let v = match end {
+        End::Shadow => v.clamp(0, LEVEL_MAX - 1),
+        End::Highlight => v.clamp(1, LEVEL_MAX),
+    };
+    let channels = if ch == 0 {
+        0..3
+    } else {
+        ch.min(3) - 1..ch.min(3)
+    };
+    // The level shown for all channels is that of one: the others can differ.
+    if channels.clone().all(|i| output(c, i + 1, end) == v) {
+        return false;
+    }
+    let mut d = c.dot_color();
+    for i in channels {
+        match end {
+            End::Shadow => {
+                d[i] = v;
+                d[7 + i] = d[7 + i].max(v + 1);
+            }
+            End::Highlight => {
+                d[7 + i] = v;
+                d[i] = d[i].min(v - 1);
+            }
+        }
+    }
+    c.dot_color = Some(d.to_vec());
+    enable(&mut c.apply_histogram);
+    true
+}
+
+/// What becomes of tones beyond Shadow or Highlight when the output level there is not 0 or 255
+/// (FlexColor's `eEndPointType`, in its order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndPoint {
+    /// They stay at the output level.
+    CutOff,
+    /// They spread evenly between the output level and 0 or 255.
+    RoundOff,
+    /// They become 0 or 255.
+    Force,
+}
+
+impl EndPoint {
+    pub const ALL: [EndPoint; 3] = [EndPoint::CutOff, EndPoint::RoundOff, EndPoint::Force];
+}
+
+/// The end point choice at `end`; Round-off when the setting has none.
+pub fn end_point(c: &ImageCorrection, end: End) -> EndPoint {
+    match c.end_points()[end as usize] {
+        0 => EndPoint::CutOff,
+        1 => EndPoint::RoundOff,
+        _ => EndPoint::Force,
+    }
+}
+
+/// Sets the end point choice at `end`. False when it is already `to`.
+pub fn set_end_point(c: &mut ImageCorrection, end: End, to: EndPoint) -> bool {
+    if end_point(c, end) == to {
+        return false;
+    }
+    let mut e = c.end_points();
+    e[end as usize] = to as i64;
+    c.end_points = Some(e.to_vec());
+    enable(&mut c.apply_histogram);
+    true
+}
+
+/// Takes the output levels and end points back to FlexColor's defaults: 0, 255 and Round-off.
+/// False when they are there already.
+pub fn reset_output(c: &mut ImageCorrection) -> bool {
+    if !has_output(c) {
+        return false;
+    }
+    let mut d = c.dot_color();
+    d[0..3].fill(0);
+    d[7..10].fill(LEVEL_MAX);
+    c.dot_color = Some(d.to_vec());
+    c.end_points = Some(vec![EndPoint::RoundOff as i64; 2]);
+    true
+}
+
+/// Whether the output levels or end points are not FlexColor's defaults.
+pub fn has_output(c: &ImageCorrection) -> bool {
+    let d = c.dot_color();
+    d[0..3] != [0; 3] || d[7..10] != [LEVEL_MAX; 3] || c.end_points() != [1, 1]
+}
+
 /// Midtone as FlexColor shows it: `(Gamma - 1) * 100`, 100 for Gamma 2.0 (no change).
 pub fn midtone(c: &ImageCorrection) -> i64 {
     ((c.gamma() - 1.0) * 100.0).round() as i64
@@ -128,9 +238,13 @@ pub fn set_midtone(c: &mut ImageCorrection, v: i64) -> bool {
     true
 }
 
-/// The pixels of `image` inside `rect` (fractions of it), at least one.
+/// Pixels a patch holds, at most: a measured area can be most of a scan.
+const PATCH_MAX: usize = 400_000;
+
+/// The pixels of `image` inside `rect` (fractions of it), at least one; evenly strided over a
+/// large one.
 pub fn patch(image: &Image, rect: (f32, f32, f32, f32)) -> Vec<[u16; 3]> {
-    PixelRect::from_fractions(rect, image.width, image.height).pixels(image)
+    PixelRect::from_fractions(rect, image.width, image.height).pixels_at_most(image, PATCH_MAX)
 }
 
 /// `image` cut to `rect` (fractions of it).
@@ -186,7 +300,10 @@ fn mean_through(tables: &[Vec<u16>; 3], patch: &[[u16; 3]]) -> [u16; 3] {
 /// end; the gray picker makes the picked color the neutral point (the Gray key). False when
 /// nothing changed.
 pub fn pick(c: &mut ImageCorrection, which: Pick, patch: &[[u16; 3]], per_channel: bool) -> bool {
-    let mut v = picked(c, which, patch);
+    // Read the color with the levels on, as they are after the pick.
+    let mut on = c.clone();
+    enable(&mut on.apply_histogram);
+    let mut v = picked(&on, which, patch);
     let remove_cast = match which {
         Pick::Shadow => c.remove_cast_shadow.unwrap_or(false),
         Pick::Highlight => c.remove_cast_highlight.unwrap_or(false),
@@ -240,6 +357,14 @@ pub fn set_neutral(c: &mut ImageCorrection, rgb: [i64; 3]) -> bool {
     c.gray = arr(g);
     enable(&mut c.apply_histogram);
     true
+}
+
+/// Sets the neutral point of one channel (1..3 R, G, B), FlexColor's gray slider under the
+/// histogram. False when it is already `v`.
+pub fn set_neutral_channel(c: &mut ImageCorrection, ch: usize, v: i64) -> bool {
+    let mut rgb = neutral(c);
+    rgb[ch.clamp(1, 3) - 1] = v;
+    set_neutral(c, rgb)
 }
 
 /// Gradation curve `i` (see [`CURVES`]) as its control points, 0..255.
@@ -460,6 +585,57 @@ mod tests {
     }
 
     #[test]
+    fn output_levels_limit_the_picture() {
+        let mut c = positive();
+        c.apply_histogram = Some(false);
+        assert!(!has_output(&c));
+        assert_eq!(output(&c, 0, End::Highlight), 255);
+        assert!(set_output(&mut c, 0, End::Shadow, 20));
+        assert!(set_output(&mut c, 3, End::Highlight, 200));
+        assert!(!set_output(&mut c, 3, End::Highlight, 200));
+        assert_eq!(c.apply_histogram, Some(true), "an edit shows");
+        assert_eq!(c.dot_color()[..10], [20, 20, 20, 0, 0, 0, 0, 255, 255, 200]);
+        assert_eq!(output(&c, 0, End::Highlight), 255);
+        let mut all = c.clone();
+        assert!(set_output(&mut all, 0, End::Highlight, 255), "blue differs");
+        assert_eq!(all.dot_color()[7..10], [255; 3]);
+        // At Shadow and Highlight the picture has the output levels.
+        let at = |c: &ImageCorrection, ch: usize, x: i64| {
+            i64::from(curves::final_luts(c)[ch][x as usize]) * 255 / i64::from(curves::MAX)
+        };
+        let (sh, hi) = (c.shadow4()[1], c.highlight4()[1]);
+        assert!((at(&c, 0, sh) - 20).abs() <= 1);
+        assert!((at(&c, 2, hi) - 200).abs() <= 1);
+        // Round-off goes on to white, Cut-off stops at the limit, Force is white.
+        assert_eq!(at(&c, 2, i64::from(curves::MAX)), 254);
+        assert!(set_end_point(&mut c, End::Highlight, EndPoint::CutOff));
+        assert!(!set_end_point(&mut c, End::Highlight, EndPoint::CutOff));
+        assert_eq!(c.end_points(), [1, 0]);
+        assert!((at(&c, 2, i64::from(curves::MAX)) - 200).abs() <= 1);
+        assert!(set_end_point(&mut c, End::Highlight, EndPoint::Force));
+        assert_eq!(at(&c, 2, i64::from(curves::MAX)), 255);
+        assert!(reset_output(&mut c) && !has_output(&c) && !reset_output(&mut c));
+    }
+
+    #[test]
+    fn output_highlight_stays_above_output_shadow() {
+        let mut c = positive();
+        set_output(&mut c, 1, End::Highlight, 0);
+        assert_eq!((c.dot_color()[0], c.dot_color()[7]), (0, 1));
+        set_output(&mut c, 0, End::Shadow, 255);
+        assert_eq!(c.dot_color()[..3], [254; 3]);
+        assert_eq!(c.dot_color()[7..10], [255; 3]);
+    }
+
+    #[test]
+    fn one_channel_of_the_neutral_point_moves_alone() {
+        let mut c = positive();
+        assert!(set_neutral_channel(&mut c, 2, 140));
+        assert_eq!(neutral(&c), [128, 140, 128]);
+        assert!(!set_neutral_channel(&mut c, 2, 140));
+    }
+
+    #[test]
     fn midtone_is_flexcolors_gamma_number() {
         let mut c = positive();
         assert_eq!(midtone(&c), 100);
@@ -495,6 +671,17 @@ mod tests {
             std::array::from_fn(|ch| i32::from(luts[ch][usize::from(g2[usize::from(px[ch])])]));
         let spread = out.iter().max().unwrap() - out.iter().min().unwrap();
         assert!(spread < 200, "{out:?}");
+    }
+
+    #[test]
+    fn a_gray_pick_with_the_levels_off_reads_them_on() {
+        let px = [5200u16, 4100, 2600];
+        let (mut on, mut off) = (positive(), positive());
+        on.apply_histogram = Some(true);
+        off.apply_histogram = Some(false);
+        assert!(pick(&mut on, Pick::Neutral, &[px], false));
+        assert!(pick(&mut off, Pick::Neutral, &[px], false));
+        assert_eq!(off, on);
     }
 
     #[test]

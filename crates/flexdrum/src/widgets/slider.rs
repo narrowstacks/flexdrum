@@ -197,7 +197,7 @@ pub enum Fill {
 }
 
 /// Width of a [`slider_row`]'s label; a longer label wraps to a second line.
-const LABEL_W: f32 = 84.;
+const LABEL_W: f32 = 88.;
 /// Width of a [`slider_row`]'s value, so tracks line up from row to row.
 const VALUE_W: f32 = 50.;
 /// Width of the color name at the right end of a two-color slider, so those rows line up.
@@ -257,6 +257,8 @@ pub fn slider_row(
         .h_flex()
         .items_center()
         .gap_1()
+        // A full panel must not squeeze the row, or a label of two lines runs into the next row.
+        .flex_shrink_0()
         .min_h(px(TRACK_H + 4.))
         .child(label.w(px(LABEL_W)).flex_shrink_0())
         .child(tid(

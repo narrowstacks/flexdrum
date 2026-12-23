@@ -72,6 +72,9 @@ pub struct Stock {
     /// Print engine contrast to start from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contrast: Option<f32>,
+    /// The setup new pictures of it start from, by name ([`crate::setups::SetupStore::find`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<String>,
     /// DX numbers on the film's edge code ("115-10", or "115" for any generation), from the
     /// registry or confirmed on film.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

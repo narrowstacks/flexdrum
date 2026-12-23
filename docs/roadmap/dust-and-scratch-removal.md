@@ -27,11 +27,12 @@ Implemented (2026-12-05): the classic port, an automatic detector, and a minimal
   columns averaged along about 1 mm (each sample clipped at 3 grain units), kept if long and thin.
   Noise is measured once on a central crop, so the mask does not depend on banding.
 - `develop`: `Dust { on, level, grain, detector }` stored in `ApplyDust`/`DustLevel` plus
-  `FlexdrumGrainFilter` and `FlexdrumDustDetector` (dropped from the FlexColor flavor). The repair
+  `FlexdrumGrainFilter` (`true`: with the repair, as in FlexColor; `Alone`: with the repair off) and
+  `FlexdrumDustDetector` (dropped from the FlexColor flavor). The repair
   runs on the linear scan before any engine (classic, Print, Flat), in renders, previews and
   banded exports (bands carry the repair's margin; Auto computes the whole mask once). Previews
   run it at the preview's dpi, as FlexColor did. The live scan view skips it.
-- App: a Dust section (Remove dust, FlexColor/Auto, Level, Grain filter, Show dust mask) and a
+- App: a Dust section (Remove dust, FlexColor/Auto, Level, Show dust mask) and a
   viewer overlay (dust green, scratches yellow, as `ShowDamage`).
 - Measured on synthetic grain (sd 60 of 65535) with specks of radius 1 to 3 px and a scratch:
   - Classic at 1800 dpi (radius 4): all 1 px specks found, larger ones missed (the window is too

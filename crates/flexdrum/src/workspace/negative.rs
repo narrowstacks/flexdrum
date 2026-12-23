@@ -109,7 +109,7 @@ impl Workspace {
 
     /// Balances the Print or Flat engine so a film-space area of document `i` comes out
     /// neutral, as one undo step. `what` names the area in the status line: `measured` (the
-    /// densitometer's area) or `picked` (the picker's).
+    /// densitometer's area), `point` (its selected point) or `picked` (the picker's).
     pub(super) fn neutralize(
         &mut self,
         i: usize,

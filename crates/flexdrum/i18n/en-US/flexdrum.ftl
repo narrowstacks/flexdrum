@@ -246,9 +246,11 @@ section-film = Film
 section-conversion = Conversion
 section-adjust = Adjust
 section-levels = Levels
+section-output-levels = Output levels
 section-curves = Curves
 section-color = Color
 section-negative = Negative
+section-noise = Noise reduction
 section-sharpening = Sharpening
 section-dust = Dust
 section-history = History
@@ -321,6 +323,7 @@ setup-part-no-sharpening = no sharpening
 setup-part-sharpening = sharpening { $amount }% at { $radius } px
 setup-part-color-noise = color noise filter
 setup-part-modern-sharpening = modern sharpening { $amount }% at { $radius } µm
+setup-part-noise-reduction = noise reduction (grain { $grain }%, color { $color }%)
 # What the status line says when a scanner step fails. $failed is one of the step-failed messages.
 step-failed-connect = Cannot connect
 step-failed-reconnect = Cannot reconnect
@@ -361,6 +364,7 @@ registration-covers = covers { $percent }% of the scan
 
 adjust-auto = Auto
 adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop or the whole image
+adjust-apply-sliders = Contrast, brightness, shadow depth
 adjust-reset = Reset
 adjust-reset-tooltip = Set all adjustments of the selected pictures back to the start look. The crops, rotation, film type and conversion do not change.
 adjust-reset-more = Reset one part, or everything
@@ -1931,6 +1935,7 @@ status-neutral-unchanged = The sampled area is already the neutral point.
 status-curve-full = A curve has a maximum of { $max } points.
 status-curve-outside = The marked tone is not between the black point and the white point
 levels-help = Shadow and Highlight are the input levels that become black and white, on the { -flexcolor } scale of 0 to 255. Auto sets them from the histogram of the selected crop. Enhanced shadow detail makes color noise near black gray on positives. On negatives, Enhanced shadow detail makes the inversion wider.
+levels-apply = Levels and midtone
 levels-rgb = RGB
 levels-red = Red
 levels-green = Green
@@ -1944,13 +1949,16 @@ levels-pick-white-tip = Click the lightest point to make it white. Hold Alt to s
 levels-neutral-point = Neutral point { $red } { $green } { $blue }
 levels-neutral-clear = Clear
 levels-neutral-clear-tip = Remove the neutral point
-levels-cast = Auto removes cast:
+# The caption over the two sliders Shadow and Highlight: how much Auto cuts off at each end.
+levels-auto-percent = Auto %
+levels-cast = Remove cast:
 levels-cast-shadow = Shadow
 levels-cast-highlight = Highlight
 levels-enhanced-shadow = Enhanced shadow detail
 curves-help = The { -flexcolor } gradation curves, from 0 to 255. Click the curve to add a point, up to 10 points. Drag a point to move it, or double-click it to remove it. The two end points are the black point and the white point. RGB changes all channels. C, M and Y remove from the opposite channel.
 # A curve tab whose curve was changed; $channel is RGB, R, G, B, C, M or Y.
 curves-tab-edited = { $channel }*
+curves-apply = Use the curves
 curves-find-tone = Find tone
 curves-find-tone-tip = Click the picture to mark that tone on the curve
 curves-add-point = Add point
@@ -1962,6 +1970,15 @@ curves-reset-tip = Make this curve straight again
 curves-marked = Marked tone: { $tone }.
 # $input and $output: 0 to 255 on the curve, under the pointer.
 curves-readout = Input { $input }, output { $output }
+output-levels-help = Minimum and Maximum are the values that Shadow and Highlight get in the picture, from 0 to 255. Use them to keep detail in the paper white or in the darkest ink. Cut-off keeps the tones past the limit at the limit. Round-off spreads the tones evenly between the limit and black or white. Force makes the tones fully black or white.
+output-levels-below = Tones below Shadow
+output-levels-above = Tones above Highlight
+output-levels-cut-off = Cut-off
+output-levels-round-off = Round-off
+output-levels-force-min = Force black
+output-levels-force-max = Force white
+output-levels-reset = Reset
+output-levels-reset-tip = Set the output levels back to 0 and 255
 levels-flexcolor-only = Levels is available only with the { -flexcolor } conversion. Print and Flat use Curves.
 # The default name of a saved neutral; it is saved in Settings.
 neutral-preset-name = Neutral of { $name }
@@ -2009,7 +2026,7 @@ setups-items = { $count ->
 }
 setups-exported = Exported to { $path }
 setups-export-failed = Cannot export to { $path }: { $error }
-setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked +. New negative previews start from the setup marked -. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening and curves.
+setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive pictures start from the setup marked +. New negative pictures start from the setup marked -. A setup marked with the short name of a film stock is for new pictures on that stock. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening, color noise and curves.
 setups-save-tip = Save the selected picture's adjustments as a setup
 setups-mine = My setups
 setups-more = { $count } more. Search to make the list shorter.
@@ -2025,15 +2042,22 @@ setups-summary = { $origin }. { $summary }
 setups-ok = OK
 setups-apply-to = Apply to { $count }
 setups-apply = Apply
+# $name: the setup under the pointer, which the viewer shows on the picture for now.
+setups-preview = With "{ $name }" (not applied)
 setups-apply-tip = Apply to the selected pictures. A preview gives the setup to its batch.
 setups-default-positive-on = + Positive
 setups-default-positive = Positive
-setups-default-positive-on-tip = New positive previews start from this setup. Click to stop.
-setups-default-positive-tip = Start new positive previews from this setup
+setups-default-positive-on-tip = New positive pictures start from this setup. Click to stop.
+setups-default-positive-tip = Start new positive pictures from this setup
 setups-default-negative-on = - Negative
 setups-default-negative = Negative
-setups-default-negative-on-tip = New negative previews start from this setup. Click to stop.
-setups-default-negative-tip = Start new negative previews from this setup
+setups-default-negative-on-tip = New negative pictures start from this setup. Click to stop.
+setups-default-negative-tip = Start new negative pictures from this setup
+# $stock: the short name of a film stock, such as P400. The setup is the one for this stock.
+setups-default-stock-on = For { $stock }
+# $stock: the full name of a film stock.
+setups-default-stock-on-tip = New pictures on { $stock } start from this setup. Click to stop.
+setups-default-stock-tip = Start new pictures on { $stock } from this setup
 setups-rename = Rename
 setups-export-tip = Save as a { -flexcolor } setup file
 # $engine: the engine of the selected picture; $parts: what the setup sets that the engine does not use.
@@ -2074,13 +2098,17 @@ status-roll-assigned = { $count ->
 } on roll { $roll }. Save ({ $save }) to keep the roll in the files.
 # $kind: the film type; $engine: the develop engine's name.
 status-roll-stock-defaults = { $stock }: { $kind } with the { $engine } engine.
+# $setup: the name of the setup chosen for the film stock.
+status-roll-stock-setup = { $stock }: { $kind } with the { $engine } engine and the setup "{ $setup }".
 # $process: such as C-41; $discontinued: yes or no.
 roll-stock-line = { $stock }: { $kind }, ISO { $iso }, { $process }{ $discontinued ->
         [yes] { " " }(discontinued)
        *[no] {""}
     }
 roll-stock-defaults = Use film defaults
-roll-stock-defaults-tip = Set the film type and engine of this stock on the selected document
+roll-stock-defaults-tip = Set the film type, engine and setup of this stock on the selected document
+# $setup: the name of the setup chosen for the film stock.
+roll-stock-setup = New pictures start from the setup "{ $setup }".
 roll-stock-unknown = Not in the stock list.
 roll-newer = Newer roll
 roll-none = No roll
@@ -2110,38 +2138,73 @@ status-dens-pins-full = Maximum { $max } points. Remove a point first.
 dens-area = Area
 # The output (8-bit) values at a point, in the loupe.
 dens-out = Out
-dens-off-tip = Close the densitometer. This removes the points and the area.
-dens-tool-tip = Measure in the viewer. Click to pin a point, drag to measure an area.
+dens-off-tip = Close the densitometer. The points stay with this picture.
+dens-options = Sample size and options
+dens-clear = Remove all points and the area
 dens-relative = Over film base (net density)
 dens-peaking = Focus peaking in the loupe
 dens-hide-points = Hide points on the image
-dens-base-area = Base (area)
+dens-base-area = Base (set)
 dens-base-estimated = Base (est.)
 dens-dmin = Dmin
 dens-dmax = Dmax
 dens-range = Range
-dens-area-clear = Clear the area
-dens-mean = Mean
-dens-set-base = Use as film base
-dens-neutralize = Neutral gray
-dens-neutralize-tip = Balance the Print or Flat engine so this area comes out neutral
+# What the densitometer reads at a point, in words, such as "Highlight, more green".
+# $tone: how light the picture is there. $tint: the color it leans to, none for B&W.
+dens-reading = { $tone ->
+        [white] White, no detail
+        [black] Black, no detail
+        [highlight] Highlight
+        [shadow] Shadow
+       *[midtone] Midtone
+    }{ $tint ->
+        [neutral] , neutral
+        [red] , more red
+        [green] , more green
+        [blue] , more blue
+        [cyan] , more cyan
+        [magenta] , more magenta
+        [yellow] , more yellow
+       *[none] {""}
+    }
+# $reading: dens-reading for the measured area.
+dens-area-reading = Area: { $reading }
+dens-select-hint = Select a point to see what you can do with it.
+dens-spread = Range of the points
+dens-spread-tip = The density between the thinnest and the densest point. Use it to compare the contrast of negatives.
+dens-by-channel = Density
+dens-clipped = The scan is clipped here, so the film is clearer than this value.
+dens-too-dense = The film is too dense here for the scanner to measure.
+dens-remove = Remove this point
+dens-neutralize = Make Neutral
+dens-neutral-tip = Remove the color cast, so that this point becomes gray. Use a point that was gray or white.
+dens-neutral-off = A B&W picture has no color cast.
+dens-black = Set Black
+dens-black-tip = Make this point black. Darker parts of the picture have no detail.
+dens-white = Set White
+dens-white-tip = Make this point white. Lighter parts of the picture have no detail.
+dens-level-off = Only the { -flexcolor } conversion has a black point and a white point.
+dens-curve = Show on Curve
+dens-curve-tip = Open Curves and mark the tone of this point there.
+dens-set-base = Use as Film Base
+dens-set-base-tip = Measure all densities from this point. Use clear film between the frames.
 dens-auto-base = Estimate film base again
-dens-points = Points
-dens-pin-remove = Remove this point
-dens-output = output
-dens-empty = Click the image to pin a point, up to { $max }. Drag to measure an area. Alt-drag pans.
+dens-empty = Click the picture to add a point, up to { $max }. Drag to measure an area. To move the picture, hold Alt and drag.
 # $limit: the density past which the scanner reads only noise.
-dens-note = Scanner RGB density, not Status M. The sign ≤ means clipped: the density is this value or less. The sign > means past the noise limit, D { $limit }. Dmin and Dmax are the 1st and 99th percentiles. Output is the 8-bit value of an export at that point.
+dens-note = R, G and B are the values from 0 to 255 that an export has at the point. D is the density of the film, the mean of the three channels. The sign ≤ means that the scan is clipped. The sign > means past the noise limit, D { $limit }. The densities are for the scanner, not Status M.
+dens-frame-note = The density of the full picture, or of the selected crop. Dmin and Dmax are the 1st and 99th percentiles, so dust does not change them. The densities are for the scanner, not Status M.
 
 ## Negative
 
-# $area: measured (the densitometer's area) or picked (the picker's).
+# $area: measured (the densitometer's area), point (its selected point) or picked (the picker's).
 status-balanced = Balanced on { $area ->
         [measured] the measured area
+        [point] the selected point
        *[picked] the sampled area
     }.
 status-balanced-limit = Balanced on { $area ->
         [measured] the measured area
+        [point] the selected point
        *[picked] the sampled area
     }, to the limit of the balance sliders.
 status-pick-neutral = Click a neutral gray or white in the picture.
@@ -2225,7 +2288,6 @@ dust-size-large = Large
 dust-on = Remove dust
 dust-detector = Detector
 dust-fill = Fill
-dust-grain = Grain filter
 dust-show = Show dust mask
     .info = Dust is green, scratches are yellow, brush marks are magenta. Click a spot to reject or restore it. Shift-drag to reject more than one.
 dust-off = Off.
@@ -2431,12 +2493,22 @@ detail-scanning = Scanning detail at { $dpi } dpi...
 detail-label = Detail { $dpi } dpi, { $width } x { $height } px
 detail-remove = Remove the detail
 
+## Noise reduction
+
+noise-modern-help = Grain and Color noise make noise weaker. The sizes are on the film, so the result is the same at all resolutions. View at 100% to judge it. If edges become soft, increase Keep detail. If large grain or color spots stay, increase the size.
+noise-classic-help = As in { -flexcolor } 4.8. The color noise filter makes the color smooth and does not change the brightness. Small previews do not use the filter. View at 100% to judge it.
+noise-color-filter = Color noise filter
+noise-grain-filter = Grain filter
+    .info = This is the grain filter of { -flexcolor }. The filter works on the scan data, before the conversion. In { -flexcolor }, the filter works only with dust removal on. In { -app-name }, the filter also works with Remove dust off.
+# The two ends of the slider that moves the noise reduction to one part of the tones.
+noise-light-tones = Highlights
+noise-dark-tones = Shadows
+
 ## Sharpening
 
 sharpen-modern-help = Sharpens brightness in linear light. Radius is on the film, so the result is the same at all resolutions. View at 100% to judge it. Grain limit does not sharpen detail that is fainter than this value.
 sharpen-usm = Unsharp mask
-sharpen-color-noise = Color noise filter
-sharpen-classic-help = As in { -flexcolor } 4.8. Grain limit protects fine grain, and Dark limit protects the shadows. Small previews do not use the color noise filter.
+sharpen-classic-help = As in { -flexcolor } 4.8. Grain limit protects fine grain, and Dark limit protects the shadows.
 
 ## Filmstrip
 
@@ -3088,21 +3160,21 @@ fixity-missing = Missing
 paste-group-tone = Tone
 paste-group-color = Color
 paste-group-engine = Film and engine
-paste-group-sharpening = Sharpening
+paste-group-sharpening = Sharpening and noise
 paste-group-dust = Dust and grain
 paste-group-crop = Crops
 paste-group-orientation = Orientation
 paste-group-tone-detail = Brightness, contrast, curves, levels, gamma
 paste-group-color-detail = Saturation and color correction
 paste-group-engine-detail = Film type, negative engine, exposure and balance
-paste-group-sharpening-detail = Unsharp mask, color noise and the modern sharpener
+paste-group-sharpening-detail = Unsharp mask, modern sharpener and noise reduction
 paste-group-dust-detail = Dust repair and the grain filter
 paste-group-crop-detail = The crops drawn on a preview, as fractions of the frame
 paste-group-orientation-detail = Rotation, mirroring and straightening
 paste-inline-tone = tone
 paste-inline-color = color
 paste-inline-engine = film and engine
-paste-inline-sharpening = sharpening
+paste-inline-sharpening = sharpening and noise
 paste-inline-dust = dust and grain
 paste-inline-crop = crops
 paste-inline-orientation = orientation

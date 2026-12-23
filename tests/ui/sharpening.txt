@@ -1,4 +1,4 @@
-# The Sharpening section (classic engine): USM and color noise filter in FlexColor's own keys.
+# The Sharpening section (classic engine): USM in FlexColor's own keys.
 open tests/ui/fixtures/imported.tif
 idle 30
 expect engine: Classic
@@ -44,17 +44,6 @@ click-id reset-usm-amount
 wait 200
 expect usm: on=true amount=0 radius=10
 expect undo=4 redo=0
-# The color noise filter toggle and its strength.
-click-id cnf-on
-wait 200
-expect color_noise=false
-drag-id slider-cnf-strength 60 0
-idle 30
-expect-not color_noise_radius=0
-click-id cnf-on
-wait 200
-expect color_noise=true
-shot sharpen-color-noise.png
 # Print uses the modern sharpener: its own knobs, off until Amount moves; the classic values
 # are untouched.
 click-id devgroup-basic

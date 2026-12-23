@@ -53,9 +53,12 @@ shot dust-fill-flexcolor.png
 keys secondary-z
 idle 30
 expect fill=Texture
+# The grain filter is in the Noise reduction section, above.
+scroll-to dust-grain
 click-id dust-grain
 idle 30
 expect grain=true
+scroll-to dust-show
 click-id dust-show
 idle 30
 expect show=false

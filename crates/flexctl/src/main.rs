@@ -50,6 +50,7 @@ use flexdrum_imaging::image::Image;
 use flexdrum_imaging::lut::{self, LutOptions};
 use flexdrum_imaging::metadata::{Credit, parse_keywords};
 use flexdrum_imaging::settings::ImageSetting;
+use flexdrum_imaging::setups::{self, Setup};
 use flexdrum_imaging::workflow;
 use flexdrum_imaging::workflow::ScanDetails;
 use flexdrum_library::export::{self, ExportJob, ScanData, Source, Write};
@@ -225,8 +226,11 @@ struct Output {
     /// How the Flat and Print engines make gray for B&W film: luminance or one channel.
     #[arg(long, value_enum, default_value = "luminance")]
     gray_mix: GrayMixArg,
-    /// FlexColor preset (.xml) to start from instead of the defaults.
-    #[arg(long)]
+    /// FlexColor preset (.xml) to start from instead of the defaults, or the name of a setup:
+    /// Flexdrum's own ("Vivid") or one from the app, also with its folder
+    /// ("Film Specific/KODAK/Gold 100"). A setup gives its film type when --film does not; the
+    /// engine is always --engine.
+    #[arg(long, value_name = "FILE|SETUP")]
     preset: Option<PathBuf>,
     /// Write strict FlexColor 3F (opens in FlexColor 4.8 exactly as its own files) instead of
     /// the lossless format.
@@ -666,6 +670,8 @@ struct ScanRun<'a> {
     dev: &'a DeviceArgs,
     spec: ScanSpec,
     out: &'a Output,
+    /// From `out`, read before the scan: a problem with it must not cost the scan.
+    base: Base,
     output: Option<&'a Path>,
     no_serial: bool,
     keep_partial: bool,
@@ -690,6 +696,7 @@ fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
         Err(e) => {
             return scan_failed(
                 e,
+                run.base.clone(),
                 run.keep_partial,
                 out,
                 run.output,
@@ -709,7 +716,13 @@ fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
     }
     let details = flexdrum_acquisition::scan_details(&scan.info, !run.no_serial);
     let frame = scan.info.frame.name;
-    let doc = scan_document(scan, &details, out, run.spec.preview.then_some(frame))?;
+    let doc = scan_document(
+        scan,
+        &details,
+        out,
+        run.base.clone(),
+        run.spec.preview.then_some(frame),
+    )?;
     if run.spec.frame.is_none() {
         eprintln!("frame {frame} (from the holder)");
     }
@@ -754,19 +767,14 @@ fn scan_document(
     scan: LinearScan,
     details: &ScanDetails,
     out: &Output,
+    base: Base,
     preview_frame: Option<&str>,
 ) -> Result<ScanDocument> {
     let mut data = scan.data;
     // The API hands 14-bit samples shifted to 16; the 3F keeps them as the scanner sent them.
     data.iter_mut().for_each(|v| *v >>= 2);
     let image = Image::from_interleaved(scan.width as usize, data);
-    let setting = fit_setting(
-        base_setting(out)?,
-        out,
-        &image,
-        Some(scan.dpi),
-        preview_frame,
-    )?;
+    let setting = fit_setting(base, out, &image, Some(scan.dpi), preview_frame)?;
     Ok(flexdrum_acquisition::finish_scan(
         image,
         details,
@@ -780,6 +788,7 @@ fn scan_document(
 /// with `json`, the error printed. Still a failure: returns the scan's error.
 fn scan_failed(
     e: api::ScanError,
+    base: Base,
     keep: bool,
     out: &Output,
     output: Option<&Path>,
@@ -803,7 +812,7 @@ fn scan_failed(
             dng: None,
             ..out.clone()
         };
-        let written = scan_document(p.scan, &details, out, None)
+        let written = scan_document(p.scan, &details, out, base, None)
             .and_then(|doc| write_outputs(&doc, &only_3f, output, frame, None));
         match written {
             Ok(w) => {
@@ -931,16 +940,42 @@ impl Observer for &Progress {
     }
 }
 
-fn base_setting(out: &Output) -> Result<ImageSetting> {
-    if let Some(p) = &out.preset {
+/// What a scan's setting is fitted from.
+#[derive(Clone, Debug)]
+enum Base {
+    /// The defaults of a film, or a preset file.
+    Setting(Box<ImageSetting>),
+    /// A setup on the defaults of a film, as the app starts new pictures.
+    Setup(develop::Film, Box<Setup>),
+}
+
+impl Base {
+    /// The setting before any fit.
+    fn unfitted(self) -> ImageSetting {
+        match self {
+            Base::Setting(s) => *s,
+            Base::Setup(film, _) => workflow::default_setting(film),
+        }
+    }
+}
+
+/// The base `--preset` and `--film` ask for; `film` is the film type when neither gives one.
+fn base_setting(out: &Output, film: develop::Film) -> Result<Base> {
+    let given = out.film.map(Film::develop);
+    let Some(p) = &out.preset else {
+        let s = workflow::default_setting(given.unwrap_or(film));
+        return Ok(Base::Setting(Box::new(s)));
+    };
+    // A path, though the file is missing or cannot be read, is not a setup's name.
+    if p.exists() || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xml")) {
         let mut s = ImageSetting::load_preset(p)?;
         // The crop in a preset belongs to the scan the preset was made from.
         clear_crop(&mut s);
-        return Ok(s);
+        return Ok(Base::Setting(Box::new(s)));
     }
-    Ok(workflow::default_setting(
-        out.film.map_or(develop::Film::Positive, Film::develop),
-    ))
+    let setup = app::setup(&p.to_string_lossy())?;
+    let film = given.or(setup.film()).unwrap_or(film);
+    Ok(Base::Setup(film, Box::new(setup)))
 }
 
 impl Film {
@@ -963,17 +998,32 @@ impl Film {
     }
 }
 
+/// The film to scan: `--film`, else the setup's, else positive.
+fn scan_film(out: &Output, base: &Base) -> api::Film {
+    match (out.film, base) {
+        (Some(f), _) => f.api(),
+        (None, Base::Setting(_)) => api::Film::Positive,
+        (None, Base::Setup(film, _)) => match film {
+            develop::Film::Positive => api::Film::Positive,
+            develop::Film::ColorNegative => api::Film::Negative,
+            develop::Film::BwNegative => api::Film::BwNegative,
+            develop::Film::BwPositive => api::Film::BwPositive,
+        },
+    }
+}
+
 /// The setting `convert` re-derives from: `--film` when given, else the film stored in the file
 /// (a warning and positive when the file stores none).
-fn convert_base_setting(out: &Output, doc: &ScanDocument, imported: bool) -> Result<ImageSetting> {
-    if out.film.is_some() || out.preset.is_some() {
-        return base_setting(out);
-    }
+fn convert_base_setting(out: &Output, doc: &ScanDocument, imported: bool) -> Result<Base> {
     if imported || doc.settings.current().is_none() {
-        eprintln!("warning: the file stores no film type; developing as positive (give --film)");
-        return base_setting(out);
+        if out.film.is_none() && out.preset.is_none() {
+            eprintln!(
+                "warning: the file stores no film type; developing as positive (give --film)"
+            );
+        }
+        return base_setting(out, develop::Film::Positive);
     }
-    Ok(workflow::default_setting(develop::film(&doc.current())))
+    base_setting(out, develop::film(&doc.current()))
 }
 
 /// Derives levels / negative parameters from the scan itself. With the scan's `dpi` the Print
@@ -981,7 +1031,7 @@ fn convert_base_setting(out: &Output, doc: &ScanDocument, imported: bool) -> Res
 /// the density ranges from the pictures (without it, both from the whole image, carrier and
 /// frame gaps included).
 fn fit_setting(
-    s: ImageSetting,
+    base: Base,
     out: &Output,
     image: &Image,
     dpi: Option<f32>,
@@ -998,7 +1048,8 @@ fn fit_setting(
         .map(|d| flexdrum_acquisition::finish::size_cm(image, d));
     let req = FitRequest {
         engine,
-        auto_levels: out.preset.is_none(),
+        // A preset file keeps its levels; a setup's levels are fitted again, as in the app.
+        auto_levels: out.preset.is_none() || matches!(base, Base::Setup(..)),
         restore_fade: out.restore_fade,
         gray_mix: Some(match out.gray_mix {
             GrayMixArg::Luminance => GrayMix::Luminance,
@@ -1007,11 +1058,26 @@ fn fit_setting(
             GrayMixArg::Blue => GrayMix::Blue,
         }),
     };
-    let fitted = flexdrum_acquisition::finish::fit(s, image, size_cm, preview_frame, req)?;
-    for n in &fitted.notes {
-        eprintln!("note: {n}");
+    let fit = |s| -> Result<ImageSetting> {
+        let fitted = flexdrum_acquisition::finish::fit(s, image, size_cm, preview_frame, req)?;
+        for n in &fitted.notes {
+            eprintln!("note: {n}");
+        }
+        Ok(fitted.setting)
+    };
+    match base {
+        Base::Setting(s) => fit(*s),
+        Base::Setup(film, setup) => {
+            let mut failed = None;
+            let s = setups::start(Some(&setup), film, engine, |s| {
+                fit(s.clone()).unwrap_or_else(|e| {
+                    failed = Some(e);
+                    s
+                })
+            });
+            failed.map_or(Ok(s), Err)
+        }
     }
-    Ok(fitted.setting)
 }
 
 /// A file `scan` or `convert` wrote, as `--json` reports it.
@@ -1638,13 +1704,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             sim_fault,
             json,
         } => {
-            let film = out.film.map_or(api::Film::Positive, Film::api);
-            let spec = scan_spec(&geo, film, autofocus);
+            let base = base_setting(&out, develop::Film::Positive)?;
+            let spec = scan_spec(&geo, scan_film(&out, &base), autofocus);
             return run_scan(
                 &ScanRun {
                     dev: &dev,
                     spec,
                     out: &out,
+                    base,
                     output: output.as_deref(),
                     no_serial,
                     keep_partial,
@@ -1663,12 +1730,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             sim_fault,
             json,
         } => {
-            let spec = preview_spec(frame, out.film.map_or(api::Film::Positive, Film::api));
+            let base = base_setting(&out, develop::Film::Positive)?;
+            let spec = preview_spec(frame, scan_film(&out, &base));
             return run_scan(
                 &ScanRun {
                     dev: &dev,
                     spec,
                     out: &out,
+                    base,
                     output: output.as_deref(),
                     no_serial,
                     keep_partial: false,
@@ -1903,7 +1972,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     ScanDocument::import_tiff(
                         &input,
                         enc,
-                        base_setting(&out)?,
+                        base_setting(&out, develop::Film::Positive)?.unfitted(),
                         flexdrum_imaging::document::SOFTWARE,
                     )
                     .map_err(|e| format!("{}: {e}", input.display()))?
@@ -2101,6 +2170,25 @@ mod tests {
             (color.rgb, color.gray),
             (OutputSpace::Srgb, GrayOutput::Gamma18)
         );
+    }
+
+    /// `--preset` takes a setup by name: its values are on the fitted setting of either engine.
+    #[test]
+    fn a_preset_can_be_a_setup_by_name() {
+        let image = Image::from_interleaved(64, (0..64 * 48 * 3).map(|i| i as u16).collect());
+        let set = |args: &[&str]| {
+            let out = convert(args);
+            let base = base_setting(&out, develop::Film::ColorNegative)?;
+            fit_setting(base, &out, &image, None, None)
+        };
+        let s = set(&["--preset", "vivid"]).unwrap();
+        assert_eq!(develop::film(&s), develop::Film::ColorNegative);
+        assert_eq!(s.correction.saturation, Some(25));
+        let s = set(&["--preset", "Flexdrum/Vivid", "--engine", "print"]).unwrap();
+        assert!((develop::saturation(&s).unwrap() - 1.25).abs() < 1e-4);
+        let e = set(&["--preset", "no such setup"]).unwrap_err();
+        assert!(e.to_string().contains("no setup"), "{e}");
+        assert!(set(&["--preset", "missing.xml"]).is_err());
     }
 
     /// A preset replaces the app's export choices; its format wins over the extension, and

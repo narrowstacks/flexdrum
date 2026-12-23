@@ -2,7 +2,7 @@
 //! copied settings.
 
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix, Sharpening};
-use flexdrum_imaging::knobs::{KNOBS, KnobId, knob};
+use flexdrum_imaging::knobs::{KNOBS, KnobId, Section, knob};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
@@ -94,12 +94,13 @@ impl Workspace {
         let v = self.sliders[&id].read(cx).value().start();
         let changed = self.edit_selected(step, cx, |s| knob(id).set(s, v));
         // Temperature and tint are another view of the Red, Green and Blue balance: moving one
-        // moves the others' sliders.
+        // moves the others' sliders. A level of all channels moves those of each, and one end
+        // can move the other out of its way.
         if changed
-            && matches!(
+            && (matches!(
                 id,
                 KnobId::Temperature | KnobId::Tint | KnobId::Red | KnobId::Green | KnobId::Blue
-            )
+            ) || matches!(knob(id).section, Section::Levels | Section::OutputLevels))
         {
             self.pending_slider_sync = true;
         }

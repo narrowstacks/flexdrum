@@ -156,7 +156,7 @@ impl Workspace {
                 }
                 w.trim_pixels();
                 if result.is_ok() {
-                    w.mark_saved(id, cx);
+                    w.mark_saved(id, &path, cx);
                 }
                 w.status = match result {
                     Ok(hashes) => {
@@ -219,7 +219,7 @@ impl Workspace {
                         d.written = Some(flavor);
                     }
                     if flavor == Flavor::Flexdrum {
-                        w.mark_saved(id, cx);
+                        w.mark_saved(id, &path, cx);
                     }
                     w.remember_recent(path.clone(), cx);
                 }

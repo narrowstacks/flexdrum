@@ -72,7 +72,7 @@ From `CImageCorrection::DecodePartFrom` 0x2eacc2 and `DecodeFrom` 0x2eb38e. **co
 | ColorModel | +0x608 | int | camera only |
 | USMAmount/DarkLimit/Radius/NoiseLimit/ColFactor, ApplyUSM | +0x5c2/+0x5ca/+0x5ce/+0x5cc/+0x5c4[3], +0x89 | | sharpening (other section) |
 | NoiseFilterBias, DustLevel, ApplyDust | +0x610, +0x5e4, +0x8a | | dust/noise (other section) |
-| ColorNoiseRadius, ApplyColorNoise | +0x5ec, +0x5f0 | | other section |
+| ColorNoiseRadius, ApplyCNFilter | +0x5ec, +0x5f0 | | other section |
 | EnhancedShadow | +0x20c | bool | see 4.2 and 4.7 |
 | LensCorrection, VignetteAmount, ColorTemperature, Tint, EV | +0x614, +0x618, +0x5f4, +0x5f8, +0x600 | | camera only |
 | Mode | +0x358 | int | output mode, see 6 |
@@ -442,13 +442,20 @@ Which scale and source the callers pass (**confirmed**):
 | USMRadius | +0x5ce | short | 10 |
 | ApplyUSM | +0x89 | bool | |
 | ColorNoiseRadius | +0x5ec | long | 0 |
-| ApplyColorNoise | +0x5f0 | bool | |
+| ApplyColorNoise (key `ApplyCNFilter`) | +0x5f0 | bool | on when the key is absent |
 | FilmType | +0x210 | 0 positive, 1 color negative, 2 B&W negative (from shipped plists) | |
 
 Shipped values (Resources/Settings, **confirmed** by grep): USMAmount in {-60, 0, 100, 250}
 (-60 in the negative presets, 250 in "Medium" sharpness), USMRadius 10 (25 in one preset),
 USMDarkLimit 10, USMNoiseLimit 0, ColorNoiseRadius 0. UI slider limits live in
 Localized.rsrc PPob resources and were not decoded. **inferred**
+
+The Texture window's sliders (`cfil`/`cnoi` in `English.lproj/Localized.rsrc`) limit
+ColorNoiseRadius to 0..50, USMRadius to 1..50, USMNoiseLimit and USMDarkLimit to 0..255 and
+USMAmount to -200..999. The symbol for the color noise switch's key is `_kKeyApplyColorNoise`, but
+its string is `ApplyCNFilter`: that is the key in files. Flexdrum 0.1 wrote `ApplyColorNoise`.
+The window enables the color noise controls for cameras only; a scan's settings can still hold
+them, and the scanner path renders them. **confirmed**
 
 Note: the Swift model lacks `ApplyColorNoise` and `NoiseFilterBias` (+0x610, camera only).
 

@@ -20,6 +20,7 @@ use flexdrum_imaging::develop::{self, EngineKind, Film};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::pipeline::Engine;
 use flexdrum_imaging::settings::ImageSetting;
+use flexdrum_imaging::setups::{self, Setup};
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
@@ -388,6 +389,8 @@ pub struct LiveLook {
     pub setting: Option<ImageSetting>,
     pub film: Film,
     pub engine: EngineKind,
+    /// The setup the fit starts from, as the finished picture's does.
+    pub setup: Option<Arc<Setup>>,
 }
 
 /// Colors of the newest developed row, `n` samples along it (scanner order), 0..1.
@@ -452,16 +455,13 @@ impl LiveDevelop {
             (Some(_), Some(_)) => false,
         };
         if refit {
-            let default = || workflow::default_setting(self.look.film);
-            let s = match &self.look.setting {
+            let look = &self.look;
+            let s = match &look.setting {
                 Some(s) => s.clone(),
-                None => develop::fit(
-                    default(),
-                    self.look.engine,
-                    &self.buffer.filled_from(0),
-                    true,
-                )
-                .unwrap_or_else(|_| default()),
+                None => setups::start(look.setup.as_deref(), look.film, look.engine, |s| {
+                    let rows = self.buffer.filled_from(0);
+                    develop::fit(s.clone(), look.engine, &rows, true).unwrap_or(s)
+                }),
             };
             // The per-pixel stages only: sharpening, the color noise filter and the dust repair
             // look at neighbors (and are the slow ones), so rows develop alone as in the whole.
@@ -613,6 +613,7 @@ impl Workspace {
                     setting: None,
                     film: self.film,
                     engine: self.engine,
+                    setup: self.start_setup(self.film, self.roll_ui.stock()),
                 },
                 None,
                 {
@@ -627,6 +628,7 @@ impl Workspace {
                         setting,
                         film,
                         engine,
+                        setup: self.job_setup(job),
                     }
                 },
                 self.job_crops.get(&job).copied(),
@@ -1504,6 +1506,7 @@ mod tests {
             setting: None,
             film: Film::ColorNegative,
             engine: EngineKind::Print,
+            setup: None,
         }
     }
 

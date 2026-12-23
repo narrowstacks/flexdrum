@@ -22,7 +22,7 @@ expect-not focus-note
 click-id view-more
 click-id densitometer
 click-id mode-edit
-click-id tab-info
+click-id dens-options
 click-id dens-peaking
 expect focus: map=false peaking=true
 move 395 300
