@@ -9,6 +9,28 @@ expect preview 24x36x6
 expect engine: Print
 expect negative: crosstalk=0.70 base=rebate roll=R
 expect x6 picking=false
+# Auto on the fresh preview: it already has the automatic fit, so nothing changes (not even the
+# roll) and the button says so with a check mark, until the next edit.
+click-id mode-edit
+click-id tab-develop
+expect auto_done=false
+click-id auto
+idle 30
+expect status: Auto on the whole image: the picture already has the automatic fit.
+expect auto_done=true
+expect undo=0 redo=0
+# The FlexColor levels come from the pictures of the strip too, with Auto as with the first fit.
+click-id eng-classic
+idle 30
+expect engine: Classic
+expect undo=1 redo=0
+click-id auto
+idle 30
+expect auto_done=true
+expect undo=1 redo=0
+keys secondary-z
+idle 30
+expect engine: Print
 # The picker: the next click in the picture balances on it, as one undo step.
 click-id mode-edit
 click-id tab-develop
@@ -19,6 +41,7 @@ idle 30
 wait-for Balanced on the sampled area
 expect picking=false
 expect undo=1 redo=0
+expect auto_done=false
 expect-not balance=[+0.000, +0.000, +0.000]
 keys secondary-z
 expect balance=[+0.000, +0.000, +0.000]

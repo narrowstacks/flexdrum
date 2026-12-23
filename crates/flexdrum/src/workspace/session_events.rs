@@ -214,11 +214,12 @@ impl Workspace {
                 let start = self.setups.start_setting(self.film, start);
                 let cm = Some(size_cm(&image, info.plan.dpi));
                 let req = FitRequest::auto(self.engine);
-                let setting = match finish::fit(start.clone(), &image, cm, Some(frame.name), req) {
+                // Fitted on the view, as scans are and as Auto does: Auto then changes nothing.
+                let view = Arc::new(image.downscale(self.settings.performance.working_side()));
+                let setting = match finish::fit(start.clone(), &view, cm, Some(frame.name), req) {
                     Ok(f) => f.setting,
                     Err(_) => start,
                 };
-                let view = Arc::new(image.downscale(self.settings.performance.working_side()));
                 let doc = workflow::document_from_scan(image, &details, setting, header_time(now));
                 // One preview at a time: the new one replaces the previews before it
                 // (`one_preview`), shown turned as the last of its frame was. Scans made from
