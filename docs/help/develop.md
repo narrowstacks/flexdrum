@@ -81,13 +81,19 @@ Levels shows only when **Conversion** is **FlexColor**. **Print** has the tone s
 
 ## Curves
 
-The FlexColor gradation curves, from 0 to 255. The histogram of the picture shows behind the curve. R, G and B show the histogram of their channel. C, M and Y show the histogram of the opposite channel. When you move the pointer over the curve, the input and the output show below it.
+The FlexColor gradation curves, from 0 to 255. The histogram of the picture before the curves shows behind the curve. It stays the same while you change the curve, so you always see the original tones. R, G and B show the histogram of their channel. C, M and Y show the histogram of the opposite channel. When you move the pointer over the curve, the input and the output show below it.
 
 1. Click the curve to add a point. A curve can have up to 10 points.
 2. Drag a point to move it.
 3. Double-click a point to remove it.
 
+The two end points are the black point and the white point. To make the dark tones black, drag the lower left point to the right. To make the bright tones white, drag the upper right point to the left. To make black lighter or white darker, drag an end point up or down. Double-click an end point to put it back in its corner.
+
+To move a point one level at a time, click it and press an arrow key. Hold Shift to move it 10 levels.
+
 **RGB** changes all the channels together.
+
+**Save** keeps all the curves of the picture as a setup, without the other adjustments. To use these curves on a different picture, click **Setups**, select the setup and click **Apply**. To write the setup as a FlexColor file, click **Export...** in the list. The curve files of FlexColor (its Gradation Curves folder) show in the same list after you import them.
 
 ## Color
 

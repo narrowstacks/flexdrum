@@ -157,6 +157,9 @@ struct Doc {
     histogram: Option<Arc<Histogram>>,
     /// The rendered picture's subsample in the output space, for the histogram of a crop.
     output: Option<Arc<Image>>,
+    /// The picture before its curves, for the histogram behind the curve editor.
+    curve_ref: Option<rendering::CurveRef>,
+    rendering_curve_ref: bool,
     /// The last histogram of a crop or of raw data, with what it was counted from.
     hist_cache: RefCell<Option<(HistKey, Arc<Histogram>)>>,
     clipping: Option<render::Clipping>,
@@ -261,6 +264,8 @@ impl Doc {
             rendered: None,
             histogram: None,
             output: None,
+            curve_ref: None,
+            rendering_curve_ref: false,
             hist_cache: RefCell::new(None),
             clipping: None,
             dust: None,
@@ -816,6 +821,7 @@ impl Workspace {
             && self.docs.iter().all(|d| {
                 !d.rendering
                     && !d.rendering_before
+                    && !d.rendering_curve_ref
                     && d.rendered.is_some()
                     && d.save != SaveState::Saving
                     && !d.tiles.busy
