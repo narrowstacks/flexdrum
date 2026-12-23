@@ -158,6 +158,7 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Conversion" => crate::t!("section-conversion"),
         "Adjust" => crate::t!("section-adjust"),
         "Levels" => crate::t!("section-levels"),
+        "OutputLevels" => crate::t!("section-output-levels"),
         "Curves" => crate::t!("section-curves"),
         "Color" => crate::t!("section-color"),
         "Negative" => crate::t!("section-negative"),
@@ -476,6 +477,7 @@ impl Workspace {
                 }
                 DevelopGroup::Tone => {
                     let panel = self.levels_section(panel, cx);
+                    let panel = self.output_levels_section(panel, cx);
                     self.curves_section(panel, cx)
                 }
                 DevelopGroup::Color => {

@@ -851,6 +851,10 @@ impl Workspace {
             settings.negative_section_seen = true;
             settings.collapsed.push("Negative".into());
         }
+        if !settings.output_levels_section_seen {
+            settings.output_levels_section_seen = true;
+            settings.collapsed.push("OutputLevels".into());
+        }
         if !settings.section_defaults_v2 {
             settings.section_defaults_v2 = true;
             settings

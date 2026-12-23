@@ -193,6 +193,7 @@ impl Workspace {
                     for k in KNOBS.iter().filter(|k| k.section == Section::Adjust) {
                         panel = panel.children(self.knob_row(k.id, setting, cx));
                     }
+                    panel = panel.children(self.apply_sliders_row(setting, cx));
                 }
                 if self.engine != EngineKind::Classic {
                     if gray {

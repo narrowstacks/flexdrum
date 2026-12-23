@@ -1055,6 +1055,41 @@ mod tests {
         assert_eq!(sharp.film(), None);
     }
 
+    /// FlexColor's Histogram tool presets carry a scan's neutral point, output levels and
+    /// endpoints: importing one sets them and leaves the other tools.
+    #[test]
+    fn a_histogram_tool_setup_brings_the_neutral_point_and_output_levels() {
+        let ints = |v: &[i64]| -> String {
+            v.iter()
+                .map(|n| format!("<integer>{n}</integer>"))
+                .collect()
+        };
+        let dots = [5, 6, 7, 0, 0, 0, 0, 250, 251, 252, 255, 255, 255, 255];
+        let root = temp("histogram-tool").join("Histogram");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("Test histogram.xml"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                 <key>Gray</key><array>{}</array><key>DotColor</key><array>{}</array>\
+                 <key>EndPoints</key><array>{}</array></dict></plist>",
+                ints(&[128, 120, 130, 140]),
+                ints(&dots),
+                ints(&[0, 2]),
+            ),
+        )
+        .unwrap();
+        let found = read_path(&root);
+        assert_eq!(found.setups.len(), 1, "{:?}", found.skipped);
+        let mut onto = default_setting(Film::Positive);
+        onto.correction.contrast = Some(9);
+        let c = found.setups[0].apply(&onto).correction;
+        assert_eq!(crate::tone::neutral(&c), [120, 130, 140]);
+        assert_eq!(c.dot_color(), dots);
+        assert_eq!(c.end_points(), [0, 2]);
+        assert_eq!(c.contrast, Some(9));
+    }
+
     /// A setting on the Print or Flat engine, fitted to a small synthetic negative.
     fn on_engine(film: Film, e: EngineKind) -> ImageSetting {
         let mut img = crate::image::Image::new(64, 48);

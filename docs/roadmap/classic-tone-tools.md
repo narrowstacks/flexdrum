@@ -36,14 +36,17 @@ everything is written to FlexColor's own keys with FlexColor's units
   cross the other end pushes it, so the slider never stalls.
 - Midtone shows FlexColor's own number, (Gamma - 1) x 100, range 0 to 300; Shadow depth is the
   Lightness key, 0 to 100.
-- Auto % range is -10 to 10 (0 means FlexColor's 0.8 %). Changing it, or a Remove cast switch,
+- The Auto % slider goes from -10 to 10 (0 means FlexColor's 0.8 %); a typed value goes from -50 to
+  95, as FlexColor's fields do. Changing it, or a Remove cast switch,
   fits the levels again in the same undo step.
 - Curves are stored in the Gradations key for every engine; for gray Print and Flat only the RGB
   curve applies, after the gray mix.
 - Shadow, highlight and gray pickers are one-shot (the next click, then put away); the tone finder
   stays on until toggled, as FlexColor's gradation picker. Alt means per channel, as Option did.
 - Curve points are removed by double-click, since a drag out of the editor is not tracked.
-- Neutral presets are app settings (`neutral_presets`), not FlexColor's Neutralization folder;
+- Neutral presets are app settings (`neutral_presets`). FlexColor has no such files for scans: its
+  `CNeutralization` presets are camera gains kept in its preferences. A scan's neutral point (Gray)
+  travels in FlexColor's Histogram tool presets, which Setups import;
   a preset applies only to the engine family it was made with.
 - No new `flexctl` subcommand: every value is a FlexColor key that `flexctl --preset` and the
   settings files already carry.
@@ -51,5 +54,4 @@ everything is written to FlexColor's own keys with FlexColor's units
 ## Follow-ups
 
 - Curve presets (FlexColor's Gradation Curves folder) and saving curves as presets.
-- Reading and writing FlexColor's Neutralization preset files.
 - Keyboard nudging of a selected curve point.
