@@ -4,7 +4,6 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 click-id setups-toggle
 expect setup preview: -
 hover-id setup-flexdrum-muted
@@ -42,4 +41,16 @@ hover-id setup-flexdrum-muted
 idle 60
 expect setup preview: Muted color
 click-id setups-toggle
+expect setup preview: -
+# So does Tab, which hides the list; it does not come back with the list.
+click-id setups-toggle
+hover-id setup-flexdrum-muted
+idle 60
+expect setup preview: Muted color
+keys tab
+expect setup preview: -
+move 500 400
+keys tab
+idle 60
+expect-visible setup-flexdrum-muted
 expect setup preview: -

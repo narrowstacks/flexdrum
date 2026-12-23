@@ -166,6 +166,8 @@ impl Workspace {
         } else {
             t!("status-setup-applied", name = setup.name.clone(), count = n)
         };
+        // Its preview stays up, without "not applied", until the picture's own render lands.
+        self.ensure_setup_preview(cx);
         self.looks_applied(cx);
     }
 

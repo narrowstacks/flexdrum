@@ -41,6 +41,8 @@ pub(super) struct SetupPreview {
     turn: u64,
     /// The render shown, or about to be: its key ([`render::view_key`]).
     want: Option<u64>,
+    /// The picture has the setup already: its own render is on the way, or shown.
+    applied: bool,
     /// Finished renders by document and key, the newest last.
     renders: Vec<(u64, u64, Arc<RenderImage>)>,
     rendering: bool,
@@ -118,10 +120,21 @@ impl Workspace {
         };
     }
 
+    /// Ends the preview when the list left the screen another way than its own button (hidden
+    /// panels, another tab or mode). Each frame calls it.
+    pub(super) fn end_unseen_setup_preview(&mut self) {
+        if self.setup_preview.pointed.is_some() && !self.setups_on_screen() {
+            self.end_setup_preview();
+        }
+    }
+
     /// A line for the UI test harness's `state`.
     pub(super) fn setup_preview_state(&self) -> String {
         let shown = (self.selected).and_then(|i| self.setup_preview_of(&self.docs[i]));
-        format!("setup preview: {}\n", shown.map_or("-", |(name, _)| name))
+        format!(
+            "setup preview: {}\n",
+            shown.and_then(|(name, _)| name).unwrap_or("-")
+        )
     }
 
     /// Whether the list of setups is on screen: a list that closes under the pointer does not
@@ -129,7 +142,7 @@ impl Workspace {
     fn setups_on_screen(&self) -> bool {
         self.mode() == Mode::Edit
             && self.settings.show_right
-            && self.settings.inspector_tab == InspectorTab::Develop
+            && self.mode().inspector_tab(self.settings.inspector_tab) == InspectorTab::Develop
             && self.setups_shelf_open()
     }
 
@@ -148,7 +161,10 @@ impl Workspace {
         let setting = setting_with(d, setup);
         let key = render::view_key(&setting, &color, false);
         let doc_id = d.id;
-        self.setup_preview.want = Some(key);
+        let applied = key == render::view_key(&d.oriented(d.setting()), &color, false);
+        self.setup_preview.applied = applied;
+        // From here on, the picture shows the setup itself.
+        self.setup_preview.want = (!applied || d.rendered_key != key).then_some(key);
         let p = &self.setup_preview;
         // Its own render shows a setup that changes nothing.
         if p.image(doc_id, key).is_some() || d.rendered_key == key {
@@ -179,21 +195,21 @@ impl Workspace {
         .detach();
     }
 
-    /// The setup under the pointer on document `d` (the selected one): its name and its render,
-    /// None when `d` already looks like that or the render is not ready.
-    pub(super) fn setup_preview_of(&self, d: &Doc) -> Option<(&str, &Arc<RenderImage>)> {
+    /// The setup under the pointer on document `d` (the selected one): its name, unless it is
+    /// applied, and its render. None when `d` already looks like that or the render is not ready.
+    pub(super) fn setup_preview_of(&self, d: &Doc) -> Option<(Option<&str>, &Arc<RenderImage>)> {
         let p = &self.setup_preview;
         let key = p.want.filter(|&k| k != d.rendered_key)?;
         let setup = self.setup(&p.pointed.as_ref()?.id)?;
         let image = p.image(d.id, key).filter(|_| self.setups_on_screen())?;
-        Some((&setup.name, image))
+        Some(((!p.applied).then_some(setup.name.as_str()), image))
     }
 
-    /// Draws the preview over the image at `rect`, with the setup's name.
+    /// Draws the preview over the image at `rect`, with the setup's name while it is not applied.
     pub(super) fn setup_preview_layer(
         &self,
         v: Stateful<Div>,
-        (name, image): (&str, &Arc<RenderImage>),
+        (name, image): (Option<&str>, &Arc<RenderImage>),
         (x, y, w, h): (f32, f32, f32, f32),
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -206,7 +222,7 @@ impl Workspace {
                 .h(px(h))
                 .child(img(ImageSource::Render(image.clone())).size_full()),
         )
-        .child(
+        .children(name.map(|name| {
             div()
                 .absolute()
                 .top(px(10.))
@@ -224,8 +240,8 @@ impl Workspace {
                         .text_role(TextRole::Caption, cx)
                         .text_color(gpui_kit::white())
                         .child(t!("setups-preview", name = name)),
-                )),
-        )
+                ))
+        }))
     }
 }
 
