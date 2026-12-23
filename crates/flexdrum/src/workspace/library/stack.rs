@@ -4,7 +4,7 @@
 //! with a short fade, drawn by [`StackReveal`] (a view of its own, so the fade redraws only
 //! itself); with Animations off or reduced motion it opens at once.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use flexdrum_library::ScanRow;
@@ -31,33 +31,32 @@ pub(in crate::workspace) enum Cell {
 /// The grid's cells, in the results' order: copies whose scan is shown (and not unstacked)
 /// go in its stack; a copy whose scan the filter hides stays a cell of its own.
 pub(in crate::workspace) fn cells(results: &[ScanRow], unstacked: &HashSet<i64>) -> Vec<Cell> {
+    let mut copies: HashMap<i64, Vec<usize>> = HashMap::new();
+    for (k, r) in results.iter().enumerate() {
+        if let Some(m) = r.copy_of.filter(|m| !unstacked.contains(m)) {
+            copies.entry(m).or_default().push(k);
+        }
+    }
+    if copies.is_empty() {
+        return (0..results.len()).map(Cell::Scan).collect();
+    }
     let shown: HashSet<i64> = results.iter().map(|r| r.id).collect();
     let stacked = |r: &ScanRow| {
         r.copy_of
-            .is_some_and(|m| shown.contains(&m) && !unstacked.contains(&m))
+            .is_some_and(|m| shown.contains(&m) && copies.contains_key(&m))
     };
-    let mut out = Vec::new();
-    for (k, r) in results.iter().enumerate() {
-        if stacked(r) {
-            continue;
-        }
-        let copies: Vec<usize> = if unstacked.contains(&r.id) {
-            Vec::new()
-        } else {
-            results
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.copy_of == Some(r.id))
-                .map(|(i, _)| i)
-                .collect()
-        };
-        out.push(if copies.is_empty() {
-            Cell::Scan(k)
-        } else {
-            Cell::Stack { master: k, copies }
-        });
-    }
-    out
+    results
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| !stacked(r))
+        .map(|(k, r)| match copies.get(&r.id) {
+            Some(c) => Cell::Stack {
+                master: k,
+                copies: c.clone(),
+            },
+            None => Cell::Scan(k),
+        })
+        .collect()
 }
 
 /// The open stack and the scans unstacked in the grid.

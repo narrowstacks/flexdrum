@@ -1,6 +1,8 @@
 //! FlexColor's per-channel tone curves on the 14-bit scale (docs/re/image-pipeline.md §I.4).
 //! Each curve is a 16384-entry table; the graph is composed the way `CAggregateCurve` does it.
 
+use std::sync::LazyLock;
+
 use crate::settings::{FilmType, Gradation, ImageCorrection};
 
 pub const MAX: i32 = 16383;
@@ -75,6 +77,11 @@ pub fn negative_curve(a: f64, b: f64) -> Table {
 
 pub const NEG_MASTER: (f64, f64) = (158.7, 100.6);
 pub const NEG_RGB: [(f64, f64); 3] = [(107.5, 145.1), (139.9, 124.5), (146.7, 90.4)];
+
+/// The [`negative_curve`]s of `NEG_MASTER` and `NEG_RGB`, which every color negative uses.
+static NEG_CURVES: LazyLock<[Table; 4]> = LazyLock::new(|| {
+    [NEG_MASTER, NEG_RGB[0], NEG_RGB[1], NEG_RGB[2]].map(|(a, b)| negative_curve(a, b))
+});
 
 /// `CSinglePointCurve` through (x0, y0), 8-bit units.
 pub fn single_point(x0: f64, y0: f64) -> Table {
@@ -191,14 +198,20 @@ pub fn final_luts_with(c: &ImageCorrection, neutral_on: bool) -> [Vec<u16>; 3] {
         }
     };
     let master = grad(0);
-    let neg_master =
-        (film == FilmType::ColorNegative).then(|| negative_curve(NEG_MASTER.0, NEG_MASTER.1));
+    let negative = (film == FilmType::ColorNegative).then(|| &*NEG_CURVES);
+    let neg_master = negative.map(|n| &n[0]);
     let contrast_t = if c.apply_sliders() {
         contrast(c.contrast.unwrap_or(0), c.brightness.unwrap_or(0))
     } else {
         id.clone()
     };
-    let gneg = gamma_neg(film, c.enhanced_shadow.unwrap_or(false));
+    // The negatives' two curves, kept: every color and black and white negative uses one.
+    static GAMMA_NEG: LazyLock<[Table; 2]> =
+        LazyLock::new(|| [false, true].map(|e| gamma_neg(FilmType::ColorNegative, e)));
+    let gneg = match film {
+        FilmType::Positive => &id,
+        _ => &GAMMA_NEG[usize::from(c.enhanced_shadow.unwrap_or(false))],
+    };
     let gray = c.gray4();
     let gray_mean = (gray[1] + gray[2] + gray[3]) as f64 / 3.0;
     let (hi, sh, dots, [sh_mode, hi_mode]) =
@@ -206,8 +219,7 @@ pub fn final_luts_with(c: &ImageCorrection, neutral_on: bool) -> [Vec<u16>; 3] {
 
     std::array::from_fn(|i| {
         let ch = i + 1;
-        let neg_c =
-            (film == FilmType::ColorNegative).then(|| negative_curve(NEG_RGB[i].0, NEG_RGB[i].1));
+        let neg_c = negative.map(|n| &n[ch]);
         let (rgb, cmy) = (grad(ch), grad(ch + 3));
         let neutral = if hist && neutral_on {
             single_point(gray[ch] as f64, gray_mean)
@@ -221,10 +233,10 @@ pub fn final_luts_with(c: &ImageCorrection, neutral_on: bool) -> [Vec<u16>; 3] {
             .map(|x| {
                 let mut acc = look(&gamma_t, x);
                 acc = look(&master, acc);
-                if let Some(n) = &neg_master {
+                if let Some(n) = neg_master {
                     acc = look(n, acc);
                 }
-                if let Some(n) = &neg_c {
+                if let Some(n) = neg_c {
                     acc = look(n, acc);
                 }
                 let t = acc;
@@ -268,7 +280,7 @@ pub fn final_luts_with(c: &ImageCorrection, neutral_on: bool) -> [Vec<u16>; 3] {
             }
         };
         let mut lut: Vec<u16> = (0..N as i32)
-            .map(|x| hs(look(&gneg, x)).clamp(0, MAX) as u16)
+            .map(|x| hs(look(gneg, x)).clamp(0, MAX) as u16)
             .collect();
         for k in 0..N - 1 {
             if lut[k + 1] > lut[k] + 64 {

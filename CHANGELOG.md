@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- A Library with many scans scrolls more smoothly, and the picture follows the sliders faster for pictures that use **Print** or **Flat**. The pictures look the same as before ([#815](https://github.com/narrowstacks/flexdrum/pull/815)).
 - The preview of a film strip shows from left to right, so its frames are much larger on the screen. **Strip** in the viewer's bar changes it back to **Vertical**. The crops and the files stay as they were ([#751](https://github.com/narrowstacks/flexdrum/issues/751)).
 - In Scan, the holder and the resolution stay at the top of the panel and do not scroll. **Film**, **Crops** and **Roll** come next, above the other scan options, and the histogram starts as one line with a small plot. Click it to open it ([#712](https://github.com/narrowstacks/flexdrum/issues/712)).
 - **Print** and **Flat** give color negatives more neutral grays: a blue sky or a brown shadow no longer tints the whole picture as much. Pictures that you already have keep their look until you click **Auto** ([#578](https://github.com/narrowstacks/flexdrum/issues/578)).

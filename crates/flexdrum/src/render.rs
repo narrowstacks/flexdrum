@@ -1084,27 +1084,28 @@ pub fn box_thumbnail(src: &RenderImage, max_side: u32) -> Option<Arc<RenderImage
         ((sh as f64 * k).round() as usize).max(1),
     );
     let mut buf = image::RgbaImage::new(ow as u32, oh as u32);
-    for (ox, oy, px) in buf.enumerate_pixels_mut() {
-        let (x0, x1) = (
-            ox as usize * sw / ow,
-            ((ox as usize + 1) * sw / ow).max(ox as usize * sw / ow + 1),
-        );
-        let (y0, y1) = (
-            oy as usize * sh / oh,
-            ((oy as usize + 1) * sh / oh).max(oy as usize * sh / oh + 1),
-        );
-        let mut acc = [0u64; 4];
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let at = (y * sw + x) * 4;
-                for c in 0..4 {
-                    acc[c] += u64::from(bytes[at + c]);
+    let raw: &mut [u8] = &mut buf;
+    flexdrum_pool::map(raw.chunks_mut(ow * 4).enumerate(), |(oy, row)| {
+        let y0 = oy * sh / oh;
+        let y1 = ((oy + 1) * sh / oh).max(y0 + 1);
+        for (ox, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let x0 = ox * sw / ow;
+            let x1 = ((ox + 1) * sw / ow).max(x0 + 1);
+            // Sums over slices of whole rows, narrow enough for SIMD: a box is far under the
+            // 16 million pixels that fill 32 bits.
+            let mut acc = [0u32; 4];
+            for y in y0..y1 {
+                let line = &bytes[(y * sw + x0) * 4..(y * sw + x1) * 4];
+                for p in line.as_chunks::<4>().0 {
+                    for (a, &v) in acc.iter_mut().zip(p) {
+                        *a += u32::from(v);
+                    }
                 }
             }
+            let n = ((x1 - x0) * (y1 - y0)) as u32;
+            *px = acc.map(|v| ((v + n / 2) / n) as u8);
         }
-        let n = ((x1 - x0) * (y1 - y0)) as u64;
-        px.0 = acc.map(|v| ((v + n / 2) / n) as u8);
-    }
+    });
     Some(new_image(buf))
 }
 

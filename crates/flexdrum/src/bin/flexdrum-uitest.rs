@@ -115,6 +115,9 @@
 //!   echo TEXT              print TEXT
 //!   library-fixture DIR    write made-up 3F scans on two rolls to DIR (relative: in the output
 //!                          folder) for library-import
+//!   library-fixture-roll DIR FRAMES
+//!                          write a made-up roll of FRAMES 3F scans to DIR (relative: in the
+//!                          output folder), for a large library
 //!   exposure-fixture DIR   write a roll of synthetic negatives (one stop under, a fogged first
 //!                          frame, one frame over) to DIR for the exposure report
 //!   checker-fixture PATH   write a positive scan of a gray checker to PATH (relative: in the
@@ -1741,6 +1744,17 @@ impl Harness {
                         rest.trim()
                     ));
                 }
+            }
+            "library-fixture-roll" => {
+                let (dir, frames) = rest
+                    .trim()
+                    .rsplit_once(' ')
+                    .ok_or("library-fixture-roll: DIR FRAMES")?;
+                let frames = frames
+                    .parse()
+                    .map_err(|e| format!("library-fixture-roll: {e}"))?;
+                flexdrum_library::fixtures::write_roll(&output_path(&unquote(dir)), frames)
+                    .map_err(|e| format!("library-fixture-roll: {e}"))?;
             }
             "library-fixture" => {
                 let files = flexdrum_library::fixtures::write_folder(&output_path(&unquote(rest)))

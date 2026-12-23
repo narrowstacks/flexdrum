@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::pipeline::{band_rows, fill_rows};
+use crate::pipeline::{band_rows, fill_rows, par_rows};
 
 // Order statistics.
 
@@ -148,6 +148,51 @@ impl Rounding8 {
             Rounding8::Dither => u32::from(BAYER8[y & 7][x & 7]),
         };
         ((v + add) >> 6).min(255) as u8
+    }
+}
+
+/// `v.round().clamp(0.0, 16383.0) as u16`, without the call to the C library that `f32::round`
+/// is on x86 (its baseline has no rounding instruction). For the per-pixel loops.
+#[inline]
+pub(crate) fn round14(v: f32) -> u16 {
+    let v = v.clamp(0.0, 16383.0);
+    let i = v as i32;
+    (i + i32::from(v - i as f32 >= 0.5)) as u16
+}
+
+/// Pixels that the per-pixel engines work on at a time: a step over one block of one channel is
+/// a loop the compiler makes SIMD of, and the blocks stay in the fastest cache.
+pub(crate) const BLOCK: usize = 256;
+
+/// One channel of a block of pixels.
+pub(crate) type Plane = [f32; BLOCK];
+
+/// Channel `c` of a block of pixels through its table of 16384.
+#[inline]
+pub(crate) fn look_up(table: &[f32], px: &[[u16; 3]], c: usize, out: &mut Plane) {
+    let table: &[f32; 16384] = table.try_into().expect("a table per 14-bit sample");
+    for (o, p) in out.iter_mut().zip(px) {
+        *o = table[usize::from(p[c].min(16383))];
+    }
+}
+
+/// `table` at the first `n` places `x` (each from 0 to its last index), linearly interpolated.
+#[inline]
+pub(crate) fn interpolate(table: &[f32], x: &Plane, n: usize, out: &mut Plane) {
+    let last = table.len() as i32 - 2;
+    let mut at = [0i32; BLOCK];
+    let mut frac = [0.0f32; BLOCK];
+    for ((at, frac), &x) in at.iter_mut().zip(&mut frac).zip(&x[..n]) {
+        *at = (x as i32).min(last);
+        *frac = x - *at as f32;
+    }
+    let mut next = [0.0f32; BLOCK];
+    for ((o, next), &i) in out.iter_mut().zip(&mut next).zip(&at[..n]) {
+        let i = i as usize;
+        (*o, *next) = (table[i], table[i + 1]);
+    }
+    for ((o, next), frac) in out[..n].iter_mut().zip(&next).zip(&frac) {
+        *o += (next - *o) * frac;
     }
 }
 
@@ -361,13 +406,21 @@ pub(crate) fn gaussian_blur_exact(src: &[f32], w: usize, h: usize, sigma: f32) -
     let sum: f32 = taps.iter().sum();
     let taps: Vec<f32> = taps.iter().map(|t| t / sum).collect();
     let r = reach as isize;
-    let along = Pages::fill(w, h, |y, out| {
-        let row = &src[y * w..(y + 1) * w];
-        for (x, o) in out.iter_mut().enumerate() {
-            *o = (-r..=r)
-                .zip(&taps)
-                .map(|(i, t)| t * row[(x as isize + i).clamp(0, w as isize - 1) as usize])
-                .sum();
+    // Tap by tap over a whole row, its ends repeated, so the compiler makes SIMD of it; each
+    // output still adds its taps in order.
+    let mut along = Pages::zeroed(w * h);
+    par_rows(&mut along, w, band_rows(w, h), |y0, band| {
+        let mut row = vec![0.0f32; w + 2 * reach];
+        for (y, out) in (y0..).zip(band.chunks_exact_mut(w)) {
+            let line = &src[y * w..(y + 1) * w];
+            row[..reach].fill(line[0]);
+            row[reach..reach + w].copy_from_slice(line);
+            row[reach + w..].fill(line[w - 1]);
+            for (i, t) in taps.iter().enumerate() {
+                for (o, v) in out.iter_mut().zip(&row[i..i + w]) {
+                    *o += t * v;
+                }
+            }
         }
     });
     Pages::fill(w, h, |y, out| {
@@ -667,6 +720,53 @@ mod tests {
             let b = boxes(sigma);
             let var: f32 = b.iter().map(|&w| ((w * w) as f32 - 1.0) / 12.0).sum();
             assert!((var.sqrt() - sigma).abs() < 0.6, "sigma {sigma}: {b:?}");
+        }
+    }
+
+    #[test]
+    fn round14_is_round_then_clamp() {
+        let old = |v: f32| v.round().clamp(0.0, 16383.0) as u16;
+        for i in 0..16384 {
+            for v in [0.0, 0.25, 0.5, 0.75].map(|f| i as f32 + f) {
+                for v in [v.next_down(), v, v.next_up(), -v] {
+                    assert_eq!(round14(v), old(v), "{v}");
+                }
+            }
+        }
+        for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e9, -1e9] {
+            assert_eq!(round14(v), old(v), "{v}");
+        }
+    }
+
+    /// Row by row equals each output summed on its own, taps in order, as it was first written.
+    #[test]
+    fn exact_blur_rows_match_pixel_sums() {
+        for (w, h, sigma) in [(1, 3, 1.0), (5, 4, 2.2), (97, 11, 1.3)] {
+            let v: Vec<f32> = samples(w as u64, w * h).iter().map(|x| x.abs()).collect();
+            let r = gaussian_reach(sigma) as isize;
+            let taps: Vec<f32> = (-r..=r)
+                .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
+                .collect();
+            let sum: f32 = taps.iter().sum();
+            let blur = |src: &[f32], x: usize, y: usize, along: bool| -> f32 {
+                let mut acc = 0.0;
+                for (i, t) in (-r..=r).zip(&taps) {
+                    let at = |p: usize, n: usize| (p as isize + i).clamp(0, n as isize - 1);
+                    let k = if along {
+                        y * w + at(x, w) as usize
+                    } else {
+                        at(y, h) as usize * w + x
+                    };
+                    acc += t / sum * src[k];
+                }
+                acc
+            };
+            let each = |src: &[f32], along: bool| -> Vec<f32> {
+                (0..w * h).map(|k| blur(src, k % w, k / w, along)).collect()
+            };
+            let want = each(&each(&v, true), false);
+            let got = gaussian_blur_exact(&v, w, h, sigma);
+            assert_eq!(&got[..], &want[..], "{w}x{h} {sigma}");
         }
     }
 }
