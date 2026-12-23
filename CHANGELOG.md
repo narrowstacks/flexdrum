@@ -40,6 +40,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- Right-click a picture in the filmstrip for a menu to rotate, flip, export, reset or close it and to copy and paste its adjustments. With several pictures selected, the menu works on all of them ([#821](https://github.com/narrowstacks/flexdrum/pull/821)).
 - **Reset** at the bottom of the **Develop** tab sets all adjustments of the selected pictures back to the look of a new scan. The menu next to it resets only the crops, rotation, film type, conversion, dust marks or roll fit, or everything. **Image > Reset** has the same commands, and **Undo** brings the edits back ([#819](https://github.com/narrowstacks/flexdrum/pull/819)).
 - **View > Survey** (N) shows 2 to 4 scans side by side, so you can compare frames or virtual copies and rate, flag or reject each one. In the Library, Shift-click and Cmd-click (Ctrl-click on Windows and Linux) now select more than one scan, and the rating and flag keys change all of them ([#759](https://github.com/narrowstacks/flexdrum/issues/759)).
 - **Use Last Crops** in the Crops section puts the crops of your last scan on the preview of the next holder of the same type ([#753](https://github.com/narrowstacks/flexdrum/issues/753)).
