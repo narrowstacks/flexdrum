@@ -40,7 +40,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
-- **Noise reduction** in Edit > Detail: with **Print** and **Flat**, new sliders make film grain and color noise weaker and keep the detail. The **Color noise filter** and the **Grain filter** of the **FlexColor** conversion are now also in this section, and the grain filter works with **Remove dust** off ([#PR](https://github.com/narrowstacks/flexdrum/pull/PR)).
+- **Noise reduction** in Edit > Detail: with **Print** and **Flat**, new sliders make film grain and color noise weaker and keep the detail. The **Color noise filter** and the **Grain filter** of the **FlexColor** conversion are now also in this section, and the grain filter works with **Remove dust** off ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 - **View > Survey** (N) shows 2 to 4 scans side by side, so you can compare frames or virtual copies and rate, flag or reject each one. In the Library, Shift-click and Cmd-click (Ctrl-click on Windows and Linux) now select more than one scan, and the rating and flag keys change all of them ([#759](https://github.com/narrowstacks/flexdrum/issues/759)).
 - **Use Last Crops** in the Crops section puts the crops of your last scan on the preview of the next holder of the same type ([#753](https://github.com/narrowstacks/flexdrum/issues/753)).
 - **File > Open Recent** lists the last 10 files that you opened or saved, with **Clear Menu**. Edit with no picture open lists them too, to open again with one click ([#754](https://github.com/narrowstacks/flexdrum/issues/754)).
@@ -68,7 +68,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
-- The **Color noise filter** switch now goes into files as FlexColor writes it. FlexColor reads the switch from Flexdrum files, and Flexdrum reads it from FlexColor files. The strength goes up to 5 px, as in FlexColor ([#PR](https://github.com/narrowstacks/flexdrum/pull/PR)).
+- The **Color noise filter** switch now goes into files as FlexColor writes it. FlexColor reads the switch from Flexdrum files, and Flexdrum reads it from FlexColor files. The strength goes up to 5 px, as in FlexColor ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 - With the **FlexColor** conversion, **Auto** on the preview of a negative strip reads the pictures only. Before, the holder and the gaps between the frames also changed the levels ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
 - After a preview, once you draw crops, the status line names the Scan button (for example "2 crops. Click Scan 2 crops.") and no longer tells you to draw crops ([#714](https://github.com/narrowstacks/flexdrum/issues/714)).
 - The color balance sliders show their two colors at the two ends of the track, so "Magenta / Green" no longer wraps and pushes the last slider out of view. These sliders, Temperature and Tint show their colors on the track ([#722](https://github.com/narrowstacks/flexdrum/issues/722)).
