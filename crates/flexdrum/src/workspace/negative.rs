@@ -71,7 +71,9 @@ impl Workspace {
             return s.clone();
         }
         let (cm, nominal) = self.film_size(i);
-        let s = Arc::new(rebate::sample(view, cm, nominal));
+        // From the copy `develop::fit_with` reads, so that this sample gives the same fit as a new
+        // preview or scan got without it, and Auto on one changes nothing.
+        let s = Arc::new(rebate::sample(&view.downscale(1024), cm, nominal));
         let mut cache = self.neg_ui.samples.borrow_mut();
         if cache.len() > 64 {
             cache.clear();

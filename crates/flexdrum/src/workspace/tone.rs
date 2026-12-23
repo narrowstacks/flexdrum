@@ -91,6 +91,8 @@ pub(super) struct ToneUi {
     /// Curve shown (see `CURVE_TABS`).
     pub curve: usize,
     pub tool: Option<ToneTool>,
+    /// The document Auto last ran on and the setting it left there (see `auto_done`).
+    auto_done: Option<(u64, ImageSetting)>,
     /// The tone the gradation picker found (0..255 on the shown curve's input).
     pub marker: Option<i64>,
     /// The hue region selective color edits (index into `color::HUES`).
@@ -145,6 +147,7 @@ impl Workspace {
             }
             _ => t!("tone-auto-whole"),
         };
+        self.tone.auto_done = Some((self.docs[i].id, s.clone()));
         let changed = self.edit_selected(Step::New, cx, |cur| {
             *cur = s;
             true
@@ -156,6 +159,15 @@ impl Workspace {
         };
         self.pending_slider_sync = true;
         cx.notify();
+    }
+
+    /// Whether document `i` still has the setting Auto left there. Its button then shows a check
+    /// mark, because a picture that already had the automatic fit does not change.
+    pub(super) fn auto_done(&self, i: usize) -> bool {
+        self.tone
+            .auto_done
+            .as_ref()
+            .is_some_and(|(id, s)| *id == self.docs[i].id && *s == self.docs[i].setting())
     }
 
     /// "Auto on new crop": a crop was just drawn. A frame that follows its roll's fit keeps it.
@@ -1111,12 +1123,13 @@ impl Workspace {
     /// Lines for the UI test harness's `state`.
     pub(super) fn tone_state(&self) -> String {
         let head = format!(
-            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={} hover={:?}\n",
+            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={} auto_done={} hover={:?}\n",
             self.tone.levels_channel,
             self.tone.curve,
             self.tone.tool,
             self.tone.marker,
             self.settings.auto_on_new_crop,
+            self.selected.is_some_and(|i| self.auto_done(i)),
             self.tone.hover,
         );
         let Some(i) = self.selected else {
