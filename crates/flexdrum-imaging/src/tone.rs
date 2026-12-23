@@ -138,15 +138,16 @@ pub fn set_output(c: &mut ImageCorrection, ch: usize, end: End, v: i64) -> bool 
         End::Shadow => v.clamp(0, LEVEL_MAX - 1),
         End::Highlight => v.clamp(1, LEVEL_MAX),
     };
-    if output(c, ch, end) == v {
-        return false;
-    }
-    let mut d = c.dot_color();
     let channels = if ch == 0 {
         0..3
     } else {
         ch.min(3) - 1..ch.min(3)
     };
+    // The level shown for all channels is that of one: the others can differ.
+    if channels.clone().all(|i| output(c, i + 1, end) == v) {
+        return false;
+    }
+    let mut d = c.dot_color();
     for i in channels {
         match end {
             End::Shadow => {
@@ -299,7 +300,10 @@ fn mean_through(tables: &[Vec<u16>; 3], patch: &[[u16; 3]]) -> [u16; 3] {
 /// end; the gray picker makes the picked color the neutral point (the Gray key). False when
 /// nothing changed.
 pub fn pick(c: &mut ImageCorrection, which: Pick, patch: &[[u16; 3]], per_channel: bool) -> bool {
-    let mut v = picked(c, which, patch);
+    // Read the color with the levels on, as they are after the pick.
+    let mut on = c.clone();
+    enable(&mut on.apply_histogram);
+    let mut v = picked(&on, which, patch);
     let remove_cast = match which {
         Pick::Shadow => c.remove_cast_shadow.unwrap_or(false),
         Pick::Highlight => c.remove_cast_highlight.unwrap_or(false),
@@ -579,6 +583,9 @@ mod tests {
         assert_eq!(c.apply_histogram, Some(true), "an edit shows");
         assert_eq!(c.dot_color()[..10], [20, 20, 20, 0, 0, 0, 0, 255, 255, 200]);
         assert_eq!(output(&c, 0, End::Highlight), 255);
+        let mut all = c.clone();
+        assert!(set_output(&mut all, 0, End::Highlight, 255), "blue differs");
+        assert_eq!(all.dot_color()[7..10], [255; 3]);
         // At Shadow and Highlight the picture has the output levels.
         let at = |c: &ImageCorrection, ch: usize, x: i64| {
             i64::from(curves::final_luts(c)[ch][x as usize]) * 255 / i64::from(curves::MAX)
@@ -651,6 +658,17 @@ mod tests {
             std::array::from_fn(|ch| i32::from(luts[ch][usize::from(g2[usize::from(px[ch])])]));
         let spread = out.iter().max().unwrap() - out.iter().min().unwrap();
         assert!(spread < 200, "{out:?}");
+    }
+
+    #[test]
+    fn a_gray_pick_with_the_levels_off_reads_them_on() {
+        let px = [5200u16, 4100, 2600];
+        let (mut on, mut off) = (positive(), positive());
+        on.apply_histogram = Some(true);
+        off.apply_histogram = Some(false);
+        assert!(pick(&mut on, Pick::Neutral, &[px], false));
+        assert!(pick(&mut off, Pick::Neutral, &[px], false));
+        assert_eq!(off, on);
     }
 
     #[test]
