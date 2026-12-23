@@ -9,7 +9,7 @@ use flexdrum_imaging::develop;
 
 use super::{HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
-use crate::render::{self, HistSource, Histogram};
+use crate::render::{self, Draft, HistSource, Histogram};
 
 impl Workspace {
     /// Shows or hides the histogram (the toolbar and viewer toggles, the View menu, Alt Cmd/Ctrl H).
@@ -90,12 +90,16 @@ impl Workspace {
         let d = &mut self.docs[i];
         let setting = d.render_setting();
         // A slider drag renders a smaller draft; the full-size render follows on release.
-        let draft = d.in_gesture() && render::drafts(d.view(), draft_side);
-        let key = render::view_key(&setting, &color, draft);
+        let draft = (d.in_gesture() && render::drafts(d.view(), draft_side)).then(|| Draft {
+            side: draft_side,
+            repair: d.gesture_changes_dust(),
+        });
+        let key = render::view_key(&setting, &color, draft.is_some());
         if d.rendered.is_some() && d.rendered_key == key {
             return;
         }
         d.rendering = true;
+        let mask_key = develop::mask_key(&setting, d.doc().dpi);
         let view = d.view().clone();
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
         let doc_id = d.id;
@@ -104,8 +108,7 @@ impl Workspace {
             let (r, cache) = cx
                 .background_executor()
                 .spawn(async move {
-                    let (r, cache) =
-                        cache.render(&view, draft.then_some(draft_side), &input, clip, &repairs);
+                    let (r, cache) = cache.render(&view, draft, &input, clip, &repairs);
                     let thumb = render::box_thumbnail(&r.image, super::tile_view::NAV_THUMB_SIDE);
                     ((r, thumb), cache)
                 })
@@ -120,7 +123,15 @@ impl Workspace {
                     d.histogram = Some(r.histogram);
                     d.output = Some(r.output);
                     d.clipping = Some(r.clipping);
-                    d.dust = r.dust;
+                    // A draft that skipped the repair says nothing of the dust: the mask and its
+                    // counts stay as the last repair found them, while they fit the setting.
+                    if draft.is_none_or(|draft| draft.repair) {
+                        d.dust = r.dust;
+                        d.dust_for = Some(mask_key);
+                    } else if d.dust_for.as_ref() != Some(&mask_key) {
+                        d.dust = None;
+                        d.dust_for = None;
+                    }
                     d.view_cache = cache;
                     d.rendered_key = key;
                     d.full_dust.rendered(&mut d.rendered_key);

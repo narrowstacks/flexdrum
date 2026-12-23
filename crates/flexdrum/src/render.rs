@@ -980,6 +980,17 @@ pub fn drafts(view: &Image, side: usize) -> bool {
     view.width.max(view.height) > side
 }
 
+/// How a slider drag renders its draft.
+#[derive(Clone, Copy, Debug)]
+pub struct Draft {
+    /// The draft's long side, pixels.
+    pub side: usize,
+    /// Whether the draft repairs dust (the grain filter always runs). Only a drag that changes
+    /// the repair asks for it: at this size the detector takes fine picture detail for dust, so
+    /// the detail would go when a drag starts and come back when it ends.
+    pub repair: bool,
+}
+
 /// The smaller copy of one open document's view that a slider drag renders, made once per
 /// view and draft size.
 #[derive(Clone, Default)]
@@ -989,18 +1000,18 @@ pub struct ViewCache {
 }
 
 impl ViewCache {
-    /// [`render_view`] of `view` under `input` or, with a `draft` side (and a view that
-    /// [`drafts`] at it), of its copy that size at the matching scale. Returns the render and
-    /// the cache to keep.
+    /// [`render_view`] of `view` under `input` or, with a `draft` (and a view that [`drafts`]
+    /// at its side), of its copy that size at the matching scale, with dust repaired only when
+    /// the draft asks for it. Returns the render and the cache to keep.
     pub fn render(
         mut self,
         view: &Arc<Image>,
-        draft: Option<usize>,
+        draft: Option<Draft>,
         input: &RenderInput,
         clip: (bool, bool),
         repairs: &RepairCache,
     ) -> (Rendered, ViewCache) {
-        let Some(side) = draft.filter(|&side| drafts(view, side)) else {
+        let Some(Draft { side, repair }) = draft.filter(|d| drafts(view, d.side)) else {
             return (render_view(view, input, clip, repairs), self);
         };
         let small = match &self.draft {
@@ -1011,10 +1022,13 @@ impl ViewCache {
                 small
             }
         };
-        let input = RenderInput {
+        let mut input = RenderInput {
             scale: input.scale * small.width as f32 / view.width.max(1) as f32,
             ..input.clone()
         };
+        if !repair {
+            input.setting = develop::leave_dust(input.setting);
+        }
         (render_view(&small, &input, clip, repairs), self)
     }
 }
@@ -1894,6 +1908,7 @@ mod tests {
 
     /// A drag renders a half-size copy of the view, made once; the render on release is the
     /// full-size render, byte for byte, and reuses the full-size dust repair the drag left alone.
+    /// The draft leaves dust in, unless the drag changes the repair.
     #[test]
     fn drags_render_drafts_at_half_size_and_release_renders_the_same() {
         use flexdrum_imaging::develop::{Adjustments, Dust, EngineKind, Film};
@@ -1913,11 +1928,14 @@ mod tests {
         };
         develop::set_dust(&mut s, &dust);
         let repairs_kept = RepairCache::default();
-        let render = |cache: ViewCache, draft: bool, s: &ImageSetting| {
+        let render = |cache: ViewCache, draft: Option<bool>, s: &ImageSetting| {
             let input = render_input(s, 2.0, doc.dpi, 1.0, &color);
             cache.render(
                 &view,
-                draft.then_some(draft_side),
+                draft.map(|repair| Draft {
+                    side: draft_side,
+                    repair,
+                }),
                 &input,
                 (false, false),
                 &repairs_kept,
@@ -1930,7 +1948,7 @@ mod tests {
         let repairs = || DUST_REPAIRS.with(|n| n.get());
 
         let n = repairs();
-        let (full, cache) = render(ViewCache::default(), false, &s);
+        let (full, cache) = render(ViewCache::default(), None, &s);
         assert_eq!(size(&full), (view.width, view.height));
         let Adjustments::Negative {
             exposure,
@@ -1951,17 +1969,33 @@ mod tests {
                     print_contrast,
                 },
             );
-            let (r, c) = render(cache, true, &s);
+            let (r, c) = render(cache, Some(false), &s);
             cache = c;
             assert_eq!(size(&r), (draft_side, 40 * draft_side / view.width));
-            assert!(r.dust.is_some(), "the draft repairs dust too");
+            assert!(r.dust.is_none(), "the draft leaves dust in");
             drags.push(cache.draft.as_ref().unwrap().2.clone());
         }
         assert!(drags.iter().all(|d| Arc::ptr_eq(d, &drags[0])), "one draft");
-        // One repair at full size, one for the drag, none on release.
+        // One repair at full size, none for the drag or on release.
+        assert_eq!(repairs(), n + 1);
+        let (released, cache) = render(cache, None, &s);
+        assert_eq!(repairs(), n + 1);
+        // A drag of a Dust slider shows its repair.
+        let (dusting, _) = render(cache, Some(true), &s);
+        assert!(dusting.dust.is_some());
         assert_eq!(repairs(), n + 2);
-        let (released, _) = render(cache, false, &s);
-        assert_eq!(repairs(), n + 2);
+        // The grain filter is not dust: a draft keeps it, without marks.
+        let mut grainy = s.clone();
+        develop::set_dust(
+            &mut grainy,
+            &Dust {
+                grain: true,
+                ..dust
+            },
+        );
+        let (grain, _) = render(ViewCache::default(), Some(false), &grainy);
+        assert_eq!(repairs(), n + 3);
+        assert_eq!(grain.dust.unwrap().marked, 0);
         let today = render_view(
             &view,
             &render_input(&s, 2.0, doc.dpi, 1.0, &color),
