@@ -44,6 +44,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- Put the pointer on a setup in the Develop tab, and the viewer shows the selected picture with it before you apply it ([#274](https://github.com/narrowstacks/flexdrum/issues/274)).
+- A film stock can have its own setup: select a setup, then click the short name of the stock (for example **P400**), and new pictures on this film start from the setup. The **Positive** and **Negative** setups now also apply to crops that have their own film type or conversion. `flexctl --preset` also accepts the name of a setup ([#275](https://github.com/narrowstacks/flexdrum/issues/275)).
 - **Print** has four new sliders in **Adjust**, on negatives and on positives: **Highlights**, **Shadows**, **Whites** and **Blacks**. Each one makes one part of the tones brighter or darker ([#827](https://github.com/narrowstacks/flexdrum/pull/827)).
 - You can crop a finished scan in Edit without scanning again: click the crop button in the viewer's bar, or press C. The file keeps the full scan, and exports show only the crop ([#122](https://github.com/narrowstacks/flexdrum/issues/122)).
 - Right-click a picture in the filmstrip for a menu to rotate, flip, export, reset or close it and to copy and paste its adjustments. With several pictures selected, the menu works on all of them ([#821](https://github.com/narrowstacks/flexdrum/pull/821)).
@@ -75,6 +77,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- New previews on the **Print** and **Flat** engines now get the look of the **Positive** or **Negative** setup. Before, most of the setup had no effect on them ([#275](https://github.com/narrowstacks/flexdrum/issues/275)).
 - With the **FlexColor** conversion, **Auto** on the preview of a negative strip reads the pictures only. Before, the holder and the gaps between the frames also changed the levels ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
 - After a preview, once you draw crops, the status line names the Scan button (for example "2 crops. Click Scan 2 crops.") and no longer tells you to draw crops ([#714](https://github.com/narrowstacks/flexdrum/issues/714)).
 - The color balance sliders show their two colors at the two ends of the track, so "Magenta / Green" no longer wraps and pushes the last slider out of view. These sliders, Temperature and Tint show their colors on the track ([#722](https://github.com/narrowstacks/flexdrum/issues/722)).

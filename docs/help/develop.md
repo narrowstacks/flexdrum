@@ -117,8 +117,17 @@ You can also click the clock button in the toolbar or select **View > History** 
 
 ## Setups
 
-A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked **+**, and new negative previews start from the setup marked **-**. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
+A setup is a named group of settings that you apply to the selected pictures. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
 
 A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, the saturation becomes the saturation of the engine, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
+
+To see a setup on the selected picture before you apply it, put the pointer on the setup in the list or on **Apply**. The viewer shows the picture with the setup and the name of the setup. The histogram does not change. When you move the pointer away, the picture shows as before. Click **Apply** to keep the setup.
+
+New pictures can start from a setup. Select a setup, then click a button in its box:
+
+- **Positive** or **Negative**: new positive or negative pictures start from this setup. The list marks it with **+** or **-**.
+- The short name of a film stock, for example **P400**: new pictures on this film stock start from this setup. The list marks it with the short name. This button shows when the current roll has a film stock that Flexdrum knows. The setup of the film stock is used before the **+** and **-** setups.
+
+A new preview starts from its setup, and so does the scan of a crop that has its own film type or conversion. The other crops use the adjustments of the preview. The film type and the conversion stay as you selected them for the scan. **Use film defaults** in **Roll** also applies the setup of the film stock to the selected picture.
 
 When the list of setups is longer than its box, the wheel scrolls the list.

@@ -9,7 +9,7 @@ use flexdrum_imaging::develop::{self, EngineKind, Film};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::paste::{PasteGroup, PasteGroups, paste_groups};
 use flexdrum_imaging::settings::ImageSetting;
-use flexdrum_imaging::workflow;
+use flexdrum_imaging::setups::{self, Setup};
 use gpui_kit::*;
 
 use super::{Workspace, shortcuts};
@@ -59,10 +59,10 @@ struct Source {
     old: ImageSetting,
     /// The oldest setting known ([`crate::doc::OpenDoc::start`]).
     start: ImageSetting,
-    /// The film type and conversion after the reset, and the setting their fit starts from.
+    /// The film type and conversion after the reset, and the setup their fit starts from.
     film: Film,
     engine: EngineKind,
-    base: ImageSetting,
+    setup: Option<Arc<Setup>>,
     view: Arc<Image>,
     size_cm: (f32, f32),
     /// A preview's holder frame.
@@ -76,8 +76,9 @@ impl Source {
         let whole = self.frame.is_none() && self.engine == EngineKind::Classic;
         let cm = (!whole).then_some(self.size_cm);
         let req = FitRequest::auto(self.engine);
-        finish::fit(self.base.clone(), &self.view, cm, self.frame, req)
-            .map_or_else(|_| self.base.clone(), |f| f.setting)
+        setups::start(self.setup.as_deref(), self.film, self.engine, |s| {
+            finish::fit(s.clone(), &self.view, cm, self.frame, req).map_or(s, |f| f.setting)
+        })
     }
 
     /// `s` with a fit of its own when it shares a roll's; its adjustments stay.
@@ -161,7 +162,7 @@ impl Workspace {
                     id: d.id,
                     film,
                     engine,
-                    base: (self.setups).start_setting(film, workflow::default_setting(film)),
+                    setup: self.doc_setup(i, film),
                     view: d.view().clone(),
                     size_cm: d.size_cm(),
                     frame: match d.kind() {

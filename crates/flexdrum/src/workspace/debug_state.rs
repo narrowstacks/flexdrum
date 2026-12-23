@@ -365,6 +365,7 @@ impl Workspace {
             self.inspector_pins.borrow().shown.unwrap_or("none")
         );
         out += &self.setups_state();
+        out += &self.setup_preview_state();
         out += &self.scan_progress_state(cx);
         out += &self.densitometer_state();
         out += &self.negative_state();

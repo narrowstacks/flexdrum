@@ -528,7 +528,8 @@ impl OpenDoc {
         s
     }
 
-    fn oriented(&self, mut s: ImageSetting) -> ImageSetting {
+    /// `s` turned for display as the document is: a preview's turn is not in its setting.
+    pub fn oriented(&self, mut s: ImageSetting) -> ImageSetting {
         match &self.kind {
             Kind::Preview { .. } => self.orientation().apply_to(s),
             Kind::Scan { .. } if self.cropping => {

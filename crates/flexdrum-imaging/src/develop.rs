@@ -543,6 +543,40 @@ pub fn set_saturation(s: &mut ImageSetting, v: f32) -> bool {
     set_choice(s, &new).is_ok()
 }
 
+/// Puts `from`'s exposure, balance, Print contrast, tone sliders, crosstalk and saturation on `onto`, which
+/// keeps its own film base and density ranges. False, with nothing changed, unless both have the
+/// same film type and use the same Print or Flat engine.
+pub fn copy_modern_adjustments(from: &ImageSetting, onto: &mut ImageSetting) -> bool {
+    if film(from) != film(onto) || engine(from) != engine(onto) {
+        return false;
+    }
+    let new = match (choice(from), choice(onto)) {
+        (EngineChoice::Modern(mut f), EngineChoice::Modern(own)) => {
+            // The balance as it is over the picture's own ranges.
+            f.take_ranges(own.d_min, own.d_max, own.gray_line);
+            EngineChoice::Modern(NegativeParams {
+                exposure: f.exposure,
+                balance: f.balance,
+                output: f.output,
+                tone: f.tone,
+                crosstalk: f.crosstalk,
+                saturation: f.saturation,
+                ..own
+            })
+        }
+        (EngineChoice::Slide(f), EngineChoice::Slide(own)) => EngineChoice::Slide(SlideParams {
+            exposure: f.exposure,
+            balance: f.balance,
+            output: f.output,
+            tone: f.tone,
+            saturation: f.saturation,
+            ..own
+        }),
+        _ => return false,
+    };
+    set_choice(onto, &new).is_ok()
+}
+
 /// The tone sliders of a Print setting, negative or slide (None for Flat and classic).
 pub fn print_tone(s: &ImageSetting) -> Option<PrintTone> {
     let (output, tone) = match choice(s) {

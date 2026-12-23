@@ -14,6 +14,8 @@
 #   discontinued  no longer made (still listed for old rolls)
 #   engine        suggested engine: "print", "flat" or "classic" (positives are always classic)
 #   contrast      Print engine contrast to start from, 1.0 when unset
+#   setup         name of the setup new pictures start from ("My Portra", or with its folder,
+#                 "Film Specific/KODAK/Gold 100"); a setup chosen in the app wins
 #   dx            DX numbers ("PART1-PART2") on the 35 mm film's edge code, from the I3A registry
 #                 (January 2009) or read on real film (docs/roadmap/dx-barcode-reading.md)
 #   dx_unverified DX numbers from community lists only (The Big Film Database and others), not
