@@ -223,6 +223,10 @@ impl OpenDoc {
         &self.start
     }
 
+    pub fn set_start(&mut self, s: ImageSetting) {
+        self.start = s;
+    }
+
     pub fn view(&self) -> &Arc<Image> {
         &self.view
     }
@@ -686,7 +690,6 @@ impl OpenDoc {
             preview: None,
             view_turns: 0,
         };
-        self.start = past.first().unwrap_or(&current).clone();
         let skip = past.len().saturating_sub(HISTORY);
         self.undo = past.into_iter().skip(skip).map(snap).collect();
         self.redo = future.into_iter().rev().map(snap).collect();
@@ -1262,15 +1265,6 @@ mod tests {
         assert!(d.undo());
         assert_eq!(d.crops().len(), 1);
         assert_eq!(d.output_orientation(), Orient::IDENTITY.rotated(1));
-    }
-
-    #[test]
-    fn the_start_is_the_oldest_step_of_a_seeded_history() {
-        let mut d = scan();
-        let s0 = d.setting();
-        let turned = Orient::IDENTITY.rotated(1).apply_to(s0.clone());
-        d.seed_history(vec![s0.clone(), turned.clone()], turned, Vec::new());
-        assert!(*d.start() == s0);
     }
 
     #[test]

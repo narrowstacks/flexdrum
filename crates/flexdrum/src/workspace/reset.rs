@@ -134,8 +134,9 @@ fn film_and_engine(what: Reset, old: &ImageSetting, start: &ImageSetting) -> (Fi
 }
 
 impl Workspace {
-    /// Resets `what` on the selected documents ([`Self::apply_targets`]). The fits run in the
-    /// background. Not in the Library, which does not show the documents it would change.
+    /// Resets `what` on the selected documents ([`Self::apply_targets`]) that the filmstrip
+    /// shows. The fits run in the background. Not in the Library, which does not show the
+    /// documents it would change.
     pub(super) fn reset(&mut self, what: Reset, cx: &mut Context<Self>) {
         if self.in_library() {
             return;
@@ -143,6 +144,7 @@ impl Workspace {
         let sources: Vec<Source> = self
             .apply_targets()
             .into_iter()
+            .filter(|&i| self.in_strip(i))
             .map(|i| {
                 let d = &self.docs[i];
                 let (old, start) = (d.setting(), d.start().clone());
@@ -193,7 +195,8 @@ impl Workspace {
         let name = shortcuts::label(what.action()).to_string();
         let upright = matches!(what, Reset::Rotation | Reset::Everything);
         let no_crops = matches!(what, Reset::Crops | Reset::Everything);
-        let mut n = 0;
+        // Reset, changed meanwhile by the user, and already as wanted (Reset clicked twice).
+        let (mut n, mut changed, mut already) = (0, 0, 0);
         for (id, old, new) in done {
             let Some(i) = self.docs.iter().position(|d| d.id == id) else {
                 continue;
@@ -206,9 +209,16 @@ impl Workspace {
                 _ => 0,
             };
             let upright = upright.then_some(turns);
-            if self.docs[i].setting() != old
-                || !self.docs[i].reset(new, upright, no_crops, name.clone())
-            {
+            let now = self.docs[i].setting();
+            if now != old {
+                if now == new {
+                    already += 1;
+                } else {
+                    changed += 1;
+                }
+                continue;
+            }
+            if !self.docs[i].reset(new, upright, no_crops, name.clone()) {
                 continue;
             }
             n += 1;
@@ -219,11 +229,13 @@ impl Workspace {
                 self.ensure_render(i, cx);
             }
         }
-        self.status = if n == 0 {
-            t!("status-reset-unchanged", action = name)
-        } else {
-            t!("status-reset", action = name, count = n)
-        };
+        if changed > 0 {
+            self.status = t!("status-reset-changed", action = name, count = changed);
+        } else if n > 0 {
+            self.status = t!("status-reset", action = name, count = n);
+        } else if already == 0 {
+            self.status = t!("status-reset-unchanged", action = name);
+        }
         self.refresh_menus(cx);
         cx.notify();
     }

@@ -830,10 +830,11 @@ pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting
 /// out the same keeps its id, so that a reset of a picture nobody edited changes nothing.
 pub fn reset_to(old: &ImageSetting, fresh: &ImageSetting) -> ImageSetting {
     let mut s = crate::paste::paste_groups(fresh, old, crate::paste::PasteGroups::look());
-    let output = negative_params(fresh).map(|p| p.output);
-    // A roll fit holds for its film type and output only (#442).
+    // A roll fit holds for its film type and kind of output only (#442), whatever the contrast.
+    let kind = |p: &NegativeParams| std::mem::discriminant(&p.output);
+    let output = negative_params(fresh).as_ref().map(kind);
     let old_roll = negative_params(old)
-        .filter(|p| Some(p.output) == output && film(old) == film(fresh))
+        .filter(|p| Some(kind(p)) == output && film(old) == film(fresh))
         .and_then(|p| p.roll);
     if let (Some(mut p), Some(mut roll)) = (negative_params(fresh), old_roll) {
         // Following the roll is how each of its frames starts.
@@ -2013,6 +2014,9 @@ mod tests {
             assert!(join_roll(&mut start, "mine", 5, &roll, explicit));
             let mut edited = start.clone();
             assert!(set_saturation(&mut edited, 0.4));
+            let mut p = negative_params(&edited).unwrap();
+            p.output = NegOutput::Print { contrast: 1.7 };
+            set_choice(&mut edited, &EngineChoice::Modern(p)).unwrap();
             let p = negative_params(&reset_to(&edited, &fresh)).unwrap();
             assert_eq!(p.saturation, 1.0);
             assert_eq!(p.roll, negative_params(&start).unwrap().roll);

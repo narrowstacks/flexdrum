@@ -1026,6 +1026,9 @@ impl Workspace {
     /// next frame.
     fn link_doc(&mut self, i: usize, scan: i64, h: History, row: &ScanRow) {
         let d = &mut self.docs[i];
+        if let Some(first) = h.steps.first() {
+            d.set_start(first.setting.clone());
+        }
         if d.history_len() == (0, 0)
             && let Some(cur) = h.current_step()
         {
