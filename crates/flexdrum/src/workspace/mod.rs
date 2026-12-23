@@ -78,6 +78,7 @@ mod recent;
 mod regions;
 mod rendering;
 mod rescan;
+mod reset;
 mod roll;
 mod roll_break;
 mod roundtrip;

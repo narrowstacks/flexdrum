@@ -150,6 +150,13 @@ action-film-bw-positive = B&W Positive
 action-film-auto = Film Type Auto
 action-auto-adjust = Auto Adjust
 action-reset-edits = Reset Edits
+action-reset-crops = Reset Crops
+action-reset-rotation = Reset Rotation
+action-reset-film-type = Reset Film Type
+action-reset-conversion = Reset Conversion
+action-reset-dust-marks = Reset Dust Marks
+action-reset-roll-fit = Reset Roll Fit
+action-reset-everything = Reset Everything
 action-pick-scan = Flag
 action-reject-scan = Reject
 action-unflag-scan = Remove Flag
@@ -354,13 +361,13 @@ adjust-auto = Auto
 adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop or the whole image
 adjust-reset = Reset
 adjust-reset-tooltip = Set all adjustments of the selected pictures back to the start look. The crops, rotation, film type and conversion do not change.
-# The name of the step in the history of a picture.
-adjust-reset-step = Reset edits
-status-reset = Reset the edits of { $count ->
+adjust-reset-more = Reset one part, or everything
+# $action is a menu item, such as "Reset Crops".
+status-reset = { $action }: { $count ->
     [one] { $count } picture
    *[other] { $count } pictures
 }
-status-reset-unchanged = No edits to reset.
+status-reset-unchanged = { $action }: nothing to reset.
 adjust-copy = Copy
 adjust-copy-tooltip = Copy adjustments
 adjust-paste = Paste

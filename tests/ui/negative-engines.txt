@@ -21,7 +21,7 @@ expect auto_done=true
 expect undo=0 redo=0
 # Reset makes the same fit, so a preview nobody edited stays as it is, roll included.
 click-id reset-edits
-wait-for No edits to reset.
+wait-for Reset Edits: nothing to reset.
 expect undo=0 redo=0
 # The FlexColor levels come from the pictures of the strip too, with Auto as with the first fit.
 click-id eng-classic
@@ -33,7 +33,7 @@ idle 30
 expect auto_done=true
 expect undo=1 redo=0
 click-id reset-edits
-wait-for No edits to reset.
+wait-for Reset Edits: nothing to reset.
 expect undo=1 redo=0
 keys secondary-z
 idle 30
