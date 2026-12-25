@@ -482,6 +482,8 @@ fn without_film_edge(map: &Map, positive: bool, rows: Run, p: &[f32], span: Run)
             .sum();
         sum / (3 * (rows.1 - rows.0).max(1)) as f32
     };
+    let mut picture: Vec<f32> = (span.0..span.1).map(|x| column(x, rows)).collect();
+    let picture = percentile(&mut picture, 0.5).unwrap_or(0.0);
     // `cols` run from the line to the scan's border. The film may lie at a slight angle, so each
     // piece along the frame counts its densest column.
     let film_edge = |cols: Run| {
@@ -492,10 +494,7 @@ fn without_film_edge(map: &Map, positive: bool, rows: Run, p: &[f32], span: Run)
             .filter(|r| r.1 > r.0)
             .map(|r| (cols.0..cols.1).map(|x| column(x, r)).fold(0.0, f32::max))
             .collect();
-        let mut picture: Vec<f32> = (span.0..span.1).map(|x| column(x, rows)).collect();
-        let (Some(mid), Some(picture)) =
-            (percentile(&mut line, 0.5), percentile(&mut picture, 0.5))
-        else {
+        let Some(mid) = percentile(&mut line, 0.5) else {
             return false;
         };
         let even = line.iter().filter(|d| (**d - mid).abs() < 0.4).count();
@@ -530,7 +529,9 @@ fn without_film_edge(map: &Map, positive: bool, rows: Run, p: &[f32], span: Run)
             if d < low {
                 (low, lowest) = (d, x);
             } else if d > low + 0.3 {
-                return Some(lowest);
+                // Rebate is clearer than the picture. Without any, the picture runs on under
+                // the holder.
+                return (low < picture - 0.1).then_some(lowest);
             }
         }
         None
