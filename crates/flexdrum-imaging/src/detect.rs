@@ -472,42 +472,37 @@ fn without_film_edge(map: &Map, positive: bool, rows: Run, p: &[f32], span: Run)
     let half = p.iter().copied().fold(0.0, f32::max) * 0.5;
     let pieces = runs(&p[span.0..span.1], half, half);
     let (mut out, mut within) = (span, (0, n));
-    let film_edge = |line: Run| {
-        let (a, b) = (span.0 + line.0, span.0 + line.1);
-        // Mean density over the columns, in pieces along the frame.
-        let level = |a: usize, b: usize| -> Vec<f32> {
-            const PIECES: usize = 12;
-            let len = rows.1 - rows.0;
-            (0..PIECES)
-                .map(|k| (rows.0 + len * k / PIECES, rows.0 + len * (k + 1) / PIECES))
-                .filter(|(ya, yb)| yb > ya)
-                .map(|(ya, yb)| {
-                    let sum: f32 = (ya..yb)
-                        .flat_map(|y| (a..b).map(move |x| y * map.w + x))
-                        .map(|i| {
-                            map.t[i]
-                                .iter()
-                                .map(|&t| density::from_transmittance(t))
-                                .sum::<f32>()
-                        })
-                        .sum();
-                    sum / (3 * (yb - ya) * (b - a)) as f32
-                })
-                .collect()
-        };
-        let line = level(a, b);
-        let picture = percentile(&mut level(span.0, span.1), 0.5);
-        let (Some(mid), Some(picture)) = (percentile(&mut line.clone(), 0.5), picture) else {
+    // Mean density of column `x` over `rows`.
+    let column = |x: usize, rows: Run| -> f32 {
+        let sum: f32 = (rows.0..rows.1)
+            .flat_map(|y| map.t[y * map.w + x].map(density::from_transmittance))
+            .sum();
+        sum / (3 * (rows.1 - rows.0).max(1)) as f32
+    };
+    // `cols` run from the line to the scan's border. The film may lie at a slight angle, so each
+    // piece along the frame counts its densest column.
+    let film_edge = |cols: Run| {
+        const PIECES: usize = 12;
+        let len = rows.1 - rows.0;
+        let mut line: Vec<f32> = (0..PIECES)
+            .map(|k| (rows.0 + len * k / PIECES, rows.0 + len * (k + 1) / PIECES))
+            .filter(|r| r.1 > r.0)
+            .map(|r| (cols.0..cols.1).map(|x| column(x, r)).fold(0.0, f32::max))
+            .collect();
+        let mut picture: Vec<f32> = (span.0..span.1).map(|x| column(x, rows)).collect();
+        let (Some(mid), Some(picture)) =
+            (percentile(&mut line, 0.5), percentile(&mut picture, 0.5))
+        else {
             return false;
         };
-        let even = line.iter().filter(|d| (**d - mid).abs() < 0.1).count();
+        let even = line.iter().filter(|d| (**d - mid).abs() < 0.2).count();
         mid > picture + 0.1 && even * 4 >= line.len() * 3
     };
     if let [first, second, ..] = pieces[..]
         && span.0 <= thin
         && first.1 - first.0 <= thin
         && second.0 - first.1 >= 2
-        && film_edge(first)
+        && film_edge((0, span.0 + first.1))
     {
         out.0 = span.0 + second.0;
         within.0 = span.0 + (first.1 + second.0) / 2;
@@ -516,7 +511,7 @@ fn without_film_edge(map: &Map, positive: bool, rows: Run, p: &[f32], span: Run)
         && n - span.1 <= thin
         && last.1 - last.0 <= thin
         && last.0 - second.1 >= 2
-        && film_edge(last)
+        && film_edge((span.0 + last.0, n))
         && span.0 + second.1 > out.0
     {
         out.1 = span.0 + second.1;
@@ -524,17 +519,11 @@ fn without_film_edge(map: &Map, positive: bool, rows: Run, p: &[f32], span: Run)
     }
     // A line past the rebate that the span left out by itself: the edge search stops short of it
     // too. Column densities show it, whatever its class.
-    let column = |x: usize| {
-        let sum: f32 = (rows.0..rows.1)
-            .flat_map(|y| map.t[y * map.w + x].map(density::from_transmittance))
-            .sum();
-        sum / (3 * (rows.1 - rows.0).max(1)) as f32
-    };
     let line_past = |cols: &mut dyn Iterator<Item = usize>| {
         let mut low = f32::MAX;
         let mut lowest = 0;
         for x in cols {
-            let d = column(x);
+            let d = column(x, rows);
             if d < low {
                 (low, lowest) = (d, x);
             } else if d > low + 0.3 {
@@ -647,7 +636,9 @@ fn recover_open_sides(
 ) {
     let film = (map.w as f32 * map.sx, map.h as f32 * map.sy);
     for i in 0..frames.len() {
-        for (k, side) in SIDES.into_iter().enumerate() {
+        // Left and right first: a whole width tells the format that gives the length.
+        for k in [2, 3, 0, 1] {
+            let side = SIDES[k];
             let f = frames[i];
             // A line through only part of the side may follow a stretch of a ragged boundary:
             // a faint edge farther out is the better one.
@@ -1947,14 +1938,13 @@ mod tests {
     fn the_film_edge_is_not_the_picture_edge() {
         let size = (2.46, 3.71);
         let img = render(size, 400.0, |x, y, _| {
-            if x > 2.45 {
-                1.0
-            } else if x > 2.43 {
-                0.06
+            // The film lies at a slight angle to the scan's border.
+            if x > 2.43 + 0.006 * y {
+                0.005
             } else if x > 2.39 || !(0.05..3.65).contains(&y) {
                 0.5
             } else {
-                0.25 + 0.1 * (y * 4.0).sin()
+                0.06 + 0.02 * (y * 4.0).sin()
             }
         });
         let d = detect(
