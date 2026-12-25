@@ -8,6 +8,7 @@ use gpui_kit::*;
 
 use gpui_kit::component::GlobalState;
 
+use super::library::Move;
 use super::reset::Reset;
 use super::{Sheet, Workspace, shortcuts};
 use crate::session::{Command, Source};
@@ -65,6 +66,9 @@ declare_actions! {
     "Edit" PasteSettingsSelectively crate::t!("action-paste-settings-selectively");
     "Edit" SyncSettings crate::t!("action-sync-settings");
     "Edit" SelectAllDocs crate::t!("action-select-all-docs");
+    "Edit" FirstScan crate::t!("action-first-scan");
+    "Edit" LastScan crate::t!("action-last-scan");
+    "Edit" OpenScan crate::t!("action-open-scan");
     "Edit" SelectAllCrops crate::t!("action-select-all-crops");
     "Edit" DeleteCrop crate::t!("action-delete-crop");
     "Edit" ClearCrops crate::t!("action-clear-crops");
@@ -366,7 +370,7 @@ impl Workspace {
                     .disabled(self.clipboard.is_none() || self.marked.is_empty()),
                 menu_item(SyncSettings).disabled(self.marked.len() < 2),
                 MenuItem::separator(),
-                menu_item(SelectAllDocs).disabled(self.docs.is_empty()),
+                menu_item(SelectAllDocs).disabled(self.docs.is_empty() && !self.in_library()),
                 // Crops change only in Scan (issue 720).
                 menu_item(SelectAllCrops).disabled(self.picked_crops().is_empty()),
                 // The Delete key also takes the densitometer's selected point.
@@ -620,8 +624,19 @@ impl Workspace {
         let d = on!(d, PasteSettingsSelectively, |this, window, cx| this
             .open_paste_sheet(window, cx));
         let d = on!(d, SyncSettings, |this, window, cx| this.sync_marked(cx));
-        let d = on!(d, SelectAllDocs, |this, window, cx| this
-            .select_all_docs(cx));
+        let d = on!(d, SelectAllDocs, |this, window, cx| if !this.in_library() {
+            this.select_all_docs(cx)
+        } else if !this.in_survey() {
+            this.select_all_scans(cx)
+        });
+        let d = on!(d, FirstScan, |this, window, cx| if !this.in_survey() {
+            this.move_library_selection(Move::First, false, cx);
+        });
+        let d = on!(d, LastScan, |this, window, cx| if !this.in_survey() {
+            this.move_library_selection(Move::Last, false, cx);
+        });
+        let d = on!(d, OpenScan, |this, window, cx| this
+            .open_library_selection(cx));
         let d = on!(d, SelectAllCrops, |this, window, cx| this
             .select_all_crops(cx));
         let d = on!(d, DeleteCrop, |this, window, cx| this.delete_crop(cx));

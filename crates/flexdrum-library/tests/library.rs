@@ -12,7 +12,7 @@ use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::Film;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
-use flexdrum_library::{Filter, Flag, Library, fixtures};
+use flexdrum_library::{Filter, Flag, Library, ScanRow, Sort, fixtures};
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir =
@@ -141,10 +141,10 @@ fn flags_pick_reject_and_filter() {
     import(&lib, &scans);
     let all = lib.scans(&Filter::default()).unwrap();
     assert!(all.iter().all(|r| r.flag == Flag::None));
-    lib.set_flag(all[0].id, Flag::Picked).unwrap();
-    lib.set_flag(all[1].id, Flag::Rejected).unwrap();
-    lib.set_flag(all[2].id, Flag::Picked).unwrap();
-    lib.set_flag(all[2].id, Flag::None).unwrap();
+    lib.set_flag(&[all[0].id], Flag::Picked).unwrap();
+    lib.set_flag(&[all[1].id], Flag::Rejected).unwrap();
+    lib.set_flag(&[all[2].id], Flag::Picked).unwrap();
+    lib.set_flag(&[all[2].id], Flag::None).unwrap();
     let with = |flag| {
         lib.scans(&Filter {
             flag: Some(flag),
@@ -158,6 +158,45 @@ fn flags_pick_reject_and_filter() {
     assert_eq!(with(Flag::Picked), [all[0].id]);
     assert_eq!(with(Flag::Rejected), [all[1].id]);
     assert_eq!(with(Flag::None).len(), all.len() - 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scans_sort_by_rating_date_and_name() {
+    let dir = temp_dir("sort");
+    let scans = dir.join("scans");
+    fixtures::write_folder(&scans).unwrap();
+    let lib = Library::open(&dir.join("library.sqlite")).unwrap();
+    import(&lib, &scans);
+    let list = |sort| {
+        lib.scans(&Filter {
+            sort,
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let ids = |rows: &[ScanRow]| rows.iter().map(|r| r.id).collect::<Vec<_>>();
+    let by_roll = list(Sort::Roll);
+    lib.set_rating(&[by_roll[4].id, by_roll[5].id], Some(5))
+        .unwrap();
+    // The best first; scans with the same rating stay in the order of their rolls.
+    let rated = list(Sort::Rating);
+    assert_eq!(ids(&rated[..2]), [by_roll[4].id, by_roll[5].id]);
+    let stars: Vec<u8> = rated.iter().map(|r| r.rating.unwrap_or(0)).collect();
+    assert!(stars.is_sorted_by(|a, b| a >= b), "{stars:?}");
+
+    // A scan with no date comes last both ways.
+    let dates = |sort| list(sort).iter().map(|r| r.scanned).collect::<Vec<_>>();
+    let (new, old) = (dates(Sort::Newest), dates(Sort::Oldest));
+    let dated = |d: &[Option<i64>]| d.iter().flatten().copied().collect::<Vec<_>>();
+    assert!(dated(&new).is_sorted_by(|a, b| a >= b), "{new:?}");
+    assert!(dated(&old).is_sorted(), "{old:?}");
+    for d in [&new, &old] {
+        assert!(d.iter().skip_while(|t| t.is_some()).all(Option::is_none));
+    }
+
+    let names: Vec<_> = list(Sort::Name).into_iter().map(|r| r.name).collect();
+    assert!(names.is_sorted(), "{names:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

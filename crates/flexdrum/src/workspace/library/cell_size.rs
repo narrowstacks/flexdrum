@@ -38,6 +38,10 @@ impl Workspace {
         let next = stepped(self.settings.library_cell, delta);
         if next != self.settings.library_cell {
             self.settings.library_cell = next;
+            // The rows change: stay at the current scan, or at the first in view.
+            let ui = &self.library;
+            let at = ui.selected.and_then(|s| ui.cell_of(s));
+            ui.grid.reveal_next(at.unwrap_or(ui.grid.drawn().start));
             self.save_settings(cx);
         }
     }

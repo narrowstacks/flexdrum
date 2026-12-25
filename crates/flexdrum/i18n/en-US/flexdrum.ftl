@@ -102,6 +102,9 @@ action-paste-settings-selectively = Paste Some Adjustments
 action-sync-settings = Apply Adjustments to Selected
 action-select-all-docs = Select All Documents
 # Scan works from all crops of the preview again, not only the crops selected with Shift-click.
+action-first-scan = First Scan in the Library
+action-last-scan = Last Scan in the Library
+action-open-scan = Open the Selected Scan
 action-select-all-crops = Select All Crops
 status-all-crops-selected = All crops are selected. Scan scans all of them.
 # Crops section, when some crops are selected with Shift-click. $count: selected, $total: all.
@@ -1288,7 +1291,12 @@ library-check-all-tip = Read all files again and compare them with the records
 library-remove = Remove
 library-add-backup = Add backup folder...
 library-add-backup-tip = A folder with copies of the scans. Matching files count as backups.
-library-showing = { $shown } of { $total } scans shown. Search or filter to see fewer.
+library-sort-tip = The order of the scans in the Library and in the filmstrip
+library-sort-roll = Roll and frame
+library-sort-newest = Newest scan first
+library-sort-oldest = Oldest scan first
+library-sort-name = File name
+library-sort-rating = Highest rating first
 library-cells-smaller = Smaller thumbnails
 library-cells-larger = Larger thumbnails
 library-scan-count =

@@ -8,7 +8,7 @@ elements: mode-scan, library, mode-edit, job-pill, stack-unstack
 The tabs at the left of the toolbar change the mode of the window. Each mode shows only the tools for its work.
 
 - **Scan** (Cmd+1 on a Mac, Ctrl+1 on Windows and Linux): the holder, the preview, the crops and the scan settings. The **Film** section sets the film type before the scan. The filmstrip shows only the previews and scans that you made since you started Flexdrum. Files that you open from the disk or the Library show only in **Edit**.
-- **Library** (Cmd+2 or Ctrl+2): all the scans in your library. Search, filter, rate and open them. To make the thumbnails smaller or larger, click the minus and plus buttons above them. You can also press Cmd+minus and Cmd+plus on a Mac, or Ctrl+minus and Ctrl+plus on Windows and Linux. Flexdrum keeps the size. The panel at the right shows the selected scan, with the full path of its file. Click **Show in Finder** (**Show in folder** on Windows and Linux) to find the file, or **Copy Path** to put the path on the clipboard. Times from today and yesterday show as **Today** or **Yesterday** with the clock time. At the bottom of the left panel, **Contact sheet...** (also **File > Contact Sheet...**) puts small pictures of all the scans shown on a PDF or JPEG page. The **Archive** line below it shows how many files are correct. Click it to check the files and to add backup folders.
+- **Library** (Cmd+2 or Ctrl+2): all the scans in your library. Search, filter, rate and open them. To make the thumbnails smaller or larger, click the minus and plus buttons above them. You can also press Cmd+minus and Cmd+plus on a Mac, or Ctrl+minus and Ctrl+plus on Windows and Linux. Flexdrum keeps the size. To change the order of the scans, use the menu above the thumbnails. The panel at the right shows the selected scan, with the full path of its file. Click **Show in Finder** (**Show in folder** on Windows and Linux) to find the file, or **Copy Path** to put the path on the clipboard. Times from today and yesterday show as **Today** or **Yesterday** with the clock time. At the bottom of the left panel, **Contact sheet...** (also **File > Contact Sheet...**) puts small pictures of all the scans shown on a PDF or JPEG page. The **Archive** line below it shows how many files are correct. Click it to check the files and to add backup folders.
 - **Edit** (Cmd+3 or Ctrl+3): the viewer with the **Develop**, **Info** and **History** tabs. In **Edit**, the crops of a preview show only as thin lines. Click a crop to show its histogram. To add, move or remove a crop of a preview, go to **Scan**. To crop a finished scan, use the crop button in the viewer's bar ([The viewer](help:viewer)). **Reset Crops** and **Reset Everything** in the **Develop** tab also remove the crops. If no picture is open, Edit shows **Go to Library** and **Open...**. The filmstrip shows the previews and the other open files first, then the scans of the Library in the Library order. Click a Library scan in the filmstrip to open it. The scan stays in its position in the filmstrip. The **Info** tab shows **Scan details** (the scanner, its firmware, the resolution and the calibration of the scan) and **Roll**. Flexdrum keeps each section open or closed as you set it. When you open an export that has a link to its scan, the **Info** tab shows the link and **Update Export**.
 
 To give a rating, press 1 to 5. Press 0 to remove the rating. In **Library**, the keys rate the selected scans. In **Edit**, they rate the selected pictures that are in the library. The **Image > Rating** menu has the same commands.
@@ -31,6 +31,28 @@ In **Library**, the virtual copies of a scan stay under the scan as a stack. A s
 4. Push Esc, click **Close** or click outside the stack to close it.
 
 A stack opens with a short animation. To stop all animations in Flexdrum, set **Settings > Application > Animations** to off. Flexdrum also stops them when your system is set to reduce motion.
+
+## Sort the scans
+
+The menu above the thumbnails in **Library** shows the order of the scans. Click it to select a different order:
+
+- **Roll and frame**: the newest roll first, and its frames in sequence.
+- **Newest scan first** or **Oldest scan first**: by the date and time of the scan.
+- **File name**: a number in a name counts as a number, so "scan 2" comes before "scan 10".
+- **Highest rating first**: the scans with the most stars first.
+
+The filmstrip in **Edit** and the contact sheet use the same order. A stack goes to the position of its scan. Flexdrum keeps the order.
+
+## Select scans with the keyboard
+
+In **Library**, the arrow keys select the next scan in that direction, and the grid scrolls to it.
+
+- Hold Shift and press an arrow key to select a range of scans.
+- Press Home to go to the first scan, or End to go to the last scan.
+- Press Cmd+A on a Mac, or Ctrl+A on Windows and Linux, to select all the scans that the grid shows.
+- Press Enter to open the selected scan in **Edit**. If the selected scan is a stack, Enter opens the stack.
+
+If you type in the search field, click a scan first. Then the keys go to the grid.
 
 ## Flag and reject scans
 
