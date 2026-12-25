@@ -218,11 +218,10 @@ const MID_GRAY: f32 = 0.18;
 const KNEE: f32 = 0.8;
 /// Where the path to white starts, as a fraction of white.
 const PATH_TO_WHITE: f32 = 0.9;
-/// Which colors take the path to white, by their smallest channel over their largest, in linear
-/// light: none up to the first, all of the way from the second. Whites on real slides are warm:
-/// sunlit surf and white paint on Ektachrome E100 lie at 0.6 to 0.85, bright yellow tape at 0.25 to
-/// 0.45 (#838).
-const NEAR_NEUTRAL: (f32, f32) = (0.45, 0.65);
+/// Which colors take the path to white, by their [`neutrality`]: none up to the first, all of the
+/// way from the second. Set on three real Ektachrome E100 slides (#838): lower, film grain makes
+/// white specks in sunlit yellow tape; higher, sunlit white paint and surf start to turn cream.
+const NEAR_NEUTRAL: (f32, f32) = (0.6, 0.8);
 /// Largest normalized value the tone table covers (6 stops over white).
 const NORM_MAX: f32 = 64.0;
 /// Entries in the tone table, spaced evenly in the square root of the norm.
@@ -943,15 +942,15 @@ mod tests {
             assert!(lin(o[0]) > 0.99, "{o:?}");
             lin(o[2]) / lin(o[0])
         };
-        for ratio in [0.1, 0.25, 0.44] {
+        for ratio in [0.1, 0.4, 0.59] {
             assert!((shown(ratio) - ratio).abs() < 0.01, "{}", shown(ratio));
         }
         // The whites of real slides are this warm, and must not turn cream.
-        for ratio in [0.66, 0.8, 0.95] {
+        for ratio in [0.81, 0.9, 0.95] {
             assert!(shown(ratio) > 0.98, "{}", shown(ratio));
         }
         // The stronger the color, the more of it shows, with no step between the two.
-        let steps: Vec<f32> = (0..=60).map(|i| shown(0.3 + 0.01 * i as f32)).collect();
+        let steps: Vec<f32> = (0..=60).map(|i| shown(0.4 + 0.01 * i as f32)).collect();
         assert!(
             steps
                 .windows(2)
@@ -980,7 +979,7 @@ mod tests {
         let out = SlideEngine::new(hot.clone(), Some(mix)).render(&img);
         assert!(out.data[0] > 16200, "{:?}", out.data);
         // More saturation does not bring color into a warm white.
-        let warm = image(&[[16000, 13600, 11200]]);
+        let warm = image(&[[16000, 14500, 13200]]);
         for saturation in [1.0, 1.5, 2.0] {
             let p = SlideParams {
                 saturation,
