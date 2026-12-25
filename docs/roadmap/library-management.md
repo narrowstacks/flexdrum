@@ -41,6 +41,16 @@ Implemented (2026-12-05), first phase:
   `relink_nearby` searches the imported folders, their parents and the nearest existing folder
   above each missing file (a renamed or moved roll folder), and runs at every app start in the
   background. "Find moved files..." in the Library adds a folder to search.
+- In step with the disk (#592, `sync.rs`, `watch.rs`): `FolderWatch` follows the imported folders
+  with `notify` and reads each one as a whole at start (and when its drive comes back).
+  `sync_paths` marks files that are gone, relinks renamed and moved ones by content (or by scan
+  data, when another program also saved new settings), and adds new 3F files. It leaves out new
+  TIFFs, exports, copies of known scans, backup folders, files that are not whole yet and scans
+  the user removed (`left_out` in `meta`). A known file whose content changed is for the archive
+  check. An imported folder that was itself renamed or moved is followed at its new place.
+- Locate... for one missing file (`locate_file`: same content or same scan data only), which also
+  finds the missing files that made the same move, and Remove from library... for the selected
+  scans (`remove_scans`).
 - Non-destructive editing (`history.rs`): a scan's first step is its file's setting ("As
   scanned"). An open scan that is in the library writes each finished edit (one undo step of
   the window; a slider drag is written when released) as the next step, labeled by what
@@ -94,9 +104,7 @@ Implemented (2026-12-05), first phase:
   id, undone together.
 - Exports record the step or snapshot they were rendered from (scan-provenance-metadata).
 - Identify files by volume and file id too, and a fast partial hash with the full hash in the
-  background (today a new or changed file is hashed in full when imported); a pixel hash so a
-  file that was both moved and re-saved is still found.
-- Watch library folders (`notify`) for adds and renames while the app runs.
+  background (today a new, moved or changed file is hashed in full).
 - Live scanner previews (preview-cache) and larger rendered previews on disk, as kinds of the
   cache folder (`flexdrum_library::Cache`, done 2026-12-09 with scans' working copies and focus
   maps: one folder, one size cap, one LRU; thumbnails stay in the `previews` table).
@@ -105,8 +113,7 @@ Implemented (2026-12-05), first phase:
   from the Library.
 - The library's roll and frame are updated from an open scan's Roll section; edits made by
   `flexctl roll set` reach the library on the next import of the file.
-- Compaction (keep every step for 30 days, then only snapshots), "Remove from library" in the
-  app (`Library::remove_scan` exists), a Locate... dialog per missing file.
+- Compaction (keep every step for 30 days, then only snapshots).
 
 ## Goal
 

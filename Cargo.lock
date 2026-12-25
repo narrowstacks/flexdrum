@@ -2362,6 +2362,7 @@ dependencies = [
  "image",
  "jpeg-encoder",
  "log",
+ "notify",
  "plist",
  "rusqlite",
  "serde",

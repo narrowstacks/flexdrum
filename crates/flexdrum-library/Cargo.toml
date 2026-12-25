@@ -27,6 +27,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 dirs = "7"
 # Canonical paths without Windows' `\\?\` prefix (#448); already in the lockfile.
 dunce = "1"
+# Changes in the imported folders, from the OS; already in the lockfile (gpui-component).
+notify = "9"
 # The date on contact sheets; already used by imaging and the app.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 

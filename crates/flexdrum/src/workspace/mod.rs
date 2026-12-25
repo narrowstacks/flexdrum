@@ -561,6 +561,8 @@ enum Sheet {
     DiskSpace,
     /// Quitting while background tasks run.
     QuitWhileBusy,
+    /// Taking the selected scans out of the library.
+    RemoveScans,
     /// The scanner host and this app cannot work together: which one to update, and how.
     HostCompat,
     /// Pairing with a scanner host found on the network, by the code that it shows.
@@ -585,6 +587,7 @@ impl Sheet {
             Sheet::DiskSpace | Sheet::RestoreScan => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
             Sheet::Pair => IconName::Wifi,
+            Sheet::RemoveScans => IconName::Trash,
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
             | Sheet::SourceMissing

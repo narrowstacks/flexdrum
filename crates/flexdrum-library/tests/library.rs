@@ -259,7 +259,7 @@ fn moved_files_are_relinked_by_content_hash() {
         before.iter().map(|s| s.id).collect::<Vec<_>>(),
         after.iter().map(|s| s.id).collect::<Vec<_>>()
     );
-    let loose = after.iter().find(|s| s.name == "loose").unwrap();
+    let loose = after.iter().find(|s| s.name == "renamed").unwrap();
     assert!(loose.path.ends_with("elsewhere/renamed.fff"), "{loose:?}");
     assert!(after.iter().all(|s| !s.missing));
 
@@ -422,10 +422,273 @@ fn edit_history_survives_reopening_and_copies_are_independent() {
     let i = all.iter().position(|s| s.id == id).unwrap();
     assert_eq!(all[i + 1].id, copy);
     // Removing the scan removes its copy, not the file.
-    reopened.remove_scan(id).unwrap();
+    reopened.remove_scans(&[id]).unwrap();
     assert!(reopened.scan(copy).unwrap().is_none());
     assert!(files[0].is_file());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Makes `f` look written a while ago, so the watcher does not wait for more.
+fn settle(f: &Path) {
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    let file = std::fs::File::options().write(true).open(f).unwrap();
+    file.set_modified(old).unwrap();
+}
+
+/// A folder of six scans, imported: (the test's folder, the scans' folder, the library).
+fn synced(tag: &str) -> (PathBuf, PathBuf, Library) {
+    let dir = temp_dir(tag);
+    let scans = dir.join("scans");
+    for f in fixtures::write_folder(&scans).unwrap() {
+        settle(&f);
+    }
+    let scans = flexdrum_library::paths::canonical(&scans);
+    let lib = Library::open(&dir.join("library.sqlite")).unwrap();
+    import(&lib, &scans);
+    (dir, scans, lib)
+}
+
+fn sync(lib: &Library, path: &Path) -> flexdrum_library::SyncReport {
+    lib.sync_paths(&[path.to_path_buf()], NOW).unwrap()
+}
+
+fn new_scan(path: &Path, seed: u32) {
+    use flexdrum_imaging::document::Flavor;
+    fixtures::scan(seed, Film::ColorNegative)
+        .save(path, Flavor::Flexdrum)
+        .unwrap();
+}
+
+#[test]
+fn folders_stay_in_step_with_new_renamed_and_deleted_files() {
+    let (dir, scans, lib) = synced("sync");
+    assert!(!sync(&lib, &scans).changed(), "nothing happened");
+
+    // A new file waits until nobody writes it, then joins.
+    let new = scans.join("new.fff");
+    new_scan(&new, 40);
+    assert_eq!(sync(&lib, &new).busy, std::slice::from_ref(&new));
+    settle(&new);
+    let rep = sync(&lib, &new);
+    assert_eq!((rep.added.len(), rep.busy.len()), (1, 0), "{rep:?}");
+    let id = rep.added[0];
+
+    // Renamed: the same scan, under its new name.
+    let renamed = scans.join("harbor.fff");
+    std::fs::rename(&new, &renamed).unwrap();
+    let rep = lib
+        .sync_paths(&[new.clone(), renamed.clone()], NOW)
+        .unwrap();
+    assert_eq!(rep.relinked, [(new, renamed.clone())]);
+    assert_eq!((rep.added.len(), rep.gone), (0, 0));
+    let row = lib.scan(id).unwrap().unwrap();
+    assert_eq!((row.name.as_str(), &row.path), ("harbor", &renamed));
+
+    // Moved to another folder and saved there with other settings: still the same scan.
+    let moved = scans.join("2026-041").join("harbor 2.fff");
+    let mut doc = flexdrum_imaging::document::ScanDocument::open(&renamed).unwrap();
+    doc.settings.current_mut().unwrap().correction.brightness = Some(7);
+    doc.save(&moved, flexdrum_imaging::document::Flavor::Flexdrum)
+        .unwrap();
+    std::fs::remove_file(&renamed).unwrap();
+    settle(&moved);
+    let rep = sync(&lib, &scans);
+    assert_eq!(rep.added, [0i64; 0]);
+    let row = lib.scan(id).unwrap().unwrap();
+    assert_eq!((&row.path, row.missing), (&moved, false));
+
+    // Deleted, then back.
+    let away = dir.join("away.fff");
+    std::fs::rename(&moved, &away).unwrap();
+    assert_eq!(sync(&lib, &moved).gone, 1);
+    assert!(lib.scan(id).unwrap().unwrap().missing);
+    std::fs::rename(&away, &moved).unwrap();
+    assert_eq!(sync(&lib, &moved).back, 1);
+    assert_eq!(lib.scans(&Filter::default()).unwrap().len(), 7);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn files_that_are_no_new_scans_are_not_added() {
+    let (dir, scans, lib) = synced("sync-skip");
+    let count = || lib.scans(&Filter::default()).unwrap().len();
+    // A copy of a scan, a file that was cut off, a TIFF, a scan in a hidden folder and in a
+    // backup folder, and one outside the imported folders.
+    let first = scans.join("2026-041").join("2026-041 01.fff");
+    std::fs::copy(&first, scans.join("copy.fff")).unwrap();
+    let whole = std::fs::read(&first).unwrap();
+    std::fs::write(scans.join("cut.fff"), &whole[..whole.len() / 2]).unwrap();
+    std::fs::write(scans.join("export.tif"), b"II*").unwrap();
+    for sub in [".hidden", "backup"] {
+        std::fs::create_dir_all(scans.join(sub)).unwrap();
+        new_scan(&scans.join(sub).join("a.fff"), 50);
+    }
+    lib.add_backup_folder(&scans.join("backup")).unwrap();
+    new_scan(&dir.join("outside.fff"), 51);
+    let made = [
+        "copy.fff",
+        "cut.fff",
+        "export.tif",
+        ".hidden/a.fff",
+        "backup/a.fff",
+        "../outside.fff",
+    ];
+    for f in made {
+        settle(&scans.join(f));
+    }
+    let rep = lib
+        .sync_paths(&[scans.clone(), dir.join("outside.fff")], NOW)
+        .unwrap();
+    assert_eq!(rep, Default::default());
+    assert_eq!(count(), 6);
+
+    // The original goes away: its copy takes its place.
+    std::fs::remove_file(&first).unwrap();
+    let rep = sync(&lib, &scans);
+    assert_eq!(rep.relinked, [(first, scans.join("copy.fff"))]);
+    assert_eq!(count(), 6);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_move_that_copies_first_and_a_second_file_of_a_scan() {
+    let (dir, scans, lib) = synced("sync-copy");
+    let (from, to) = (scans.join("loose.fff"), scans.join("other.fff"));
+    std::fs::copy(&from, &to).unwrap();
+    settle(&to);
+    assert!(!sync(&lib, &to).changed(), "a copy so far");
+    std::fs::remove_file(&from).unwrap();
+    // The watcher hears of the deleted file only.
+    assert_eq!(sync(&lib, &from).relinked, [(from, to)]);
+
+    let second = scans.join("second.fff");
+    new_scan(&second, 45);
+    settle(&second);
+    lib.leave_out(&second).unwrap();
+    assert!(!sync(&lib, &scans).changed());
+    assert_eq!(import(&lib, &second).added, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_backup_never_takes_the_place_of_a_scan_by_itself() {
+    // One level down, as in moved_files_are_relinked_by_content_hash.
+    let (dir, scans, lib) = synced("relink-backup/in");
+    let backup = scans.with_file_name("backup");
+    std::fs::rename(&scans, &backup).unwrap();
+    lib.add_backup_folder(&backup).unwrap();
+    assert_eq!(lib.relink_nearby(NOW).unwrap().still_missing, 6);
+    assert_eq!(lib.folders(), [scans]);
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
+#[test]
+fn a_folder_in_another_one_goes_with_it() {
+    let (dir, scans, lib) = synced("nested");
+    import(&lib, &scans.join("2026-041"));
+    assert_eq!(lib.folders(), std::slice::from_ref(&scans));
+    lib.remove_folder(&scans).unwrap();
+    assert!(lib.folders().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_removed_scan_stays_out_until_it_is_imported() {
+    let (dir, scans, lib) = synced("sync-removed");
+    let loose = scans.join("loose.fff");
+    let id = lib.register_file(&loose, NOW, None).unwrap();
+    lib.remove_scans(&[id]).unwrap();
+    assert!(loose.is_file());
+    assert!(!sync(&lib, &scans).changed());
+    // Also after a move.
+    let moved = scans.join("moved.fff");
+    std::fs::rename(&loose, &moved).unwrap();
+    assert!(!sync(&lib, &scans).changed());
+    assert_eq!(lib.scans(&Filter::default()).unwrap().len(), 5);
+    assert_eq!(import(&lib, &scans).added, 1);
+    assert!(!sync(&lib, &scans).changed());
+    // No longer left out: removed from the disk and put back, it stays the same scan.
+    std::fs::remove_file(&moved).unwrap();
+    assert_eq!(sync(&lib, &moved).gone, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_missing_file_is_located_with_those_that_moved_with_it() {
+    use flexdrum_library::Located;
+    let (dir, scans, lib) = synced("locate");
+    let elsewhere = flexdrum_library::paths::canonical(&dir).join("archive");
+    std::fs::rename(&scans, &elsewhere).unwrap();
+    assert_eq!(lib.verify().unwrap(), 6);
+    let all = lib.scans(&Filter::default()).unwrap();
+    let of = |name: &str| all.iter().find(|s| s.name == name).unwrap();
+    let first = of("2026-041 01");
+    let wrong = elsewhere.join("2026-042").join("2026-042 01.fff");
+    assert_eq!(
+        lib.locate_file(first.id, &wrong, NOW).unwrap(),
+        Located::Different
+    );
+    let right = elsewhere.join("2026-041").join("2026-041 01.fff");
+    let Located::Found(found) = lib.locate_file(first.id, &right, NOW).unwrap() else {
+        panic!("not found");
+    };
+    assert_eq!(found.len(), 6, "the other roll and the loose scan too");
+    assert_eq!(found[0], (first.path.clone(), right.clone()));
+    assert_eq!(lib.verify().unwrap(), 0);
+    // The renamed folder is followed from now on.
+    assert_eq!(lib.folders(), [elsewhere]);
+    assert_eq!(
+        lib.locate_file(of("loose").id, &right, NOW).unwrap(),
+        Located::Taken
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_folder_watch_reports_what_the_os_sees() {
+    use flexdrum_library::watch::FolderWatch;
+    // One level down, as in moved_files_are_relinked_by_content_hash.
+    let (dir, scans, lib) = synced("watch/in");
+    let lib = std::sync::Arc::new(lib);
+    // Added while nobody watched.
+    let early = scans.join("early.fff");
+    new_scan(&early, 60);
+    settle(&early);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let watch = FolderWatch::start(lib.clone(), || NOW, move |r| drop(tx.send(r))).unwrap();
+    let next = || {
+        rx.recv_timeout(std::time::Duration::from_secs(60))
+            .expect("a report")
+    };
+    assert_eq!(next().added.len(), 1);
+    // Added in a new folder, then the folder is renamed.
+    let roll = dir.join("roll");
+    std::fs::create_dir_all(&roll).unwrap();
+    new_scan(&roll.join("late.fff"), 61);
+    settle(&roll.join("late.fff"));
+    std::fs::rename(&roll, scans.join("roll")).unwrap();
+    assert_eq!(next().added.len(), 1);
+    std::fs::rename(scans.join("roll"), scans.join("Roll 7")).unwrap();
+    let rep = next();
+    assert_eq!(
+        rep.relinked,
+        [(
+            scans.join("roll").join("late.fff"),
+            scans.join("Roll 7").join("late.fff")
+        )]
+    );
+    // The imported folder itself gets a new name: it is followed there.
+    let renamed = scans.with_file_name("negatives");
+    std::fs::rename(&scans, &renamed).unwrap();
+    assert_eq!(next().relinked.len(), 8);
+    assert_eq!(lib.folders(), std::slice::from_ref(&renamed));
+    let last = renamed.join("last.fff");
+    new_scan(&last, 62);
+    settle(&last);
+    assert_eq!(next().added.len(), 1);
+    drop(watch);
+    assert!(rx.recv().is_err(), "the watcher's thread ended");
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
 
 /// Opening and filtering a library of 20 000 scans (the roadmap's target: under 200 ms).

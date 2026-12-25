@@ -3,7 +3,7 @@ title: Scan, Library and Edit
 description: The three modes of the Flexdrum window, and how scans continue in the background.
 section: scanning
 order: 5
-elements: mode-scan, library, mode-edit, job-pill, stack-unstack
+elements: mode-scan, library, mode-edit, job-pill, stack-unstack, lib-folders, lib-locate, lib-remove
 ---
 The tabs at the left of the toolbar change the mode of the window. Each mode shows only the tools for its work.
 
@@ -31,6 +31,31 @@ In **Library**, the virtual copies of a scan stay under the scan as a stack. A s
 4. Push Esc, click **Close** or click outside the stack to close it.
 
 A stack opens with a short animation. To stop all animations in Flexdrum, set **Settings > Application > Animations** to off. Flexdrum also stops them when your system is set to reduce motion.
+
+## New, moved and missing files
+
+Flexdrum follows the folders that you import with **Import...**, and the folders in them. **Folders** in the left panel shows the list.
+
+- A new 3F file in a followed folder joins the Library a few seconds after the copy or the scan is complete. New TIFF files do not join, because exports are also TIFF files. To add TIFF scans, use **Import...**.
+- When you rename or move a scan in the followed folders, the scan keeps its edits, rating and snapshots.
+- A copy of a scan that is already in the Library does not join. Files in a backup folder and 3F files that you save from an open scan do not join.
+- When Flexdrum starts, it finds the changes that you made while it was closed.
+
+Some network drives do not report the changes that other computers make. Flexdrum finds these changes when it starts again.
+
+On Windows, close Flexdrum before you remove a drive with a followed folder. Windows can say that the drive is in use.
+
+To stop this for a folder, click **Folders**, then click **Remove** next to the folder. Its scans stay in the Library.
+
+If Flexdrum cannot find the file of a scan, the scan shows **MISSING**. To see all these scans, click **Missing files only**.
+
+1. Select the scan, then click **Locate...** in the panel at the right.
+2. Select the file at its new place. The file must have the same picture.
+3. Flexdrum also finds the other missing files that moved with this file.
+
+If you do not know where the files are, click **Find moved files...** and select a folder to search.
+
+To remove scans from the Library, select them and click **Remove from library...**. The files stay on the disk, but the library deletes the edits, the ratings, the snapshots and the virtual copies. The scans do not join again automatically. To add them again, use **Import...** or open the file.
 
 ## Sort the scans
 
