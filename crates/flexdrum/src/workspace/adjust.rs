@@ -91,6 +91,9 @@ impl Workspace {
         ) {
             return self.apply_auto_knob(id, step, cx);
         }
+        if id == KnobId::MatchAmount {
+            return self.apply_match_amount(step, cx);
+        }
         let v = self.sliders[&id].read(cx).value().start();
         let changed = self.edit_selected(step, cx, |s| knob(id).set(s, v));
         // Temperature and tint are another view of the Red, Green and Blue balance: moving one

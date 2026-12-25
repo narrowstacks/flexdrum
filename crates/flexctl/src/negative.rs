@@ -261,6 +261,7 @@ mod tests {
             rebate_base: true,
             gray_line: false,
             roll: None,
+            reference_match: None,
         };
         let fit = p.clone();
         p.join_roll("R1", 3, &fit, true);

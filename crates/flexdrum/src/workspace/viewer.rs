@@ -293,6 +293,11 @@ impl Workspace {
             Some(_) => None,
             None => Some(0.5),
         };
+        if self.compare.is_none()
+            && let Some(kind) = self.neg_ui.before_was
+        {
+            self.set_before_kind(kind, cx);
+        }
         if let (Some(_), Some(i)) = (self.compare, self.selected) {
             self.ensure_before(i, cx);
         }
@@ -1081,6 +1086,10 @@ impl Workspace {
                         .w(px(w * split))
                         .h(px(h))
                         .overflow_hidden()
+                        // Where a reference does not reach, not the scan under it.
+                        .when(self.before_kind_of(i) == BeforeKind::Reference, |d| {
+                            d.bg(p.surround)
+                        })
                         .child(
                             div()
                                 .w(px(w))
@@ -1931,17 +1940,26 @@ impl Workspace {
     /// The "Before" label of before/after with the choice of what it shows.
     fn before_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = palette(cx);
-        let mut seg = segmented(cx).w(px(150.));
-        for (id, label, kind) in [
+        let shown = self.selected.map(|i| self.before_kind_of(i));
+        let mut kinds = vec![
             ("before-saved", t!("viewer-before-saved"), BeforeKind::Saved),
             (
                 "before-defaults",
                 t!("viewer-before-defaults"),
                 BeforeKind::Defaults,
             ),
-        ] {
+        ];
+        if (self.selected).is_some_and(|i| self.docs[i].reference.is_some()) {
+            kinds.push((
+                "before-reference",
+                t!("viewer-before-reference"),
+                BeforeKind::Reference,
+            ));
+        }
+        let mut seg = segmented(cx).w(px(75. * kinds.len() as f32));
+        for (id, label, kind) in kinds {
             seg = seg.child(
-                segment(id, &label, None, self.before_kind == kind, false, cx)
+                segment(id, &label, None, shown == Some(kind), false, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_before_kind(kind, cx))),
             );
         }
