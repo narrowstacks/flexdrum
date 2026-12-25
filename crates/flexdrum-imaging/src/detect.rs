@@ -495,7 +495,7 @@ fn without_film_edge(map: &Map, positive: bool, rows: Run, p: &[f32], span: Run)
         else {
             return false;
         };
-        let even = line.iter().filter(|d| (**d - mid).abs() < 0.2).count();
+        let even = line.iter().filter(|d| (**d - mid).abs() < 0.4).count();
         mid > picture + 0.1 && even * 4 >= line.len() * 3
     };
     if let [first, second, ..] = pieces[..]
