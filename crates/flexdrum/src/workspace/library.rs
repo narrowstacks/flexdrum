@@ -48,6 +48,7 @@ use crate::widgets::{
 use flexdrum_imaging::ScanDocumentExt;
 
 pub(super) mod cell_size;
+mod files;
 mod load;
 mod roll_report;
 mod selection;
@@ -128,6 +129,8 @@ pub(super) struct LibraryUi {
     /// The Contact sheet section's choices.
     pub(super) sheet: super::contact_sheet::SheetUi,
     report: roll_report::RollReportUi,
+    /// The imported folders, which it follows, and the scans to remove.
+    files: files::FilesUi,
     /// The open stack and the unstacked scans.
     pub(super) stack: stack::StackUi,
     /// The document selected in Scan, and in Edit and Library, while the other mode is shown:
@@ -219,6 +222,7 @@ impl LibraryUi {
             check_cancel: None,
             sheet: Default::default(),
             report: Default::default(),
+            files: Default::default(),
             stack: Default::default(),
             scan_pick: None,
             edit_pick: None,
@@ -410,11 +414,17 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| match rep {
                 Ok(r) if !r.relinked.is_empty() => {
                     w.status = t!("status-library-relinked", count = r.relinked.len());
+                    w.library_files_moved(&r.relinked, cx);
                     w.refresh_library(cx);
                 }
                 Ok(_) => {}
                 Err(e) => log::warn!("relinking: {e}"),
             });
+            // Scripts of the UI test harness move files on their own and ask for the watcher
+            // when they test it.
+            if !cfg!(feature = "ui-test") {
+                let _ = this.update(cx, |w, cx| w.watch_library_folders(cx));
+            }
         })
         .detach();
     }
@@ -484,6 +494,7 @@ impl Workspace {
                     }
                     Err(e) => t!("status-library-import-failed", error = e.to_string()),
                 };
+                w.follow_library_folders();
                 w.refresh_library(cx);
             });
         })
@@ -523,11 +534,15 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 w.library.busy = None;
                 w.status = match rep {
-                    Ok(r) => t!(
-                        "status-library-relinked-missing",
-                        count = r.relinked.len(),
-                        missing = r.still_missing
-                    ),
+                    Ok(r) => {
+                        w.library_files_moved(&r.relinked, cx);
+                        w.follow_library_folders();
+                        t!(
+                            "status-library-relinked-missing",
+                            count = r.relinked.len(),
+                            missing = r.still_missing
+                        )
+                    }
                     Err(e) => t!("status-library-relink-failed", error = e.to_string()),
                 };
                 w.refresh_library(cx);
@@ -1631,6 +1646,7 @@ impl Workspace {
                 .border_color(p.border)
                 .child(self.contact_sheet_button(cx)),
         )
+        .child(self.followed_folders(cx))
         .child(self.archive_health(cx))
     }
 
@@ -2438,12 +2454,7 @@ impl Workspace {
                 )),
         );
         if r.missing {
-            panel = panel.child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.danger)
-                    .child(t!("library-file-missing")),
-            );
+            panel = panel.child(self.missing_file(scan, cx));
         }
         let mut stars = div().h_flex().gap(px(2.)).pt_1();
         let rating = r.rating.unwrap_or(0);
@@ -2501,6 +2512,7 @@ impl Workspace {
                         ),
                 )),
         );
+        panel = panel.child(self.remove_button(cx));
         if let Some(snaps) = ui.snapshots.get(&scan).filter(|s| !s.is_empty()) {
             panel = panel.child(section_header(
                 "lib-snaps",
@@ -2553,6 +2565,7 @@ impl Workspace {
             self.settings.library_sort,
             ui.grid.drawn()
         );
+        out += &self.library_files_state();
         if ui.picked.len() > 1 {
             out += &format!("library selection: {}\n", self.library_selection().len());
         }

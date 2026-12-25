@@ -129,6 +129,9 @@
 //!                          no step (also fails when no boundary is in view)
 //!   library-import PATH    import a file or folder into the library as if picked in its Import
 //!                          dialog (relative: in the output folder); `wait-for Library:`
+//!   library-watch          follow the imported folders as the app does; `wait-for` what changed.
+//!                          The harness does not until a script asks for it
+//!   rename SRC DST         move or rename a file or folder (relative: in the output folder)
 //!   copy-tree SRC DST      copy a folder of files (relative: in the output folder), for a backup
 //!   flip-byte PATH OFFSET  flip one bit of the file at OFFSET (negative: from the end) and put
 //!                          its modification time back, as silent bit rot would (relative PATH:
@@ -1818,6 +1821,22 @@ impl Harness {
                 };
                 copy_tree(&output_path(src), &output_path(dst))
                     .map_err(|e| format!("copy-tree: {e}"))?;
+            }
+            "rename" => {
+                let args = split_args(rest)?;
+                let [src, dst] = args.as_slice() else {
+                    return Err("rename SRC DST".into());
+                };
+                let dst = output_path(dst);
+                if let Some(dir) = dst.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("rename: {e}"))?;
+                }
+                std::fs::rename(output_path(src), &dst).map_err(|e| format!("rename: {e}"))?;
+            }
+            "library-watch" => {
+                self.cx
+                    .update(|cx| self.entity.update(cx, |w, cx| w.watch_library_folders(cx)));
+                self.pump(50);
             }
             "delete" => {
                 let path = output_path(&unquote(rest));

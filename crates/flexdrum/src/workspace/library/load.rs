@@ -22,6 +22,7 @@ struct Loaded {
     fixity: FixitySummary,
     problems: Vec<FixityProblem>,
     backups: Vec<PathBuf>,
+    folders: Vec<PathBuf>,
 }
 
 fn load(lib: &Library, filter: &Filter) -> Loaded {
@@ -33,6 +34,7 @@ fn load(lib: &Library, filter: &Filter) -> Loaded {
         fixity: lib.fixity_summary().unwrap_or_default(),
         problems: lib.fixity_problems().unwrap_or_default(),
         backups: lib.backup_folders(),
+        folders: lib.folders(),
     }
 }
 
@@ -122,6 +124,7 @@ impl Workspace {
         ui.fixity = loaded.fixity;
         ui.problems = loaded.problems;
         ui.backups = loaded.backups;
+        ui.files.folders = loaded.folders;
         if ui
             .selected
             .is_some_and(|s| !ui.results.iter().any(|r| r.id == s))

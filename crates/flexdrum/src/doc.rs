@@ -228,6 +228,12 @@ impl OpenDoc {
         &self.doc
     }
 
+    /// The scan's file was moved or renamed to `path`.
+    pub fn file_moved(&mut self, path: PathBuf) {
+        Arc::make_mut(&mut self.doc).image.moved_to(&path);
+        self.kind = Kind::Scan { path: Some(path) };
+    }
+
     pub fn original(&self) -> &ImageSetting {
         &self.original
     }

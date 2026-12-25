@@ -287,11 +287,26 @@ pub struct RelinkReport {
     pub still_missing: usize,
 }
 
-enum Outcome {
+pub(crate) enum Outcome {
     Added(i64),
     Updated(i64),
     Unchanged(i64),
     Relinked(i64),
+}
+
+/// A folder whose scans nobody wants in the library: hidden, or the Trash of a Windows drive.
+pub(crate) fn hidden_name(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.starts_with('.') || name.eq_ignore_ascii_case("$RECYCLE.BIN")
+}
+
+/// `roots` without those inside another one, which are searched (or watched) with it.
+pub(crate) fn outermost(mut roots: Vec<PathBuf>) -> Vec<PathBuf> {
+    roots.sort();
+    roots.dedup();
+    let all = roots.clone();
+    roots.retain(|r| !all.iter().any(|o| o != r && r.starts_with(o)));
+    roots
 }
 
 /// Every scan file under `dir` (all depths), skipping hidden folders.
@@ -302,12 +317,8 @@ pub(crate) fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     let mut list: Vec<_> = entries.flatten().map(|e| e.path()).collect();
     list.sort();
     for p in list {
-        let hidden = p
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with('.'));
         if p.is_dir() {
-            if !hidden && depth > 0 {
+            if !p.file_name().is_some_and(hidden_name) && depth > 0 {
                 walk(&p, depth - 1, out);
             }
         } else if is_scan_file(&p) {
@@ -378,6 +389,8 @@ impl Library {
         now: i64,
         progress: &mut dyn FnMut(usize, usize, &Path),
     ) -> Result<ImportReport> {
+        // The folder watcher waits, so it does not read the same files at the same time.
+        let _reading = self.reading();
         let mut files = Vec::new();
         for p in paths {
             let p = crate::paths::canonical(p);
@@ -432,7 +445,12 @@ impl Library {
         }
     }
 
-    fn import_file(&self, path: &Path, now: i64, hashes: Option<&FileHashes>) -> Result<Outcome> {
+    pub(crate) fn import_file(
+        &self,
+        path: &Path,
+        now: i64,
+        hashes: Option<&FileHashes>,
+    ) -> Result<Outcome> {
         let meta = std::fs::metadata(path)?;
         let (size, mtime) = (meta.len() as i64, mtime_secs(&meta));
         let path_s = path.to_string_lossy().into_owned();
@@ -473,7 +491,14 @@ impl Library {
         if let Some(c) = &info.catalog {
             ensure_roll(&tx, c, now)?;
         }
-        let outcome = if let Some((file, _, _)) = known {
+        // Looked up again: the watcher, or the scan that just wrote the file, may have added it
+        // while it was read here.
+        let known: Option<i64> = tx
+            .query_row("SELECT id FROM files WHERE path = ?1", [&path_s], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let outcome = if let Some(file) = known {
             tx.execute(
                 "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, kind = ?5,
                     missing = 0, last_seen = ?6, scan_data_hash = ?7, verified_at = ?6,
@@ -487,19 +512,15 @@ impl Library {
                 }
                 None => Outcome::Added(insert_scan(&tx, file, path, &info, now)?),
             }
-        } else if let Some(file) = moved_match(&tx, &hash)? {
+        } else if let Some(file) = moved_match(&tx, &hash, scan_data.as_deref())? {
             tx.execute(
-                "UPDATE files SET path = ?2, size = ?3, mtime = ?4, missing = 0, last_seen = ?5
-                 WHERE id = ?1",
-                params![file, path_s, size, mtime, t],
+                "UPDATE files SET size = ?2, content_hash = ?3,
+                    scan_data_hash = COALESCE(?4, scan_data_hash) WHERE id = ?1",
+                params![file, size, hash, scan_data],
             )?;
+            repoint(&tx, file, path, mtime, t)?;
             match master_of(&tx, file)? {
-                Some(scan) => {
-                    for id in scans_of_file(&tx, file)? {
-                        refresh_search(&tx, id)?;
-                    }
-                    Outcome::Relinked(scan)
-                }
+                Some(scan) => Outcome::Relinked(scan),
                 None => Outcome::Added(insert_scan(&tx, file, path, &info, now)?),
             }
         } else {
@@ -514,6 +535,9 @@ impl Library {
         };
         tx.commit()?;
         drop(db);
+        if matches!(outcome, Outcome::Added(_)) {
+            self.forget_left_out(path, &hash)?;
+        }
         // A thumbnail only for new scans, or for those without edits of their own.
         if let (Some(th), Outcome::Added(id) | Outcome::Updated(id)) = (&info.thumb, &outcome) {
             let edited: bool = self.db().query_row(
@@ -563,6 +587,26 @@ impl Library {
     /// missing one is hashed, and a matching hash moves the library's file to the new path.
     pub fn relink(&self, roots: &[PathBuf], now: i64) -> Result<RelinkReport> {
         self.verify()?;
+        let mut candidates = Vec::new();
+        if self.any_missing()? {
+            let roots = roots.iter().filter(|r| r.is_dir()).cloned().collect();
+            for r in outermost(roots) {
+                walk(&r, 32, &mut candidates);
+            }
+        }
+        self.match_missing(&candidates, now)
+    }
+
+    fn any_missing(&self) -> Result<bool> {
+        Ok(self.db().query_row(
+            "SELECT EXISTS(SELECT 1 FROM files WHERE missing = 1)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// [`Library::relink`] among `candidates`: files on disk that may be missing ones.
+    pub(crate) fn match_missing(&self, candidates: &[PathBuf], now: i64) -> Result<RelinkReport> {
         let missing: Vec<(i64, String, i64, String)> = {
             let db = self.db();
             let mut st =
@@ -582,36 +626,21 @@ impl Library {
             by_size.entry(m.2).or_default().push(i);
         }
         let mut found = vec![false; missing.len()];
-        let mut candidates = Vec::new();
-        let mut roots: Vec<PathBuf> = roots.iter().filter(|r| r.is_dir()).cloned().collect();
-        roots.sort();
-        roots.dedup();
-        // A root inside another is searched with it.
-        let all = roots.clone();
-        roots.retain(|r| !all.iter().any(|o| o != r && r.starts_with(o)));
-        for r in &roots {
-            walk(r, 32, &mut candidates);
-        }
         for c in candidates {
-            let Ok(meta) = std::fs::metadata(&c) else {
+            let Ok(meta) = std::fs::metadata(c) else {
                 continue;
             };
             let Some(idx) = by_size.get(&(meta.len() as i64)) else {
                 continue;
             };
-            if idx.iter().all(|&i| found[i]) {
+            if idx.iter().all(|&i| found[i]) || flexdrum_imaging::host::is_cloud_placeholder(&meta)
+            {
                 continue;
             }
-            let path_s = c.to_string_lossy().into_owned();
-            let in_library: bool = self.db().query_row(
-                "SELECT EXISTS(SELECT 1 FROM files WHERE path = ?1)",
-                [&path_s],
-                |r| r.get(0),
-            )?;
-            if in_library {
+            if self.has_file(c)? {
                 continue;
             }
-            let Ok(hash) = content_hash(&c) else {
+            let Ok(hash) = content_hash(c) else {
                 continue;
             };
             let Some(&i) = idx.iter().find(|&&i| !found[i] && missing[i].3 == hash) else {
@@ -620,21 +649,24 @@ impl Library {
             found[i] = true;
             let mut db = self.db();
             let tx = db.transaction()?;
-            tx.execute(
-                "UPDATE files SET path = ?2, mtime = ?3, missing = 0, last_seen = ?4
-                 WHERE id = ?1",
-                params![missing[i].0, path_s, mtime_secs(&meta), now],
-            )?;
-            for id in scans_of_file(&tx, missing[i].0)? {
-                refresh_search(&tx, id)?;
-            }
+            repoint(&tx, missing[i].0, c, mtime_secs(&meta), now)?;
             tx.commit()?;
             report
                 .relinked
                 .push((PathBuf::from(&missing[i].1), c.clone()));
         }
         report.still_missing = found.iter().filter(|f| !**f).count();
+        self.follow_folders(&report.relinked)?;
         Ok(report)
+    }
+
+    /// The library has a file at `path`.
+    pub(crate) fn has_file(&self, path: &Path) -> Result<bool> {
+        Ok(self.db().query_row(
+            "SELECT EXISTS(SELECT 1 FROM files WHERE path = ?1)",
+            [path.to_string_lossy()],
+            |r| r.get(0),
+        )?)
     }
 
     /// Relinks without being told where to look: the imported folders, their parents, and the
@@ -724,17 +756,66 @@ fn scans_of_file(db: &Connection, file: i64) -> rusqlite::Result<Vec<i64>> {
     st.query_map([file], |r| r.get(0))?.collect()
 }
 
-/// A library file with this hash whose path no longer exists (moved or renamed).
-fn moved_match(db: &Connection, hash: &str) -> rusqlite::Result<Option<i64>> {
+/// File `file` is at `path` now. A scan named after its file takes the new name.
+pub(crate) fn repoint(
+    db: &Connection,
+    file: i64,
+    path: &Path,
+    mtime: i64,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let old: String = db.query_row("SELECT path FROM files WHERE id = ?1", [file], |r| r.get(0))?;
+    db.execute(
+        "UPDATE files SET path = ?2, mtime = ?3, missing = 0, last_seen = ?4 WHERE id = ?1",
+        params![file, path.to_string_lossy(), mtime, now],
+    )?;
+    db.execute(
+        "UPDATE scans SET name = ?3 WHERE file_id = ?1 AND name = ?2",
+        params![file, stem(Path::new(&old)), stem(path)],
+    )?;
+    for id in scans_of_file(db, file)? {
+        refresh_search(db, id)?;
+    }
+    Ok(())
+}
+
+/// A scan's name when nobody gave it one: its file's, without the extension.
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// A library file with this hash whose path no longer exists (moved or renamed). Else the one
+/// file marked missing that has the same scan data: it was moved and its settings were saved
+/// by another program.
+fn moved_match(
+    db: &Connection,
+    hash: &str,
+    scan_data: Option<&str>,
+) -> rusqlite::Result<Option<i64>> {
     let rows: Vec<(i64, String)> = {
         let mut st = db.prepare_cached("SELECT id, path FROM files WHERE content_hash = ?1")?;
         st.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?
     };
-    Ok(rows
-        .into_iter()
-        .find(|(_, p)| !Path::new(p).is_file())
-        .map(|(id, _)| id))
+    let same = rows.into_iter().find(|(_, p)| !Path::new(p).is_file());
+    if let Some((id, _)) = same {
+        return Ok(Some(id));
+    }
+    let Some(scan_data) = scan_data else {
+        return Ok(None);
+    };
+    let mut st = db.prepare_cached(
+        "SELECT id, path FROM files WHERE missing = 1 AND scan_data_hash = ?1 LIMIT 2",
+    )?;
+    let rows: Vec<(i64, String)> = st
+        .query_map([scan_data], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(match rows.as_slice() {
+        [(id, p)] if !Path::new(p).is_file() => Some(*id),
+        _ => None,
+    })
 }
 
 /// Adds the scan's roll from its own copy when the library does not have it yet (the library's
@@ -791,10 +872,7 @@ fn ensure_roll(db: &Connection, c: &Catalog, now: i64) -> Result<()> {
 }
 
 fn insert_scan(db: &Connection, file: i64, path: &Path, info: &ScanInfo, now: i64) -> Result<i64> {
-    let name = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = stem(path);
     let t = now;
     db.execute(
         "INSERT INTO scans(file_id, name, film, engine, width, height, dpi, imported, modified)
