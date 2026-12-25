@@ -474,32 +474,6 @@ impl Library {
         refresh_search(&db, scan)?;
         Ok(())
     }
-
-    /// Removes a scan (and its copies, history and thumbnail) from the library; the file stays.
-    pub fn remove_scan(&self, scan: i64) -> Result<()> {
-        let mut db = self.db();
-        let tx = db.transaction()?;
-        let file: Option<i64> = tx
-            .query_row("SELECT file_id FROM scans WHERE id = ?1", [scan], |r| {
-                r.get(0)
-            })
-            .optional()?;
-        tx.execute(
-            "DELETE FROM scans_fts WHERE rowid IN
-                (SELECT id FROM scans WHERE id = ?1 OR copy_of = ?1)",
-            [scan],
-        )?;
-        tx.execute("DELETE FROM scans WHERE id = ?1", [scan])?;
-        if let Some(f) = file {
-            tx.execute(
-                "DELETE FROM files WHERE id = ?1
-                 AND NOT EXISTS (SELECT 1 FROM scans WHERE file_id = ?1)",
-                [f],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]

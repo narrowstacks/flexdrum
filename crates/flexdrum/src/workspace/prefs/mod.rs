@@ -291,6 +291,11 @@ impl Workspace {
                 scrolled(self.disk_space_sheet(cx)),
                 460.,
             ),
+            Sheet::RemoveScans => (
+                t!("sheet-remove-scans"),
+                scrolled(self.remove_scans_sheet(cx)),
+                420.,
+            ),
             Sheet::QuitWhileBusy => (
                 t!("sheet-quit-while-busy"),
                 scrolled(self.quit_sheet(cx)),

@@ -562,6 +562,7 @@ sheet-shortcuts = Keyboard Shortcuts
 sheet-paste-adjustments = Paste Adjustments
 sheet-unsaved-changes = Unsaved Changes
 sheet-update-export = Update Export
+sheet-remove-scans = Remove from Library
 sheet-source-missing = Source Scan Not Found
 sheet-export = Export
 sheet-export-marked = Export Marked
@@ -1164,6 +1165,13 @@ status-library-relinked = Library: found { $count ->
     [one] { $count } moved file
    *[other] { $count } moved files
 }
+# $count: 3F files that were added because they are new in a folder of the library.
+status-library-new-files = Library: { $count ->
+    [one] { $count } new scan added
+   *[other] { $count } new scans added
+}
+# $added and $moved: how many files, for example 3 and 2.
+status-library-new-and-moved = Library: { $added } added, { $moved } moved or renamed
 # $error: the library's own error text.
 status-library-error = Library: { $error }
 status-rating-set = { $count ->
@@ -1205,6 +1213,22 @@ status-library-relinked-missing = Library: found { $count ->
 status-library-relink-failed = Cannot find moved files: { $error }
 # Confirm button of the folder picker for finding moved files.
 library-search-here = Search Here
+# Confirm button of the file picker for a missing file.
+library-locate-button = Use This File
+# $name: the file that the user selected.
+status-library-located = Found { $name }
+# $count: other missing files that were found with the file.
+status-library-located-more = Found { $name } and { $count ->
+    [one] { $count } more file
+   *[other] { $count } more files
+}
+status-library-locate-different = { $name } is not the file of this scan. The picture in the file is different.
+status-library-locate-taken = { $name } already belongs to a different scan in the library.
+# $count: scans that the user removed from the library.
+status-library-removed = { $count ->
+    [one] { $count } scan removed from the library. The file stays on the disk.
+   *[other] { $count } scans removed from the library. The files stay on the disk.
+}
 library-checking = Checking the archive...
 library-backups-progress = Looking at backups: { $done } of { $total } { $file }
 library-check-progress = Checking { $done } of { $total } { $file }
@@ -1224,7 +1248,7 @@ library-use-as-backup = Use as Backup
 # The default name of a virtual copy; it is saved in the library.
 library-copy-name = Copy { $n }
 status-library-copy-made = Made virtual copy { $n }
-status-library-file-missing = { $path } is missing. Use Find moved files in the Library.
+status-library-file-missing = { $path } is missing. Use Find moved files or Locate in the Library.
 library-opening = Opening { $name }...
 status-library-opened = Opened { $name }
 status-library-open-failed = Cannot open { $path }: { $error }
@@ -1381,7 +1405,20 @@ library-backup-copies =
         [one] 1 verified copy
        *[other] { $count } verified copies
     }
-library-file-missing = The file is missing. Find moved files looks for the file by its content.
+library-file-missing = The file is missing.
+library-locate = Locate...
+library-locate-tip = Select the file at its new place. Flexdrum also finds the missing files that moved with it.
+library-remove-from = Remove from library...
+# $count: the selected scans.
+library-remove-scans = { $count ->
+    [one] Remove the selected scan from the library?
+   *[other] Remove the { $count } selected scans from the library?
+}
+library-remove-scans-note = The files stay on the disk. The library deletes the edits, the ratings, the snapshots and the virtual copies. You cannot undo this step.
+# The one line that the Library sidebar shows for the folders it follows. Click it to see them.
+library-folders = Folders: { $count }
+library-folders-note = New 3F files in these folders join the library automatically.
+library-folder-remove-tip = The scans of this folder stay in the library. New files in the folder do not join.
 library-open = Open
 library-snapshots = Snapshots
 

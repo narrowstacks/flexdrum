@@ -100,6 +100,19 @@ impl ScanPixels {
         Ok(())
     }
 
+    /// The file that holds these pixels was moved or renamed to `path`: they are read back from
+    /// there, when it is still the same size and time as before.
+    pub fn moved_to(&mut self, path: &Path) {
+        if let Some(f) = &self.file {
+            self.file = Some(Arc::new(FileCopy {
+                path: path.to_path_buf(),
+                size: f.size,
+                modified: f.modified,
+                encoding: f.encoding,
+            }));
+        }
+    }
+
     /// Pixels read from `path` (decoded with `encoding`), in memory and remembered in the file.
     pub(crate) fn read(path: &Path, encoding: PixelEncoding) -> Result<ScanPixels> {
         // The stamp is taken first: a file written during the read then fails a later reload.

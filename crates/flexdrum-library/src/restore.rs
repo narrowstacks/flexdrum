@@ -149,6 +149,9 @@ impl Library {
             };
             let _ = std::fs::set_permissions(&tmp.0, before.permissions());
             before_swap();
+            // The swap can take the file away for a moment: the folder watcher waits, so it does
+            // not list the scan as missing.
+            let _reading = self.reading_first();
             // The copy took a while: a save, or another program, possibly wrote the file.
             let same = std::fs::symlink_metadata(target).is_ok_and(|m| {
                 m.len() == before.len() && m.modified().ok() == before.modified().ok()
