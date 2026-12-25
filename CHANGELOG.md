@@ -42,6 +42,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - The film type shortcuts moved to Ctrl+Cmd+1 to 5 on a Mac and Ctrl+Shift+1 to 5 on Windows and Linux, because Cmd+1, 2 and 3 now select the modes ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).
 - The Develop tab now shows one group of tools at a time (Basic, Tone, Color, Detail), puts each slider on one row, keeps Setups and Copy / Paste in a bar at the bottom ([#686](https://github.com/narrowstacks/flexdrum/pull/686)).
 - The long explanations under **Negative**, **Sharpening**, **Show dust mask** and the **Densitometer** moved into their info cards (the ⓘ button), so the controls are no longer pushed down the panel ([#721](https://github.com/narrowstacks/flexdrum/issues/721)).
+- **Detect Frames** finds the full picture when one side of it is as clear as the film base, such as water or deep shadow, and no longer cuts off a dark band that is at the same edge of every frame of a strip. It also no longer takes the edge of the film for the edge of the picture. Half frames and panoramic pictures stay whole in a holder for a different picture size ([#292](https://github.com/narrowstacks/flexdrum/issues/292)).
 
 ### Added
 
