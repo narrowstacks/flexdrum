@@ -37,6 +37,12 @@ impl Workspace {
                 f.gamma[2]
             );
         }
+        if let Some(v) = self
+            .selected
+            .and_then(|i| develop::shadow_recovery(&self.docs[i].setting()))
+        {
+            out += &format!("dark detail: {:.0}%\n", v * 100.0);
+        }
         let readout = self.resolution_readout();
         out += &format!(
             "resolution: {:?} zoom={} readout={}{}\n",
@@ -211,6 +217,7 @@ impl Workspace {
         );
         out += &self.dust_state();
         out += &self.focus_state();
+        out += &self.best_dpi_state();
         if let Some(Adjustments::Classic { sharpen: u, .. }) = self
             .selected
             .map(|i| develop::adjustments(&self.docs[i].setting()))
