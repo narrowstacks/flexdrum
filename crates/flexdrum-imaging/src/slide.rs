@@ -13,7 +13,7 @@
 //! 5. the tone curve, applied to the largest channel with the channels' ratios kept: scaling the
 //!    three channels by one factor keeps chromaticity in any linear space, and since the largest
 //!    channel lands under white, no channel clips. Only the last tenth below white moves toward
-//!    neutral (a path to white). Shadow recovery, when asked for, lifts the dense shadows that lie
+//!    neutral (a path to white), and only colors near neutral: a strong color keeps its color. Shadow recovery, when asked for, lifts the dense shadows that lie
 //!    above the scan's noise and takes the color out of the noise ([`Recovery`]);
 //! 6. encoding as the classic engine's output (gamma 2.0, scanner RGB), so the scanner's input
 //!    profile describes it like a classic develop.
@@ -218,6 +218,10 @@ const MID_GRAY: f32 = 0.18;
 const KNEE: f32 = 0.8;
 /// Where the path to white starts, as a fraction of white.
 const PATH_TO_WHITE: f32 = 0.9;
+/// Which colors take the path to white, by their [`neutrality`]: none up to the first, all of the
+/// way from the second. Set on three real Ektachrome E100 slides (#838): lower, film grain makes
+/// white specks in sunlit yellow tape; higher, sunlit white paint and surf start to turn cream.
+const NEAR_NEUTRAL: (f32, f32) = (0.6, 0.8);
 /// Largest normalized value the tone table covers (6 stops over white).
 const NORM_MAX: f32 = 64.0;
 /// Entries in the tone table, spaced evenly in the square root of the norm.
@@ -535,6 +539,30 @@ fn most_stops(floor: f32) -> f32 {
     (RECOVERY_SHARE * (RECOVERY_TOP / floor).log2()).min(RECOVERY_STOPS)
 }
 
+/// How near neutral a color is: its smallest channel over its largest, 1 for a gray. Of the scene
+/// (`norm`, normalized values before the saturation, so that more saturation does not tint the
+/// whites) or of the film (`norm` times `cast`, the white balance undone), the nearer one: clear
+/// film and open light are neutral there, whatever the white balance makes of them.
+#[inline(always)]
+fn neutrality(norm: [f32; 3], cast: [f32; 3]) -> f32 {
+    let ratio = |[r, g, b]: [f32; 3]| r.min(g).min(b) / r.max(g).max(b).max(1e-9);
+    ratio(norm).max(ratio([
+        norm[0] * cast[0],
+        norm[1] * cast[1],
+        norm[2] * cast[2],
+    ]))
+}
+
+/// How far a pixel goes toward neutral on the path to white, 0 to 1: `top` is its largest channel
+/// after the tone curve, `ratio` its [`neutrality`].
+#[inline(always)]
+fn whiten(top: f32, ratio: f32) -> f32 {
+    let bright = ((top - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
+    let (none, all) = NEAR_NEUTRAL;
+    let neutral = ((ratio - none) / (all - none)).clamp(0.0, 1.0);
+    bright * bright * neutral * neutral * (3.0 - 2.0 * neutral)
+}
+
 /// Saturation `sat` about a luminance estimate, in linear light. The push away from gray is
 /// limited to keep every channel at or above zero.
 #[inline(always)]
@@ -588,6 +616,8 @@ pub struct SlideEngine {
     lift: f32,
     /// Where the shadow recovery starts and how much color it takes out there.
     recover: Option<(f32, f32)>,
+    /// Takes normalized values back to the film's own color, before white and balance.
+    cast: [f32; 3],
     gray: Option<GrayMix>,
     curves: Option<Arc<[Vec<u16>; 3]>>,
 }
@@ -612,8 +642,10 @@ impl SlideEngine {
                 })
                 .collect(),
         );
+        let cast = params.gains().map(|g| 1.0 / g.max(1e-9));
         SlideEngine {
             params,
+            cast,
             norm,
             gain,
             lift,
@@ -643,6 +675,13 @@ impl SlideEngine {
             look_up(&self.norm[c], src, c, p);
         }
         let [r, g, b] = &mut p;
+        // B&W film has no color to keep: its base and the scanner's cast go to white like a gray.
+        let mut near = [1.0f32; BLOCK];
+        if self.gray.is_none() {
+            for (((near, r), g), b) in near.iter_mut().zip(&*r).zip(&*g).zip(&*b) {
+                *near = neutrality([*r, *g, *b], self.cast);
+            }
+        }
         let sat = self.params.saturation;
         if sat != 1.0 {
             for ((r, g), b) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()) {
@@ -673,12 +712,14 @@ impl SlideEngine {
             *t *= m;
         }
         let lift = self.lift;
+        let mut w = [0.0f32; BLOCK];
+        for ((w, t), near) in w.iter_mut().zip(&t).zip(&near) {
+            *w = whiten(lift + t, *near);
+        }
         let black = round14(lift.sqrt() * 16383.0);
         for (c, p) in p.iter().enumerate() {
-            for (((d, v), m), t) in dst.iter_mut().zip(p).zip(&m).zip(&t) {
+            for ((((d, v), m), t), w) in dst.iter_mut().zip(p).zip(&m).zip(&t).zip(&w) {
                 let top = lift + t;
-                let toward_white = ((top - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
-                let w = toward_white * toward_white;
                 let o = lift + v * (t / m);
                 let o = o + w * (top - o);
                 let o = round14(o.clamp(0.0, 1.0).sqrt() * 16383.0);
@@ -743,6 +784,11 @@ mod tests {
     /// One pixel worked out on its own: the oracle for the blocks.
     fn pixel(e: &SlideEngine, s: &[u16; 3]) -> [u16; 3] {
         let mut x: [f32; 3] = std::array::from_fn(|c| e.norm[c][usize::from(s[c].min(16383))]);
+        let near = if e.gray.is_some() {
+            1.0
+        } else {
+            neutrality(x, e.cast)
+        };
         let sat = e.params.saturation;
         if sat != 1.0 {
             let y = 0.25 * x[0] + 0.5 * x[1] + 0.25 * x[2];
@@ -761,8 +807,7 @@ mod tests {
         }
         let t = m * gain_at(e, m);
         let top = e.lift + t;
-        let toward_white = ((top - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
-        let w = toward_white * toward_white;
+        let w = whiten(top, near);
         x.map(|v| {
             let o = e.lift + v * (t / m);
             let o = o + w * (top - o);
@@ -881,6 +926,68 @@ mod tests {
         let lin = |v: u16| (f32::from(v) / 16383.0).powi(2);
         let r = lin(px[0][1]) / lin(px[0][0]);
         assert!((r - 0.5).abs() < 0.01, "{r}");
+    }
+
+    #[test]
+    fn bright_strong_colors_keep_their_color_and_near_neutrals_go_white() {
+        let p = SlideParams {
+            exposure: 2.0,
+            ..SlideParams::identity(PRINT)
+        };
+        let lin = |v: u16| (f32::from(v) / 16383.0).powi(2);
+        // Smallest over largest channel, in linear light, of a yellow two stops over white.
+        let shown = |ratio: f32| {
+            let img = image(&[[16000, 15200, (16000.0 * ratio) as u16]]);
+            let o = render(&p, &img).data;
+            assert!(lin(o[0]) > 0.99, "{o:?}");
+            lin(o[2]) / lin(o[0])
+        };
+        for ratio in [0.1, 0.4, 0.59] {
+            assert!((shown(ratio) - ratio).abs() < 0.01, "{}", shown(ratio));
+        }
+        // The whites of real slides are this warm, and must not turn cream.
+        for ratio in [0.81, 0.9, 0.95] {
+            assert!(shown(ratio) > 0.98, "{}", shown(ratio));
+        }
+        // The stronger the color, the more of it shows, with no step between the two.
+        let steps: Vec<f32> = (0..=60).map(|i| shown(0.4 + 0.01 * i as f32)).collect();
+        assert!(
+            steps
+                .windows(2)
+                .all(|s| (0.0..0.06).contains(&(s[1] - s[0]))),
+            "{steps:?}"
+        );
+    }
+
+    #[test]
+    fn clear_film_bw_film_and_saturated_warm_whites_still_go_white() {
+        // Clear film under a strong white balance.
+        let balanced = SlideParams {
+            white: [0.3, 0.2, 0.12],
+            ..SlideParams::identity(PRINT)
+        };
+        let clear = image(&[[16383; 3], [15000; 3]]);
+        let out = render(&balanced, &clear);
+        assert!(spread(&out.data) < 100, "{:?}", out.data);
+        // B&W film on a base with a strong cast.
+        let hot = SlideParams {
+            exposure: 2.0,
+            ..SlideParams::identity(PRINT)
+        };
+        let img = image(&[[16000, 12000, 6400]]);
+        let mix = GrayMix::default();
+        let out = SlideEngine::new(hot.clone(), Some(mix)).render(&img);
+        assert!(out.data[0] > 16200, "{:?}", out.data);
+        // More saturation does not bring color into a warm white.
+        let warm = image(&[[16000, 14500, 13200]]);
+        for saturation in [1.0, 1.5, 2.0] {
+            let p = SlideParams {
+                saturation,
+                ..hot.clone()
+            };
+            let out = render(&p, &warm);
+            assert!(spread(&out.data) < 100, "{saturation}: {:?}", out.data);
+        }
     }
 
     #[test]
