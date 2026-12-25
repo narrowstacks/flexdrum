@@ -35,6 +35,9 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Paste Adjustments**: `⇧⌘V` on macOS, `Ctrl+Shift+V` on Windows and Linux
 - **Paste Some Adjustments**: `⌥⇧⌘V` on macOS, `Ctrl+Alt+Shift+V` on Windows and Linux
 - **Select All Documents**: `⌘A` on macOS, `Ctrl+A` on Windows and Linux
+- **First Scan in the Library**: `Home`
+- **Last Scan in the Library**: `End`
+- **Open the Selected Scan**: `↩` on macOS, `Enter` on Windows and Linux
 - **Select All Crops**: `⇧⌘A` on macOS, `Ctrl+Shift+A` on Windows and Linux
 - **Delete Crop**: `⌫` or `⌦` on macOS, `Backspace` or `Delete` on Windows and Linux
 - **Detect Frames**: `⇧⌘D` on macOS, `Ctrl+Shift+D` on Windows and Linux

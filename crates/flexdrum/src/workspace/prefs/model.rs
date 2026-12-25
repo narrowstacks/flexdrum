@@ -390,6 +390,9 @@ pub struct AppSettings {
     /// The Library grid's cell size, a step of `library::cell_size::SIZES` (issue 756).
     #[serde(default = "crate::workspace::library_cell_default")]
     pub library_cell: usize,
+    /// The order of the scans in the Library (issue 592).
+    #[serde(default)]
+    pub library_sort: flexdrum_library::Sort,
     /// The panels that Tab hid, to show again with the next Tab, also after a restart
     /// (issue 758). None while nothing is hidden.
     #[serde(default)]
@@ -770,6 +773,7 @@ impl Default for AppSettings {
             develop_group: Default::default(),
             recent_files: Vec::new(),
             library_cell: crate::workspace::library_cell_default(),
+            library_sort: Default::default(),
             hidden_panels: None,
             section_defaults_v2: false,
             section_defaults_v3: false,

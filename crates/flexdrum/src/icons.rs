@@ -16,6 +16,7 @@ gpui_kit::assets::icon_assets!(
         BookmarkPlus,
         Bug,
         ArrowDownToLine,
+        ArrowUpDown,
         ArrowUpToLine,
         Cable,
         ChartColumn,

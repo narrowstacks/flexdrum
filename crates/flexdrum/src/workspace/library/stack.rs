@@ -11,7 +11,8 @@ use flexdrum_library::ScanRow;
 use gpui_kit::*;
 
 use super::{
-    ButtonKind, ButtonSize, IconName, TextRole, TextRoleExt, Workspace, button, icon, tid,
+    ButtonKind, ButtonSize, GRID_GAP, IconName, LibraryUi, TextRole, TextRoleExt, Workspace,
+    button, icon, lazy_grid, tid,
 };
 use crate::t;
 use crate::workspace::help_panel::help_area;
@@ -26,6 +27,24 @@ const OPEN_MS: u64 = 220;
 pub(in crate::workspace) enum Cell {
     Scan(usize),
     Stack { master: usize, copies: Vec<usize> },
+}
+
+impl Cell {
+    /// The scan the cell shows, as an index in the results.
+    pub fn row(&self) -> usize {
+        match self {
+            Cell::Scan(k) => *k,
+            Cell::Stack { master, .. } => *master,
+        }
+    }
+
+    /// The copies stacked under it.
+    pub fn copies(&self) -> usize {
+        match self {
+            Cell::Scan(_) => 0,
+            Cell::Stack { copies, .. } => copies.len(),
+        }
+    }
 }
 
 /// The grid's cells, in the results' order: copies whose scan is shown (and not unstacked)
@@ -106,6 +125,20 @@ impl Render for StackReveal {
     }
 }
 
+impl LibraryUi {
+    /// The scan `master` and its copies, as indexes in the results.
+    pub(super) fn stack_members(&self, master: i64) -> Vec<usize> {
+        let of = |is: fn(&ScanRow, i64) -> bool| {
+            (self.results.iter().enumerate())
+                .filter(move |(_, r)| is(r, master))
+                .map(|(k, _)| k)
+        };
+        of(|r, m| r.id == m)
+            .chain(of(|r, m| r.copy_of == Some(m)))
+            .collect()
+    }
+}
+
 impl Workspace {
     /// Opens the stack of `master` over the grid and selects the scan.
     pub(in crate::workspace) fn open_stack(&mut self, master: i64, cx: &mut Context<Self>) {
@@ -129,6 +162,7 @@ impl Workspace {
     /// Shows the copies of `master` as cells of their own and closes the stack.
     pub(in crate::workspace) fn unstack(&mut self, master: i64, cx: &mut Context<Self>) {
         self.library.stack.unstacked.insert(master);
+        self.library.restack();
         self.close_stack(cx);
         cx.notify();
     }
@@ -140,22 +174,29 @@ impl Workspace {
         let ui = &self.library;
         let master = ui.stack.open?;
         let k = ui.results.iter().position(|r| r.id == master)?;
-        let members: Vec<usize> = std::iter::once(k)
-            .chain(
-                ui.results
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, r)| r.copy_of == Some(master))
-                    .map(|(i, _)| i),
-            )
-            .collect();
-        let mut cells = div().h_flex().flex_wrap().gap_3();
-        for (i, &m) in members.iter().enumerate() {
-            cells = cells.child(tid(
-                format_args!("stack-scan-{i}"),
-                self.scan_cell(&ui.results[m], ("stack-scan", i).into(), 0, cx),
-            ));
-        }
+        let members = ui.stack_members(master);
+        let count = members.len();
+        let (ws, seen) = (cx.weak_entity(), cx.weak_entity());
+        let scans: Vec<i64> = members.iter().map(|&m| ui.results[m].id).collect();
+        let cells = lazy_grid(
+            count,
+            GRID_GAP,
+            &ui.stack_grid,
+            self.scan_cell_size(cx),
+            move |i, _, cx| {
+                ws.update(cx, |this, cx| {
+                    let r = this.library.results.get(members[i])?;
+                    let cell = this.scan_cell(r, ("stack-scan", i).into(), 0, cx);
+                    Some(tid(format_args!("stack-scan-{i}"), div().child(cell)).into_any_element())
+                })
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| div().into_any_element())
+            },
+            move |_, _, _, cx| {
+                let _ = seen.update(cx, |this, cx| this.want_thumbs(&scans, cx));
+            },
+        );
         let head = div()
             .h_flex()
             .items_center()
@@ -175,7 +216,7 @@ impl Workspace {
                         div()
                             .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
-                            .child(t!("library-stack-count", count = (members.len() - 1))),
+                            .child(t!("library-stack-count", count = (count - 1))),
                     ),
             )
             .children(self.survey_button(cx))
@@ -218,6 +259,7 @@ impl Workspace {
             .bg(p.panel)
             .shadow_lg()
             .overflow_y_scroll()
+            .track_scroll(&ui.stack_grid.scroll)
             // Clicks in the card stay in it.
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(head)
@@ -251,7 +293,7 @@ impl Workspace {
 
     /// The stack line of the debug state.
     pub(in crate::workspace) fn stack_state(&self) -> String {
-        let cells = cells(&self.library.results, &self.library.stack.unstacked);
+        let cells = &self.library.cells;
         let stacks: Vec<String> = cells
             .iter()
             .filter_map(|c| match c {

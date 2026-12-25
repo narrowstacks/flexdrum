@@ -437,7 +437,7 @@ impl Workspace {
 
     /// The Survey button over the Library grid, while 2 to 4 scans are selected.
     pub(super) fn survey_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let n = self.library_selection().len();
+        let n = self.library.selected_count();
         (MIN..=MAX).contains(&n).then(|| {
             tid(
                 "lib-survey",

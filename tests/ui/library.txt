@@ -123,6 +123,20 @@ shot library-copy.png
 expect-hidden lib-scan-3
 shot library-stacked.png
 expect open=none
+# The arrow keys select a stack closed and Enter opens it (issue 592); then the keys stay in it.
+click-id lib-scan-1
+keys right
+expect open=none
+keys enter
+expect-visible stack-close
+keys right
+keys right
+expect library: ok open=true
+keys shift-left
+expect library selection: 2
+keys escape
+expect open=none
+expect-not library selection
 click-id lib-scan-2
 expect-visible stack-close
 expect-visible stack-scan-1

@@ -44,6 +44,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- The Library shows all your scans, not only the first 500. A new menu above the thumbnails sorts them by roll, scan date, file name or rating. The arrow keys, **Home** and **End** move through the scans, Shift with an arrow key selects a range, **Select All** selects all of them and **Enter** opens a scan ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).
 - After **Match reference**, the new **Strength** slider makes the match weaker, and **Compare with reference** shows the reference and your picture next to each other in the viewer ([#581](https://github.com/narrowstacks/flexdrum/issues/581)).
 - **Noise reduction** in Edit > Detail: with **Print** and **Flat**, new sliders make film grain and color noise weaker and keep the detail. The **Color noise filter** and the **Grain filter** of the **FlexColor** conversion are now also in this section, and the grain filter works with **Remove dust** off ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 - The densitometer (**View > Densitometer** or D) has a card in the viewer that tells you what each point reads, such as "Midtone, more green", and what you can do with it: **Make Neutral**, **Set Black**, **Set White**, **Show on Curve** or **Use as Film Base**. Drag a point to move it. Each picture has its own points, and a saved scan has them again when you open it ([#580](https://github.com/narrowstacks/flexdrum/issues/580)).
@@ -81,6 +82,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- When you quit Flexdrum in **Library** or **Edit**, the scans of the library show again when you start it. Before, the Library looked empty until you changed the mode ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).
 - A crop with a fine rotation now gives a scan with the aspect ratio that you select ([#833](https://github.com/narrowstacks/flexdrum/issues/833)).
 - The **Color noise filter** switch now goes into files as FlexColor writes it. FlexColor reads the switch from Flexdrum files, and Flexdrum reads it from FlexColor files. If a FlexColor file has the switch off, the filter is now off, also when you set its strength in an older version of Flexdrum. The strength goes up to 5 px, as in FlexColor ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 - New previews on the **Print** and **Flat** engines now get the look of the **Positive** or **Negative** setup. Before, most of the setup had no effect on them ([#275](https://github.com/narrowstacks/flexdrum/issues/275)).

@@ -58,10 +58,13 @@ Implemented (2026-12-05), first phase:
   COPY badge.
 - Library view (toolbar "Library", `workspace/library.rs`): rolls with counts, search (word
   prefixes over FTS5), film, film stock and rating filters, missing files only; a grid of
-  thumbnails (500 at most, with the match count) with title (roll and frame number), stock,
+  thumbnails (any number of scans: only the cells and thumbnails in view are made, #592) with title (roll and frame number), stock,
   film and stars; the selected scan's details (roll, frame, stock, camera, caption, film,
   engine, size, dates, edit steps, path), star rating, Open (double-click too), Virtual copy and
   its snapshots. Thumbnails load in the background; edits regenerate the scan's thumbnail.
+- Order and selection (#592, `library/load.rs`, `library/selection.rs`): a sort menu (roll, scan
+  date, file name, rating) that the filmstrip and the contact sheet follow; the arrow keys, Home,
+  End, Shift for a range, Select All, and Enter to open.
 - flexctl: `flexctl library import PATHS...`, `list` (`--search`, `--roll`, `--stock`,
   `--film`, `--rating`, `--from`, `--to`, `--missing`, `--rolls`), `relink [FOLDERS...]` and
   `history ID`; `--library FILE` picks another database.
@@ -97,8 +100,7 @@ Implemented (2026-12-05), first phase:
 - Live scanner previews (preview-cache) and larger rendered previews on disk, as kinds of the
   cache folder (`flexdrum_library::Cache`, done 2026-12-09 with scans' working copies and focus
   maps: one folder, one size cap, one LRU; thumbnails stay in the `previews` table).
-- Grid: virtualized scrolling past 500 scans, multi-select, keyboard navigation, sort options,
-  date-range and engine, camera and holder filters in the app (flexctl has dates), grouping
+- Grid: date-range and engine, camera and holder filters in the app (flexctl has dates), grouping
   into proposed rolls by folder or date for unassigned imports, editing roll and frame fields
   from the Library.
 - The library's roll and frame are updated from an open scan's Roll section; edits made by

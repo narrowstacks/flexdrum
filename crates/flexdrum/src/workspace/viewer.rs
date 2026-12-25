@@ -10,6 +10,7 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::library::Move;
 use super::testid::tid;
 use super::{Aspect, Doc, Gesture, Workspace, scan_crop, shortcuts};
 use crate::batch::{self, Crop, Orient};
@@ -479,10 +480,16 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The arrow keys: moves the selected curve point, else the selected crop, by `dx`, `dy`
-    /// screen points (levels for a curve point).
+    /// The arrow keys: moves the outline of a survey, the current scan in the Library, the
+    /// selected curve point, else the selected crop, by `dx`, `dy` screen points (levels for a
+    /// curve point).
     pub(super) fn nudge(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
-        if self.step_survey(dx, dy, cx) || self.nudge_curve_point(dx, dy, cx) {
+        // Shift moves by 10: in the Library it selects a range.
+        let shift = dx.abs().max(dy.abs()) > 1.0;
+        if self.step_survey(dx, dy, cx)
+            || self.move_library_selection(Move::By(dx, dy), shift, cx)
+            || self.nudge_curve_point(dx, dy, cx)
+        {
             return;
         }
         let (Some(ci), Some((_, _, w, h)), true) =

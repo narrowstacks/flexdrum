@@ -49,7 +49,7 @@ pub use import::{
 pub use rolls::{RollMigration, Rolls};
 pub use roundtrip::{ExportRecord, ExportState, SourceLookup, source_ref_of};
 pub use scan_history::{HistoryEvent, ScanHistory};
-pub use scans::{Filter, Flag, ScanRow};
+pub use scans::{Filter, Flag, ScanRow, Sort};
 pub use schema::SCHEMA_VERSION;
 
 /// The database file's name in the config folder.
@@ -114,6 +114,7 @@ impl Library {
     fn setup(conn: Connection, path: Option<PathBuf>) -> Result<Library> {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        conn.create_collation("numbered", scans::natural_cmp)?;
         if path.is_some() {
             // Short transactions from the app and flexctl at once; NORMAL is safe with WAL.
             let _: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
