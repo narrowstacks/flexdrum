@@ -155,7 +155,7 @@ null, or an object with `message` and `ratio`.
 
 `resolve`: `files`, one object each: `file`, `dpi` (the scan's), `finding` (`enough`, `beyond` or
 `unclear`), `useful_dpi` (null unless `enough`), `reason` (null unless `unclear`), `grain_dpi` (or
-null), `soft`, `tiles`, `detailed`, `elapsed_ms` and `spectrum`: one object per band with `dpi`,
+null), `tiles`, `detailed`, `elapsed_ms` and `spectrum`: one object per band with `dpi`,
 `detail` (the detail's power over the grain's) and `grain` (the grain's power over its own at low
 frequencies).
 
@@ -613,9 +613,8 @@ grain: half its strength at 5210 dpi
 ```
 
 `all detail: 8000 dpi or more` means that the detail goes on to the limit of the scan, and
-`unclear` says why there is no answer. A warning that the grain fades before the detail ends
-means that the scan itself is possibly soft, so the answer is too low. The answer is a guide, not a
-physical limit: grain hides faint detail, and camera shake, a soft lens or dust move it.
+`unclear` says why there is no answer. The answer is a guide, not a physical limit: grain hides
+faint detail, and camera shake, a soft lens or a scan out of focus end the detail early.
 `--spectrum` prints the detail over the grain for each band of frequencies, given as the dpi that
 just holds it. The exit code is 0 either way.
 

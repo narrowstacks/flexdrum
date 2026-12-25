@@ -2283,6 +2283,8 @@ best-dpi-measuring = Measuring the detail...
 # $dpi: a resolution, such as 3200.
 best-dpi-enough = { $dpi } dpi keeps all the detail.
 # $dpi: the resolution of this scan, such as 3200.
+best-dpi-same = The detail of this scan needs its full { $dpi } dpi.
+# $dpi: the resolution of this scan, such as 3200.
 best-dpi-beyond = This scan has detail up to its limit of { $dpi } dpi. A higher dpi can show more.
 best-dpi-no-dpi = The file does not contain its resolution, so there is no result.
 best-dpi-too-small = This scan is too small to measure.
@@ -2290,7 +2292,6 @@ best-dpi-no-detail = This scan does not have sufficient fine detail to measure.
 best-dpi-no-plain = This scan has no plain area that shows only grain, so there is no result.
 # $error: why the file could not be read.
 best-dpi-failed = Flexdrum cannot read the scan: { $error }
-best-dpi-soft = The grain is soft. The scan is possibly not in focus, and the result too low.
 best-dpi-axis = Detail above the grain
 # $dpi: a resolution, such as 8000.
 best-dpi-axis-end = { $dpi } dpi

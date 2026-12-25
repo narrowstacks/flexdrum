@@ -38,6 +38,7 @@ pub(super) enum BestDpi {
 /// What was found, in a sentence.
 fn summary(r: &Resolve) -> String {
     match r.finding {
+        Finding::Enough(dpi) if dpi >= r.dpi => t!("best-dpi-same", dpi = dpi.round()),
         Finding::Enough(dpi) => t!("best-dpi-enough", dpi = dpi.round()),
         Finding::Beyond => t!("best-dpi-beyond", dpi = r.dpi.round()),
         Finding::Unclear(Unclear::NoDpi) => t!("best-dpi-no-dpi"),
@@ -166,9 +167,6 @@ impl Workspace {
         };
         let answer = div().text_role(TextRole::Label, cx).child(summary(r));
         panel = panel.child(tid("best-dpi-result", div().py_1().child(answer)));
-        if r.soft {
-            panel = panel.child(line(t!("best-dpi-soft"), p.warn));
-        }
         if r.bands.is_empty() {
             return panel;
         }
@@ -210,7 +208,7 @@ impl Workspace {
             None | Some(BestDpi::Idle) => "none".into(),
             Some(BestDpi::Asked | BestDpi::Measuring) => "measuring".into(),
             Some(BestDpi::Failed(e)) => format!("failed {e}"),
-            Some(BestDpi::Done(r, _)) => format!("{:?} soft={}", r.finding, r.soft),
+            Some(BestDpi::Done(r, _)) => format!("{:?}", r.finding),
         };
         format!("best dpi: {said}\n")
     }
@@ -242,7 +240,6 @@ mod tests {
                 dpi: 6300.0,
                 finding,
                 grain_dpi: None,
-                soft: false,
                 bands: Vec::new(),
                 tiles: 0,
                 detailed: 0,

@@ -35,6 +35,9 @@ fn code(f: Finding) -> &'static str {
 
 fn lines(r: &Resolve) -> Vec<String> {
     let mut out = vec![match r.finding {
+        Finding::Enough(dpi) if dpi >= r.dpi => {
+            format!("all detail: {dpi:.0} dpi, as this scan has")
+        }
         Finding::Enough(dpi) => format!("all detail: {dpi:.0} dpi (scanned at {:.0} dpi)", r.dpi),
         Finding::Beyond => format!(
             "all detail: {:.0} dpi or more, the detail goes on to the limit of the scan",
@@ -44,12 +47,6 @@ fn lines(r: &Resolve) -> Vec<String> {
     }];
     if let Some(dpi) = r.grain_dpi {
         out.push(format!("grain: half its strength at {dpi:.0} dpi"));
-    }
-    if r.soft {
-        out.push(
-            "warning: the grain fades before the detail ends; the scan is possibly out of focus"
-                .into(),
-        );
     }
     out
 }
@@ -78,7 +75,6 @@ pub fn run(a: ResolveArgs) -> Result<()> {
                     _ => None,
                 },
                 "grain_dpi": r.grain_dpi.map(crate::num),
-                "soft": r.soft,
                 "tiles": r.tiles,
                 "detailed": r.detailed,
                 "elapsed_ms": ms,
@@ -131,20 +127,18 @@ mod tests {
             dpi: 8000.0,
             finding,
             grain_dpi: Some(5200.4),
-            soft: true,
             bands: Vec::new(),
             tiles: 100,
             detailed: 40,
         };
         assert_eq!(
-            lines(&of(Finding::Enough(3210.0)))[..2],
+            lines(&of(Finding::Enough(3210.0)))[..],
             [
                 "all detail: 3210 dpi (scanned at 8000 dpi)",
                 "grain: half its strength at 5200 dpi"
             ]
         );
         assert!(lines(&of(Finding::Beyond))[0].starts_with("all detail: 8000 dpi or more"));
-        assert!(lines(&of(Finding::Enough(3210.0)))[2].starts_with("warning:"));
         assert_eq!(
             lines(&of(Finding::Unclear(Unclear::NoPlainArea)))[0],
             "unclear: the scan has no plain area that shows the grain alone"

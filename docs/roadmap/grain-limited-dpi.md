@@ -7,13 +7,15 @@ roll-cataloging-and-metadata (stock presets)
 Implemented, on a finished scan (no test strip yet):
 
 - Measurement (`crates/flexdrum-imaging/src/resolve.rs`): power spectra of 256 px tiles of the green
-  channel, in density. Each detailed tile is compared with the plainest tiles whose noise is as
-  strong; its detail ends where its power over theirs falls to half the noise. The answer is the
-  80th percentile of the tiles, times 1.25, rounded up to 50 dpi. It refuses scans with no plain
+  channel, in density, with dust left out. Each detailed tile is compared with the plainest tiles of
+  the same density; its detail ends where its power falls to 0.35 of the noise. The answer is the
+  90th percentile of the tiles, times 1.25, rounded up to 50 dpi. It refuses scans with no plain
   area, no fine detail or too few pixels.
-- Focus: grain that has lost 90 % of its power where the detail ends gives a soft-scan warning.
+- Focus: not checked. A warning from how early the grain fades was tried and dropped, because it
+  also came up on a crisp scan.
 - `flexctl resolve` and Info > Best resolution show it, with the detail over the grain as a chart.
-- Checked on synthetic film only: a known cutoff is found within 10 %.
+- Checked on synthetic film (a known cutoff is found within 10 %) and on 20 real 848 scans at
+  3200 dpi, by eye on crops resized to the answer and back. Not checked at 6300 or 8000 dpi.
 
 ## Goal
 

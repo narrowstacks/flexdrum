@@ -13,7 +13,7 @@ Film has a limit. Above a certain resolution, a scan shows more grain, but no mo
 2. Open the scan in **Edit** and select the **Info** tab.
 3. In **Best resolution**, click **Find Best Resolution**.
 
-Flexdrum shows the lowest dpi that keeps all the detail. Use this resolution for the other frames of the same film. If the scan has a crop, Flexdrum measures only the crop. The measurement does not change the scan.
+Flexdrum shows the lowest dpi that keeps all the detail. Use this resolution for the other frames of the same film. If the scan is not in focus, the result is too low. If the scan has a crop, Flexdrum measures only the crop. The measurement does not change the scan.
 
 ## Read the result
 
@@ -21,10 +21,9 @@ The chart shows how strong the detail is above the grain. Coarse detail is at th
 
 - If the detail goes on to the limit of the scan, a higher dpi can show more.
 - If the scan has no plain area, or not sufficient detail, there is no result. Use a different frame.
-- If the grain is soft, the scan is possibly not in focus. Check the focus and scan the frame again.
 
-The result is a guide, not an exact limit. Grain hides faint detail, and your eyes can see a long line below the grain. Movement of the camera and a soft lens also decrease the detail, so a sharper picture on the same film can have a higher result. Dust can also make the result higher.
+The result is a guide, not an exact limit. Grain hides faint detail, and your eyes can see a long line below the grain. Movement of the camera and a soft lens also decrease the detail, so a sharper picture on the same film can have a higher result.
 
-We tested the measurement on computer-made pictures.
+We tested the measurement on scans at 3200 dpi from a Flextight 848. We did not test it on scans at 6300 or 8000 dpi.
 
 On the command line, `flexctl resolve` does the same measurement.

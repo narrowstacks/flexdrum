@@ -10,8 +10,11 @@
 //!
 //! It is a practical limit, not a physical one: grain and detail overlap, and eyes can follow a
 //! long line a little way below the grain. Camera shake, a soft lens and a scan out of focus end
-//! the detail early too. The first two are what the number is for; the last one is not, so the
-//! grain itself is checked: grain that fades out before the detail ends means a soft scan.
+//! the detail early too. The first two are what the number is for. The last one cannot be told
+//! from the picture alone, so the user is asked for a sharp scan.
+//!
+//! The limits below were set on 20 real scans at 3200 dpi (Flextight 848; negatives, slides and
+//! B&W), so that a scan resized to the answer and back loses no visible detail.
 
 use std::f32::consts::PI;
 
@@ -58,10 +61,10 @@ const DETAILED: f32 = 4.0;
 /// Tiles with detail needed for an answer.
 const MIN_DETAILED: usize = 6;
 /// Detail counts while its power is at least this share of the noise's.
-const DETAIL_TO_NOISE: f32 = 0.5;
+const DETAIL_TO_NOISE: f32 = 0.35;
 /// The share of the detailed tiles whose detail may end above the answer: the sharp subject
 /// decides, not a soft background, but not one speck of dust either.
-const QUANTILE: f32 = 0.8;
+const QUANTILE: f32 = 0.9;
 /// Pixels asked for beyond the two per cycle that hold a frequency in theory.
 const MARGIN: f64 = 1.25;
 /// Detail that needs this share of the scan's own dpi goes on to the limit of the scan: the
@@ -69,9 +72,9 @@ const MARGIN: f64 = 1.25;
 const LIMIT: f64 = 0.9;
 /// An answer is a multiple of this, dpi.
 const STEP: f64 = 50.0;
-/// Grain with less than this share of its power left where the detail ends: the scan, not the
-/// film, possibly ended the detail.
-const SOFT_GRAIN: f32 = 0.1;
+/// Detail fades with frequency. Where it rises again by more than this, the plain tiles have
+/// other noise than the tile (the holder's edge, or a part out of focus) and tell nothing.
+const RISE: f32 = 1.3;
 
 /// Why a scan gave no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,9 +131,6 @@ pub struct Resolve {
     /// The dpi whose pixels just hold the frequency where the grain's power is down to half.
     /// None when it stays above half in the whole scan, or was not measured.
     pub grain_dpi: Option<f64>,
-    /// The grain fades out before the detail ends: the scan is possibly out of focus, and the
-    /// answer too low.
-    pub soft: bool,
     /// Detail over noise from low to high frequencies, in the tiles that decided. Empty
     /// without an answer.
     pub bands: Vec<Band>,
@@ -176,7 +176,6 @@ pub fn measure(img: &Image, dpi: f64, crop: Option<PixelCrop>) -> Resolve {
         dpi,
         finding: Finding::Unclear(Unclear::TooSmall),
         grain_dpi: None,
-        soft: false,
         bands: Vec::new(),
         tiles: tiles.len(),
         detailed: 0,
@@ -255,7 +254,6 @@ pub fn measure(img: &Image, dpi: f64, crop: Option<PixelCrop>) -> Resolve {
     // shows the end of the detail.
     let enough = ((held * MARGIN / STEP).ceil() * STEP).min(dpi);
     out.finding = Finding::Enough(enough);
-    out.soft = noise[(end.round() as usize).min(BANDS - 1)] < SOFT_GRAIN;
     out
 }
 
@@ -302,6 +300,9 @@ fn compare(t: &Tile, like: &[&Tile]) -> Judged {
         median(&mut plain.iter().map(|o| o.bands[b]).collect::<Vec<_>>()).unwrap_or(1.0)
     });
     let ratio: [f32; BANDS] = std::array::from_fn(|b| t.bands[b] / noise[b].max(1e-9));
+    if rises(&ratio) {
+        return Judged::NoPlain;
+    }
     let floor = noise_under(&ratio).clamp(1.0 / SAME_NOISE, SAME_NOISE);
     let detail = ratio.map(|r| (r / floor - 1.0).max(0.0));
     // The first band where the detail drowns, and stays so in the next: one band alone can be
@@ -322,6 +323,17 @@ fn compare(t: &Tile, like: &[&Tile]) -> Judged {
         detail,
         noise,
     }))
+}
+
+/// Whether a tile's spectrum over a plain one's rises again, by [`RISE`], after it fell. The
+/// lowest bands are left out: they average few rings.
+fn rises(ratio: &[f32; BANDS]) -> bool {
+    let mut least = f32::INFINITY;
+    ratio[2 * FIRST + 2..].windows(3).any(|w| {
+        let now = mean(w);
+        least = least.min(now);
+        now > least * RISE
+    })
 }
 
 /// Where power falls through `level` between band `b - 1` (at `over`) and band `b` (at
@@ -604,14 +616,16 @@ mod tests {
         let grain = shaped(2, grain);
         let mut img = Image::new(SIDE, SIDE);
         for (i, p) in img.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            let detail = if i % SIDE < SIDE / 2 {
-                0.0
-            } else {
-                contrast * detail[i]
-            };
-            // The right half is also a little darker: grain is the same in density.
-            let base = if i % SIDE < SIDE / 2 { 9.0 } else { 8.8 };
-            p.fill((base + detail + 0.03 * grain[i]).exp().round() as u16);
+            // The detail sets in over a tile's width: a hard seam would be detail of its own.
+            let x = (i % SIDE) as f32 - (SIDE / 2) as f32;
+            let on = (x / TILE as f32).clamp(0.0, 1.0);
+            // It is also a little darker there: grain is the same in density.
+            let base = 9.0 - 0.2 * on;
+            p.fill(
+                (base + on * contrast * detail[i] + 0.03 * grain[i])
+                    .exp()
+                    .round() as u16,
+            );
         }
         img
     }
@@ -634,7 +648,6 @@ mod tests {
             let r = measure(&film(end, |_| 1.0), 8000.0, None);
             let ratio = found_over(end, &r);
             assert!((0.9..1.1).contains(&ratio), "{end}: {ratio}");
-            assert!(!r.soft);
             assert_eq!(r.grain_dpi, None, "white noise never fades");
         }
     }
@@ -646,19 +659,21 @@ mod tests {
         let r = measure(&film(0.2, grain), 8000.0, None);
         let ratio = found_over(0.2, &r);
         assert!((0.9..1.1).contains(&ratio), "{ratio}");
-        assert!(!r.soft);
         let half = r.grain_dpi.unwrap();
         assert!((3100.0..3900.0).contains(&half), "{half}");
     }
 
     #[test]
-    fn grain_that_fades_before_the_detail_ends_is_a_soft_scan() {
-        let r = measure(
-            &film(0.2, |f| (-(f / 0.1).powi(2)).exp() + 0.02),
-            8000.0,
-            None,
-        );
-        assert!(r.soft, "{r:?}");
+    fn plain_tiles_with_other_noise_tell_nothing() {
+        let falling: [f32; BANDS] = std::array::from_fn(|b| 1.0 + 100.0 / (b as f32 + 1.0).powi(2));
+        assert!(!rises(&falling));
+        let mut hump = falling;
+        hump[14..20].iter_mut().for_each(|r| *r += 2.0);
+        assert!(rises(&hump));
+        // Noise alone goes up and down a little.
+        let mut flat = [1.0; BANDS];
+        flat[9] = 1.2;
+        assert!(!rises(&flat));
     }
 
     #[test]
