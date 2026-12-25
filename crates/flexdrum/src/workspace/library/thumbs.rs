@@ -111,7 +111,7 @@ impl<T> Thumbs<T> {
 impl Workspace {
     /// Loads the thumbnails of `scans`, which show now, unless they are in memory.
     pub(in crate::workspace) fn want_thumbs(&mut self, scans: &[i64], cx: &mut Context<Self>) {
-        let Some(lib) = self.library.lib.clone() else {
+        let Some(lib) = self.library.reader.clone() else {
             return;
         };
         let thumbs = &mut self.library.thumbs;

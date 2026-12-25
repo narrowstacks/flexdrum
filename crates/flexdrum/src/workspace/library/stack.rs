@@ -143,20 +143,27 @@ impl Workspace {
     /// Opens the stack of `master` over the grid and selects the scan.
     pub(in crate::workspace) fn open_stack(&mut self, master: i64, cx: &mut Context<Self>) {
         self.library.stack.open = Some(master);
+        // The scroll position of the stack before this one is not for this one.
+        self.library.stack_grid = Default::default();
         self.library.stack.reveal = Some(cx.new(|_| StackReveal::default()));
         self.select_library_scan(master, false, cx);
     }
 
     /// Closes the open stack; false when none was open.
     pub(in crate::workspace) fn close_stack(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.library.stack.open.take().is_some();
+        let master = self.library.stack.open.take();
         self.library.stack.reveal = None;
-        if open {
+        if let Some(master) = master {
             // Copies selected in it do not show any more, so no key may act on them.
-            self.library.picked.clear();
+            let ui = &mut self.library;
+            ui.picked.clear();
+            if (ui.selected).is_some_and(|s| !ui.shown_scans().contains(&s)) {
+                ui.keep_selected(master);
+                ui.anchor = Some(master);
+            }
             cx.notify();
         }
-        open
+        master.is_some()
     }
 
     /// Shows the copies of `master` as cells of their own and closes the stack.

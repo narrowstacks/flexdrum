@@ -124,7 +124,7 @@ impl LibraryUi {
     }
 
     /// The scans that show as cells, in their order: those of the open stack, or of the grid.
-    fn shown_scans(&self) -> Vec<i64> {
+    pub(super) fn shown_scans(&self) -> Vec<i64> {
         if let Some(master) = self.stack.open {
             let members = self.stack_members(master).into_iter();
             return members.map(|k| self.results[k].id).collect();
@@ -167,7 +167,7 @@ impl Workspace {
         let order = ui.shown_scans();
         let (picked, current) = extend(&order, &ui.picked, ui.selected, scan, m.shift);
         ui.anchor = if m.shift {
-            ui.selected.or(Some(scan))
+            ui.anchor.or(ui.selected).or(Some(scan))
         } else {
             Some(current)
         };
@@ -191,9 +191,10 @@ impl Workspace {
             return false;
         }
         let offered = self.survey_offered();
+        let sheet = self.sheet.is_some();
         let ui = &mut self.library;
         let order = ui.shown_scans();
-        if ui.report.open || order.is_empty() {
+        if sheet || ui.report.open || order.is_empty() {
             return true;
         }
         let place = if ui.stack.open.is_some() {
@@ -202,7 +203,12 @@ impl Workspace {
             &ui.grid
         };
         let find = |scan: Option<i64>| order.iter().position(|&o| Some(o) == scan);
-        let at = find(ui.selected);
+        // A copy that was just made is selected and shows as its stack.
+        let stacked = || {
+            let k = ui.cell_of(ui.selected?)?;
+            find(Some(ui.results[ui.cells[k].row()].id))
+        };
+        let at = find(ui.selected).or_else(stacked);
         let next = match (to, at) {
             (Move::First, _) => 0,
             (Move::Last, _) => order.len() - 1,
@@ -231,6 +237,9 @@ impl Workspace {
 
     /// Select All in the Library: every scan that shows in the grid, or in the open stack.
     pub(in crate::workspace) fn select_all_scans(&mut self, cx: &mut Context<Self>) {
+        if self.sheet.is_some() {
+            return;
+        }
         let ui = &mut self.library;
         let order = ui.shown_scans();
         let Some(&first) = order.first().filter(|_| !ui.report.open) else {
@@ -246,6 +255,9 @@ impl Workspace {
 
     /// Enter in the Library: opens the current scan in Edit, or the stack it has in the grid.
     pub(in crate::workspace) fn open_library_selection(&mut self, cx: &mut Context<Self>) {
+        if self.sheet.is_some() {
+            return;
+        }
         let ui = &self.library;
         let scan = match &ui.survey {
             Some(s) => s.outlined(),

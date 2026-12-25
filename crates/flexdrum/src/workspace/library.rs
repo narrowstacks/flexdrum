@@ -74,6 +74,12 @@ fn one_line(s: impl Into<String>) -> String {
 
 pub(super) struct LibraryUi {
     pub(super) lib: Option<Arc<Library>>,
+    /// The same library on a connection of its own, for the list and the thumbnails that load
+    /// in the background: a click or a key never waits for them.
+    reader: Option<Arc<Library>>,
+    /// Scans being opened, with the export each is opened from: a second Enter or click while
+    /// the file loads must not open it twice.
+    opening: HashMap<i64, Option<super::roundtrip::ExportLink>>,
     /// The cache folder (scans' views and focus maps; see `scan_cache`).
     pub(super) cache: Arc<flexdrum_library::Cache>,
     /// Why the library could not be opened (rolls then stay in JSON files).
@@ -169,8 +175,19 @@ impl LibraryUi {
                 (None, Some(e.to_string()))
             }
         };
+        let reader = lib.as_ref().map(|lib: &Arc<Library>| {
+            Library::open(&config.library()).map_or_else(
+                |e| {
+                    log::warn!("no second connection to the library: {e}");
+                    lib.clone()
+                },
+                Arc::new,
+            )
+        });
         LibraryUi {
             lib,
+            reader,
+            opening: HashMap::new(),
             cache: Arc::new(flexdrum_library::Cache::new(config.cache(), cache_cap)),
             error,
             filter: Filter::default(),
@@ -834,6 +851,13 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if let Some(waiting) = self.library.opening.get_mut(&scan) {
+            if link.is_some() {
+                *waiting = link;
+            }
+            return;
+        }
+        self.library.opening.insert(scan, link);
         let task =
             Task::new("Opening", row.title()).status(t!("library-opening", name = row.title()));
         let path = row.path.clone();
@@ -849,28 +873,31 @@ impl Workspace {
                     .map_err(|e| flexdrum_imaging::Error::Format(e.to_string()))?;
                 Ok::<_, flexdrum_imaging::Error>((shown, history))
             },
-            move |w, loaded, cx| match loaded {
-                Ok((shown, history)) => {
-                    let id = w.alloc_doc();
-                    let mut d = Doc::scan(id, row.title(), row.path.clone(), shown);
-                    d.opened = true;
-                    w.docs.push(d);
-                    let i = w.docs.len() - 1;
-                    w.link_doc(i, scan, history, &row);
-                    w.set_mode(super::mode::OPENED, cx);
-                    w.select(Some(i), cx);
-                    w.status = t!("status-library-opened", name = row.title());
-                    w.remember_recent(row.path.clone(), cx);
-                    if let Some(l) = link {
-                        w.attach_export(id, l, cx);
+            move |w, loaded, cx| {
+                let link = w.library.opening.remove(&scan).flatten();
+                match loaded {
+                    Ok((shown, history)) => {
+                        let id = w.alloc_doc();
+                        let mut d = Doc::scan(id, row.title(), row.path.clone(), shown);
+                        d.opened = true;
+                        w.docs.push(d);
+                        let i = w.docs.len() - 1;
+                        w.link_doc(i, scan, history, &row);
+                        w.set_mode(super::mode::OPENED, cx);
+                        w.select(Some(i), cx);
+                        w.status = t!("status-library-opened", name = row.title());
+                        w.remember_recent(row.path.clone(), cx);
+                        if let Some(l) = link {
+                            w.attach_export(id, l, cx);
+                        }
                     }
-                }
-                Err(e) => {
-                    w.status = t!(
-                        "status-library-open-failed",
-                        path = row.path.display().to_string(),
-                        error = e.to_string()
-                    )
+                    Err(e) => {
+                        w.status = t!(
+                            "status-library-open-failed",
+                            path = row.path.display().to_string(),
+                            error = e.to_string()
+                        )
+                    }
                 }
             },
         );

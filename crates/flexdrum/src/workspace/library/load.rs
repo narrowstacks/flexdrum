@@ -68,7 +68,8 @@ impl Workspace {
 
     /// Runs the filter again, in the background. The view keeps what it shows until then.
     pub(in crate::workspace) fn refresh_library(&mut self, cx: &mut Context<Self>) {
-        let Some(lib) = self.library.lib.clone() else {
+        let (Some(lib), Some(reader)) = (self.library.lib.clone(), self.library.reader.clone())
+        else {
             return;
         };
         cx.notify();
@@ -85,7 +86,7 @@ impl Workspace {
                 }) else {
                     return;
                 };
-                let from = lib.clone();
+                let from = reader.clone();
                 let loaded = cx
                     .background_executor()
                     .spawn(async move { load(&from, &filter) })
