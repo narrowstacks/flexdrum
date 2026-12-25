@@ -15,6 +15,7 @@
 
 use std::f32::consts::PI;
 
+use crate::crop::PixelCrop;
 use crate::helpers::{median, percentile};
 use crate::image::Image;
 
@@ -37,6 +38,8 @@ const SAME_NOISE: f32 = 2.0;
 /// ... or, when there are none, with weaker ones up to this many times: detail that goes on to
 /// the limit of the scan counts as noise there.
 const LESS_NOISE: f32 = 10.0;
+/// A tile whose noise is at least this share rounding to whole levels is too dark to judge.
+const ROUNDED: f32 = 0.1;
 /// Plain tiles taken for one comparison: a tenth of those there are, and at least this many...
 const PLAIN: usize = 8;
 /// ... if there are so many; fewer than this are not enough.
@@ -55,6 +58,11 @@ const DETAIL_TO_NOISE: f32 = 0.5;
 const QUANTILE: f32 = 0.8;
 /// Pixels asked for beyond the two per cycle that hold a frequency in theory.
 const MARGIN: f64 = 1.25;
+/// Detail that needs this share of the scan's own dpi goes on to the limit of the scan: the
+/// last bands cannot show its end.
+const LIMIT: f64 = 0.9;
+/// An answer is a multiple of this, dpi.
+const STEP: f64 = 50.0;
 /// Grain with less than this share of its power left where the detail ends: the scan, not the
 /// film, possibly ended the detail.
 const SOFT_GRAIN: f32 = 0.1;
@@ -62,6 +70,8 @@ const SOFT_GRAIN: f32 = 0.1;
 /// Why a scan gave no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unclear {
+    /// The scan does not say its resolution.
+    NoDpi,
     /// Too few pixels to compare parts of the picture.
     TooSmall,
     /// No part with fine detail that stands out from the grain.
@@ -74,6 +84,7 @@ impl Unclear {
     /// In English, for `flexctl`.
     pub fn message(self) -> &'static str {
         match self {
+            Unclear::NoDpi => "the file does not say its resolution",
             Unclear::TooSmall => "the scan is too small to measure",
             Unclear::NoDetail => "the scan has too little fine detail to measure",
             Unclear::NoPlainArea => "the scan has no plain area that shows the grain alone",
@@ -84,7 +95,7 @@ impl Unclear {
 /// Where the detail of a scan ends.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Finding {
-    /// A scan at this dpi holds all the detail; it is below the scan's own dpi.
+    /// A scan at this dpi holds all the detail; at most the scan's own dpi.
     Enough(f64),
     /// The detail goes on to the limit of the scan: a higher dpi can possibly show more.
     Beyond,
@@ -145,9 +156,14 @@ fn mean(v: &[f32]) -> f32 {
     v.iter().sum::<f32>() / v.len().max(1) as f32
 }
 
-/// Measures `img`, scanned at `dpi`, on the worker pool.
-pub fn measure(img: &Image, dpi: f64) -> Resolve {
-    let tiles = tiles(img);
+/// Measures `img`, scanned at `dpi`, or the part of it in `crop`, on the worker pool.
+pub fn measure(img: &Image, dpi: f64, crop: Option<PixelCrop>) -> Resolve {
+    let crop = crop.unwrap_or((0, 0, img.width, img.height));
+    let tiles = if dpi > 0.0 {
+        tiles(img, crop)
+    } else {
+        Vec::new()
+    };
     let mut out = Resolve {
         dpi,
         finding: Finding::Unclear(Unclear::TooSmall),
@@ -157,7 +173,16 @@ pub fn measure(img: &Image, dpi: f64) -> Resolve {
         tiles: tiles.len(),
         detailed: 0,
     };
+    if dpi <= 0.0 {
+        out.finding = Finding::Unclear(Unclear::NoDpi);
+        return out;
+    }
     if tiles.len() < MIN_DETAILED + MIN_PLAIN {
+        // A large scan has tiles, only too dark ones.
+        let (_, _, w, h) = crop;
+        if w * h >= 32 * TILE * TILE && w.min(h) >= TILE {
+            out.finding = Finding::Unclear(Unclear::NoDetail);
+        }
         return out;
     }
     // By noise, so the tiles with noise like one's own are next to it.
@@ -170,7 +195,7 @@ pub fn measure(img: &Image, dpi: f64) -> Resolve {
         let less = order.partition_point(|o| o.top < t.top / LESS_NOISE);
         compare(t, &order[lo..hi], &order[less..lo])
     });
-    let mut found: Vec<Compared> = Vec::new();
+    let mut found: Vec<Box<Compared>> = Vec::new();
     let (mut plain, mut no_plain) = (0, 0);
     for c in judged {
         match c {
@@ -192,7 +217,11 @@ pub fn measure(img: &Image, dpi: f64) -> Resolve {
     let end = percentile(&mut ends, QUANTILE).unwrap_or(0.0);
     let half = percentile(&mut ends, QUANTILE - 0.2).unwrap_or(0.0);
     // The tiles around the answer show what it rests on.
-    let deciding: Vec<&Compared> = found.iter().filter(|c| c.end >= half).collect();
+    let deciding: Vec<&Compared> = found
+        .iter()
+        .map(Box::as_ref)
+        .filter(|c| c.end >= half)
+        .collect();
     let mid = |f: &dyn Fn(&Compared) -> f32| {
         median(&mut deciding.iter().map(|c| f(c)).collect::<Vec<_>>()).unwrap_or(0.0)
     };
@@ -209,13 +238,16 @@ pub fn measure(img: &Image, dpi: f64) -> Resolve {
         let end = crossing(b, noise[b - 1], noise[b], level / 2.0);
         nyquist_dpi(frequency(f64::from(end)), dpi)
     });
+    let held = nyquist_dpi(frequency(f64::from(end)), dpi);
+    if held >= dpi * LIMIT {
+        out.finding = Finding::Beyond;
+        return out;
+    }
+    // No finer than the method can tell. The margin never asks for more than this scan, which
+    // shows the end of the detail.
+    let enough = ((held * MARGIN / STEP).ceil() * STEP).min(dpi);
+    out.finding = Finding::Enough(enough);
     out.soft = noise[(end.round() as usize).min(BANDS - 1)] < level * SOFT_GRAIN;
-    let enough = nyquist_dpi(frequency(f64::from(end)), dpi) * MARGIN;
-    out.finding = if enough < dpi {
-        Finding::Enough(enough)
-    } else {
-        Finding::Beyond
-    };
     out
 }
 
@@ -228,7 +260,7 @@ struct Compared {
 }
 
 enum Judged {
-    Detail(Compared),
+    Detail(Box<Compared>),
     /// Only grain, or too little more to judge.
     Plain,
     /// It has nothing to be compared with.
@@ -265,20 +297,20 @@ fn compare(t: &Tile, like: &[&Tile], less: &[&Tile]) -> Judged {
     // a gap in the picture's own pattern.
     let below = |b: usize| detail[b] < DETAIL_TO_NOISE;
     let Some(b) = (FIRST..BANDS).find(|&b| below(b) && (b + 1 == BANDS || below(b + 1))) else {
-        return Judged::Detail(Compared {
+        return Judged::Detail(Box::new(Compared {
             end: (BANDS - 1) as f32,
             detail,
             noise,
-        });
+        }));
     };
     if b <= FIRST {
         return Judged::Plain;
     }
-    Judged::Detail(Compared {
+    Judged::Detail(Box::new(Compared {
         end: crossing(b, detail[b - 1], detail[b].max(0.05), DETAIL_TO_NOISE),
         detail,
         noise,
-    })
+    }))
 }
 
 /// Where power falls through `level` between band `b - 1` (at `over`) and band `b` (at
@@ -297,24 +329,28 @@ fn noise_under(ratio: &[f32; BANDS]) -> f32 {
     let mx = (TAIL..BANDS).map(x).sum::<f32>() / n;
     let my = mean(&ratio[TAIL..]);
     let (mut xy, mut xx) = (0.0, 0.0);
-    for b in TAIL..BANDS {
-        xy += (x(b) - mx) * (ratio[b] - my);
+    for (b, r) in ratio.iter().enumerate().skip(TAIL) {
+        xy += (x(b) - mx) * (r - my);
         xx += (x(b) - mx).powi(2);
     }
     let slope = (xy / xx).max(0.0);
     (my - slope * mx).max(my * 0.3)
 }
 
-/// The spectra of tiles spread evenly over `img`.
-fn tiles(img: &Image) -> Vec<Tile> {
-    if img.width < TILE || img.height < TILE {
+/// The spectra of tiles spread evenly over the crop of `img`.
+fn tiles(img: &Image, (left, top, width, height): PixelCrop) -> Vec<Tile> {
+    if width < TILE || height < TILE {
         return Vec::new();
     }
-    let area = (img.width * img.height) as f64;
+    let area = (width * height) as f64;
     let step = ((area / MAX_TILES).sqrt().ceil() as usize).max(TILE / 2);
-    let at: Vec<(usize, usize)> = (0..=img.height - TILE)
+    let at: Vec<(usize, usize)> = (top..=top + height - TILE)
         .step_by(step)
-        .flat_map(|y| (0..=img.width - TILE).step_by(step).map(move |x| (x, y)))
+        .flat_map(|y| {
+            (left..=left + width - TILE)
+                .step_by(step)
+                .map(move |x| (x, y))
+        })
         .collect();
     let fft = Fft::new(TILE);
     let window: Vec<f32> = (0..TILE)
@@ -333,7 +369,8 @@ fn tiles(img: &Image) -> Vec<Tile> {
     .collect()
 }
 
-/// The spectrum of the tile at `(x0, y0)`; None where the scan holds nothing (one flat value).
+/// The spectrum of the tile at `(x0, y0)`; None where the scan has only rounding noise (very
+/// dark parts, or one flat value).
 fn tile(
     img: &Image,
     x0: usize,
@@ -342,15 +379,19 @@ fn tile(
     fft: &Fft,
     buf: &mut [[f32; 2]],
 ) -> Option<Tile> {
-    for (y, row) in buf.chunks_exact_mut(TILE).enumerate() {
+    // The variance of rounding, in density.
+    let mut rounding = 0f64;
+    for (y, row) in buf.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
         let from = ((y0 + y) * img.width + x0) * 3;
         // Green: the channel with most of the picture's detail, and the only one in B&W.
-        for (px, p) in row.iter_mut().zip(img.data[from..].chunks_exact(3)) {
-            *px = [f32::from(p[1].max(1)).ln(), 0.0];
+        for (px, p) in row.iter_mut().zip(img.data[from..].as_chunks::<3>().0) {
+            let v = f32::from(p[1].max(1));
+            *px = [v.ln(), 0.0];
+            rounding += f64::from(1.0 / (12.0 * v * v));
         }
     }
     flatten(buf);
-    for (y, row) in buf.chunks_exact_mut(TILE).enumerate() {
+    for (y, row) in buf.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
         for (px, w) in row.iter_mut().zip(window) {
             px[0] *= w * window[y];
         }
@@ -377,7 +418,9 @@ fn tile(
     };
     let bands: [f32; BANDS] = std::array::from_fn(|b| ring(b * RINGS, (b + 1) * RINGS));
     let top = mean(&bands[TOP..]);
-    (top > 0.0).then(|| Tile {
+    let through = window.iter().map(|w| w * w).sum::<f32>().powi(2);
+    let rounding = (rounding / (TILE * TILE) as f64) as f32 * through;
+    (rounding < top * ROUNDED).then(|| Tile {
         bands,
         top,
         texture: ring(RINGS, 4 * RINGS) / top,
@@ -389,7 +432,7 @@ fn tile(
 fn flatten(buf: &mut [[f32; 2]]) {
     let mid = (TILE - 1) as f32 / 2.0;
     let (mut sum, mut sx, mut sy) = (0f64, 0f64, 0f64);
-    for (y, row) in buf.chunks_exact(TILE).enumerate() {
+    for (y, row) in buf.as_chunks::<TILE>().0.iter().enumerate() {
         for (x, p) in row.iter().enumerate() {
             sum += f64::from(p[0]);
             sx += f64::from(p[0] * (x as f32 - mid));
@@ -400,7 +443,7 @@ fn flatten(buf: &mut [[f32; 2]]) {
     // The sum of (x - mid)^2 over the tile.
     let spread = n * ((TILE * TILE - 1) as f64) / 12.0;
     let (m, gx, gy) = ((sum / n) as f32, (sx / spread) as f32, (sy / spread) as f32);
-    for (y, row) in buf.chunks_exact_mut(TILE).enumerate() {
+    for (y, row) in buf.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
         for (x, p) in row.iter_mut().enumerate() {
             p[0] -= m + gx * (x as f32 - mid) + gy * (y as f32 - mid);
         }
@@ -514,7 +557,7 @@ mod tests {
         let detail = shaped(1, |f| if f > 0.0 && f < end { 0.1 / f } else { 0.0 });
         let grain = shaped(2, grain);
         let mut img = Image::new(SIDE, SIDE);
-        for (i, p) in img.data.chunks_exact_mut(3).enumerate() {
+        for (i, p) in img.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let detail = if i % SIDE < SIDE / 2 {
                 0.0
             } else {
@@ -542,7 +585,7 @@ mod tests {
     #[test]
     fn a_known_cutoff_is_found_within_ten_percent() {
         for end in [0.12, 0.2, 0.3] {
-            let r = measure(&film(end, |_| 1.0), 8000.0);
+            let r = measure(&film(end, |_| 1.0), 8000.0, None);
             let ratio = found_over(end, &r);
             assert!((0.9..1.1).contains(&ratio), "{end}: {ratio}");
             assert!(!r.soft);
@@ -554,7 +597,7 @@ mod tests {
     fn grain_of_a_size_does_not_move_the_cutoff() {
         // Grain at half its power at 0.22 cycles per pixel.
         let grain = |f: f32| (-(f / 0.37).powi(2)).exp();
-        let r = measure(&film(0.2, grain), 8000.0);
+        let r = measure(&film(0.2, grain), 8000.0, None);
         let ratio = found_over(0.2, &r);
         assert!((0.9..1.1).contains(&ratio), "{ratio}");
         assert!(!r.soft);
@@ -564,38 +607,46 @@ mod tests {
 
     #[test]
     fn grain_that_fades_before_the_detail_ends_is_a_soft_scan() {
-        let r = measure(&film(0.2, |f| (-(f / 0.1).powi(2)).exp() + 0.02), 8000.0);
+        let r = measure(
+            &film(0.2, |f| (-(f / 0.1).powi(2)).exp() + 0.02),
+            8000.0,
+            None,
+        );
         assert!(r.soft, "{r:?}");
     }
 
     #[test]
     fn detail_up_to_the_limit_of_the_scan_is_not_an_answer() {
         assert_eq!(
-            measure(&film_of(0.2, 0.8, |_| 1.0), 2000.0).finding,
+            measure(&film_of(0.2, 0.8, |_| 1.0), 2000.0, None).finding,
             Finding::Beyond
         );
     }
 
     #[test]
     fn scans_that_cannot_tell_say_why() {
-        let why = |img: &Image| measure(img, 4000.0).finding;
+        let why = |img: &Image| measure(img, 4000.0, None).finding;
         let small = Image::new(300, 300);
         assert_eq!(why(&small), Finding::Unclear(Unclear::TooSmall));
-        let part = |left: usize| {
-            let full = film(0.2, |_| 1.0);
-            let mut half = Image::new(SIDE / 2, SIDE);
-            for (to, from) in
-                (half.data.chunks_exact_mut(SIDE / 2 * 3)).zip(full.data.chunks_exact(SIDE * 3))
-            {
-                to.copy_from_slice(&from[left * 3..][..SIDE / 2 * 3]);
-            }
-            half
-        };
         // Grain only, then detail everywhere.
-        assert_eq!(why(&part(0)), Finding::Unclear(Unclear::NoDetail));
-        assert_eq!(why(&part(SIDE / 2)), Finding::Unclear(Unclear::NoPlainArea));
+        let full = film(0.2, |_| 1.0);
+        let part = |left| measure(&full, 4000.0, Some((left, 0, SIDE / 2, SIDE))).finding;
+        assert_eq!(part(0), Finding::Unclear(Unclear::NoDetail));
+        assert_eq!(part(SIDE / 2), Finding::Unclear(Unclear::NoPlainArea));
+        // Too dark: rounding hides the grain.
+        let mut dark = film(0.2, |_| 1.0);
+        dark.data.iter_mut().for_each(|v| *v /= 400);
+        assert_eq!(why(&dark), Finding::Unclear(Unclear::NoDetail));
         // Nothing at all: one value.
         assert!(matches!(why(&Image::new(2000, 2000)), Finding::Unclear(_)));
+    }
+
+    #[test]
+    fn detail_that_ends_just_below_the_limit_needs_this_scan_and_no_more() {
+        assert_eq!(
+            measure(&film(0.42, |_| 1.0), 8000.0, None).finding,
+            Finding::Enough(8000.0)
+        );
     }
 
     #[test]
@@ -613,7 +664,7 @@ mod tests {
                 half.data[(y * SIDE / 2 + x) * 3..][..3].fill(mean as u16);
             }
         }
-        let (a, b) = (measure(&full, 8000.0), measure(&half, 4000.0));
+        let (a, b) = (measure(&full, 8000.0, None), measure(&half, 4000.0, None));
         let (Finding::Enough(a), Finding::Enough(b)) = (a.finding, b.finding) else {
             panic!("{a:?} {b:?}");
         };

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use clap::Args;
+use flexdrum_imaging::crop::ScanSize;
 use flexdrum_imaging::resolve::{self, Finding, Resolve};
 use serde_json::json;
 
@@ -57,8 +58,10 @@ pub fn run(a: ResolveArgs) -> Result<()> {
     for path in &a.inputs {
         let doc = crate::open_scan(path)?;
         let image = doc.image.load()?;
+        let size = ScanSize::new(image.width, image.height, doc.dpi);
+        let crop = doc.settings.current().and_then(|s| size.crop(s));
         let start = std::time::Instant::now();
-        let r = resolve::measure(&image, doc.dpi);
+        let r = resolve::measure(&image, doc.dpi, crop);
         let ms = start.elapsed().as_millis();
         if a.json {
             files.push(json!({
@@ -133,7 +136,7 @@ mod tests {
             ]
         );
         assert!(lines(&of(Finding::Beyond))[0].starts_with("all detail: 8000 dpi or more"));
-        assert!(lines(&of(Finding::Beyond))[2].starts_with("warning:"));
+        assert!(lines(&of(Finding::Enough(3210.0)))[2].starts_with("warning:"));
         assert_eq!(
             lines(&of(Finding::Unclear(Unclear::NoPlainArea)))[0],
             "unclear: the scan has no plain area that shows the grain alone"

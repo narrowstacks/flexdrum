@@ -1,8 +1,19 @@
-# Grain-limited dpi finder (Proposed)
+# Grain-limited dpi finder
 
-Status: Proposed | Size: M | Group: Scanning and hardware
+Status: done-partly (test strip scan, result per stock and a check on hardware pending) | Size: M | Group: Scanning and hardware
 Depends on: hardware-bring-up-848, autofocus (a defocused test strip reads as "no detail"),
 roll-cataloging-and-metadata (stock presets)
+
+Implemented, on a finished scan (no test strip yet):
+
+- Measurement (`crates/flexdrum-imaging/src/resolve.rs`): power spectra of 256 px tiles of the green
+  channel, in density. Each detailed tile is compared with the plainest tiles whose noise is as
+  strong; its detail ends where its power over theirs falls to half the noise. The answer is the
+  80th percentile of the tiles, times 1.25, rounded up to 50 dpi. It refuses scans with no plain
+  area, no fine detail or too few pixels.
+- Focus: grain that has lost 90 % of its power where the detail ends gives a soft-scan warning.
+- `flexctl resolve` and Info > Best resolution show it, with the detail over the grain as a chart.
+- Checked on synthetic film only: a known cutoff is found within 10 %.
 
 ## Goal
 

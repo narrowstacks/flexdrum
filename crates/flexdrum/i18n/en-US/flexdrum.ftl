@@ -258,6 +258,7 @@ section-setups = Setups
 section-densitometer = Densitometer
 section-info = Scan details
 section-roll = Roll
+section-resolution = Best resolution
 develop-group-basic = Basic
 develop-group-tone = Tone
 develop-group-color = Color
@@ -2272,6 +2273,27 @@ info-partial = Partial
 info-partial-value = { $rows } of { $planned } rows. The connection was lost.
 info-scanned = Scanned
 info-software = Software
+
+## Best resolution
+
+best-dpi-help = Finds the lowest dpi that keeps the detail of this scan. A higher dpi than this shows only more grain. Use a sharp scan at the highest dpi, with fine detail and a plain area such as sky. The result is a guide, because grain hides faint detail.
+best-dpi-find = Find Best Resolution
+best-dpi-find-tip = Compares the detail in the picture with the grain. The scan does not change.
+best-dpi-measuring = Measuring the detail...
+# $dpi: a resolution, such as 3200.
+best-dpi-enough = { $dpi } dpi keeps all the detail.
+# $dpi: the resolution of this scan, such as 3200.
+best-dpi-beyond = This scan has detail up to its limit of { $dpi } dpi. A higher dpi can show more.
+best-dpi-no-dpi = The file does not contain its resolution, so there is no result.
+best-dpi-too-small = This scan is too small to measure.
+best-dpi-no-detail = This scan does not have sufficient fine detail to measure.
+best-dpi-no-plain = This scan has no plain area that shows only grain, so there is no result.
+# $error: why the file could not be read.
+best-dpi-failed = Flexdrum cannot read the scan: { $error }
+best-dpi-soft = The grain is soft. The scan is possibly not in focus, and the result too low.
+best-dpi-axis = Detail above the grain
+# $dpi: a resolution, such as 8000.
+best-dpi-axis-end = { $dpi } dpi
 
 ## Dust
 

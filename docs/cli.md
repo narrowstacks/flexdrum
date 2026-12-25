@@ -22,7 +22,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Environment variables](#environment-variables)
 - [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `preview`, `check-focus`, `firmware`, `bringup`, `serve`
 - [File commands](#file-commands): `convert`, `inspect`, `profile`, `build-profile`
-- [Analysis commands](#analysis-commands): `detect`, `dx`, `focus`, `negative`, `match`
+- [Analysis commands](#analysis-commands): `detect`, `dx`, `focus`, `resolve`, `negative`, `match`
 - [Round-trip editing](#round-trip-editing): `export-info`, `update-export`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
 - [Library commands](#library-commands): `library`, `contact-sheet`, `stats`
@@ -93,7 +93,7 @@ The default output is plain text. The tab-separated and table outputs below are 
 ## JSON output
 
 `--json` is on `info`, `capabilities`, `scan`, `preview`, `convert`, `inspect`, `detect`, `dx`,
-`focus`, `check-focus`, `library list`, `library verify`, `stats` and `roll report`. It prints
+`focus`, `resolve`, `check-focus`, `library list`, `library verify`, `stats` and `roll report`. It prints
 one JSON document on stdout, pretty-printed, instead of the text (progress and notes still go to
 stderr, and the exit code is the same). The shape is the same everywhere:
 
@@ -152,6 +152,11 @@ frame numbers).
 `focus`: `width_px`, `height_px`, `columns`, `rows`, `tile_px`, `judged`, `elapsed_ms`, `map` (one
 string of digits per row, as in the text), `explained_across`, `explained_along`, and `warning`:
 null, or an object with `message` and `ratio`.
+
+`resolve`: `files`, one object each: `file`, `dpi` (the scan's), `finding` (`enough`, `beyond` or
+`unclear`), `useful_dpi` (null unless `enough`), `reason` (null unless `unclear`), `grain_dpi` (or
+null), `soft`, `tiles`, `detailed`, `elapsed_ms` and `spectrum`: one object per band with `dpi` and
+`detail` (the detail's power over the grain's).
 
 `library list`: `scans`, one object each: `id`, `title`, `roll_id`, `roll`, `frame`, `stock`, `film`,
 `engine`, `rating` (0 to 5), `width`, `height`, `dpi`, `path`, `missing`. With `--rolls`: `rolls`,
@@ -588,6 +593,30 @@ code is 0 either way, unless you give `--fail-on-warning`: then a warning exits 
 the map and the warning as fields (`warning` is null when uniform). With no `INPUT` it
 measures the simulator's chart, and `--sim-tilt MM` previews a tilted film. `--tile` sets the tile
 side in pixels (default 64; use less for small images).
+
+### resolve
+
+```sh
+flexctl resolve INPUT... [--spectrum] [--json]
+```
+
+Finds the lowest dpi that still holds the detail of a scan: past it, more pixels only show more
+grain. Give it a sharp scan at a high dpi with some fine detail and a plain area (sky, a wall),
+which shows the grain alone. If the scan has a crop, only the crop counts. It compares the spectrum of the detailed parts with that of plain
+parts whose grain is as strong, and finds where they meet:
+
+```
+all detail: 3200 dpi (scanned at 8000 dpi)
+grain: half its strength at 5210 dpi
+412 of 840 tiles have detail to judge, 950 ms
+```
+
+`all detail: 8000 dpi or more` means that the detail goes on to the limit of the scan, and
+`unclear` says why there is no answer. A warning that the grain fades before the detail ends
+means that the scan itself is possibly soft, so the answer is too low. The answer is a guide, not a
+physical limit: grain hides faint detail, and camera shake, a soft lens or dust move it.
+`--spectrum` prints the detail over the grain for each band of frequencies, given as the dpi that
+just holds it. The exit code is 0 either way.
 
 ### negative
 

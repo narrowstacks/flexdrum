@@ -44,6 +44,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- **Best resolution** in the **Info** tab measures a scan and tells you the lowest dpi that keeps all its detail, so you can scan the other frames of that film faster and with smaller files. `flexctl resolve` does the same ([#571](https://github.com/narrowstacks/flexdrum/issues/571)).
 - **Noise reduction** in Edit > Detail: with **Print** and **Flat**, new sliders make film grain and color noise weaker and keep the detail. The **Color noise filter** and the **Grain filter** of the **FlexColor** conversion are now also in this section, and the grain filter works with **Remove dust** off ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 - The densitometer (**View > Densitometer** or D) has a card in the viewer that tells you what each point reads, such as "Midtone, more green", and what you can do with it: **Make Neutral**, **Set Black**, **Set White**, **Show on Curve** or **Use as Film Base**. Drag a point to move it. Each picture has its own points, and a saved scan has them again when you open it ([#580](https://github.com/narrowstacks/flexdrum/issues/580)).
 - The **FlexColor** conversion has the controls of the original that were missing: **Output levels** for each channel, a neutral point slider for each channel, switches to turn off the levels, the curves or the contrast sliders, and the full range of values for saturation, selective color, the unsharp mask and Auto % ([#829](https://github.com/narrowstacks/flexdrum/pull/829)).
