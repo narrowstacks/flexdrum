@@ -375,8 +375,9 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   click-to-reject for false detections, saved in the Flexdrum flavor (`img/dust.rs`, `img/dust_edits.rs`).
 - **Densitometer** with film base, Dmin, Dmax, range and gray balance (`img/density.rs`).
 - **Library**: SQLite catalog, search, filters, ratings, snapshots, virtual copies (stacked under
-  their scan in the grid), relinking by content hash (`lib/`,
-  [library-management](roadmap/library-management.md)).
+  their scan in the grid), relinking by content hash, archive checks that restore a damaged file
+  from its backup copy (`lib/`, [library-management](roadmap/library-management.md),
+  [archive-fixity](roadmap/archive-fixity.md)).
 - **Scan, Library and Edit modes** in the toolbar (Cmd+1, 2, 3): scanning tools, the catalog and
   developing each get the window, and a preview or batch keeps running in the background with a
   progress pill in the toolbar (`app/workspace/mode.rs`, `app/workspace/job_pill.rs`, #684).

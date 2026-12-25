@@ -406,6 +406,29 @@ pub fn auto_correct(
     region: Option<(f32, f32, f32, f32)>,
     hints: FitHints<'_>,
 ) -> ImageSetting {
+    auto_fit(s, image, region, hints, None)
+}
+
+/// [`auto_correct`] for one frame of a roll: it gets a fit of its own over the roll's film base
+/// and stays on the roll, so it can go back to the roll's fit ([`follow_roll`]).
+pub fn auto_correct_frame(
+    s: &ImageSetting,
+    image: &Image,
+    region: Option<(f32, f32, f32, f32)>,
+    hints: FitHints<'_>,
+) -> ImageSetting {
+    let roll = negative_params(s).and_then(|p| p.roll);
+    auto_fit(s, image, region, hints, roll)
+}
+
+/// [`auto_correct`], with the roll that the picture stays on.
+fn auto_fit(
+    s: &ImageSetting,
+    image: &Image,
+    region: Option<(f32, f32, f32, f32)>,
+    hints: FitHints<'_>,
+    roll: Option<negative::Roll>,
+) -> ImageSetting {
     let mut out = s.clone();
     match choice(s) {
         EngineChoice::Classic => match region {
@@ -435,7 +458,13 @@ pub fn auto_correct(
                 }
                 None => hints,
             };
-            let mut p = fit_negative(&preview, film(s), old.output, hints, None);
+            let base = roll.as_ref().map(|r| r.base);
+            let mut p = fit_negative(&preview, film(s), old.output, hints, base);
+            if let Some(roll) = roll {
+                let own = p.clone();
+                p.roll = Some(roll);
+                p.follow_roll(false, &own);
+            }
             p.exposure = old.exposure;
             p.crosstalk = old.crosstalk;
             p.saturation = old.saturation;
@@ -505,6 +534,43 @@ pub fn join_roll(
         return false;
     };
     p.join_roll(id, frames, fit, explicit);
+    set_choice(s, &EngineChoice::Modern(p)).is_ok()
+}
+
+/// Puts a Print or Flat setting just fitted to `image` back on `roll`, the roll it was on before:
+/// with the roll's fit, or when it had opted out, with its own fit of `region` over the roll's
+/// base. The roll's ranges stay as they are for the other output too, so its frames match in
+/// whichever they show; a Flat picture can then clip a little more than with a fit for Flat.
+pub fn rejoin_roll(
+    s: &mut ImageSetting,
+    roll: negative::Roll,
+    image: &Image,
+    region: Option<(f32, f32, f32, f32)>,
+    hints: FitHints<'_>,
+) {
+    let Some(mut p) = negative_params(s) else {
+        return;
+    };
+    let follow = roll.follow;
+    p.roll = Some(roll);
+    let _ = set_choice(s, &EngineChoice::Modern(p.clone()));
+    if follow {
+        follow_roll(s, true, &p);
+    } else {
+        *s = auto_correct_frame(s, image, region, hints);
+    }
+}
+
+/// Gives a frame that opted out of its roll's fit the roll's new one, `roll`, to go back to. The
+/// picture stays as it is.
+pub fn offer_roll(s: &mut ImageSetting, roll: &negative::Roll) -> bool {
+    let Some(mut p) = negative_params(s) else {
+        return false;
+    };
+    p.roll = Some(negative::Roll {
+        follow: false,
+        ..roll.clone()
+    });
     set_choice(s, &EngineChoice::Modern(p)).is_ok()
 }
 
@@ -3242,6 +3308,62 @@ mod tests {
         set_choice(&mut s, &EngineChoice::Modern(p)).unwrap();
         let refit = negative_params(&auto_correct(&s, &scan, None, hints)).unwrap();
         assert_ne!(refit.roll.unwrap().id, "R1");
+    }
+
+    /// Auto on a roll frame gives it its own fit and keeps the way back; a conversion switch keeps
+    /// the roll's fit, or the frame's choice not to use it.
+    #[test]
+    fn auto_and_a_conversion_switch_keep_the_roll() {
+        let scan = negative_scan();
+        let hints = FitHints::default();
+        let fresh = |e| fit(default_setting(Film::ColorNegative), e, &scan, false).unwrap();
+        let mut s = fresh(EngineKind::Print);
+        let mut shared = negative_params(&s).unwrap();
+        shared.d_max = shared.d_max.map(|d| d + 0.2);
+        shared.base = shared.base.map(|b| b * 1.1);
+        assert!(join_roll(&mut s, "R1", 3, &shared, true));
+        set_crosstalk(&mut s, 0.4);
+        let on_roll = negative_params(&s).unwrap();
+
+        let auto = auto_correct_frame(&s, &scan, None, hints);
+        let p = negative_params(&auto).unwrap();
+        let own = fit_own(&s, &scan, hints).unwrap();
+        assert_eq!((p.base, p.d_max), (shared.base, own.d_max));
+        assert_ne!(p.d_max, shared.d_max);
+        assert_eq!(p.crosstalk, 0.4);
+        let roll = p.roll.clone().unwrap();
+        assert!(roll.id == "R1" && roll.explicit && !roll.follow);
+        assert_eq!(auto_correct_frame(&auto, &scan, None, hints), auto);
+        let mut back = auto.clone();
+        follow_roll(&mut back, true, &own);
+        assert_eq!(negative_params(&back).unwrap(), on_roll);
+        // Off a roll it is plain Auto, which leaves any roll.
+        let alone = auto_correct(&s, &scan, None, hints);
+        assert_eq!(negative_params(&alone).unwrap().roll, None);
+        assert_eq!(auto_correct_frame(&alone, &scan, None, hints), alone);
+
+        let mut flat = fresh(EngineKind::Flat);
+        rejoin_roll(&mut flat, on_roll.roll.clone().unwrap(), &scan, None, hints);
+        let f = negative_params(&flat).unwrap();
+        assert_eq!(
+            (f.output, f.roll.as_ref()),
+            (NegOutput::Flat, on_roll.roll.as_ref())
+        );
+        assert_eq!((f.base, f.d_max), (shared.base, shared.d_max));
+        let mut flat = fresh(EngineKind::Flat);
+        rejoin_roll(&mut flat, roll.clone(), &scan, None, hints);
+        let f = negative_params(&flat).unwrap();
+        assert_eq!((f.base, f.roll.as_ref()), (shared.base, Some(&roll)));
+        assert_ne!(f.d_max, shared.d_max);
+        // A new fit of the roll waits for a frame that opted out.
+        let mut newer = on_roll.roll.clone().unwrap();
+        newer.d_max[0] += 0.1;
+        let mut offered = auto.clone();
+        assert!(offer_roll(&mut offered, &newer));
+        let o = negative_params(&offered).unwrap();
+        assert_eq!((o.base, o.d_max), (p.base, p.d_max));
+        follow_roll(&mut offered, true, &own);
+        assert_eq!(negative_params(&offered).unwrap().d_max, newer.d_max);
     }
 
     /// `ALL` lists every engine once; the match has no wildcard, so a new engine fails to

@@ -36,3 +36,67 @@ click-id roll-follow
 idle 30
 expect-not own picking
 expect x6 picking
+# Auto gives the frame its own fit and keeps the way back to the roll's.
+click-id devgroup-basic
+scroll-to auto
+click-id auto
+idle 30
+expect status: Auto corrected on
+expect This picture now has its own fit
+click-id devgroup-color
+expect own picking
+scroll-to roll-follow
+shot roll-auto-own-fit.png
+click-id roll-follow
+idle 30
+expect-not own picking
+# Another conversion keeps the roll, also through FlexColor's, which has none.
+click-id devgroup-basic
+scroll-to eng-flat
+click-id eng-flat
+idle 30
+expect engine: Flat
+expect x6 picking
+click-id eng-classic
+idle 30
+expect engine: Classic
+expect-not x6 picking
+click-id eng-print
+idle 30
+expect engine: Print
+expect x6 picking
+# Undo comes back to FlexColor's conversion, and Flat finds the roll again.
+keys secondary-z
+idle 30
+expect engine: Classic
+click-id eng-flat
+idle 30
+expect x6 picking
+keys secondary-z
+idle 30
+click-id eng-print
+idle 30
+expect x6 picking
+# With one scan selected, Fit roll takes the roll's open scans, without one that opted out.
+click-id doc-2
+idle 30
+click-id devgroup-color
+scroll-to roll-follow
+click-id roll-follow
+idle 30
+expect own picking
+click-id doc-1
+idle 30
+scroll-to roll-fit
+click-id roll-fit
+wait-for 5 frames share one fit
+expect x5 picking
+click-id doc-2
+idle 30
+expect own picking
+# The frame that opted out goes back to the new fit, not to the old one.
+scroll-to roll-follow
+click-id roll-follow
+idle 30
+expect x5 picking
+expect-not own picking

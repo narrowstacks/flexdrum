@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- **Auto** and a change of conversion keep a scan on its roll. After **Auto**, select **Use roll fit** to go back to the fit of the roll. With one scan marked, **Fit roll** now uses all open scans of its roll ([#578](https://github.com/narrowstacks/flexdrum/issues/578)).
 - The **Flat positive** export preset and `flexctl --flat` now also give slides a flat picture with no clipping. Before, slides went out as developed ([#315](https://github.com/narrowstacks/flexdrum/issues/315)).
 - **Auto** dust removal keeps small real things that it used to erase, such as stage lights, lamps, reflections, microphone stands and cables, and it finds more long fibers ([#219](https://github.com/narrowstacks/flexdrum/issues/219)).
 - The histogram behind the curve stays the same while you change the curve, so you always see the original tones. Drag the two end points to set the black point and the white point ([#822](https://github.com/narrowstacks/flexdrum/pull/822)).
@@ -47,6 +48,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - **Scanner > Make Scanner Profile** makes a color profile for your own scanner from the scan of an IT8 target and its reference file. It shows the color error next to that of the profile in use, and exports now record which scanner profile they used ([#295](https://github.com/narrowstacks/flexdrum/issues/295)).
+- When the archive check in the Library finds a damaged or changed scan, **Restore from Backup...** replaces it with a good copy from a backup folder and keeps the old file. **Problems only** shows just the scans with a problem. In `flexctl`, use `library restore` and `library list --problems` ([#593](https://github.com/narrowstacks/flexdrum/issues/593)).
 - The Library shows all your scans, not only the first 500. A new menu above the thumbnails sorts them by roll, scan date, file name or rating. The arrow keys, **Home** and **End** move through the scans, Shift with an arrow key selects a range, **Select All** selects all of them and **Enter** opens a scan ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).
 - **LUT**, in the Color group of the Develop tab, puts the look of a .cube LUT file on color negatives that use **Print** or **Flat**. **Strength** sets how much of it applies ([#588](https://github.com/narrowstacks/flexdrum/issues/588)).
 - One export can write several files, for example a full TIFF and a web JPEG: select the checkbox of each preset in **Export** or in **Export Marked** ([#584](https://github.com/narrowstacks/flexdrum/issues/584)).

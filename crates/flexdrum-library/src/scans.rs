@@ -171,6 +171,8 @@ pub struct Filter {
     /// Only scans with this flag.
     pub flag: Option<Flag>,
     pub missing_only: bool,
+    /// Only scans whose file is missing, damaged, or changed outside Flexdrum.
+    pub problems_only: bool,
     /// Leave out virtual copies.
     pub masters_only: bool,
     pub limit: Option<usize>,
@@ -308,6 +310,9 @@ fn conditions(f: &Filter) -> (String, Vec<Box<dyn ToSql>>) {
     }
     if f.missing_only {
         conds.push("f.missing = 1");
+    }
+    if f.problems_only {
+        conds.push(crate::fixity::HAS_PROBLEM);
     }
     if f.masters_only {
         conds.push("s.copy_of IS NULL");

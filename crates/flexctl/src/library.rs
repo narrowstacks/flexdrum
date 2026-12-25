@@ -7,7 +7,8 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
-use flexdrum_library::{Filter, FixityOptions, Library};
+use flexdrum_library::cache::DEFAULT_CAP_BYTES;
+use flexdrum_library::{Cache, ConfigDir, Filter, FixityOptions, Library, Restored};
 
 use crate::Result;
 
@@ -54,8 +55,11 @@ enum LibraryCmd {
         /// Only scans whose file is missing (checks every file first).
         #[arg(long)]
         missing: bool,
+        /// Only scans whose file the last check found missing, damaged or changed.
+        #[arg(long)]
+        problems: bool,
         /// Print rolls instead of scans.
-        #[arg(long, conflicts_with_all = ["search", "roll", "stock", "film", "rating", "missing"])]
+        #[arg(long, conflicts_with_all = ["search", "roll", "stock", "film", "rating", "missing", "problems"])]
         rolls: bool,
         /// Print one JSON object instead of text: `scans`, or `rolls` with --rolls.
         #[arg(long)]
@@ -92,6 +96,13 @@ enum LibraryCmd {
     },
     /// Accept a scan's file as it is now after a reported change (records its current hash).
     Accept {
+        /// Scan id, from `library list`.
+        scan: i64,
+    },
+    /// Replace a scan's file, reported as damaged or changed, with a verified copy from a backup
+    /// folder. The old file stays beside it, with `.before-restore` after its name. Close the
+    /// scan in the app first.
+    Restore {
         /// Scan id, from `library list`.
         scan: i64,
     },
@@ -188,6 +199,7 @@ pub fn run(args: LibraryArgs) -> Result<()> {
             from,
             to,
             missing,
+            problems,
             rolls,
             json,
         } => {
@@ -220,6 +232,7 @@ pub fn run(args: LibraryArgs) -> Result<()> {
                 to,
                 min_rating: rating,
                 missing_only: missing,
+                problems_only: problems,
                 ..Default::default()
             };
             let rows = lib.scans(&f)?;
@@ -368,6 +381,22 @@ pub fn run(args: LibraryArgs) -> Result<()> {
                 .ok_or_else(|| format!("no scan {scan} in the library"))?;
             lib.accept_current(row.file_id)?;
             println!("{} accepted as it is now", row.path.display());
+        }
+        LibraryCmd::Restore { scan } => {
+            let row = lib
+                .scan(scan)?
+                .ok_or_else(|| format!("no scan {scan} in the library"))?;
+            let cache = Cache::new(ConfigDir::resolve().cache(), DEFAULT_CAP_BYTES);
+            let never = std::sync::atomic::AtomicBool::new(false);
+            let path = row.path.display();
+            match lib.restore_from_backup(row.file_id, &cache, &never)? {
+                Restored::Replaced { from, kept } => {
+                    println!("{path} restored from {}", from.display());
+                    println!("the old file is now {}", kept.display());
+                }
+                Restored::AlreadyGood => println!("{path} is correct again, nothing written"),
+                Restored::Cancelled => {}
+            }
         }
         LibraryCmd::Backups {
             add,

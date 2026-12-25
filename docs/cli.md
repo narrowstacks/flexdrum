@@ -835,6 +835,7 @@ The library is a database of your scans (`library.sqlite` in the config folder).
 | `library history SCAN` | Shows a scan's edit history and snapshots (by id from `list`). |
 | `library verify` | Re-hashes files and reports ones that changed without Flexdrum writing them. Reads only. |
 | `library accept SCAN` | Accepts a file as it is now after a reported change. |
+| `library restore SCAN` | Replaces a damaged or changed file with its verified backup copy. |
 | `library backups` | Manages backup folders and counts verified copies. |
 
 **library list** prints one scan per line, tab separated: id, title (`ROLL #FRAME`), stock, film,
@@ -849,6 +850,7 @@ stars (`*` per star), path. A missing file gets a seventh field, `MISSING`. The 
 | `--rating N` | At least this many stars. |
 | `--from DATE`, `--to DATE` | Shot (or scanned) in `YYYY-MM-DD` range. |
 | `--missing` | Only scans whose file is missing (checks every file first). |
+| `--problems` | Only scans whose file the last check found missing, damaged or changed. |
 | `--rolls` | Print rolls instead: id, label, scan count. |
 | `--json` | Print `scans` (or `rolls`) as JSON (see [JSON output](#json-output)). |
 
@@ -863,6 +865,13 @@ a problem. Use `library accept SCAN` after you have looked at a reported file an
 **library backups**: `--add DIR` registers a folder of copies, `--remove DIR` forgets one,
 `--no-scan` only shows counts without hashing. It then reports how many scans have no verified
 backup copy, one, or more.
+
+**library restore** works on a file that `library verify` reported as possibly damaged or changed,
+when a backup folder has a copy with the recorded content. It writes the copy to a temporary file
+beside the scan, compares its hash with the library's record as it reads the copy and again from
+the written file, and only then puts it in place. The old file is never deleted: it stays in the
+same folder with `.before-restore` after its name. On any error the scan's file stays as it was.
+Close the scan in the app first. Missing files are for `library relink`.
 
 ### contact-sheet
 

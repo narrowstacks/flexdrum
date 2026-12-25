@@ -29,6 +29,13 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
   `FlexdrumEngine` key only (`Roll`: id, frame count, base, ranges, follow), so the FlexColor
   flavor drops it with the rest of the engine choice. Each frame keeps its own adjustments; "Use
   roll fit" off fits the frame alone over the roll's base, on restores the roll's ranges.
+- Staying on the roll (2026-12-25): Auto on a scan of a roll gives it its own fit over the roll's
+  base and turns "Use roll fit" off, so one click goes back (`develop::auto_correct_frame`). A
+  conversion switch puts the frame back on its roll (`develop::rejoin_roll`); the FlexColor
+  conversion has no roll, so the window remembers it until the picture closes. The roll's ranges
+  stay as fitted for the first output: a Print fit clips 0.5 % and Flat's own 0.1 %, so a frame
+  switched to Flat can clip a little more until Fit roll runs again. With one scan marked, Fit
+  roll takes the open scans of the same catalog roll, or of the same fit, that did not opt out.
 - Gray line (2026-12-22, `gray_axis.rs`, `NegativeParams::level_grays`): a color negative's red
   and blue ranges follow the line the film's grays lie on, instead of each channel's own thinnest
   and densest areas. Those two ends used to become gray whatever they showed, so a blue sky or a
@@ -117,8 +124,7 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
 - Measure the crosstalk matrix (a chart on film, or the stock's published dye curves) instead of
   the assumed `DYE_MIX`; tune the default strength on a roll of the owner's scans.
 - The linear DNG positive (`dng.rs`) does not apply crosstalk yet.
-- Engine switch or Auto on a roll frame refits it alone and drops the roll; keep the roll there.
-- Roll fit over a session by roll id (all open scans with the same id) and a roll report.
+- A roll report.
 - The densitometer's film base could use `rebate::sample` too (its own follow-up).
 - Acceptance (8 of 10 frames of a roll need no tweaking) is unmeasured: needs a full roll.
 
