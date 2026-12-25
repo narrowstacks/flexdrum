@@ -170,6 +170,7 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Densitometer" => crate::t!("section-densitometer"),
         "Info" => crate::t!("section-info"),
         "Roll" => crate::t!("section-roll"),
+        "Resolution" => crate::t!("section-resolution"),
         other => other.to_string(),
     }
 }
@@ -506,6 +507,7 @@ impl Workspace {
                 let panel = self.linked_export_section(panel, cx);
                 let panel = self.densitometer_section(panel, cx);
                 let panel = self.info_section(panel, cx);
+                let panel = self.best_dpi_section(panel, cx);
                 self.roll_section(panel, cx)
             }
             InspectorTab::History => panel.child(tid(

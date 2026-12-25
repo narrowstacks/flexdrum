@@ -211,6 +211,7 @@ impl Workspace {
         );
         out += &self.dust_state();
         out += &self.focus_state();
+        out += &self.best_dpi_state();
         if let Some(Adjustments::Classic { sharpen: u, .. }) = self
             .selected
             .map(|i| develop::adjustments(&self.docs[i].setting()))
