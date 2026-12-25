@@ -29,6 +29,7 @@ use crate::icc::{self, ColorOptions};
 use crate::image::Image;
 use crate::negative::NegOutput;
 use crate::settings::ImageSetting;
+use crate::slide::SlideParams;
 use crate::{Error, Result};
 
 /// Grid sizes offered: 33 points per channel works everywhere; 65 is the most Resolve reads.
@@ -317,7 +318,51 @@ fn header(s: &ImageSetting, title: &str, size: usize, output: &str, gray: bool) 
     h
 }
 
+/// [`engine_lines`] of a slide on Print or Flat.
+fn slide_lines(s: &ImageSetting, p: &SlideParams) -> Vec<String> {
+    let three = |v: [f32; 3]| format!("{:.4} {:.4} {:.4}", v[0], v[1], v[2]);
+    let mut lines = vec![
+        match p.output {
+            NegOutput::Print { contrast } => format!("Engine: Print, contrast {contrast:.2}."),
+            NegOutput::Flat => "Engine: Flat.".into(),
+        },
+        format!("Black {}, white {}.", three(p.black), three(p.white)),
+        format!(
+            "Exposure {:+.2} stops, balance {}, saturation {:.2}.",
+            p.exposure,
+            three(p.balance),
+            p.saturation
+        ),
+    ];
+    lines.extend(tone_line(s));
+    if let Some(v) = develop::shadow_recovery(s).filter(|v| *v > 0.0) {
+        lines.push(format!("Dark detail: {:.0} %.", v * 100.0));
+    }
+    if p.fade.restore > 0.0 {
+        lines.push(format!(
+            "Restore faded dyes: {:.0} %.",
+            p.fade.restore * 100.0
+        ));
+    }
+    if develop::is_gray(s) {
+        lines.push(format!("Gray mix: {:?}.", develop::gray_mix(s)));
+    }
+    lines
+}
+
+/// The Print tone sliders, when one is set.
+fn tone_line(s: &ImageSetting) -> Option<String> {
+    let t = develop::print_tone(s).filter(|t| !t.is_neutral())?;
+    let [h, sh, w, b] = [t.highlights, t.shadows, t.whites, t.blacks].map(|v| v * 100.0);
+    Some(format!(
+        "Tone: highlights {h:+.0}, shadows {sh:+.0}, whites {w:+.0}, blacks {b:+.0}."
+    ))
+}
+
 fn engine_lines(s: &ImageSetting) -> Vec<String> {
+    if let Some(p) = develop::slide_params(s) {
+        return slide_lines(s, &p);
+    }
     let Some(p) = develop::negative_params(s) else {
         return vec![
             "Engine: Classic (FlexColor 4.8): the setting's levels, curves, color map and \
@@ -350,12 +395,7 @@ fn engine_lines(s: &ImageSetting) -> Vec<String> {
             p.crosstalk
         ),
     ];
-    if let Some(t) = develop::print_tone(s).filter(|t| !t.is_neutral()) {
-        let [h, sh, w, b] = [t.highlights, t.shadows, t.whites, t.blacks].map(|v| v * 100.0);
-        lines.push(format!(
-            "Tone: highlights {h:+.0}, shadows {sh:+.0}, whites {w:+.0}, blacks {b:+.0}."
-        ));
-    }
+    lines.extend(tone_line(s));
     if let Some(l) = develop::creative_lut(s).filter(|l| l.amount > 0.0) {
         let percent = l.amount * 100.0;
         lines.push(format!("Creative LUT: {}, {percent:.0} %.", l.name));

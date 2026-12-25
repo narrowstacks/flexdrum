@@ -22,7 +22,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Environment variables](#environment-variables)
 - [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `preview`, `check-focus`, `firmware`, `bringup`, `serve`
 - [File commands](#file-commands): `convert`, `inspect`, `profile`, `build-profile`
-- [Analysis commands](#analysis-commands): `detect`, `dx`, `focus`, `negative`, `match`
+- [Analysis commands](#analysis-commands): `detect`, `dx`, `focus`, `resolve`, `negative`, `match`
 - [Round-trip editing](#round-trip-editing): `export-info`, `update-export`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
 - [Library commands](#library-commands): `library`, `contact-sheet`, `stats`
@@ -93,7 +93,7 @@ The default output is plain text. The tab-separated and table outputs below are 
 ## JSON output
 
 `--json` is on `info`, `capabilities`, `scan`, `preview`, `convert`, `inspect`, `detect`, `dx`,
-`focus`, `check-focus`, `library list`, `library verify`, `stats` and `roll report`. It prints
+`focus`, `resolve`, `check-focus`, `library list`, `library verify`, `stats` and `roll report`. It prints
 one JSON document on stdout, pretty-printed, instead of the text (progress and notes still go to
 stderr, and the exit code is the same). The shape is the same everywhere:
 
@@ -152,6 +152,12 @@ frame numbers).
 `focus`: `width_px`, `height_px`, `columns`, `rows`, `tile_px`, `judged`, `elapsed_ms`, `map` (one
 string of digits per row, as in the text), `explained_across`, `explained_along`, and `warning`:
 null, or an object with `message` and `ratio`.
+
+`resolve`: `files`, one object each: `file`, `dpi` (the scan's), `finding` (`enough`, `beyond` or
+`unclear`), `useful_dpi` (null unless `enough`), `reason` (null unless `unclear`), `grain_dpi` (or
+null), `tiles`, `detailed`, `elapsed_ms` and `spectrum`: one object per band with `dpi`,
+`detail` (the detail's power over the grain's) and `grain` (the grain's power over its own at low
+frequencies).
 
 `library list`: `scans`, one object each: `id`, `title`, `roll_id`, `roll`, `frame`, `stock`, `film`,
 `engine`, `rating` (0 to 5), `width`, `height`, `dpi`, `path`, `missing`. With `--rolls`: `rolls`,
@@ -589,6 +595,30 @@ the map and the warning as fields (`warning` is null when uniform). With no `INP
 measures the simulator's chart, and `--sim-tilt MM` previews a tilted film. `--tile` sets the tile
 side in pixels (default 64; use less for small images).
 
+### resolve
+
+```sh
+flexctl resolve INPUT... [--spectrum] [--json]
+```
+
+Finds the lowest dpi that still holds the detail of a scan: past it, more pixels only show more
+grain. Give it a sharp scan at a high dpi with some fine detail and a plain area (sky, a wall)
+about as light as the detail, which shows the grain alone. If the scan has a crop, only the crop
+counts. It compares the spectrum of the detailed parts with that of plain parts whose grain is as
+strong, and finds where they meet:
+
+```
+all detail: 3200 dpi (scanned at 8000 dpi)
+grain: half its strength at 5210 dpi
+412 of 840 tiles have detail to judge, 950 ms
+```
+
+`all detail: 8000 dpi or more` means that the detail goes on to the limit of the scan, and
+`unclear` says why there is no answer. The answer is a guide, not a physical limit: grain hides
+faint detail, and camera shake, a soft lens or a scan out of focus end the detail early.
+`--spectrum` prints the detail over the grain for each band of frequencies, given as the dpi that
+just holds it. The exit code is 0 either way.
+
 ### negative
 
 ```sh
@@ -968,6 +998,7 @@ same corrected image, and each one is optional.
 | `--engine` | `classic` | `classic` (FlexColor 4.8's pipeline), `flat` (density-based, low contrast, unclipped), `print` (density-based with a print-like curve). On positives, `flat` and `print` use the slide engine. |
 | `--gray-mix` | `luminance` | How Flat and Print make gray for B&W film: `luminance`, `red`, `green`, `blue`. |
 | `--restore-fade AMOUNT` | | Restore faded dyes on a color slide (positive film on the Print or Flat engine): how much of the fitted restoration applies, 0 to 1. Other scans get a note and no change. |
+| `--dark-detail AMOUNT` | | Recover the dense shadows of a slide (positive film on the Print engine): how far to lift the detail between the scan's noise and the normal shadows, 0 to 1. Other scans get a note and no change. |
 | `--preset FILE\|SETUP` | | Start from a FlexColor preset `.xml` instead of the defaults, or from a setup by its name: one of Flexdrum's own (`Vivid`) or one from the app, also with its folder (`"Film Specific/KODAK/Gold 100"`). A setup gives its film type when `--film` does not. The engine is always `--engine`, and the levels are fitted to the scan. |
 
 **The 3F file**
@@ -995,7 +1026,7 @@ settings" below for the list.
 | `--long-edge PX` | app | Longest side of `--export`; never enlarges. Replaces the app's size setting (pixels or percent). |
 | `--ppi N` | app, else the scan's | Pixels per inch written in `--export` (a print size). Without it, the app's print size, else the scan's resolution scaled with any resize. |
 | `--output-sharpening` | app (`off`) | `off`, `low`, `standard`, `high`, applied after resizing. |
-| `--flat` | off | Make `--export` a flat positive for grading elsewhere: negatives through the Flat engine with their ranges widened until nothing clips, no curves or sharpening, in ProPhoto RGB (positives as developed). Use a 16-bit TIFF. |
+| `--flat` | off | Make `--export` a flat positive for grading elsewhere: the Flat engine with its ranges widened until nothing clips, no curves or sharpening, in ProPhoto RGB. A setting on the classic engine is fitted for Flat first. Use a 16-bit TIFF. |
 | `--link`, `--no-link` | app | Link `--export` to its source scan for [round-trip editing](#round-trip-editing), or not. |
 | `--byline`, `--copyright` | app | Written into exports whose roll has none. |
 | `--keywords` | app | Added to every export, comma separated. |

@@ -402,7 +402,7 @@ mod tests {
         // Auto keeps it, a flat positive for another editor leaves it out, FlexColor never sees it.
         let auto = develop::auto_correct(&s, &scan(), None, Default::default());
         assert_eq!(develop::creative_lut(&auto), Some(lut));
-        let (flat, _) = develop::flat_positive(&s, &scan()).unwrap().unwrap();
+        let (flat, _) = develop::flat_positive(&s, &scan(), Default::default()).unwrap();
         assert_eq!(develop::creative_lut(&flat), None);
         assert!(
             !develop::flexcolor_setting(&s)

@@ -355,10 +355,11 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   [modern-negative-engines](roadmap/modern-negative-engines.md)).
 - **Modern slide engine** (Print and Flat for positives): white balance and exposure in linear
   light, a tone curve on the max-RGB norm that keeps hue and never clips, auto fit on the
-  detected pictures, and faded-dye restoration for color slides (`img/slide.rs`;
+  detected pictures, faded-dye restoration for color slides, and recovery of dense shadows above
+  the scan's noise (`img/slide.rs`;
   [modern-slide-engine](roadmap/modern-slide-engine.md)).
 - **Flat, unclipped positive output** for finishing elsewhere: the Flat positive batch preset
-  and `flexctl --flat` (16-bit ProPhoto TIFF, ranges widened until under 0.01 % clips)
+  and `flexctl --flat` (16-bit ProPhoto TIFF, ranges widened until under 0.01 % clips), for negatives and slides
   ([flat-positive-output](roadmap/flat-positive-output.md)).
 - **Per-unit scanner input profile** from a scan of an IT8.7/1 target, with a Delta E 1976 and
   2000 report on fitted and held-out patches (`img/it8.rs`, `flexctl build-profile`;

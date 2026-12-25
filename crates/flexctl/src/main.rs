@@ -21,6 +21,7 @@ mod library;
 mod names;
 mod negative;
 mod reference;
+mod resolve;
 mod roll;
 mod roundtrip;
 mod self_update;
@@ -223,6 +224,10 @@ struct Output {
     /// of the fitted restoration applies (1 for all of it).
     #[arg(long, value_name = "AMOUNT")]
     restore_fade: Option<f32>,
+    /// Recover the dense shadows of a slide (positive film, Print engine): 0 to 1, how far they
+    /// are lifted (1 for the most the scan's noise allows).
+    #[arg(long, value_name = "AMOUNT")]
+    dark_detail: Option<f32>,
     /// How the Flat and Print engines make gray for B&W film: luminance or one channel.
     #[arg(long, value_enum, default_value = "luminance")]
     gray_mix: GrayMixArg,
@@ -293,9 +298,9 @@ struct Output {
     /// the scan's resolution scaled with any resize.
     #[arg(long, requires = "export", value_parser = clap::value_parser!(u32).range(1..))]
     ppi: Option<u32>,
-    /// Make --export a flat positive for grading elsewhere: negatives through the Flat engine
-    /// with their ranges widened until nothing clips, no curves or sharpening, converted to
-    /// ProPhoto RGB (positives as developed). Use a 16-bit TIFF.
+    /// Make --export a flat positive for grading elsewhere: the Flat engine with its ranges
+    /// widened until nothing clips, no curves or sharpening, converted to ProPhoto RGB. Use a
+    /// 16-bit TIFF.
     #[arg(long, requires = "export")]
     flat: bool,
     /// Output sharpening of --export, after resizing. Default: the app's setting (off).
@@ -500,6 +505,8 @@ enum Cmd {
     Dx(detect::SourceArgs),
     /// Print a scan's focus map and warn when one side of the frame is softer than the rest.
     Focus(focus::FocusArgs),
+    /// Find the lowest dpi that still holds the detail of a scan. More dpi shows only more grain.
+    Resolve(resolve::ResolveArgs),
     /// Sweep the focus over a crop without scanning, as the app's Check focus, and print each
     /// sweep line's lens position and score and the correction autofocus would apply.
     CheckFocus {
@@ -1051,6 +1058,7 @@ fn fit_setting(
         // A preset file keeps its levels; a setup's levels are fitted again, as in the app.
         auto_levels: out.preset.is_none() || matches!(base, Base::Setup(..)),
         restore_fade: out.restore_fade,
+        dark_detail: out.dark_detail,
         gray_mix: Some(match out.gray_mix {
             GrayMixArg::Luminance => GrayMix::Luminance,
             GrayMixArg::Red => GrayMix::Red,
@@ -1069,12 +1077,16 @@ fn fit_setting(
         Base::Setting(s) => fit(*s),
         Base::Setup(film, setup) => {
             let mut failed = None;
-            let s = setups::start(Some(&setup), film, engine, |s| {
+            let mut s = setups::start(Some(&setup), film, engine, |s| {
                 fit(s.clone()).unwrap_or_else(|e| {
                     failed = Some(e);
                     s
                 })
             });
+            // The setup's own amount went over the one asked for.
+            if let Some(v) = out.dark_detail {
+                develop::set_shadow_recovery(&mut s, v);
+            }
             failed.map_or(Ok(s), Err)
         }
     }
@@ -1752,6 +1764,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Dx(args) => detect::run_dx(args)?,
         Cmd::Focus(args) => return focus::run(args),
+        Cmd::Resolve(args) => resolve::run(args)?,
         Cmd::CheckFocus {
             dev,
             geo,

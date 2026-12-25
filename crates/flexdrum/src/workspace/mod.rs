@@ -17,6 +17,7 @@ mod crop_entry;
 mod crop_pick;
 mod cube_look;
 pub(crate) use library::cell_size::default as library_cell_default;
+mod best_dpi;
 mod debug_state;
 mod densitometer;
 mod detail;
@@ -187,6 +188,8 @@ struct Doc {
     /// The scan's focus map and peaking, measured once when first needed.
     focus: Option<Arc<render::Focus>>,
     measuring_focus: bool,
+    /// The lowest dpi that holds the scan's detail, when it was asked for.
+    best_dpi: best_dpi::BestDpi,
     /// The full pixels are being read back from the file, or could not be (why).
     pixels: PixelLoad,
     /// When the document was last shown (or opened): the memory budget keeps recent scans.
@@ -293,6 +296,7 @@ impl Doc {
             dust_for: None,
             focus: None,
             measuring_focus: false,
+            best_dpi: Default::default(),
             pixels: PixelLoad::Idle,
             seen: std::time::Instant::now(),
             focus_overlay: None,

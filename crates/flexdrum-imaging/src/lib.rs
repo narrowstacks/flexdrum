@@ -43,6 +43,7 @@ pub mod provenance;
 pub mod rebate;
 pub mod reference;
 pub mod repair;
+pub mod resolve;
 pub mod roll;
 pub mod roundtrip;
 pub mod setups;

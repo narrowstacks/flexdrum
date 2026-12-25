@@ -70,6 +70,8 @@ pub enum KnobId {
     PrintShadows,
     PrintWhites,
     PrintBlacks,
+    /// The slide engine's dense-shadow recovery, percent.
+    DarkDetail,
     /// The Print and Flat engines' saturation, percent.
     PrintSaturation,
     /// White balance as temperature (kelvin) and tint, another view of Red, Green and Blue.
@@ -929,6 +931,19 @@ pub const KNOBS: &[Knob] = &[
         Format::SignedInt,
         print_tone!(blacks),
     )),
+    // Slides on Print: the shadows close to the scanner's noise (`slide::Recovery`).
+    row(
+        KnobId::DarkDetail,
+        "dark-detail",
+        "Dark detail",
+        Section::Adjust,
+        (0.0, 100.0, 1.0, 0.0),
+        Format::Percent,
+        (
+            |s| develop::shadow_recovery(s).map(|v| v * 100.0),
+            |s, v| develop::set_shadow_recovery(s, v / 100.0),
+        ),
+    ),
     color(row(
         KnobId::PrintSaturation,
         "nsat",
@@ -1637,6 +1652,32 @@ mod tests {
                 assert_eq!(knob(id).get(&auto), Some(100.0));
             }
         }
+    }
+
+    #[test]
+    fn dark_detail_is_a_print_slide_knob() {
+        let slide = settings().remove(4).1;
+        let k = knob(KnobId::DarkDetail);
+        assert_eq!(k.get(&slide), Some(0.0));
+        let mut t = slide.clone();
+        assert!(k.set(&mut t, 60.0));
+        let is_60 = |s: &ImageSetting| (k.get(s).unwrap() - 60.0).abs() < 0.01;
+        assert!(is_60(&t));
+        assert!(!k.set(&mut t, 60.0), "already 60 %");
+        // Auto measures the noise again and keeps the amount, and so does a copied look.
+        let img = crate::image::Image::new(64, 64);
+        let auto = develop::auto_correct(&t, &img, None, Default::default());
+        assert!(is_60(&auto));
+        let mut other = slide.clone();
+        assert!(develop::copy_modern_adjustments(&t, &mut other));
+        assert!(is_60(&other));
+        // Not on negatives or the classic engine.
+        for (_, s) in settings().into_iter().take(4) {
+            assert!(!k.shows(&s));
+        }
+        // Not on Flat, which leaves the shadows to the editor.
+        let flat = develop::fit(slide, EngineKind::Flat, &img, false).unwrap();
+        assert!(!k.shows(&flat));
     }
 
     #[test]
