@@ -260,8 +260,8 @@ impl Workspace {
         if let Some(i) = self.selected {
             self.docs[i].end_step();
             self.ensure_render(i, cx);
-            self.match_amount_to_roll(i, cx);
         }
+        self.match_amount_to_roll(cx);
     }
 
     /// Which clipping overlays are switched on: (shadows, highlights).

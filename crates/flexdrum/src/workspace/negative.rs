@@ -45,8 +45,9 @@ pub(super) struct NegUi {
     pub match_roll: bool,
     /// A reference match is running.
     matching: bool,
-    /// The match strength a drag set on the shown picture, for the rest of its roll on release.
-    roll_amount: Option<f32>,
+    /// The match strength a drag set, for the rest of the picture's roll on release, and the
+    /// picture's document id: another one can be selected by then.
+    roll_amount: Option<(u64, f32)>,
     /// What before/after showed before "Compare with reference".
     pub before_was: Option<BeforeKind>,
     /// The last reference match's result, by document id, for the Negative section's note.
@@ -423,16 +424,29 @@ impl Workspace {
         // The values the match is made of move with it. During a drag only the shown picture
         // renders; the roll follows on release.
         self.pending_slider_sync |= self.edit_docs(&[i], step, cx, |s| k.set(s, v));
-        self.neg_ui.roll_amount = Some(v);
+        let id = self.docs[i].id;
+        self.neg_ui.roll_amount = Some((id, v));
         if step == Step::New {
-            self.match_amount_to_roll(i, cx);
+            self.match_amount_to_roll(cx);
         }
     }
 
-    /// With "Apply to roll", gives the match strength just set on document `i` to the other
-    /// matched frames of its roll.
-    pub(super) fn match_amount_to_roll(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(v) = self.neg_ui.roll_amount.take() else {
+    /// Ends a drag of the match strength when another document is selected during it. The slider
+    /// may be gone then (no match there), and with it the release.
+    pub(super) fn match_amount_left(&mut self, cx: &mut Context<Self>) {
+        let shown = self.selected.map(|i| self.docs[i].id);
+        if (self.neg_ui.roll_amount).is_some_and(|(id, _)| Some(id) != shown) {
+            self.match_amount_to_roll(cx);
+        }
+    }
+
+    /// With "Apply to roll", gives the match strength last set on a document to the other matched
+    /// frames of its roll.
+    pub(super) fn match_amount_to_roll(&mut self, cx: &mut Context<Self>) {
+        let Some((id, v)) = self.neg_ui.roll_amount.take() else {
+            return;
+        };
+        let Some(i) = self.docs.iter().position(|d| d.id == id) else {
             return;
         };
         let mut others = self.match_members(i);

@@ -45,6 +45,7 @@ impl Workspace {
     pub(super) fn show_doc(&mut self, cx: &mut Context<Self>) {
         self.gesture = None;
         self.crop_sel = None;
+        self.match_amount_left(cx);
         for d in &mut self.docs {
             d.set_cropping(false);
         }
@@ -165,6 +166,8 @@ impl Workspace {
         if self.mode() == super::Mode::Edit {
             self.close_survey(cx);
         }
+        // A strength drag under way needs its document to find the roll.
+        self.match_amount_to_roll(cx);
         let current = self.selected.map(|i| self.docs[i].id);
         self.docs.retain(|d| !ids.contains(&d.id));
         for id in &ids {

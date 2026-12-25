@@ -340,7 +340,7 @@ impl Workspace {
             self.session.cancel();
             self.status = t!("scan-canceling");
         } else if self.crop_sel.take().is_none() && self.sheet.take().is_none() {
-            self.compare = None;
+            self.close_compare(cx);
         }
         cx.notify();
     }

@@ -62,7 +62,7 @@ impl Workspace {
         self.neg_ui.picking = false;
         self.tone.tool = None;
         self.put_brush_away();
-        self.compare = None;
+        self.close_compare(cx);
         self.crop_sel = self.docs[i].scan_crop().map(|_| 0);
         self.status = t!("status-crop-scan");
         self.view_turned(i, cx);
