@@ -45,6 +45,14 @@ keys shift-right shift-right shift-right
 wait 300
 wait-for busy=false sel=Some("GS23") fit=Better
 shot scanner-profile-good.png
+# Esc during a drag puts the mark back, so the fit is that of the marks shown.
+save-bounds target-mark-a1
+hold-id target-mark-a1 40 40
+keys escape
+release
+wait 300
+wait-for busy=false sel=Some("A1") fit=Better patches=288 new=0.02
+expect-bounds-same target-mark-a1
 click-id target-name
 keys secondary-a
 type Ektachrome 848
@@ -52,11 +60,36 @@ click-id target-save
 expect target: on=false
 expect status: Saved the scanner profile Ektachrome 848
 idle 30
-# An export names the profile.
+# The tool compares with the profile in use, also when Settings changes it.
+keys secondary-,
+click-id pref-pane-color
+scroll-to pref-scanner-profile
+click-id pref-scanner-profile
+wait 200
+click-id pref-make-profile
+wait-for busy=false sel=Some("A1") fit=Worse
+keys secondary-,
+click-id pref-forget-profile
+wait 300
+wait-for busy=false sel=Some("A1") fit=Better
+click-id pref-scanner-profile
+wait 200
+click-id pref-made-0
+wait 300
+wait-for busy=false sel=Some("A1") fit=Worse
+keys escape
+click-id target-close
+expect target: on=false
+# A linked export names the profile.
+keys secondary-,
+click-id pref-pane-export
+scroll-to pref-link-exports
+click-id pref-link-exports
+keys escape
 export profiled.tif
 wait-for Exported
-expect-file-has profiled.tif input_profile
-expect-file-has profiled.tif Ektachrome 848
+expect-file-has profiled.tif <flexdrum:InputProfile>Ektachrome 848</flexdrum:InputProfile>
+expect-file-has profiled.tif <flexdrum:InputProfileHash>
 # A new start keeps it, and Settings lists it.
 restart
 keys secondary-,

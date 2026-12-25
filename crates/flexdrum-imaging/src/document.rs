@@ -251,7 +251,8 @@ pub(crate) fn export_tiff_meta(
 /// Provenance as JSON for export descriptions (without the serial), with the scanner profile
 /// that the export used.
 pub(crate) fn provenance_json(doc: &ScanDocument, input: Option<&ProfileUsed>) -> Option<String> {
-    crate::provenance::export_json(doc.provenance().as_ref(), input)
+    doc.provenance()
+        .map(|p| crate::provenance::export_json(&p, input))
 }
 
 /// A small positive scan for tests in other modules.
@@ -950,16 +951,16 @@ mod tests {
                 })
             };
             assert_eq!(text(tag::SOFTWARE).as_deref(), Some(SOFTWARE));
-            let j = text(tag::IMAGE_DESCRIPTION).unwrap();
-            let v: serde_json::Value = serde_json::from_str(&j).unwrap();
-            // The scanner profile is there with or without a scan block.
-            assert!(v["flexdrum"]["input_profile"]["sha256"].is_string(), "{j}");
-            if with {
-                assert_eq!(v["flexdrum"]["integration_time"], 1234);
-                assert_eq!(v["flexdrum"]["calibration_reused"], true);
-                assert!(!j.contains("SIM0000848"), "serial must not be exported");
-            } else {
-                assert!(v["flexdrum"]["integration_time"].is_null(), "{j}");
+            match text(tag::IMAGE_DESCRIPTION) {
+                Some(j) => {
+                    assert!(with);
+                    let v: serde_json::Value = serde_json::from_str(&j).unwrap();
+                    assert_eq!(v["flexdrum"]["integration_time"], 1234);
+                    assert_eq!(v["flexdrum"]["calibration_reused"], true);
+                    assert!(v["flexdrum"]["input_profile"]["sha256"].is_string());
+                    assert!(!j.contains("SIM0000848"), "serial must not be exported");
+                }
+                None => assert!(!with),
             }
         }
         std::fs::remove_dir_all(&dir).ok();

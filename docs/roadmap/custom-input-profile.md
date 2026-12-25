@@ -52,7 +52,8 @@ Done (#295):
   Color > Scanner profile lists them, so there can be one for each film.
 - Exports record the name and SHA-256 of the scanner profile that their colors came through
   (`flexdrum:InputProfile` and `flexdrum:InputProfileHash` in XMP, `input_profile` in the
-  provenance JSON). Negatives on Print and Flat do not use it, so they record none.
+  provenance JSON). Negatives on Print and Flat do not use it, so they record none. A plain file
+  (no roll, credit, link or scan provenance) stays without metadata, so it has no record.
 
 Synthetic target (288 patches, noise 0.05 % of full scale, `cargo test -p flexdrum-imaging it8`).
 The model recovers gammas 2.08, 1.97 and 2.12 exactly:

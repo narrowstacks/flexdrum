@@ -34,6 +34,7 @@ use crate::document::{ExportOptions, Rounding8, ScanDocument};
 use crate::export::{self, ExportSpec, Format};
 use crate::icc::{ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use crate::metadata::FLEXDRUM_NS;
+use crate::provenance::ProfileUsed;
 use crate::settings::{FromPlist, ImageSetting, ToPlist};
 use crate::tiff::{TiffFile, tag};
 use crate::{Error, Result};
@@ -671,11 +672,11 @@ fn output_size(doc: &ScanDocument, setting: &ImageSetting, spec: &ExportSpec) ->
     spec.output_size(w, h)
 }
 
-/// The XMP an AVIF export keeps in its sidecar.
+/// The XMP an AVIF export keeps in its sidecar. `input` is the scanner profile it used.
 fn write_sidecar(
     doc: &ScanDocument,
     spec: &ExportSpec,
-    opts: &ExportOptions,
+    input: Option<&ProfileUsed>,
     link: &Link,
     target: &Path,
 ) -> Result<()> {
@@ -688,12 +689,8 @@ fn write_sidecar(
         spec.gps,
         &spec.credit,
     )
-    .ok_or_else(|| Error::Format("no metadata for the sidecar".into()))?;
-    let input = opts
-        .color
-        .as_ref()
-        .and_then(|c| c.input_used(&doc.current()));
-    let meta = meta.with_input(doc, input.as_ref());
+    .ok_or_else(|| Error::Format("no metadata for the sidecar".into()))?
+    .with_input(doc, input);
     std::fs::write(sidecar_path(target), meta.xmp(false))?;
     Ok(())
 }
@@ -756,12 +753,12 @@ pub fn export_with_origin(
         origin: Origin::new(source, &setting, Render::of(spec, opts), size),
         existing_xmp: None,
     };
-    let written = write_then_replace(
+    let (written, input) = write_then_replace(
         path,
         |p| export::export_linked(doc, p, spec, opts, Some(&link)),
         check,
     )?;
-    write_sidecar(doc, spec, opts, &link, path)?;
+    write_sidecar(doc, spec, input.as_ref(), &link, path)?;
     Ok(Exported {
         pixel_hash: pixel_hash(path)?,
         size,
@@ -809,12 +806,12 @@ pub fn update_export(
         existing_xmp: existing,
     };
     let opts = render.options(input);
-    let written = write_then_replace(
+    let (written, input) = write_then_replace(
         target,
         |p| export::export_linked(doc, p, spec, &opts, Some(&link)),
         check,
     )?;
-    write_sidecar(doc, spec, &opts, &link, target)?;
+    write_sidecar(doc, spec, input.as_ref(), &link, target)?;
     Ok(Exported {
         pixel_hash: pixel_hash(target)?,
         size,

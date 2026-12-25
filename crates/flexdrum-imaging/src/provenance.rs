@@ -94,28 +94,24 @@ pub struct ProfileUsed {
     pub sha256: String,
 }
 
-/// JSON for the ImageDescription tag of an export: the scan's provenance without the serial,
-/// and the scanner profile when the export used one. None when there is neither.
-pub fn export_json(scan: Option<&Provenance>, input: Option<&ProfileUsed>) -> Option<String> {
+/// JSON for the ImageDescription tag of an export: the scan's provenance without the serial, with
+/// the scanner profile when the export used one.
+pub fn export_json(scan: &Provenance, input: Option<&ProfileUsed>) -> String {
     #[derive(Serialize)]
     struct Block<'a> {
         #[serde(flatten)]
-        scan: Option<Provenance>,
+        scan: Provenance,
         #[serde(skip_serializing_if = "Option::is_none")]
         input_profile: Option<&'a ProfileUsed>,
     }
-    if scan.is_none() && input.is_none() {
-        return None;
-    }
-    let scan = scan.map(|p| Provenance {
-        serial: None,
-        ..p.clone()
-    });
     let block = Block {
-        scan,
+        scan: Provenance {
+            serial: None,
+            ..scan.clone()
+        },
         input_profile: input,
     };
-    serde_json::to_string(&serde_json::json!({ "flexdrum": block })).ok()
+    serde_json::to_string(&serde_json::json!({ "flexdrum": block })).unwrap_or_default()
 }
 
 impl Provenance {
@@ -266,24 +262,21 @@ mod tests {
         let mut p = Provenance::new("Flexdrum 0.1.0", 3200.0);
         p.serial = Some("X1".into());
         p.take = Some(1);
-        let j = export_json(Some(&p), None).unwrap();
+        let j = export_json(&p, None);
         assert!(!j.contains("X1") && !j.contains("focus_offset"), "{j}");
         assert!(j.contains("\"take\":1"), "{j}");
         assert!(!j.contains("input_profile"), "{j}");
     }
 
     #[test]
-    fn export_json_names_the_scanner_profile_with_or_without_a_scan_block() {
+    fn export_json_names_the_scanner_profile() {
         let used = ProfileUsed {
             name: "My 848".into(),
             sha256: "ab12".into(),
         };
         let want = r#""input_profile":{"name":"My 848","sha256":"ab12"}"#;
         let p = Provenance::new("Flexdrum 0.1.0", 3200.0);
-        let j = export_json(Some(&p), Some(&used)).unwrap();
+        let j = export_json(&p, Some(&used));
         assert!(j.contains(want) && j.contains("optical_dpi"), "{j}");
-        let j = export_json(None, Some(&used)).unwrap();
-        assert_eq!(j, format!("{{\"flexdrum\":{{{want}}}}}"));
-        assert_eq!(export_json(None, None), None);
     }
 }

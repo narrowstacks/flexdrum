@@ -290,6 +290,17 @@ fn an_export_records_the_scanner_profile_it_used() {
         assert_eq!(recorded(&path), want, "{format:?}");
     }
 
+    // The flat positive of the same negative starts from sRGB, also in an AVIF's sidecar.
+    for format in [Format::Tiff, Format::Avif] {
+        let path = d.join(format!("flat.{}", format.extension()));
+        let flat = ExportSpec {
+            flat: true,
+            ..spec(format)
+        };
+        export_with_origin(&doc(), &path, &flat, &opts(), &source(), &mut |_| Ok(())).unwrap();
+        assert_eq!(recorded(&path), (None, None), "flat {format:?}");
+    }
+
     // A profile made from a target takes its place in an update.
     let icc = flexdrum_imaging::it8::SYNTHETIC_SCANNER
         .icc("My 848")

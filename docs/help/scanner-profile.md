@@ -37,4 +37,4 @@ A target is made on one type of film, for example Ektachrome. The profile is for
 
 To change the profile, go to **Settings > Color > Scanner profile** and select one from the menu. The files are in the **Profiles/Scanner** folder of the configuration folder.
 
-An export with colors from a scanner profile contains the name and the SHA-256 hash of the profile. Thus you can find which profile a file has.
+An export with roll details, a credit, or a link to its scan contains the name and the SHA-256 hash of the scanner profile. Thus you can find which profile the file has.

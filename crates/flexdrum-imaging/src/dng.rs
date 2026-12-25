@@ -420,8 +420,8 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     // scanner stays the camera of a DNG (raw editors key profiles on it); the roll's camera goes
     // to XMP (`metadata`).
     let (_, model) = metadata::scanner_make_model(doc);
-    let meta = ExportMeta::credited(ExportMeta::of(doc, opts.gps), doc, opts.gps, &opts.credit)
-        .map(|m| m.with_input(doc, p.input.as_ref()));
+    let meta = ExportMeta::credited(ExportMeta::of(doc, opts.gps), doc, opts.gps, &opts.credit);
+    let meta = meta.map(|m| m.with_input(doc, p.input.as_ref()));
 
     // Raw IFD.
     let mut raw_entries = vec![

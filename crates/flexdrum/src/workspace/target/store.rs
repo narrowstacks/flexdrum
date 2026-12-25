@@ -7,6 +7,9 @@ use flexdrum_imaging::Result;
 use flexdrum_imaging::icc::InputProfile;
 use flexdrum_imaging::naming::safe_component;
 
+/// The longest name, in bytes: a file name has room for it and a number.
+const MAX_NAME: usize = 120;
+
 /// Writes a new profile to `dir`. A name that is taken gets a number, so no profile is lost.
 /// `icc` makes the bytes for the name it ends up with.
 pub(super) fn save(
@@ -15,6 +18,7 @@ pub(super) fn save(
     icc: impl Fn(&str) -> Result<Vec<u8>>,
 ) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
+    let name = name[..name.floor_char_boundary(MAX_NAME)].trim_end();
     let path = |name: &str| {
         let stem = match safe_component(name) {
             s if s.is_empty() => "Scanner profile".to_string(),
@@ -77,6 +81,11 @@ mod tests {
         let all = available(&dir);
         let names: Vec<&str> = all.iter().map(|(_, p)| p.name()).collect();
         assert_eq!(names, ["Ektachrome: E100", "Ektachrome: E100 2"]);
+        // A name too long for a file name still gets its number.
+        let long = "\u{30d5}".repeat(100);
+        let a = save(&dir, &long, icc).unwrap();
+        let b = save(&dir, &long, icc).unwrap();
+        assert!(a != b && b.to_string_lossy().ends_with(" 2.icc"), "{b:?}");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

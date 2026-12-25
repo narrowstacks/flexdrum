@@ -147,15 +147,7 @@ impl ExportMeta {
         if credit.is_empty() {
             return meta;
         }
-        let mut m = meta.unwrap_or_else(|| ExportMeta {
-            frame: Resolved::default(),
-            gps,
-            scanner: scanner_make_model(doc),
-            provenance: provenance_json(doc, None),
-            input: None,
-            round: Vec::new(),
-            merge_into: None,
-        });
+        let mut m = meta.unwrap_or_else(|| ExportMeta::bare(doc, gps));
         credit.apply(&mut m.frame);
         Some(m)
     }
@@ -169,27 +161,30 @@ impl ExportMeta {
     ) -> Option<ExportMeta> {
         let mut m = ExportMeta::of(doc, gps);
         if let Some(l) = link {
-            let m = m.get_or_insert_with(|| ExportMeta {
-                frame: Resolved::default(),
-                gps,
-                scanner: scanner_make_model(doc),
-                provenance: provenance_json(doc, None),
-                input: None,
-                round: Vec::new(),
-                merge_into: None,
-            });
+            let m = m.get_or_insert_with(|| ExportMeta::bare(doc, gps));
             m.round = l.origin.props();
             m.merge_into = l.existing_xmp.clone();
         }
         m
     }
 
-    /// Records the scanner profile that the export of `doc` uses. A scan with no provenance gets
-    /// no ImageDescription for it, which photo apps show as the caption: XMP has the profile.
-    pub(crate) fn with_input(mut self, doc: &ScanDocument, input: Option<&ProfileUsed>) -> Self {
-        if self.provenance.is_some() {
-            self.provenance = provenance_json(doc, input);
+    /// Metadata of a scan without a roll.
+    fn bare(doc: &ScanDocument, gps: bool) -> ExportMeta {
+        ExportMeta {
+            frame: Resolved::default(),
+            gps,
+            scanner: scanner_make_model(doc),
+            provenance: provenance_json(doc, None),
+            input: None,
+            round: Vec::new(),
+            merge_into: None,
         }
+    }
+
+    /// `meta` with the scanner profile that the export of `doc` uses. A file without metadata (no
+    /// roll, credit or link) stays plain: only its provenance names the profile, when it has one.
+    pub(crate) fn with_input(mut self, doc: &ScanDocument, input: Option<&ProfileUsed>) -> Self {
+        self.provenance = provenance_json(doc, input);
         self.input = input.cloned();
         self
     }

@@ -9,6 +9,7 @@ mod store;
 use std::path::Path;
 use std::sync::Arc;
 
+use flexdrum_imaging::icc::InputProfile;
 use flexdrum_imaging::it8::{Built, Grid, Reference, build_from_scan};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
@@ -60,13 +61,33 @@ pub(super) struct TargetUi {
     reference: Option<(Arc<Reference>, String)>,
     /// The fit for the marks as they are, or why there is none.
     result: Option<Result<Arc<Built>, String>>,
-    /// Counts fits: only the last one started may report.
-    run: u64,
+    /// What the last fit started from: only it may report, and it is out of date when anything
+    /// in it is different now.
+    asked: Option<Inputs>,
     /// A fit is running.
     busy: bool,
     name: Option<Entity<InputState>>,
     /// A name to put in the field when the window is next at hand.
     new_name: Option<String>,
+}
+
+/// All that a fit depends on.
+#[derive(Clone)]
+struct Inputs {
+    doc: u64,
+    marks: [(f32, f32); 6],
+    reference: Arc<Reference>,
+    /// The scanner profile that the new one is compared with.
+    now: Arc<InputProfile>,
+}
+
+impl PartialEq for Inputs {
+    fn eq(&self, o: &Self) -> bool {
+        self.doc == o.doc
+            && self.marks == o.marks
+            && Arc::ptr_eq(&self.reference, &o.reference)
+            && self.now == o.now
+    }
 }
 
 /// What a fit tells the person.
@@ -108,6 +129,7 @@ impl Workspace {
     pub(super) fn target_on(&self) -> bool {
         self.target.on
             && self.mode().shows_viewer()
+            && self.library.survey.is_none()
             && self
                 .selected
                 .is_some_and(|i| self.target.doc == Some(self.docs[i].id))
@@ -151,6 +173,7 @@ impl Workspace {
         // One tool takes the clicks in the viewer.
         self.end_cropping(cx);
         self.close_compare(cx);
+        self.close_survey(cx);
         self.put_brush_away();
         self.dens.on = false;
         self.neg_ui.picking = false;
@@ -165,13 +188,16 @@ impl Workspace {
             self.target.marks = START.map(|p| d.film_at(p));
             self.target.sel = None;
             self.target.result = None;
+            self.target.asked = None;
         }
         self.clamp_pan();
         // The profile in use can have changed since the last fit.
         self.measure_target(cx);
     }
 
-    /// Creates the name field once (it needs the window), and puts a new name in it.
+    /// Creates the name field once (it needs the window), and puts a new name in it. Also fits
+    /// again after a change made elsewhere: another scanner profile in Settings, or a reference
+    /// file selected while another picture was in the viewer.
     pub(super) fn target_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.target.name.is_none() && self.target.on {
             let name =
@@ -183,6 +209,13 @@ impl Workspace {
         {
             input.update(cx, |st, cx| st.set_value(v, window, cx));
         }
+        // The field goes with the card, whatever closes it: the keys are for the window again.
+        if let Some(name) = self.target.name.as_ref().filter(|_| !self.target_on())
+            && name.focus_handle(cx).is_focused(window)
+        {
+            window.focus(&self.focus, cx);
+        }
+        self.measure_target(cx);
     }
 
     // ---- the marks -----------------------------------------------------------------------
@@ -217,6 +250,13 @@ impl Workspace {
         let to = d.film_at((to.0.clamp(0.0, 1.0), to.1.clamp(0.0, 1.0)));
         if let Some(m) = self.target.marks.get_mut(n) {
             *m = to;
+        }
+    }
+
+    /// Esc during a drag: the mark goes back to where it was.
+    pub(super) fn put_mark_back(&mut self) {
+        if let Some(super::Gesture::MoveMark { index, orig, .. }) = self.gesture {
+            self.move_mark(index, orig);
         }
     }
 
@@ -278,32 +318,47 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Fits the profile to the marks as they are now, off the main thread.
+    /// What a fit would start from now. None when the tool is not open or has no file.
+    fn target_inputs(&self) -> Option<Inputs> {
+        let (reference, _) = self.target.reference.as_ref()?;
+        // The marks belong to one picture.
+        self.target_on().then(|| Inputs {
+            doc: self.target.doc.unwrap_or_default(),
+            marks: self.target.marks,
+            reference: reference.clone(),
+            now: self.input_profile.clone(),
+        })
+    }
+
+    fn moving_mark(&self) -> bool {
+        matches!(self.gesture, Some(super::Gesture::MoveMark { .. }))
+    }
+
+    /// Fits the profile to the marks as they are now, off the main thread. Does nothing while a
+    /// mark moves, or when the last fit started from the same things.
     pub(super) fn measure_target(&mut self, cx: &mut Context<Self>) {
-        // The marks belong to one picture. Opening the tool on it again fits with a new file.
-        if !self.target_on() {
-            return;
-        }
-        let (Some(i), Some((reference, _))) = (self.selected, &self.target.reference) else {
+        let (Some(i), Some(inputs)) = (self.selected, self.target_inputs()) else {
             return;
         };
+        if self.moving_mark() || self.target.asked.as_ref() == Some(&inputs) {
+            return;
+        }
         let d = &self.docs[i];
-        let (doc, reference) = (d.doc().clone(), reference.clone());
-        let (marks, now) = (self.target.marks, self.input_profile.clone());
+        let doc = d.doc().clone();
         let task = Task::new("Scanner profile", d.name.clone());
-        self.target.run += 1;
+        self.target.asked = Some(inputs.clone());
         self.target.busy = true;
-        let run = self.target.run;
+        let from = inputs.clone();
         self.run_task(
             task,
             cx,
             move || {
                 let image = doc.image.load()?;
-                let grid = grid(&marks, image.width, image.height);
-                build_from_scan(&image, &reference, &grid, now.icc())
+                let grid = grid(&from.marks, image.width, image.height);
+                build_from_scan(&image, &from.reference, &grid, from.now.icc())
             },
             move |w, result, _| {
-                if w.target.run == run {
+                if w.target.asked.as_ref() == Some(&inputs) {
                     w.target.busy = false;
                     w.target.result = Some(result.map(Arc::new).map_err(|e| e.to_string()));
                 }
@@ -313,9 +368,10 @@ impl Workspace {
 
     /// The fit for the marks as they are, when it is done.
     fn target_fit(&self) -> Option<&Arc<Built>> {
-        let moving = matches!(self.gesture, Some(super::Gesture::MoveMark { .. }));
+        let done = !self.target.busy && !self.moving_mark();
         match &self.target.result {
-            Some(Ok(b)) if !self.target.busy && !moving => Some(b),
+            // Not the fit of a change that no new fit has started for yet.
+            Some(Ok(b)) if done && self.target_inputs() == self.target.asked => Some(b),
             _ => None,
         }
     }
