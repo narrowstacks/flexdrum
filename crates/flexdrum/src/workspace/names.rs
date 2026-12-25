@@ -492,7 +492,11 @@ impl Workspace {
     ) -> Vec<std::io::Result<Target>> {
         let conflict = self.presets().export_preset().conflict;
         let open = |p: &Path| self.is_open(p);
-        let (dir, stem) = place.cloned().unwrap_or_else(|| self.suggested_place(i));
+        let (dir, stem) = place.cloned().unwrap_or_else(|| {
+            // The same `now` as the first file, for a name with the time in it.
+            let (e, _) = self.export_name(i, now);
+            (self.output_dir().join(e.folder()), e.stem().to_string())
+        });
         let mut counted = false;
         presets
             .iter()

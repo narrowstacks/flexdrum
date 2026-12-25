@@ -371,9 +371,14 @@ impl Picks {
         }
     }
 
-    /// `last` as the current preset, with the presets named `also` ticked too. Names that are
-    /// gone, and presets that cannot be combined, are left out.
-    pub fn restore(last: &ExportPreset, also: &[String], list: &[ExportPreset]) -> Picks {
+    /// The preset named `last` as the current one, with the presets named `also` ticked too.
+    /// Names that are gone, and presets that cannot be combined, are left out; when none is
+    /// left, the first in the list.
+    pub fn restore(last: &str, also: &[String], list: &[ExportPreset]) -> Picks {
+        let last = std::iter::once(last)
+            .chain(also.iter().map(String::as_str))
+            .find_map(|n| presets::find(list, n))
+            .unwrap_or(&list[0]);
         let mut picks = Picks::one(ExportDraft::of(last));
         if combines(last.kind) {
             for p in also.iter().filter_map(|n| presets::find(list, n)) {
@@ -418,6 +423,11 @@ impl Picks {
         self.position(name).map(|k| &self.drafts[k])
     }
 
+    /// Whether the row of `p` has a checkbox: not for a 3F, unless its draft is no 3F now.
+    pub fn can_tick(&self, p: &ExportPreset) -> bool {
+        combines(self.get(&p.name).map_or(p.kind, ExportDraft::kind))
+    }
+
     /// Adds a copy of `p` in list order and makes it the current one.
     fn add(&mut self, p: &ExportPreset, list: &[ExportPreset]) {
         let rank = |name: &str| list.iter().position(|q| q.name.eq_ignore_ascii_case(name));
@@ -433,10 +443,10 @@ impl Picks {
     /// becomes the current one with its changes kept, ticked now if it was not. A 3F always
     /// goes alone.
     pub fn show(&mut self, p: &ExportPreset, list: &[ExportPreset]) {
-        if !self.several() || !combines(p.kind) {
-            *self = Picks::one(ExportDraft::of(p));
-        } else if let Some(k) = self.position(&p.name) {
+        if let Some(k) = self.position(&p.name).filter(|_| self.several()) {
             self.at = k;
+        } else if !self.several() || !combines(p.kind) {
+            *self = Picks::one(ExportDraft::of(p));
         } else {
             self.add(p, list);
         }
@@ -460,8 +470,12 @@ impl Picks {
         }
     }
 
-    /// Puts the current draft back to `p`, the preset it came from.
+    /// Puts the current draft back to `p`, the preset it came from (alone, when that is a 3F).
     pub fn revert(&mut self, p: &ExportPreset) {
+        if !combines(p.kind) {
+            *self = Picks::one(ExportDraft::of(p));
+            return;
+        }
         *self.current_mut() = ExportDraft::of(p);
     }
 
@@ -748,6 +762,16 @@ mod tests {
         assert_eq!(names(&p), ["3F"]);
         p.toggle(&preset(&list, "Web JPEG"), &list);
         assert_eq!(names(&p), ["Web JPEG"]);
+        // A 3F preset changed to another kind is like any other, until it is put back.
+        p.show(&preset(&list, "3F"), &list);
+        assert!(!p.can_tick(&preset(&list, "3F")));
+        p.current_mut().set_kind(OutputKind::Edited);
+        p.toggle(&preset(&list, "Web JPEG"), &list);
+        assert!(p.can_tick(&preset(&list, "3F")));
+        p.show(&preset(&list, "3F"), &list);
+        assert_eq!(names(&p), ["Web JPEG", "3F"]);
+        p.revert(&preset(&list, "3F"));
+        assert_eq!(names(&p), ["3F"]);
     }
 
     #[test]
@@ -760,10 +784,13 @@ mod tests {
         let also: Vec<String> = ["Web JPEG", "Gone", "3F", LAST_USED]
             .map(String::from)
             .into();
-        let mut p = Picks::restore(&preset(&list, "Print TIFF"), &also, &list);
+        let mut p = Picks::restore("Print TIFF", &also, &list);
         assert_eq!(names(&p), [LAST_USED, "Web JPEG", "Print TIFF"]);
         assert_eq!(p.current().from, "Print TIFF");
         assert_eq!(p.also(&list), [LAST_USED, "Web JPEG"]);
+        // A deleted last preset leaves the other ticks.
+        let q = Picks::restore("Gone", &also, &list);
+        assert_eq!(names(&q), [LAST_USED, "Web JPEG"]);
         // Last used is ticked, so its copy stays.
         let (last, kept) = p.remember(&list);
         assert_eq!((last.as_str(), kept.is_some()), ("Print TIFF", true));

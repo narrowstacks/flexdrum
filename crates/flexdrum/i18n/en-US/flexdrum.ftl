@@ -2985,6 +2985,11 @@ task-kind-opening = Opening
 task-kind-matching = Matching
 task-batch-detail = { $index } of { $total }
 task-working = Working
+task-exports-detail =
+    { $count ->
+        [one] { $count } file
+       *[other] { $count } files
+    }
 task-saving-detail = { $count ->
     [one] { $count } batch scan
    *[other] { $count } batch scans
@@ -3114,7 +3119,6 @@ bx-source-trashed = source moved to the { $trash }: { $path }
 bx-source-kept-error = source kept ({ $error }): { $path }
 bx-skipped-exists = the file exists and the export preset skips it
 bx-same-name = another document of this batch exports to the same name
-bx-doc-closed = the document was closed
 gauge-small = 35 mm
 gauge-medium = medium format
 gauge-large = sheet film

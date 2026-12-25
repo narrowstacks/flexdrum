@@ -144,8 +144,8 @@ impl Workspace {
         }
         self.ensure_export_inputs(window, cx);
         let list = self.export_list();
-        let p = presets::find(&list, &self.settings.export_last).unwrap_or(&list[0]);
-        self.ex.picks = Some(Picks::restore(p, &self.settings.export_also, &list));
+        let s = &self.settings;
+        self.ex.picks = Some(Picks::restore(&s.export_last, &s.export_also, &list));
         self.ex.naming = false;
         self.ex.notice = None;
         self.ex.dest = self.selected.map(|i| self.suggested_place(i));
@@ -857,7 +857,7 @@ impl Workspace {
                     crate::labels::preset_summary(&pr)
                 };
                 let tick_id = SharedString::from(format!("{id}-tick"));
-                let tick = export_draft::combines(pr.kind).then(|| {
+                let tick = picks.can_tick(&pr).then(|| {
                     let name = pr.name.clone();
                     tid(
                         tick_id.clone(),

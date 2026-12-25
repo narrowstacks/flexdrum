@@ -7,13 +7,15 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use flexdrum_imaging::dng::DngContent;
+use flexdrum_imaging::document::{ExportOptions, ScanDocument};
 use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_imaging::naming::Target;
 use flexdrum_library::Library;
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
-use flexdrum_library::presets::{self, ExportPreset};
+use flexdrum_library::presets::ExportPreset;
 use flexdrum_library::settings::ExportSettings;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
@@ -68,7 +70,17 @@ pub(in crate::workspace) enum ExportState {
     Failed(String),
 }
 
-#[derive(Clone, Debug)]
+/// What an export writes, taken when it is queued, so that edits made while earlier files of the
+/// run are written do not reach the later ones. The pixels are shared, not copied.
+#[derive(Clone)]
+struct Snapshot {
+    doc: Arc<ScanDocument>,
+    opts: ExportOptions,
+    /// The scan to link to; none with Link exports off.
+    source: Option<(PathBuf, Option<i64>)>,
+}
+
+#[derive(Clone)]
 pub(in crate::workspace) struct ExportItem {
     pub id: u64,
     /// The run it was queued in: its document's other files in that run share the source.
@@ -78,8 +90,10 @@ pub(in crate::workspace) struct ExportItem {
     pub name: String,
     pub path: PathBuf,
     pub spec: ExportSpec,
-    /// The export settings with the preset applied: color, rounding and compression.
-    settings: ExportSettings,
+    /// Taken when the export starts.
+    snapshot: Option<Snapshot>,
+    /// `path` is a new, empty file that holds the name until the export is written.
+    reserved: bool,
     /// The 3F to move to the Trash once every export of the document in this run checks out.
     trash: Option<PathBuf>,
     /// Another export of the document in this run failed, so its 3F stays.
@@ -129,6 +143,31 @@ fn source_3f(kind: &Kind) -> Option<PathBuf> {
 /// restored 3F is found again by its hash through Relink).
 fn unlinked_note() -> String {
     t!("export-unlinked-note", trash = crate::i18n::trash_label())
+}
+
+/// Removes the file that held the name of an export that was not written.
+fn release_name(e: &ExportItem) {
+    if e.reserved && std::fs::metadata(&e.path).is_ok_and(|m| m.is_file() && m.len() == 0) {
+        let _ = std::fs::remove_file(&e.path);
+    }
+}
+
+/// The presets in `list` named `first` and `also`. When `first` is gone, the others stay; when
+/// all are gone, the first in the list.
+fn picked(list: &[ExportPreset], first: &str, also: &[String]) -> Vec<ExportPreset> {
+    let named: Vec<ExportPreset> = list
+        .iter()
+        .filter(|p| {
+            p.name.eq_ignore_ascii_case(first.trim())
+                || also.iter().any(|n| n.eq_ignore_ascii_case(&p.name))
+        })
+        .cloned()
+        .collect();
+    if named.is_empty() {
+        list.first().cloned().into_iter().collect()
+    } else {
+        named
+    }
 }
 
 /// What moves to the Trash with the export `items[k]`: its source, when this is the document's
@@ -224,13 +263,7 @@ impl Workspace {
         } else {
             b.preset.as_str()
         };
-        let first = presets::find(&list, name).unwrap_or(&list[0]);
-        list.iter()
-            .filter(|p| {
-                p.name == first.name || b.also.iter().any(|n| n.eq_ignore_ascii_case(&p.name))
-            })
-            .cloned()
-            .collect()
+        picked(&list, name, &b.also)
     }
 
     /// Ticks or unticks a preset in the batch sheet. The last tick stays.
@@ -338,7 +371,10 @@ impl Workspace {
         for i in docs {
             let first = self.bx.items.len();
             let targets = self.export_targets(i, &run.presets, run.place.as_ref(), now);
+            // Linked like a single export: off, the library is not involved.
+            let source = self.export_source(i).filter(|_| self.settings.link_exports);
             for ((spec, settings), target) in writes.iter().zip(targets) {
+                let reserved = matches!(target, Ok(Target::New(_)));
                 let (path, state) = match target {
                     Ok(Target::Skipped(p)) => {
                         (p, ExportState::Failed(crate::t!("bx-skipped-exists")))
@@ -367,7 +403,12 @@ impl Workspace {
                     name: d.name.clone(),
                     path,
                     spec: spec.clone(),
-                    settings: settings.clone(),
+                    snapshot: (state == ExportState::Waiting).then(|| Snapshot {
+                        doc: d.doc().clone(),
+                        opts: self.export_options_for(settings),
+                        source: source.clone(),
+                    }),
+                    reserved,
                     trash: run.trash.then(|| source_3f(d.kind())).flatten(),
                     keep_source: false,
                     from_sheet: run.place.is_some(),
@@ -403,16 +444,10 @@ impl Workspace {
                 cx.notify();
                 return;
             };
-            let Some(i) = self.docs.iter().position(|d| d.id == self.bx.items[k].doc) else {
-                self.bx.items[k].state = ExportState::Failed(crate::t!("bx-doc-closed"));
-                let item = self.bx.items[k].clone();
-                self.log_export(&item, Err(crate::t!("bx-doc-closed")), crate::clock::now());
+            let Some(Snapshot { doc, opts, source }) = self.bx.items[k].snapshot.take() else {
+                self.bx.items.remove(k);
                 continue;
             };
-            let doc = self.docs[i].doc().clone();
-            let opts = self.export_options_for(&self.bx.items[k].settings);
-            // Linked like a single export: off, the library is not involved.
-            let source = self.export_source(i).filter(|_| self.settings.link_exports);
             let unlinked = source.is_some() && self.bx.items[k].trash.is_some();
             let source = linked_source(source, self.bx.items[k].trash.as_deref());
             let lib = self.library.lib.clone();
@@ -454,6 +489,7 @@ impl Workspace {
                         }
                         w.export_written(item.doc, &item.path, done);
                     } else if let Some(k) = w.bx.items.iter().position(|e| e.id == item.id) {
+                        release_name(&item);
                         keep_source_of(&mut w.bx.items, k);
                     }
                     if let Some(e) = w.bx.items.iter_mut().find(|e| e.id == item.id) {
@@ -528,6 +564,13 @@ impl Workspace {
             .iter()
             .filter(|e| matches!(e.state, ExportState::Waiting | ExportState::Running))
             .count()
+    }
+
+    /// Quit Anyway: removes the empty files that hold the names of exports not yet written.
+    pub(in crate::workspace) fn release_export_names(&self) {
+        let active =
+            |e: &&ExportItem| matches!(e.state, ExportState::Waiting | ExportState::Running);
+        self.bx.items.iter().filter(active).for_each(release_name);
     }
 
     /// Drops ended exports from the popover.
@@ -741,12 +784,12 @@ fn export_bytes(spec: &ExportSpec, w: usize, h: usize) -> u64 {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use flexdrum_imaging::document::ExportOptions;
-
+    use super::ExportOptions;
     use super::{ExportItem, ExportState, keep_source_of, trash_with};
     use super::{ExportJob, ExportPreset, ExportSettings, ExportSpec, Format, Kind, Library};
-    use super::{LegacyBatchPreset, batch_presets, export_draft, preset_key, presets};
+    use super::{LegacyBatchPreset, batch_presets, export_draft, preset_key};
     use super::{Source, Write, export_bytes, export_one, linked_source, source_3f};
+    use flexdrum_library::presets;
 
     #[test]
     fn old_batch_choices_name_the_same_presets_and_3f_is_left_out() {
@@ -838,13 +881,45 @@ mod tests {
             name: String::new(),
             path: PathBuf::new(),
             spec: ExportSpec::default(),
-            settings: ExportSettings::default(),
+            snapshot: None,
+            reserved: true,
             trash: Some(PathBuf::from("scan.fff")),
             keep_source: false,
             from_sheet: false,
             state,
             source_note: None,
         }
+    }
+
+    #[test]
+    fn a_deleted_preset_leaves_the_other_ticks() {
+        let list = batch_presets(export_draft::listed(&ExportSettings::default(), &[], None));
+        let names = |first: &str, also: &[&str]| -> Vec<String> {
+            let also: Vec<String> = also.iter().map(|s| s.to_string()).collect();
+            let picked = super::picked(&list, first, &also);
+            picked.into_iter().map(|p| p.name).collect()
+        };
+        assert_eq!(
+            names("Print TIFF", &["Web JPEG"]),
+            ["Web JPEG", "Print TIFF"]
+        );
+        assert_eq!(names("Deleted", &["Web JPEG"]), ["Web JPEG"]);
+        assert_eq!(names("Deleted", &["Gone"]), ["Settings"]);
+    }
+
+    /// An export that fails gives its name back, but never removes a file with something in it.
+    #[test]
+    fn a_failed_export_leaves_no_empty_file() {
+        let dir = temp("release");
+        let mut e = item(1, 7, ExportState::Waiting);
+        e.path = dir.join("frame.jpg");
+        std::fs::write(&e.path, b"").unwrap();
+        super::release_name(&e);
+        assert!(!e.path.exists());
+        std::fs::write(&e.path, b"picture").unwrap();
+        super::release_name(&e);
+        assert!(e.path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// With several presets, the source goes with the document's last file, and stays when any
