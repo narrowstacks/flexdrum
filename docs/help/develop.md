@@ -3,7 +3,7 @@ title: Develop a scan
 description: The sections of the Develop tab, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, section-film, section-conversion, section-levels, section-outputlevels, section-curves, section-noise, section-sharpening, section-dust, section-setups, develop-shelf, history
+elements: inspector, section-film, section-conversion, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, section-setups, develop-shelf, history
 ---
 In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
@@ -11,7 +11,7 @@ The tools are in four groups. Click a group above the tools to show it:
 
 - **Basic**: Film, Conversion and Adjust.
 - **Tone**: Levels and Output levels (only with the **FlexColor** conversion) and Curves.
-- **Color**: Color and, for negatives, Negative.
+- **Color**: Color and, for negatives, Negative and LUT.
 - **Detail**: Noise reduction, Sharpening and Dust.
 
 When you scroll the tools, the name of the section at the top stays in view. Click it to go back to the start of that section.
@@ -49,7 +49,7 @@ The conversion engine turns the scan data into a positive picture.
 - **Print**: on negatives, removes the film base in density space and gives contrast like a print. On positives, it sets the white balance in linear light and keeps the hue of soft highlights. Nothing clips.
 - **Flat**: a flat positive with no clipping, for work in other software.
 
-For negatives, **Sample neutral** sets the color balance from a gray or white in the picture. **Fit roll** makes one fit for the frames of a roll, so that they match. **Match reference** fits exposure, balance and contrast to a lab scan or a photo of the same frame. The match is a start point.
+For negatives, **Sample neutral** sets the color balance from a gray or white in the picture. **Fit roll** makes one fit for the frames of a roll, so that they match. **Match reference** fits exposure, balance and contrast to a lab scan or a photo of the same frame. The match is a start point. It takes a LUT off the picture, because the LUT would change the matched colors.
 
 After a match, **Strength** sets how much of it applies. Changes that you make after the match stay. **Auto** and a new roll fit end the match, and then the slider goes away. **Compare with reference** shows the reference on the left of the viewer and the picture on the right. Move the divider to compare the same place in the two. Flexdrum does not save the reference, so after you close the picture, match it again to compare.
 
@@ -120,6 +120,20 @@ To move a point one level at a time, click it and press an arrow key. Hold Shift
 ## Color
 
 See [Color and color management](help:color).
+
+## LUT
+
+A LUT is a file (.cube) that contains a look, for example one from a video or photo application. **LUT** puts this look on the finished picture, after all the other adjustments. It is available for color negatives with **Print** and **Flat**.
+
+1. Click the menu in the **LUT** section and select **Load LUT file...**.
+2. Select the .cube file. Flexdrum keeps a copy of it, so the LUT stays in the menu.
+3. Set how much of the look applies with **Strength**.
+
+To remove the LUT, select **None** in the menu.
+
+Use LUTs that are made for sRGB or Rec.709 pictures. A LUT for log video from a camera gives wrong colors. Only 3D LUTs work.
+
+A scan file contains the name of its LUT, not the LUT itself. If you open the scan on a different computer, load the same .cube file there. Until then, the picture shows without the LUT, and Flexdrum does not export it. A flat positive for other editors does not contain the LUT. FlexColor does not read it.
 
 ## Noise reduction
 

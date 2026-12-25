@@ -80,6 +80,8 @@ pub enum KnobId {
     Crosstalk,
     /// How much of the last match to a reference picture applies, percent.
     MatchAmount,
+    /// How much of the `.cube` LUT over the picture applies, percent.
+    LutAmount,
     /// The slide engine's faded-dye restoration, percent; setting it refits the white balance.
     FadeRestore,
     DustLevel,
@@ -99,6 +101,8 @@ pub enum Section {
     Noise,
     Sharpening,
     Negative,
+    /// The `.cube` LUT over the picture.
+    Lut,
     Dust,
     /// Selective color correction.
     Color,
@@ -1207,6 +1211,29 @@ pub const KNOBS: &[Knob] = &[
             |s, v| develop::set_match_amount(s, v / 100.0),
         ),
     ),
+    // Shown once the picture has a LUT.
+    color(row(
+        KnobId::LutAmount,
+        "lut-amount",
+        "Strength",
+        Section::Lut,
+        (0.0, 100.0, 1.0, 100.0),
+        Format::Percent,
+        (
+            |s| develop::creative_lut(s).map(|l| l.amount * 100.0),
+            |s, v| {
+                let Some(mut l) = develop::creative_lut(s) else {
+                    return false;
+                };
+                let amount = (v / 100.0).clamp(0.0, 1.0);
+                if (l.amount - amount).abs() < 1e-4 {
+                    return false;
+                }
+                l.amount = amount;
+                develop::set_creative_lut(s, Some(&l))
+            },
+        ),
+    )),
     // The slide engine's faded-dye restoration (color slides on Print and Flat). The app refits
     // the white balance after setting it, as for Auto %.
     color(row(

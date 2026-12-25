@@ -153,6 +153,11 @@ impl ConfigDir {
         self.root.join("Themes")
     }
 
+    /// The `.cube` LUTs the user loaded ([`flexdrum_imaging::cube_look`]).
+    pub fn luts(&self) -> PathBuf {
+        self.root.join("LUTs")
+    }
+
     /// The scanner input profile the user chose in Settings.
     pub fn input_profile(&self) -> PathBuf {
         self.root.join("Profiles").join("Scanner input.icc")

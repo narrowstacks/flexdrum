@@ -250,6 +250,7 @@ section-output-levels = Output levels
 section-curves = Curves
 section-color = Color
 section-negative = Negative
+section-lut = LUT
 section-noise = Noise reduction
 section-sharpening = Sharpening
 section-dust = Dust
@@ -324,6 +325,7 @@ setup-part-no-sharpening = no sharpening
 setup-part-sharpening = sharpening { $amount }% at { $radius } px
 setup-part-color-noise = color noise filter
 setup-part-modern-sharpening = modern sharpening { $amount }% at { $radius } µm
+setup-part-lut = LUT ({ $amount }%)
 setup-part-noise-reduction = noise reduction (grain { $grain }%, color { $color }%)
 # What the status line says when a scanner step fails. $failed is one of the step-failed messages.
 step-failed-connect = Cannot connect
@@ -2259,6 +2261,17 @@ negative-lut = Export look as LUT...
 negative-lut-tip = The color and tone of this develop as a .cube 3D LUT. The log TIFF of the scan goes next to the LUT as its input.
 negative-lut-note = For Resolve, Photoshop, darktable and other applications, on the log TIFF of this scan. A LUT does not contain sharpening or dust repair.
 
+## LUT over the picture
+
+lut-help = Puts the look of a .cube LUT file on the finished picture. Use LUTs for sRGB or Rec.709 pictures. A LUT for log video gives wrong colors.
+lut-none = None
+lut-load = Load LUT file...
+lut-load-prompt = Select a LUT file (.cube)
+# $name: the LUT's file name without .cube.
+status-lut-loaded = The LUT { $name } is on the picture.
+status-lut-load-failed = Could not load { $name }: { $error }
+lut-missing = The LUT { $name } is not on this computer, so the picture shows without it. Load the file again. To export the picture without the LUT, select None.
+
 ## Info
 
 info-none = No scan information (imported file)
@@ -3207,7 +3220,7 @@ paste-group-dust = Dust and grain
 paste-group-crop = Crops
 paste-group-orientation = Orientation
 paste-group-tone-detail = Brightness, contrast, curves, levels, gamma
-paste-group-color-detail = Saturation and color correction
+paste-group-color-detail = Saturation, color correction and LUT
 paste-group-engine-detail = Film type, negative engine, exposure and balance
 paste-group-sharpening-detail = Unsharp mask, modern sharpener and noise reduction
 paste-group-dust-detail = Dust repair and the grain filter

@@ -46,6 +46,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- **LUT**, in the Color group of the Develop tab, puts the look of a .cube LUT file on color negatives that use **Print** or **Flat**. **Strength** sets how much of it applies ([#588](https://github.com/narrowstacks/flexdrum/issues/588)).
 - One export can write several files, for example a full TIFF and a web JPEG: select the checkbox of each preset in **Export** or in **Export Marked** ([#584](https://github.com/narrowstacks/flexdrum/issues/584)).
 - **Dark detail** in **Adjust**, for slides with **Print**, shows the detail in the darkest parts of a slide and changes the scanner noise as little as possible. In `flexctl`, use `--dark-detail` ([#315](https://github.com/narrowstacks/flexdrum/issues/315)).
 - After **Match reference**, the new **Strength** slider makes the match weaker, and **Compare with reference** shows the reference and your picture next to each other in the viewer ([#581](https://github.com/narrowstacks/flexdrum/issues/581)).

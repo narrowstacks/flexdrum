@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 
 use flexdrum_imaging::image::Image;
-use flexdrum_imaging::{develop, tone};
+use flexdrum_imaging::{cube_look, develop, tone};
 
 use super::{BeforeOf, Doc, HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
@@ -123,8 +123,8 @@ impl Workspace {
             return;
         }
         d.rendering = true;
-        // With no curve the render is the curve editor's reference too.
-        let ref_key = (!tone::has_curves(&setting.correction))
+        // With no curve and no LUT the render is the curve editor's reference too.
+        let ref_key = (!tone::differs_from_curve_input(&setting))
             .then(|| render::view_key(&tone::without_curves(&setting), &color, false));
         let mask_key = develop::mask_key(&setting, d.doc().dpi);
         let view = d.view().clone();
@@ -202,7 +202,7 @@ impl Workspace {
         let color = self.view_color();
         let d = &mut self.docs[i];
         let setting = d.render_setting();
-        if d.rendering_curve_ref || !tone::has_curves(&setting.correction) {
+        if d.rendering_curve_ref || !tone::differs_from_curve_input(&setting) {
             return;
         }
         let setting = tone::without_curves(&setting);
@@ -329,6 +329,7 @@ impl Workspace {
                 .map(|r| Arc::as_ptr(r) as usize),
             film: develop::film(&d.setting()),
             crop: d.shown_crop(),
+            lut_missing: cube_look::missing(&d.render_before(kind)).is_some(),
         };
         let want = before_of(d);
         if (d.before.is_some() && d.before_for == Some(want)) || d.rendering_before {

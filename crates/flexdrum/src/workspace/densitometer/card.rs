@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use flexdrum_imaging::cube_look::{self, Presence};
 use flexdrum_imaging::density::{Bound, PixelRect, Reading};
 use flexdrum_imaging::develop;
 use flexdrum_imaging::helpers::Rounding8;
@@ -65,6 +66,7 @@ struct ReadsKey {
     /// Width and height of the pixels read: a small copy stands in until the file is loaded.
     pixels: (usize, usize),
     setting: ImageSetting,
+    lut: Presence,
     color: ColorOptions,
     rounding: Rounding8,
     size: usize,
@@ -173,6 +175,7 @@ impl Workspace {
         let key = ReadsKey {
             doc: d.id,
             pixels: (d.pixels().width, d.pixels().height),
+            lut: cube_look::presence(&d.setting()),
             setting: d.setting(),
             color: self.export_color(),
             rounding: self.settings.export_rounding,

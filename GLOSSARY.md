@@ -98,6 +98,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Look LUT**: a develop's per-pixel color and tone (engine, adjustments, output space) as a
   `.cube` 3D LUT for other apps. Sharpening, dust repair and orientation are not in it. A
   **roll look** is one made from a frame that follows its roll fit.
+- **Creative LUT**: a `.cube` 3D LUT from elsewhere, laid over the finished Print or Flat picture of a
+  color negative (the LUT section). Its input is sRGB, unlike a look LUT's.
 - **Log TIFF**: a look LUT's input: the uncorrected scan as a 16-bit TIFF with each linear
   sample v stored as `ln(v) / ln(16383)`.
 - **Raw histogram**: the histogram of the linear scan data before development (shown beside the

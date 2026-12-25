@@ -258,6 +258,7 @@ impl Workspace {
                 n.grain, n.grain_size, n.detail, n.color, n.color_size, n.shadows
             );
         }
+        out += &self.lut_state();
         if let Some(line) = self.crop_entry_state() {
             out += &line;
         }

@@ -8,8 +8,8 @@
 use plist::Value;
 
 use crate::develop::{
-    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, NOISE_KEY, SHARPEN_KEY,
-    SKEW_KEY,
+    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, LUT_KEY, NOISE_KEY,
+    SHARPEN_KEY, SKEW_KEY,
 };
 use crate::settings::{ImageDescription, ImageSetting};
 
@@ -17,7 +17,7 @@ use crate::settings::{ImageDescription, ImageSetting};
 pub enum PasteGroup {
     /// Brightness, contrast, curves, levels and gamma.
     Tone,
-    /// Saturation and color correction.
+    /// Saturation, color correction and the LUT.
     Color,
     /// Film type, the negative engine and its look.
     Engine,
@@ -58,7 +58,7 @@ impl PasteGroup {
     pub fn detail(self) -> &'static str {
         match self {
             PasteGroup::Tone => "Brightness, contrast, curves, levels, gamma",
-            PasteGroup::Color => "Saturation and color correction",
+            PasteGroup::Color => "Saturation, color correction and LUT",
             PasteGroup::Engine => "Film type, negative engine, exposure and balance",
             PasteGroup::Sharpening => "Unsharp mask, modern sharpener and noise reduction",
             PasteGroup::Dust => "Dust repair and the grain filter",
@@ -195,6 +195,9 @@ pub fn paste_groups(from: &ImageSetting, onto: &ImageSetting, groups: PasteGroup
     if groups.contains(PasteGroup::Engine) {
         copy_extra(from, &mut s, &[ENGINE_KEY, GRAY_MIX_KEY]);
     }
+    if groups.contains(PasteGroup::Color) {
+        copy_extra(from, &mut s, &[LUT_KEY]);
+    }
     if groups.contains(PasteGroup::Sharpening) {
         copy_extra(from, &mut s, &[SHARPEN_KEY, NOISE_KEY]);
     }
@@ -247,6 +250,7 @@ mod tests {
         c.apply_usm = Some(true);
         c.apply_dust = Some(true);
         c.dust_level = Some(80);
+        s.extra.insert(LUT_KEY.into(), Value::String("x".into()));
         develop::set_skew(&mut s, 1.5);
         s.description = Some(ImageDescription {
             rotation: Some(1),
@@ -276,7 +280,8 @@ mod tests {
             let changed = |f: fn(&ImageSetting) -> String| f(&out) != f(&onto);
             let tone =
                 changed(|s| format!("{:?}{:?}", s.correction.brightness, s.correction.contrast));
-            let color = changed(|s| format!("{:?}", s.correction.saturation));
+            let color =
+                changed(|s| format!("{:?}{:?}", s.correction.saturation, s.extra.get(LUT_KEY)));
             let sharp =
                 changed(|s| format!("{:?}{:?}", s.correction.usm_amount, s.correction.apply_usm));
             let dust = changed(|s| format!("{:?}", develop::dust(s)));

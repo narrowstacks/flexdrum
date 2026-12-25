@@ -1,0 +1,54 @@
+# The LUT section: load a .cube file, set its strength, take it off, on a simulated color negative
+# strip. The FlexColor engine has no LUT section.
+# env: FLEXDRUM_SIM_STRIP=120
+sim
+idle 60
+expect engine: Print
+expect x3 picking=false
+expect lut: none
+click-id mode-edit
+click-id tab-develop
+click-id devgroup-color
+scroll-to lut-menu
+expect-visible lut-menu
+shot lut-none.png
+click-id lut-menu
+wait 200
+expect-visible lut-load
+answer "tests/ui/fixtures/warm-fade.cube"
+click-id lut-load
+wait-for lut: warm-fade 100% missing=false
+idle 30
+expect status: The LUT warm-fade is on the picture.
+expect undo=1 redo=0
+scroll-to slider-lut-amount
+shot lut-on.png
+drag-id slider-lut-amount -60 0
+idle 30
+expect-not lut: warm-fade 100%
+expect undo=2 redo=0
+click-id reset-lut-amount
+idle 30
+expect lut: warm-fade 100% missing=false
+# It stays in the menu, after None.
+click-id lut-menu
+wait 200
+expect-visible lut-0
+shot lut-menu.png
+click-id lut-none
+idle 30
+expect lut: none
+keys secondary-z
+idle 30
+expect lut: warm-fade 100% missing=false
+# A file that is not a LUT changes nothing.
+click-id lut-menu
+wait 200
+answer "tests/ui/fixtures/dusty.tif"
+click-id lut-load
+wait-for Could not load dusty.tif
+expect lut: warm-fade 100% missing=false
+# Reset takes it off.
+click-id reset-edits
+idle 30
+expect lut: none
