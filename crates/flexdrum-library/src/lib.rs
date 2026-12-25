@@ -189,6 +189,13 @@ impl Library {
         )?;
         Ok((rolls, scans, missing))
     }
+
+    /// The id of the scan added last, 0 for an empty library. Ids rise with each scan.
+    pub fn newest_scan(&self) -> Result<i64> {
+        Ok(self
+            .db()
+            .query_row("SELECT COALESCE(max(id), 0) FROM scans", [], |r| r.get(0))?)
+    }
 }
 
 const FOLDERS_KEY: &str = "folders";
