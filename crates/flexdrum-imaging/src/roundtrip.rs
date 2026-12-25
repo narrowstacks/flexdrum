@@ -672,7 +672,13 @@ fn output_size(doc: &ScanDocument, setting: &ImageSetting, spec: &ExportSpec) ->
 }
 
 /// The XMP an AVIF export keeps in its sidecar.
-fn write_sidecar(doc: &ScanDocument, spec: &ExportSpec, link: &Link, target: &Path) -> Result<()> {
+fn write_sidecar(
+    doc: &ScanDocument,
+    spec: &ExportSpec,
+    opts: &ExportOptions,
+    link: &Link,
+    target: &Path,
+) -> Result<()> {
     if spec.format != Format::Avif {
         return Ok(());
     }
@@ -683,6 +689,11 @@ fn write_sidecar(doc: &ScanDocument, spec: &ExportSpec, link: &Link, target: &Pa
         &spec.credit,
     )
     .ok_or_else(|| Error::Format("no metadata for the sidecar".into()))?;
+    let input = opts
+        .color
+        .as_ref()
+        .and_then(|c| c.input_used(&doc.current()));
+    let meta = meta.with_input(doc, input.as_ref());
     std::fs::write(sidecar_path(target), meta.xmp(false))?;
     Ok(())
 }
@@ -750,7 +761,7 @@ pub fn export_with_origin(
         |p| export::export_linked(doc, p, spec, opts, Some(&link)),
         check,
     )?;
-    write_sidecar(doc, spec, &link, path)?;
+    write_sidecar(doc, spec, opts, &link, path)?;
     Ok(Exported {
         pixel_hash: pixel_hash(path)?,
         size,
@@ -803,7 +814,7 @@ pub fn update_export(
         |p| export::export_linked(doc, p, spec, &opts, Some(&link)),
         check,
     )?;
-    write_sidecar(doc, spec, &link, target)?;
+    write_sidecar(doc, spec, &opts, &link, target)?;
     Ok(Exported {
         pixel_hash: pixel_hash(target)?,
         size,

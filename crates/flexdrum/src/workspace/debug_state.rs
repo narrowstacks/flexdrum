@@ -386,6 +386,7 @@ impl Workspace {
         out += &self.setup_preview_state();
         out += &self.scan_progress_state(cx);
         out += &self.densitometer_state();
+        out += &self.target_state();
         out += &self.negative_state();
         out += &self.tone_state();
         out += &self.color_state();

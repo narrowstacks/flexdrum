@@ -20,7 +20,8 @@
 
 use crate::ScanDocumentExt;
 use crate::catalog::{Catalog, Resolved};
-use crate::document::{SOFTWARE, ScanDocument};
+use crate::document::{SOFTWARE, ScanDocument, provenance_json};
+use crate::provenance::ProfileUsed;
 use crate::stocks::{self, StockDb};
 use crate::tiff::{ByteOrder, Entry, tag, ty};
 
@@ -91,6 +92,8 @@ pub struct ExportMeta {
     pub scanner: (String, String),
     /// Provenance JSON, written to ImageDescription when there is no caption.
     pub provenance: Option<String>,
+    /// The scanner profile the export's colors start from.
+    pub input: Option<ProfileUsed>,
     /// Round-trip properties for Flexdrum's XMP namespace (source scan, setting, choices).
     pub round: Vec<(&'static str, String)>,
     /// An existing XMP packet to keep: only the `flexdrum:` properties of it are replaced.
@@ -127,7 +130,8 @@ impl ExportMeta {
             frame: c.resolve(Some(db)),
             gps,
             scanner: scanner_make_model(doc),
-            provenance: doc.provenance().map(|p| p.export_json()),
+            provenance: provenance_json(doc, None),
+            input: None,
             round: Vec::new(),
             merge_into: None,
         })
@@ -147,7 +151,8 @@ impl ExportMeta {
             frame: Resolved::default(),
             gps,
             scanner: scanner_make_model(doc),
-            provenance: doc.provenance().map(|p| p.export_json()),
+            provenance: provenance_json(doc, None),
+            input: None,
             round: Vec::new(),
             merge_into: None,
         });
@@ -168,7 +173,8 @@ impl ExportMeta {
                 frame: Resolved::default(),
                 gps,
                 scanner: scanner_make_model(doc),
-                provenance: doc.provenance().map(|p| p.export_json()),
+                provenance: provenance_json(doc, None),
+                input: None,
                 round: Vec::new(),
                 merge_into: None,
             });
@@ -176,6 +182,16 @@ impl ExportMeta {
             m.merge_into = l.existing_xmp.clone();
         }
         m
+    }
+
+    /// Records the scanner profile that the export of `doc` uses. A scan with no provenance gets
+    /// no ImageDescription for it, which photo apps show as the caption: XMP has the profile.
+    pub(crate) fn with_input(mut self, doc: &ScanDocument, input: Option<&ProfileUsed>) -> Self {
+        if self.provenance.is_some() {
+            self.provenance = provenance_json(doc, input);
+        }
+        self.input = input.cloned();
+        self
     }
 
     fn coordinates(&self) -> Option<(f64, f64)> {
@@ -442,6 +458,10 @@ impl ExportMeta {
             && let Some(p) = &self.provenance
         {
             x.prop("flexdrum:Provenance", p);
+        }
+        if let Some(i) = &self.input {
+            x.prop("flexdrum:InputProfile", &i.name);
+            x.prop("flexdrum:InputProfileHash", &i.sha256);
         }
         for (k, v) in &self.round {
             x.prop(&format!("flexdrum:{k}"), v);

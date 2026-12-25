@@ -22,11 +22,13 @@ use lcms2::{
     Profile, ProfileClassSignature, Tag, TagSignature, ThreadContext, ToneCurve, Transform,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::helpers::to8_from16_lcms;
 use crate::host;
 
 use crate::image::Image;
+use crate::provenance::ProfileUsed;
 use crate::{Error, Result};
 
 /// File names of the 848's input profile in FlexColor's Mac and Windows installs (the 848 is
@@ -196,6 +198,15 @@ impl InputProfile {
     /// Hash of the profile's bytes: equal profiles have equal ids.
     pub fn id(&self) -> u64 {
         self.id
+    }
+
+    /// The profile's name and SHA-256, as exports record them.
+    pub fn used(&self) -> ProfileUsed {
+        let hash = Sha256::digest(&self.icc);
+        ProfileUsed {
+            name: self.name.clone(),
+            sha256: hash.iter().map(|b| format!("{b:02x}")).collect(),
+        }
     }
 }
 
@@ -576,16 +587,30 @@ impl ColorOptions {
         self.input.clone().unwrap_or_else(InputProfile::default_848)
     }
 
-    /// The conversion for a developed image from `source` (gray or RGB), cached.
-    pub fn conversion(&self, source: Source, gray: bool) -> Result<Arc<Conversion>> {
+    /// The scanner profile `source` stands for, and the source to convert from it.
+    fn resolve(&self, source: Source) -> (Arc<InputProfile>, Source) {
         let input = self.input();
-        let (input, source) = match source {
+        match source {
             Source::Named(id) if !input.is_chosen() => {
                 (named_profile(id).unwrap_or(input), Source::Scanner)
             }
             Source::Named(_) => (input, Source::Scanner),
             s => (input, s),
-        };
+        }
+    }
+
+    /// The scanner profile that the colors of pixels developed with `s` start from. None for
+    /// negatives with Print or Flat, which start from sRGB.
+    pub fn input_used(&self, s: &crate::settings::ImageSetting) -> Option<ProfileUsed> {
+        match self.resolve(crate::develop::color_source(s)) {
+            (input, Source::Scanner) => Some(input.used()),
+            _ => None,
+        }
+    }
+
+    /// The conversion for a developed image from `source` (gray or RGB), cached.
+    pub fn conversion(&self, source: Source, gray: bool) -> Result<Arc<Conversion>> {
+        let (input, source) = self.resolve(source);
         let key = Key {
             input: input.id,
             source,

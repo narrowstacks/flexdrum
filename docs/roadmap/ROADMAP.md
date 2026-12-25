@@ -114,7 +114,7 @@ running copy (#530), Sparkle updates, the `flextight` Python package, Homebrew c
 | [Black-and-white film](black-and-white.md) | B&W positive and negative develop to true gray (1-sample TIFF), gray mix for Print/Flat, gray UI; follow-ups: gray ICC, Gray 16 encoding | done | S | none |
 | Flare compensation | FlexColor's flare compensation (FC-CAL-06 in the [parity doc](../flexcolor-feature-parity.md)); no item file yet | Proposed | M | bring-up, headroom |
 | [Channel registration](channel-registration.md) | Measure and correct sub-pixel R/B offsets from the trilinear line gap | Proposed | M | bring-up |
-| [Custom input profile](custom-input-profile.md) | Build a per-unit ICC input profile from an IT8 target scan, with dE report; done: reader, fit, ICC, report, `flexctl build-profile`; open: in-app grid alignment, real-scan check | done-partly | L | ICC, highlight headroom, bring-up |
+| [Custom input profile](custom-input-profile.md) | Build a per-unit ICC input profile from an IT8 target scan, with dE report; done: reader, fit, ICC, report, `flexctl build-profile`, in-app tool, profile recorded in exports; open: LUT, real-scan check | done-partly | L | ICC, highlight headroom, bring-up |
 | [Match to a reference](reference-matching.md) | Fit the Print/Flat develop to a lab scan or print photo of the same frame (registered through turns, mirroring, tilt, crop, scale), report mean Delta E, apply to the frame or its roll; `flexctl match`; follow-ups: amount slider and reference split view, owner's lab-scan check | done-partly | M | modern negative engines |
 
 ## Files and formats

@@ -37,7 +37,7 @@ use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 use flexdrum_imaging::ScanDocumentExt;
 
-pub(super) use card::Spot;
+pub(super) use card::{Spot, WIDTH as CARD_WIDTH};
 use marks::Marks;
 
 /// x, y, w, h in fractions of an image.
@@ -335,6 +335,7 @@ impl Workspace {
             // One tool takes the clicks in the viewer.
             self.end_cropping(cx);
             self.neg_ui.picking = false;
+            self.close_target();
             self.tone.tool = None;
         }
         self.refresh_menus(cx);

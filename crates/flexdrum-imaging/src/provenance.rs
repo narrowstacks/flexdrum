@@ -86,6 +86,38 @@ pub struct PartialScan {
     pub planned_rows: u32,
 }
 
+/// The scanner profile an export's colors came from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ProfileUsed {
+    pub name: String,
+    /// SHA-256 of the profile file, in hex.
+    pub sha256: String,
+}
+
+/// JSON for the ImageDescription tag of an export: the scan's provenance without the serial,
+/// and the scanner profile when the export used one. None when there is neither.
+pub fn export_json(scan: Option<&Provenance>, input: Option<&ProfileUsed>) -> Option<String> {
+    #[derive(Serialize)]
+    struct Block<'a> {
+        #[serde(flatten)]
+        scan: Option<Provenance>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        input_profile: Option<&'a ProfileUsed>,
+    }
+    if scan.is_none() && input.is_none() {
+        return None;
+    }
+    let scan = scan.map(|p| Provenance {
+        serial: None,
+        ..p.clone()
+    });
+    let block = Block {
+        scan,
+        input_profile: input,
+    };
+    serde_json::to_string(&serde_json::json!({ "flexdrum": block })).ok()
+}
+
 impl Provenance {
     pub fn new(software: &str, optical_dpi: f64) -> Provenance {
         Provenance {
@@ -106,13 +138,6 @@ impl Provenance {
         if let Ok(v) = plist::to_value(self) {
             meta.extra.insert(PROVENANCE_KEY.into(), v);
         }
-    }
-
-    /// JSON for the TIFF ImageDescription tag. The serial is left out of exports.
-    pub fn export_json(&self) -> String {
-        let mut p = self.clone();
-        p.serial = None;
-        serde_json::to_string(&serde_json::json!({ "flexdrum": p })).unwrap_or_default()
     }
 
     /// Human readable lines for `flexctl inspect` and info panels.
@@ -241,8 +266,24 @@ mod tests {
         let mut p = Provenance::new("Flexdrum 0.1.0", 3200.0);
         p.serial = Some("X1".into());
         p.take = Some(1);
-        let j = p.export_json();
+        let j = export_json(Some(&p), None).unwrap();
         assert!(!j.contains("X1") && !j.contains("focus_offset"), "{j}");
         assert!(j.contains("\"take\":1"), "{j}");
+        assert!(!j.contains("input_profile"), "{j}");
+    }
+
+    #[test]
+    fn export_json_names_the_scanner_profile_with_or_without_a_scan_block() {
+        let used = ProfileUsed {
+            name: "My 848".into(),
+            sha256: "ab12".into(),
+        };
+        let want = r#""input_profile":{"name":"My 848","sha256":"ab12"}"#;
+        let p = Provenance::new("Flexdrum 0.1.0", 3200.0);
+        let j = export_json(Some(&p), Some(&used)).unwrap();
+        assert!(j.contains(want) && j.contains("optical_dpi"), "{j}");
+        let j = export_json(None, Some(&used)).unwrap();
+        assert_eq!(j, format!("{{\"flexdrum\":{{{want}}}}}"));
+        assert_eq!(export_json(None, None), None);
     }
 }

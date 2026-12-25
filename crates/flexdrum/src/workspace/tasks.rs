@@ -30,6 +30,7 @@ fn task_kind_name(kind: &str) -> String {
         "Reconnecting" => t!("task-kind-reconnecting"),
         "Exporting" => t!("task-kind-exporting"),
         "Opening" => t!("task-kind-opening"),
+        "Scanner profile" => t!("task-kind-scanner-profile"),
         "Matching" => t!("task-kind-matching"),
         other => other.to_string(),
     }

@@ -4,18 +4,22 @@ use flexdrum_imaging::dng::DngContent;
 use flexdrum_imaging::document::Rounding8;
 use flexdrum_imaging::export::{Format, OutputSharpening};
 use flexdrum_imaging::icc::{GrayOutput, InputProfile, OutputSpace, ProfileOrigin};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::model::{SizeMode, load_input_profile, user_profile_path};
+use super::model::{SizeMode, config_dir, load_input_profile, user_profile_path};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::units::Units;
-use crate::widgets::{segment, segmented, tool_button};
+use crate::widgets::{
+    ButtonKind, ButtonSize, button, segment, segmented, select_chrome, select_content, tool_button,
+};
 use crate::workspace::Workspace;
 use crate::workspace::pick::{PickKind, pick_path};
+use crate::workspace::target;
 use crate::workspace::testid::tid;
 
 /// Percents of the scan's size offered for exports.
@@ -88,6 +92,19 @@ fn gray_id(g: GrayOutput) -> &'static str {
     }
 }
 
+/// One line of the scanner profile menu, with a test id.
+fn menu_row(id: String, label: String) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        let p = palette(cx);
+        tid(
+            id.clone(),
+            div()
+                .text_role_with(TextRole::Body, &p)
+                .child(label.clone()),
+        )
+    })
+}
+
 impl Workspace {
     /// Asks for an ICC file, checks it, and keeps a copy as the scanner profile.
     fn choose_input_profile(&mut self, cx: &mut Context<Self>) {
@@ -125,6 +142,82 @@ impl Workspace {
         let name = p.name().to_string();
         self.input_profile = std::sync::Arc::new(p);
         Ok(name)
+    }
+
+    /// The scanner profile in use, as a menu of the profiles made from target scans and of the way
+    /// to make one.
+    fn scanner_profile_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (this, now) = (cx.entity().downgrade(), self.input_profile.clone());
+        let can_make = self.can_make_profile();
+        let menu = select_chrome(
+            button(
+                "pref-scanner-profile",
+                ButtonKind::Ghost,
+                ButtonSize::Small,
+                cx,
+            ),
+            false,
+            cx,
+        )
+        .child(select_content(
+            IconName::Palette,
+            false,
+            now.name().to_string(),
+            cx,
+        ))
+        .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
+            // Read as the menu opens: the folder has a file for each film at most.
+            let made = target::available(&config_dir().scanner_profiles());
+            let mut menu = menu.min_w(px(240.)).max_h(px(420.)).scrollable(true);
+            let any = !made.is_empty();
+            for (n, (path, profile)) in made.into_iter().enumerate() {
+                let this = this.clone();
+                menu = menu.item(
+                    menu_row(format!("pref-made-{n}"), profile.name().to_string())
+                        .checked(profile == *now)
+                        .on_click(move |_, _, cx| {
+                            this.update(cx, |w, cx| w.choose_made_profile(&path, cx))
+                                .ok();
+                        }),
+                );
+            }
+            if any {
+                menu = menu.separator();
+            }
+            let label = if can_make {
+                t!("prefs-output-make-profile")
+            } else {
+                t!("prefs-output-make-profile-no-scan")
+            };
+            let this = this.clone();
+            menu.item(
+                menu_row("pref-make-profile".into(), label)
+                    .disabled(!can_make)
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |w, cx| {
+                            w.close_sheet(window, cx);
+                            if !w.target_on() {
+                                w.toggle_target(cx);
+                            }
+                        })
+                        .ok();
+                    }),
+            )
+        });
+        tid("pref-scanner-profile", menu)
+    }
+
+    fn choose_made_profile(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        self.status = match self.use_input_profile(path) {
+            Ok(name) => t!("status-scanner-profile", profile = name),
+            Err(e) => t!(
+                "status-display-profile-failed",
+                file = path.display().to_string(),
+                error = e
+            ),
+        };
+        self.view_color_changed(cx);
+        cx.notify();
     }
 
     fn forget_input_profile(&mut self, cx: &mut Context<Self>) {
@@ -522,9 +615,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .text_role(TextRole::Body, cx)
-                    .child(profile.name().to_string()),
+                    .child(self.scanner_profile_menu(cx)),
             )
             .child(tid(
                 "pref-choose-profile",
@@ -771,8 +862,9 @@ impl Workspace {
                 Some(custom_gray_note),
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-output-scanner-profile"),
+                Some(t!("prefs-output-scanner-profile", "info")),
                 profile_row,
                 Some(profile_note),
                 cx,

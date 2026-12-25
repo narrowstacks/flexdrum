@@ -438,12 +438,14 @@ pub(crate) fn export_linked(
         opts
     };
     let (width, height) = develop::oriented_size(doc.scan_size(), &setting);
+    let input = opts.color.as_ref().and_then(|c| c.input_used(&setting));
     let export_meta = ExportMeta::credited(
         ExportMeta::for_export(doc, spec.gps, link),
         doc,
         spec.gps,
         &spec.credit,
-    );
+    )
+    .map(|m| m.with_input(doc, input.as_ref()));
     let (out_w, out_h) = spec.output_size(width, height);
     let written = Written {
         dpi: spec
@@ -491,7 +493,7 @@ pub(crate) fn export_linked(
     };
     let description = match &export_meta {
         Some(m) => m.description(),
-        None => crate::document::provenance_json(doc),
+        None => crate::document::provenance_json(doc, input.as_ref()),
     };
     let meta = Meta {
         dpi: written.dpi,
