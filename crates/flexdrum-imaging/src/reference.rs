@@ -184,9 +184,13 @@ fn reduced(img: &image::DynamicImage, side: usize) -> std::borrow::Cow<'_, image
     std::borrow::Cow::Owned(img.resize_exact(nw, nh, image::imageops::FilterType::Triangle))
 }
 
-/// A reference picture to look at: sRGB on the 14-bit scale.
+/// A reference picture to look at: 8-bit sRGB, because it stays in memory.
 #[derive(Clone, Debug)]
-pub struct Picture(Image);
+pub struct Picture {
+    width: usize,
+    height: usize,
+    rgb: Vec<[u8; 3]>,
+}
 
 impl Picture {
     fn from_decoded(img: &image::DynamicImage, icc: Option<&[u8]>, side: usize) -> Result<Picture> {
@@ -200,13 +204,18 @@ impl Picture {
             let srgb = icc::output_profile(OutputSpace::Srgb)?;
             let _ = icc::convert_rgb14(icc, &srgb, out.data.as_chunks_mut::<3>().0);
         }
-        Ok(Picture(out))
+        Ok(Picture {
+            width: out.width,
+            height: out.height,
+            rgb: (out.data.as_chunks::<3>().0.iter())
+                .map(|p| p.map(|v| (v.min(16383) >> 6) as u8))
+                .collect(),
+        })
     }
 
     /// The picture on a scan of `width` x `height` pixels, where `placement` puts it.
     pub fn lay(&self, placement: &Placement, width: usize, height: usize) -> Laid {
-        let src = &self.0;
-        let (sw, sh) = (src.width, src.height);
+        let (sw, sh) = (self.width, self.height);
         let mut picture = Image::new(width, height);
         let mut covered = Image::new(width, height);
         for y in 0..height {
@@ -227,10 +236,11 @@ impl Picture {
                 let (fx, fy) = (u - x0 as f32, v - y0 as f32);
                 let i = (y * width + x) * 3;
                 for c in 0..3 {
-                    let px = |x: usize, y: usize| f32::from(src.data[(y * sw + x) * 3 + c]);
+                    let px = |x: usize, y: usize| f32::from(self.rgb[y * sw + x][c]);
                     let top = px(x0, y0) + (px(x1, y0) - px(x0, y0)) * fx;
                     let bottom = px(x0, y1) + (px(x1, y1) - px(x0, y1)) * fx;
-                    picture.data[i + c] = (top + (bottom - top) * fy).round() as u16;
+                    let v = top + (bottom - top) * fy;
+                    picture.data[i + c] = (v * 16383.0 / 255.0).round() as u16;
                     covered.data[i + c] = 16383;
                 }
             }

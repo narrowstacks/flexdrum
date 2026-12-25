@@ -45,6 +45,10 @@ pub(super) struct NegUi {
     pub match_roll: bool,
     /// A reference match is running.
     matching: bool,
+    /// The match strength a drag set on the shown picture, for the rest of its roll on release.
+    roll_amount: Option<f32>,
+    /// What before/after showed before "Compare with reference".
+    pub before_was: Option<BeforeKind>,
     /// The last reference match's result, by document id, for the Negative section's note.
     last_match: HashMap<u64, String>,
 }
@@ -329,12 +333,12 @@ impl Workspace {
                 let side = view.width.max(view.height);
                 let (reference, picture) = Reference::open_to_show(&path, side)?;
                 let m = develop::match_reference(&setting, &view, &reference)?;
-                let laid = picture.lay(&m.placement, view.width, view.height);
-                Ok((m, laid))
+                let placement = m.placement;
+                Ok((m, Arc::new((picture, placement))))
             },
             move |w, result: flexdrum_imaging::Result<_>, cx| {
                 w.neg_ui.matching = false;
-                let (m, laid) = match result {
+                let (m, reference) = match result {
                     Ok(r) => r,
                     Err(e) => {
                         w.status = t!(
@@ -348,7 +352,7 @@ impl Workspace {
                 let Some(i) = w.docs.iter().position(|d| d.id == id) else {
                     return;
                 };
-                w.docs[i].reference = Some(Arc::new(laid));
+                w.docs[i].reference = Some(reference);
                 w.docs[i].before = None;
                 let members = w.match_members(i);
                 w.edit_docs(&members, Step::New, cx, |s| {
@@ -414,9 +418,26 @@ impl Workspace {
         let Some(i) = self.selected else { return };
         let k = knob(KnobId::MatchAmount);
         let v = self.sliders[&k.id].read(cx).value().start();
-        let members = self.match_members(i);
-        // The values the match is made of move with it.
-        self.pending_slider_sync |= self.edit_docs(&members, step, cx, |s| k.set(s, v));
+        // The values the match is made of move with it. During a drag only the shown picture
+        // renders; the roll follows on release.
+        self.pending_slider_sync |= self.edit_docs(&[i], step, cx, |s| k.set(s, v));
+        self.neg_ui.roll_amount = Some(v);
+        if step == Step::New {
+            self.match_amount_to_roll(i, cx);
+        }
+    }
+
+    /// With "Apply to roll", gives the match strength just set on document `i` to the other
+    /// matched frames of its roll.
+    pub(super) fn match_amount_to_roll(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(v) = self.neg_ui.roll_amount.take() else {
+            return;
+        };
+        let mut others = self.match_members(i);
+        others.retain(|&j| j != i);
+        self.edit_docs(&others, Step::New, cx, |s| {
+            knob(KnobId::MatchAmount).set(s, v)
+        });
     }
 
     /// Whether before/after shows the selected document's reference.
@@ -430,7 +451,12 @@ impl Workspace {
         if self.comparing_reference() {
             return self.toggle_compare(cx);
         }
+        let was = self.before_kind;
         self.set_before_kind(BeforeKind::Reference, cx);
+        // Closing before/after goes back to the choice from before the button.
+        if was != BeforeKind::Reference {
+            self.neg_ui.before_was = Some(was);
+        }
         if self.compare.is_none() {
             self.toggle_compare(cx);
         }

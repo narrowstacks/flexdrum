@@ -254,14 +254,13 @@ impl Workspace {
         .detach();
     }
 
-    /// Ends a drag (a slider's, a crop's) on the shown document, and on the others it changed: the
-    /// next edit opens a new undo step, and a draft gives way to a full-size render.
+    /// Ends a drag (a slider's, a crop's) on the shown document: the next edit opens a new undo
+    /// step, and a draft gives way to a full-size render.
     pub(super) fn end_gesture(&mut self, cx: &mut Context<Self>) {
-        for i in 0..self.docs.len() {
-            if self.selected == Some(i) || self.docs[i].in_gesture() {
-                self.docs[i].end_step();
-                self.ensure_render(i, cx);
-            }
+        if let Some(i) = self.selected {
+            self.docs[i].end_step();
+            self.ensure_render(i, cx);
+            self.match_amount_to_roll(i, cx);
         }
     }
 
@@ -358,7 +357,8 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     if let Some(r) = reference {
-                        return color.reference(&r, &setting, scan);
+                        let laid = r.0.lay(&r.1, view.width, view.height);
+                        return color.reference(&laid, &setting, scan);
                     }
                     let clip = (false, false);
                     cache.render(&view, None, &input, clip, &repairs).0.image
@@ -412,6 +412,7 @@ impl Workspace {
             return;
         }
         self.before_kind = kind;
+        self.neg_ui.before_was = None;
         for d in &mut self.docs {
             d.before = None;
         }

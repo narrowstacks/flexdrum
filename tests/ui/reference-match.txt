@@ -73,6 +73,8 @@ click-id ref-compare
 expect before: Reference
 click-id ref-compare
 expect compare: None
+# The button leaves the choice of before/after as it was.
+expect before: Saved
 keys secondary-z
 expect match=none
 expect-hidden match-amount

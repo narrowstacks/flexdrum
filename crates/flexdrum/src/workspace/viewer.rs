@@ -293,6 +293,11 @@ impl Workspace {
             Some(_) => None,
             None => Some(0.5),
         };
+        if self.compare.is_none()
+            && let Some(kind) = self.neg_ui.before_was
+        {
+            self.set_before_kind(kind, cx);
+        }
         if let (Some(_), Some(i)) = (self.compare, self.selected) {
             self.ensure_before(i, cx);
         }

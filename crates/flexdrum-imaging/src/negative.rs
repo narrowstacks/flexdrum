@@ -122,6 +122,13 @@ pub struct ReferenceMatch {
     /// What all of it multiplies each channel's density range by.
     #[serde(rename = "Ranges")]
     pub ranges: [f32; 3],
+    /// What all of it adds to the tone sliders: a roll's frame takes those of the matched one.
+    #[serde(
+        rename = "Tone",
+        default,
+        skip_serializing_if = "PrintTone::is_neutral"
+    )]
+    pub tone: PrintTone,
 }
 
 /// A roll fit: film base and density ranges fitted over every frame of a strip or of several
@@ -162,6 +169,23 @@ pub struct Roll {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub explicit: bool,
+}
+
+impl ReferenceMatch {
+    /// What the match multiplies each density range by at its amount.
+    fn range_scale(&self) -> [f32; 3] {
+        self.ranges.map(|r| 1.0 + (r - 1.0) * self.amount)
+    }
+}
+
+/// `a` plus `t` times `b`.
+fn add_tone(a: PrintTone, b: PrintTone, t: f32) -> PrintTone {
+    PrintTone {
+        highlights: a.highlights + b.highlights * t,
+        shadows: a.shadows + b.shadows * t,
+        whites: a.whites + b.whites * t,
+        blacks: a.blacks + b.blacks * t,
+    }
 }
 
 fn one() -> f32 {
@@ -583,7 +607,10 @@ impl NegativeParams {
     /// frame's own values, and [`Self::set_match_amount`] changes it later. A frame that follows a
     /// roll stores the new ranges as the roll's too.
     pub fn take_look(&mut self, before: &NegativeParams, matched: &NegativeParams, amount: f32) {
-        let contrast = match (before.output, matched.output, self.output) {
+        // An earlier match is taken out first, so that 0 is the frame without any.
+        let earlier = self.reference_match.map_or([1.0; 3], |m| m.range_scale());
+        self.set_match_amount(0.0);
+        let (contrast, tone) = match (before.output, matched.output, self.output) {
             (
                 NegOutput::Print { .. },
                 NegOutput::Print { contrast: to },
@@ -591,10 +618,9 @@ impl NegativeParams {
             ) => {
                 // The match was fitted around these tone sliders, so a roll's other frames need
                 // them.
-                self.tone = matched.tone;
-                to - own
+                (to - own, add_tone(matched.tone, self.tone, -1.0))
             }
-            _ => 0.0,
+            _ => (0.0, PrintTone::default()),
         };
         self.reference_match = Some(ReferenceMatch {
             amount: 0.0,
@@ -603,35 +629,40 @@ impl NegativeParams {
             crosstalk: matched.crosstalk - self.crosstalk,
             contrast,
             ranges: std::array::from_fn(|c| {
-                (matched.d_max[c] - matched.d_min[c]) / (before.d_max[c] - before.d_min[c])
+                earlier[c] * (matched.d_max[c] - matched.d_min[c])
+                    / (before.d_max[c] - before.d_min[c])
             }),
+            tone,
         });
         self.set_match_amount(amount);
     }
 
     /// Changes how much of the last match to a reference applies, 0..1. Changes made after the
     /// match stay on top of it. False when there is no match, or it is at `amount` already.
+    /// A value can go past its slider's end (the render limits it), so that it comes back as it
+    /// was.
     pub fn set_match_amount(&mut self, amount: f32) -> bool {
         let t = amount.clamp(0.0, 1.0);
         let Some(m) = self.reference_match.as_mut() else {
             return false;
         };
-        let old = std::mem::replace(&mut m.amount, t);
-        if old == t {
+        if m.amount == t {
             return false;
         }
-        let m = *m;
+        let was = m.range_scale();
+        let old = std::mem::replace(&mut m.amount, t);
+        let (m, scale) = (*m, m.range_scale());
         let step = t - old;
         self.exposure += m.exposure * step;
         for c in 0..3 {
             self.balance[c] += m.balance[c] * step;
-            let scale = |t: f32| 1.0 + (m.ranges[c] - 1.0) * t;
-            let range = (self.d_max[c] - self.d_min[c]) * scale(t) / scale(old);
-            self.d_max[c] = self.d_min[c] + range.max(0.05);
+            let range = (self.d_max[c] - self.d_min[c]) * scale[c] / was[c];
+            self.d_max[c] = self.d_min[c] + range;
         }
-        self.crosstalk = (self.crosstalk + m.crosstalk * step).clamp(0.0, MAX_CROSSTALK);
+        self.crosstalk += m.crosstalk * step;
+        self.tone = add_tone(self.tone, m.tone, step);
         if let NegOutput::Print { contrast } = &mut self.output {
-            *contrast = (*contrast + m.contrast * step).max(0.1);
+            *contrast += m.contrast * step;
         }
         if let Some(roll) = self.roll.as_mut().filter(|r| r.follow) {
             roll.d_min = self.d_min;
@@ -1580,8 +1611,10 @@ mod tests {
             output: NegOutput::Flat,
             ..fit.clone()
         };
+        let mut print = fit.clone();
+        print.tone.shadows = 0.2;
         print.take_look(&flat_fit, &flat_fit, 1.0);
-        assert_eq!(print.tone, matched.tone);
+        assert_eq!(print.tone.shadows, 0.2);
     }
 
     #[test]
@@ -1624,6 +1657,27 @@ mod tests {
         p.exposure += 0.25;
         p.set_match_amount(0.0);
         assert!((p.exposure - fit.exposure - 0.25).abs() < 1e-5);
+        // Also an edit that the match, taken out, would push past the slider's end.
+        p.set_match_amount(1.0);
+        p.crosstalk = 0.1;
+        p.set_match_amount(0.0);
+        p.set_match_amount(1.0);
+        assert!((p.crosstalk - 0.1).abs() < 1e-5, "{}", p.crosstalk);
+        // A second match replaces the first: 0 is the frame before both.
+        let mut twice = fit.clone();
+        twice.take_look(&fit, &matched, 0.7);
+        let first = twice.clone();
+        twice.take_look(&first, &matched, 1.0);
+        near(&twice, &matched);
+        twice.set_match_amount(0.0);
+        near(&twice, &fit);
+        // A roll's frame gets its own tone sliders back.
+        let mut frame = fit.clone();
+        frame.tone.highlights = -0.4;
+        frame.take_look(&fit, &matched, 1.0);
+        assert_eq!(frame.tone.highlights, 0.0);
+        frame.set_match_amount(0.0);
+        assert!((frame.tone.highlights + 0.4).abs() < 1e-6);
         // It is stored with the setting, and other ranges end it.
         let back: NegativeParams = plist::from_value(&plist::to_value(&p).unwrap()).unwrap();
         assert_eq!(back, p);

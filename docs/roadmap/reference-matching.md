@@ -46,13 +46,13 @@ Code: `crates/flexdrum-imaging/src/reference.rs`, `NegativeParams::develop_pixel
 
 - **Strength** (2026-12-25): the "Strength" slider (the knob `MatchAmount`). The setting
   keeps what the match changed (`negative::ReferenceMatch`: what it adds to exposure, balance,
-  contrast and crosstalk, and what it multiplies the ranges by), so the slider works after the
+  contrast, crosstalk and tone, and what it multiplies the ranges by), so the slider works after the
   file is saved and opened again, and edits made after the match stay on top of it. With "Apply to
   roll" it moves the roll's matched frames together. New density ranges (Auto, a roll fit, "Use
   roll fit") end the match, because it is part of the ranges it was fitted on.
 - **Compare** (2026-12-25): "Compare with reference" opens before/after with the reference as the
-  "before" (`BeforeKind::Reference`). `reference::Picture` keeps the file at up to the working
-  copy's size, `Picture::lay` puts it on the scan's pixels with the match's `Placement`, and it
+  "before" (`BeforeKind::Reference`). `reference::Picture` keeps the file in 8 bits at up to the
+  working copy's size, and while the comparison shows, `Picture::lay` puts it on the scan's pixels with the match's `Placement`, and it
   takes the scan's crop and turns as the render does. Kept in memory until the picture closes.
 
 ### Validation (2026-12-06)

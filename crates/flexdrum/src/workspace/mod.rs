@@ -123,6 +123,7 @@ use flexdrum_imaging::document::{Flavor, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
 use flexdrum_imaging::paste::PasteGroups;
+use flexdrum_imaging::reference::{Picture, Placement};
 use flexdrum_imaging::settings::ImageSetting;
 use flextight::frames::{FRAMES_848, Frame};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
@@ -206,9 +207,9 @@ struct Doc {
     /// What `before` shows.
     before_for: Option<BeforeOf>,
     rendering_before: bool,
-    /// The picture this was last matched to, on the view's pixels, for before/after. Kept until
-    /// the document closes.
-    reference: Option<Arc<flexdrum_imaging::reference::Laid>>,
+    /// The picture this was last matched to and where it lies on the scan, for before/after.
+    /// Kept until the document closes.
+    reference: Option<Arc<(Picture, Placement)>>,
     save: SaveState,
     /// The flavor of this session's last write of the document (any destination).
     written: Option<Flavor>,
