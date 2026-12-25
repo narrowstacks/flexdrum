@@ -60,6 +60,10 @@ pub fn free_unused_images(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App)
 
 /// 14-bit RGB (gamma-encoded) to a GPUI BGRA image.
 pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
+    new_image(to_bgra(img))
+}
+
+fn to_bgra(img: &Image) -> image::RgbaImage {
     let mut buf = image::RgbaImage::new(img.width as u32, img.height as u32);
     let raw: &mut [u8] = &mut buf;
     for (dst, src) in raw
@@ -73,7 +77,7 @@ pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
         dst[2] = (src[0].min(16383) >> 6) as u8;
         dst[3] = 255;
     }
-    new_image(buf)
+    buf
 }
 
 /// How the viewer shows developed pixels. With a display profile, through the export's
@@ -157,6 +161,35 @@ impl ViewColor {
             Some(t) => view_image(&img, &t),
             None => to_render_image(&img),
         }
+    }
+
+    /// The reference picture of a match, with the scan's crop and turns (`setting`): clear where
+    /// the reference does not reach.
+    pub fn reference(
+        &self,
+        laid: &flexdrum_imaging::reference::Laid,
+        setting: &ImageSetting,
+        scan: flexdrum_imaging::crop::ScanSize,
+    ) -> Arc<RenderImage> {
+        let oriented = |img: &Image| develop::orient_image(img.clone(), setting, scan);
+        let (picture, covered) = (oriented(&laid.picture), oriented(&laid.covered));
+        let mut buf = match self.transform(self.conversion(Source::Srgb, false).as_ref()) {
+            Some(t) => {
+                let mut buf = image::RgbaImage::new(picture.width as u32, picture.height as u32);
+                t.to_bgra(&picture, &mut buf);
+                buf
+            }
+            None => to_bgra(&picture),
+        };
+        let raw: &mut [u8] = &mut buf;
+        let covered = covered.data.as_chunks::<3>().0;
+        for (px, c) in raw.as_chunks_mut::<4>().0.iter_mut().zip(covered) {
+            // An edge pixel that straightening mixed with the black outside goes too.
+            if c[0] < 16000 {
+                *px = [0; 4];
+            }
+        }
+        new_image(buf)
     }
 }
 

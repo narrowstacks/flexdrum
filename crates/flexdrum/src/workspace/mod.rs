@@ -123,6 +123,7 @@ use flexdrum_imaging::document::{Flavor, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
 use flexdrum_imaging::paste::PasteGroups;
+use flexdrum_imaging::reference::{Picture, Placement};
 use flexdrum_imaging::settings::ImageSetting;
 use flextight::frames::{FRAMES_848, Frame};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
@@ -157,6 +158,8 @@ enum SaveState {
 #[derive(Clone, Copy, PartialEq)]
 struct BeforeOf {
     kind: BeforeKind,
+    /// The reference's address, for [`BeforeKind::Reference`].
+    reference: Option<usize>,
     film: Film,
     crop: Option<([u64; 4], i64)>,
 }
@@ -204,6 +207,9 @@ struct Doc {
     /// What `before` shows.
     before_for: Option<BeforeOf>,
     rendering_before: bool,
+    /// The picture this was last matched to and where it lies on the scan, for before/after.
+    /// Kept until the document closes.
+    reference: Option<Arc<(Picture, Placement)>>,
     save: SaveState,
     /// The flavor of this session's last write of the document (any destination).
     written: Option<Flavor>,
@@ -298,6 +304,7 @@ impl Doc {
             before: None,
             before_for: None,
             rendering_before: false,
+            reference: None,
             save: SaveState::None,
             written: None,
             crop_thumbs: RefCell::new(Vec::new()),

@@ -152,6 +152,8 @@ pub enum BeforeKind {
     Saved,
     /// The defaults for the document's film type (the orientation is kept).
     Defaults,
+    /// The picture the document was matched to; [`BeforeKind::Saved`] for one without a match.
+    Reference,
 }
 
 /// One undo step: the setting, and the crops and display orientation when the document is a
@@ -511,6 +513,8 @@ impl OpenDoc {
     pub fn render_before(&self, kind: BeforeKind) -> ImageSetting {
         match kind {
             BeforeKind::Saved => self.oriented(self.with_crop(self.original.clone())),
+            // Not a render of the scan: only its crop and turns count.
+            BeforeKind::Reference => self.render_setting(),
             BeforeKind::Defaults => {
                 let film = develop::film(&self.setting());
                 self.oriented(develop::keep_orientation(

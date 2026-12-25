@@ -25,7 +25,7 @@ use super::Workspace;
 use super::pick::{PickKind, pick_path};
 use super::tasks::Task;
 use super::testid::tid;
-use crate::doc::{Kind, Step};
+use crate::doc::{BeforeKind, Kind, Step};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -45,6 +45,10 @@ pub(super) struct NegUi {
     pub match_roll: bool,
     /// A reference match is running.
     matching: bool,
+    /// The match strength a drag set on the shown picture, for the rest of its roll on release.
+    roll_amount: Option<f32>,
+    /// What before/after showed before "Compare with reference".
+    pub before_was: Option<BeforeKind>,
     /// The last reference match's result, by document id, for the Negative section's note.
     last_match: HashMap<u64, String>,
 }
@@ -326,13 +330,16 @@ impl Workspace {
             task,
             cx,
             move || {
-                let reference = Reference::open(&path)?;
-                develop::match_reference(&setting, &view, &reference)
+                let side = view.width.max(view.height);
+                let (reference, picture) = Reference::open_to_show(&path, side)?;
+                let m = develop::match_reference(&setting, &view, &reference)?;
+                let placement = m.placement;
+                Ok((m, Arc::new((picture, placement))))
             },
-            move |w, result, cx| {
+            move |w, result: flexdrum_imaging::Result<_>, cx| {
                 w.neg_ui.matching = false;
-                let m = match result {
-                    Ok(m) => m,
+                let (m, reference) = match result {
+                    Ok(r) => r,
                     Err(e) => {
                         w.status = t!(
                             "status-match-failed",
@@ -345,24 +352,15 @@ impl Workspace {
                 let Some(i) = w.docs.iter().position(|d| d.id == id) else {
                     return;
                 };
-                let roll = before
-                    .roll
-                    .as_ref()
-                    .filter(|r| r.follow && w.neg_ui.match_roll);
-                let members: Vec<usize> = match roll {
-                    Some(r) => (0..w.docs.len())
-                        .filter(|&j| {
-                            j == i
-                                || develop::negative_params(&w.docs[j].setting()).is_some_and(|p| {
-                                    p.roll.is_some_and(|q| q.follow && q.id == r.id)
-                                })
-                        })
-                        .collect(),
-                    None => vec![i],
-                };
+                w.docs[i].reference = Some(reference);
+                w.docs[i].before = None;
+                let members = w.match_members(i);
                 w.edit_docs(&members, Step::New, cx, |s| {
                     develop::take_look(s, &before, &m.params, 1.0)
                 });
+                if w.compare.is_some() && w.selected == Some(i) {
+                    w.ensure_before(i, cx);
+                }
                 let (before, after) = (
                     crate::i18n::decimal(f64::from(m.before.mean), 1),
                     crate::i18n::decimal(f64::from(m.after.mean), 1),
@@ -397,6 +395,71 @@ impl Workspace {
                 w.pending_slider_sync = true;
             },
         );
+    }
+
+    /// The documents a match of document `i` applies to: with "Apply to roll", every open frame
+    /// that follows its roll.
+    fn match_members(&self, i: usize) -> Vec<usize> {
+        let follows = |j: usize| {
+            let roll = develop::negative_params(&self.docs[j].setting())?.roll?;
+            roll.follow.then_some(roll.id)
+        };
+        match follows(i).filter(|_| self.neg_ui.match_roll) {
+            Some(id) => (0..self.docs.len())
+                .filter(|&j| j == i || follows(j).as_ref() == Some(&id))
+                .collect(),
+            None => vec![i],
+        }
+    }
+
+    /// Puts the strength slider's value into the match of the selected document, and of its roll
+    /// with "Apply to roll".
+    pub(super) fn apply_match_amount(&mut self, step: Step, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let k = knob(KnobId::MatchAmount);
+        let v = self.sliders[&k.id].read(cx).value().start();
+        // The values the match is made of move with it. During a drag only the shown picture
+        // renders; the roll follows on release.
+        self.pending_slider_sync |= self.edit_docs(&[i], step, cx, |s| k.set(s, v));
+        self.neg_ui.roll_amount = Some(v);
+        if step == Step::New {
+            self.match_amount_to_roll(i, cx);
+        }
+    }
+
+    /// With "Apply to roll", gives the match strength just set on document `i` to the other
+    /// matched frames of its roll.
+    pub(super) fn match_amount_to_roll(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(v) = self.neg_ui.roll_amount.take() else {
+            return;
+        };
+        let mut others = self.match_members(i);
+        others.retain(|&j| j != i);
+        self.edit_docs(&others, Step::New, cx, |s| {
+            knob(KnobId::MatchAmount).set(s, v)
+        });
+    }
+
+    /// Whether before/after shows the selected document's reference.
+    fn comparing_reference(&self) -> bool {
+        self.compare.is_some()
+            && (self.selected).is_some_and(|i| self.before_kind_of(i) == BeforeKind::Reference)
+    }
+
+    /// Shows the reference next to the selected document in before/after, or closes that.
+    fn toggle_compare_reference(&mut self, cx: &mut Context<Self>) {
+        if self.comparing_reference() {
+            return self.toggle_compare(cx);
+        }
+        let was = self.before_kind;
+        self.set_before_kind(BeforeKind::Reference, cx);
+        // Closing before/after goes back to the choice from before the button.
+        if was != BeforeKind::Reference {
+            self.neg_ui.before_was = Some(was);
+        }
+        if self.compare.is_none() {
+            self.toggle_compare(cx);
+        }
     }
 
     /// The white balance picker button, for the Adjust section's balance rows.
@@ -516,7 +579,24 @@ impl Workspace {
                     })),
             ));
         }
-        panel = panel.child(row).children(
+        panel = panel.child(row);
+        if let Some(row) = self.knob_row(KnobId::MatchAmount, &setting, cx) {
+            panel = panel.child(div().pt_1().child(row));
+        }
+        if self.docs[i].reference.is_some() {
+            panel = panel.child(
+                div().h_flex().pt_1().child(tid(
+                    "ref-compare",
+                    button("ref-compare", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::Columns2))
+                        .label(t!("negative-compare"))
+                        .tooltip(t!("negative-compare-tip"))
+                        .toggle_on(self.comparing_reference(), IconName::Columns2, cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_compare_reference(cx))),
+                )),
+            );
+        }
+        panel = panel.children(
             self.neg_ui
                 .last_match
                 .get(&self.docs[i].id)
@@ -566,7 +646,7 @@ impl Workspace {
         };
         format!(
             "negative: crosstalk={:.2} base={} roll={} picking={} balance={:+.3?} \
-             exposure={:+.2} match_roll={} matching={} saturation={:.2} tone={:+.2?}\n",
+             exposure={:+.2} match={} match_roll={} matching={} saturation={:.2} tone={:+.2?}\n",
             p.crosstalk,
             if p.rebate_base { "rebate" } else { "estimate" },
             p.roll.as_ref().map_or("none".into(), |r| format!(
@@ -578,6 +658,8 @@ impl Workspace {
             self.neg_ui.picking,
             p.balance,
             p.exposure,
+            p.reference_match
+                .map_or("none".into(), |m| format!("{:.0}%", m.amount * 100.0)),
             self.neg_ui.match_roll,
             self.neg_ui.matching,
             p.saturation,

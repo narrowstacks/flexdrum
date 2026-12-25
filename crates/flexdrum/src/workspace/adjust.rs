@@ -91,6 +91,9 @@ impl Workspace {
         ) {
             return self.apply_auto_knob(id, step, cx);
         }
+        if id == KnobId::MatchAmount {
+            return self.apply_match_amount(step, cx);
+        }
         let v = self.sliders[&id].read(cx).value().start();
         // A slide saved before Dark detail existed has no measured noise yet.
         let measured = (id == KnobId::DarkDetail)
