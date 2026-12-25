@@ -642,7 +642,8 @@ fn faint_edge(map: &Map, positive: bool, f: &FoundFrame, side: Side, reach: f32)
     let need = PIECES * 3 / 4;
     let mut steps: Vec<Option<f32>> = vec![None; bins];
     let mut all: Vec<f32> = Vec::new();
-    for b in SPAN..bins.saturating_sub(SPAN) {
+    let last = bins.saturating_sub(SPAN);
+    for (b, found) in steps.iter_mut().enumerate().take(last).skip(SPAN) {
         let mut step = Vec::new();
         let mut outer = Vec::new();
         for p in 0..PIECES {
@@ -661,7 +662,7 @@ fn faint_edge(map: &Map, positive: bool, f: &FoundFrame, side: Side, reach: f32)
         let level = percentile(&mut outer.iter().map(|o| o.0).collect::<Vec<_>>(), 0.5)?;
         let flat = outer.iter().filter(|o| (o.0 - level).abs() < 0.04).count();
         if m > 0.0 && same >= need && plain >= need && flat >= need {
-            steps[b] = Some(m);
+            *found = Some(m);
         }
     }
     let usual = percentile(&mut all, 0.5)?;
@@ -677,8 +678,13 @@ fn faint_edge(map: &Map, positive: bool, f: &FoundFrame, side: Side, reach: f32)
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
     // Centroid of the step around its bin.
     let (mut wsum, mut psum) = (0.0f32, 0.0f32);
-    for k in b.saturating_sub(2)..=(b + 2).min(bins - 1) {
-        if let Some(v) = steps[k] {
+    for (k, v) in steps
+        .iter()
+        .enumerate()
+        .take(b + 3)
+        .skip(b.saturating_sub(2))
+    {
+        if let Some(v) = v {
             let w = (v - floor).max(0.0);
             wsum += w;
             psum += w * (k as f32 + 0.5);

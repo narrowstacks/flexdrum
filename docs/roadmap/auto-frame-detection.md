@@ -58,6 +58,12 @@ Implemented (2026-12-05):
   Flexdrum flavor and dropped by the FlexColor flavor; one-step undo; crop margin and clipping;
   `tests/ui/detect-frames.txt` (detect, undo, add, margin, straighten off, scan a skewed crop).
   `crates/flexdrum-imaging/tests/detect_real.rs` runs on a real scan named by `FLEXDRUM_REAL_3F`.
+- Picture as clear as the base (or as dense as a slide's rebate) at a side (#292, 2026-12-25):
+  a side with no edge line is looked for again farther out, as a faint straight step averaged
+  along the whole side, and then, across the film, at the holder's picture width. Without a
+  holder size, a strip of three or more pictures names its own format by its picture lengths or
+  its spacing (35 mm and 120 formats), which puts back a band every picture lost, and keeps half
+  frames and panoramics whole in a holder named for another size.
 - Real scan check (one color negative, 5.7 x 7.0 cm at 3200 dpi, single frame with thin rebate):
   one frame, skew -0.59 degree, confidence 0.78; the right and bottom edges sit on the
   picture/base boundary, the left and top run off the scan (the crop is clipped to the scan).
@@ -67,12 +73,11 @@ Implemented (2026-12-05):
 
 - Tune and measure on the owner's real 3F set (strips, slides, B&W); the acceptance target is
   still open.
-- A dark band at the same edge of every frame (night sky on a negative, deep shadow on a slide)
-  truncates frames when the holder gives no size (test `dark_picture_edges_without_a_size...`
-  documents it). With a holder prior they are grown back.
-- Mixed holders, half frames and panoramics on a mismatched prior may be merged or grown; an
-  aspect-free pass (gaps only) or per-frame size votes would help.
-- A frame truncated across the strip (not along it) is not completed.
+- A dark band at the same edge of every frame is grown back only on strips of three or more
+  evenly spaced pictures, or with a holder size. On a single frame a straight dark band still
+  looks like the picture's edge.
+- Strips that mix picture sizes, and a single picture of another size than the holder's name
+  says, still follow the holder.
 - Aspect presets apply to a skewed crop's box, not its picture; dragging a skewed crop keeps the
   angle with no handle to change it. A rotate handle and manual angle belong in crop-editing.
 - The densitometer and the live scan backdrop ignore skew.
