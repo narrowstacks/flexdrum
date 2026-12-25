@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- The **Flat positive** export preset and `flexctl --flat` now also give slides a flat picture with no clipping. Before, slides went out as developed ([#315](https://github.com/narrowstacks/flexdrum/issues/315)).
 - **Auto** dust removal keeps small real things that it used to erase, such as stage lights, lamps, reflections, microphone stands and cables, and it finds more long fibers ([#219](https://github.com/narrowstacks/flexdrum/issues/219)).
 - The histogram behind the curve stays the same while you change the curve, so you always see the original tones. Drag the two end points to set the black point and the white point ([#822](https://github.com/narrowstacks/flexdrum/pull/822)).
 - Click a curve point and press the arrow keys to move it, with Shift for bigger steps. **Save** below the curve keeps the curves alone as a setup, to apply them to other pictures ([#211](https://github.com/narrowstacks/flexdrum/issues/211)).
@@ -45,6 +46,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - The Library shows all your scans, not only the first 500. A new menu above the thumbnails sorts them by roll, scan date, file name or rating. The arrow keys, **Home** and **End** move through the scans, Shift with an arrow key selects a range, **Select All** selects all of them and **Enter** opens a scan ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).
+- **Dark detail** in **Adjust**, for slides with **Print**, shows the detail in the darkest parts of a slide and changes the scanner noise as little as possible. In `flexctl`, use `--dark-detail` ([#315](https://github.com/narrowstacks/flexdrum/issues/315)).
 - After **Match reference**, the new **Strength** slider makes the match weaker, and **Compare with reference** shows the reference and your picture next to each other in the viewer ([#581](https://github.com/narrowstacks/flexdrum/issues/581)).
 - **Noise reduction** in Edit > Detail: with **Print** and **Flat**, new sliders make film grain and color noise weaker and keep the detail. The **Color noise filter** and the **Grain filter** of the **FlexColor** conversion are now also in this section, and the grain filter works with **Remove dust** off ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 - The densitometer (**View > Densitometer** or D) has a card in the viewer that tells you what each point reads, such as "Midtone, more green", and what you can do with it: **Make Neutral**, **Set Black**, **Set White**, **Show on Curve** or **Use as Film Base**. Drag a point to move it. Each picture has its own points, and a saved scan has them again when you open it ([#580](https://github.com/narrowstacks/flexdrum/issues/580)).
@@ -79,6 +81,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - Click the status line, or **Details** on a failed scan in the queue, to see all of a message that is too long for its line, with the scanner, the holder and the time. **Copy details** puts it on the clipboard for a bug report ([#755](https://github.com/narrowstacks/flexdrum/issues/755)).
 - The Scan panel has a **Roll** row that shows the roll new scans go on, with its film, camera and next frame number. **Change...** opens the roll fields in Scan, so you do not have to go to **Edit > Info** before you scan ([#752](https://github.com/narrowstacks/flexdrum/issues/752)).
 - A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
+- **Best resolution** in the **Info** tab measures a scan and tells you the lowest dpi that keeps all its detail, so you can scan the other frames of that film faster and with smaller files. `flexctl resolve` does the same ([#571](https://github.com/narrowstacks/flexdrum/issues/571)).
 
 ### Fixed
 

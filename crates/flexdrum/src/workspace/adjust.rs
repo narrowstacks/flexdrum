@@ -95,7 +95,16 @@ impl Workspace {
             return self.apply_match_amount(step, cx);
         }
         let v = self.sliders[&id].read(cx).value().start();
-        let changed = self.edit_selected(step, cx, |s| knob(id).set(s, v));
+        // A slide saved before Dark detail existed has no measured noise yet.
+        let measured = (id == KnobId::DarkDetail)
+            .then(|| self.with_shadow_noise())
+            .flatten();
+        let changed = self.edit_selected(step, cx, |s| {
+            if let Some(m) = measured {
+                *s = m;
+            }
+            knob(id).set(s, v)
+        });
         // Temperature and tint are another view of the Red, Green and Blue balance: moving one
         // moves the others' sliders. A level of all channels moves those of each, and one end
         // can move the other out of its way.

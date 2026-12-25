@@ -255,8 +255,8 @@ pub struct ExportSpec {
     pub gps: bool,
     /// Default byline, copyright and keywords for every export.
     pub credit: Credit,
-    /// A flat positive ([`develop::flat_positive`]): negatives develop with the Flat engine,
-    /// unclipped, without curves or sharpening, into ProPhoto RGB. Positives develop as set.
+    /// A flat positive ([`develop::flat_positive`]): the Flat engine, unclipped, without curves
+    /// or sharpening, into ProPhoto RGB.
     pub flat: bool,
 }
 
@@ -415,19 +415,23 @@ pub(crate) fn export_linked(
     let mut setting = doc.current();
     let flat_opts;
     let opts = if spec.flat {
-        if let Some((flat, fit)) = develop::flat_positive(&setting, &image)? {
-            log::info!(
-                "{}: flat positive: ranges widened x{:.3}, {:.4}% of samples clipped (was \
-                 {:.4}%), output {:.4} to {:.4}",
-                path.display(),
-                fit.widened,
-                fit.clipped * 100.0,
-                fit.clipped_before * 100.0,
-                fit.min,
-                fit.max
-            );
-            setting = flat;
-        }
+        let cm = |px: usize| (px as f64 / doc.dpi * 2.54) as f32;
+        let hints = develop::FitHints {
+            size_cm: (doc.dpi > 0.0).then(|| (cm(image.width), cm(image.height))),
+            ..Default::default()
+        };
+        let (flat, fit) = develop::flat_positive(&setting, &image, hints)?;
+        log::info!(
+            "{}: flat positive: ranges widened x{:.3}, {:.4}% of samples clipped (was \
+             {:.4}%), output {:.4} to {:.4}",
+            path.display(),
+            fit.widened,
+            fit.clipped * 100.0,
+            fit.clipped_before * 100.0,
+            fit.min,
+            fit.max
+        );
+        setting = flat;
         flat_opts = flat_options(opts);
         &flat_opts
     } else {
@@ -1999,7 +2003,7 @@ mod tests {
 
     /// The flat positive export: a negative on the Print engine (with a curve and sharpening)
     /// comes out through the Flat engine, 16-bit, tagged ProPhoto, within 2 % to 98 % of the
-    /// range; a positive is exported as developed.
+    /// range; a slide on the classic engine comes out through the slide engine's Flat, unclipped.
     #[test]
     fn flat_positive_is_16_bit_prophoto_and_unclipped() {
         let mut doc = scan(48, 36, Some(Film::ColorNegative));
@@ -2064,7 +2068,7 @@ mod tests {
         assert!(lo > 65535 / 50 && hi < 65535 - 65535 / 50, "{lo}..{hi}");
         // The document's own setting is untouched.
         assert_eq!(develop::engine(&doc.current()), develop::EngineKind::Print);
-        // A positive goes out as developed, in ProPhoto.
+        // So does a slide, with its brightest and darkest samples inside the range.
         let pos = scan(48, 36, None);
         pos.export(
             &d.join("pos.tif"),
@@ -2072,15 +2076,23 @@ mod tests {
             &opts(OutputSpace::Srgb),
         )
         .unwrap();
-        pos.export(
-            &d.join("pos-pp.tif"),
-            &ExportSpec::default(),
-            &opts(OutputSpace::ProPhoto),
+        let (px, icc) = read(&d.join("pos.tif"));
+        assert_eq!(
+            icc,
+            &icc::output_profile(OutputSpace::ProPhoto).unwrap()[..]
+        );
+        let clipped = px.data.iter().filter(|&&v| v == 65535).count();
+        assert!(clipped as f64 <= px.data.len() as f64 * crate::negative::FLAT_CLIP_SHARE);
+        let (setting, _) = develop::flat_positive(
+            &pos.current(),
+            &pos.image.load().unwrap(),
+            Default::default(),
         )
         .unwrap();
+        assert_eq!(develop::engine(&setting), develop::EngineKind::Flat);
         assert_eq!(
-            read(&d.join("pos.tif")).0.data,
-            read(&d.join("pos-pp.tif")).0.data
+            develop::engine(&pos.current()),
+            develop::EngineKind::Classic
         );
         std::fs::remove_dir_all(d).ok();
     }

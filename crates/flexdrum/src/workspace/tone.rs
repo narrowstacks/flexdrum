@@ -182,6 +182,23 @@ impl Workspace {
         out
     }
 
+    /// The selected document's setting with the noise that Dark detail needs measured; None when
+    /// it already is.
+    pub(super) fn with_shadow_noise(&self) -> Option<ImageSetting> {
+        let i = self.selected?;
+        let mut s = self.docs[i].setting();
+        if !develop::needs_shadow_noise(&s) {
+            return None;
+        }
+        let sample = self.fit_sample(develop::engine(&s), develop::film(&s), i);
+        let hints = FitHints {
+            sample: sample.as_deref(),
+            ..FitHints::default()
+        };
+        develop::measure_shadow_noise(&mut s, self.docs[i].view(), hints);
+        Some(s)
+    }
+
     /// FlexColor's Auto Corrections: fits levels (classic) or film base and ranges (Print and
     /// Flat) to the selected crop, or the whole image, keeping every other adjustment.
     pub(super) fn auto_adjust(&mut self, cx: &mut Context<Self>) {

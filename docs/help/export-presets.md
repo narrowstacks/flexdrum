@@ -29,6 +29,10 @@ Under the settings, a line shows the folder and the file name that the Save dial
 
 ## Presets
 
+The preset **Flat positive** makes a 16-bit TIFF with low contrast and no clipped tones, from negatives and from slides. Use it when you finish the picture in a different application.
+
+To make your own preset:
+
 1. Change the settings.
 2. Click **Save as Preset...** and type a name.
 
