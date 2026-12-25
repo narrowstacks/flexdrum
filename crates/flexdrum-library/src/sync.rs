@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use rusqlite::params;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::import::{Outcome, hidden_name, is_scan_file, mtime_secs, repoint, walk};
@@ -83,6 +83,41 @@ fn is_3f(p: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("fff") || e.eq_ignore_ascii_case("3f"))
 }
 
+fn read_left_out(db: &Connection) -> Result<Vec<LeftOut>> {
+    let json: Option<String> = db
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            [LEFT_OUT_KEY],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(json
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+fn write_left_out(db: &Connection, all: &[LeftOut]) -> Result<()> {
+    let json = serde_json::to_string(all).map_err(|e| Error::Other(e.to_string()))?;
+    db.execute(
+        "INSERT INTO meta(key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![LEFT_OUT_KEY, json],
+    )?;
+    Ok(())
+}
+
+/// The file at `path` with this content is in the library (again).
+pub(crate) fn forget_left_out(db: &Connection, path: &Path, content: &str) -> Result<()> {
+    let mut all = read_left_out(db)?;
+    let n = all.len();
+    let path = path.to_string_lossy();
+    all.retain(|l| l.path != path && l.removed.as_ref().is_none_or(|r| r.content != content));
+    if all.len() != n {
+        write_left_out(db, &all)?;
+    }
+    Ok(())
+}
+
 /// `path` is in one of `folders`, and in no hidden folder of it.
 fn followed(path: &Path, folders: &[PathBuf]) -> bool {
     folders.iter().any(|f| {
@@ -139,6 +174,16 @@ impl Library {
             } else if is_scan_file(p) && p.is_file() {
                 on_disk.push(p.to_path_buf());
             }
+        }
+        if rep.gone > 0 {
+            // A copy that was left out is the scan now that the original is gone: a move
+            // between two disks copies first and deletes later.
+            let copies = self.left_out().into_iter().filter(|l| l.removed.is_none());
+            on_disk.extend(
+                copies
+                    .map(|l| PathBuf::from(l.path))
+                    .filter(|p| p.is_file()),
+            );
         }
         on_disk.sort();
         on_disk.dedup();
@@ -242,9 +287,13 @@ impl Library {
 
     /// Adds the 3F files `new`, which the library does not know.
     fn add_new(&self, new: &[PathBuf], now: i64, rep: &mut SyncReport) -> Result<()> {
-        let mut left_out = self.left_out();
-        let before = left_out.clone();
-        for p in new {
+        let left_out = self.left_out();
+        let mut skipped = Vec::new();
+        for (n, p) in new.iter().enumerate() {
+            if self.import_waits() {
+                rep.busy.extend_from_slice(&new[n..]);
+                break;
+            }
             let Ok(meta) = std::fs::metadata(p) else {
                 continue;
             };
@@ -307,18 +356,28 @@ impl Library {
                     Err(e) => log::info!("{} not added to the library: {e}", p.display()),
                 }
             }
-            left_out.retain(|l| l.path != path);
-            left_out.push(LeftOut {
+            skipped.push(LeftOut {
                 path: path.into_owned(),
                 size,
                 mtime,
                 removed,
             });
         }
-        if left_out != before {
-            left_out.retain(|l| l.removed.is_some() || Path::new(&l.path).exists());
-            self.save_left_out(&left_out)?;
+        if skipped.is_empty() {
+            return Ok(());
         }
+        let old: HashSet<&str> = (left_out.iter().filter(|l| l.removed.is_none()))
+            .map(|l| l.path.as_str())
+            .filter(|p| !Path::new(p).exists())
+            .collect();
+        // Added to the list as it is now: the user may have removed scans in the meantime.
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let mut all = read_left_out(&tx)?;
+        all.retain(|l| !old.contains(l.path.as_str()) && !skipped.iter().any(|s| s.path == l.path));
+        all.append(&mut skipped);
+        write_left_out(&tx, &all)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -340,27 +399,32 @@ impl Library {
         )?)
     }
 
-    fn left_out(&self) -> Vec<LeftOut> {
-        self.meta(LEFT_OUT_KEY)
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
-    }
-
-    fn save_left_out(&self, all: &[LeftOut]) -> Result<()> {
-        let json = serde_json::to_string(all).map_err(|e| Error::Other(e.to_string()))?;
-        self.set_meta(LEFT_OUT_KEY, &json)
-    }
-
-    /// The file at `path` with this content is in the library (again).
-    pub(crate) fn forget_left_out(&self, path: &Path, content: &str) -> Result<()> {
-        let mut all = self.left_out();
-        let n = all.len();
-        let path = path.to_string_lossy();
-        all.retain(|l| l.path != path && l.removed.as_ref().is_none_or(|r| r.content != content));
-        if all.len() != n {
-            self.save_left_out(&all)?;
+    /// Keeps the file at `path` out of the library unless it is imported: Flexdrum wrote it from
+    /// a scan that the library has. Does nothing for a file of the library.
+    pub fn leave_out(&self, path: &Path) -> Result<()> {
+        let path = crate::paths::canonical(path);
+        if self.has_file(&path)? {
+            return Ok(());
         }
+        let meta = std::fs::metadata(&path)?;
+        let out = LeftOut {
+            path: path.to_string_lossy().into_owned(),
+            size: meta.len() as i64,
+            mtime: mtime_secs(&meta),
+            removed: None,
+        };
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let mut all = read_left_out(&tx)?;
+        all.retain(|l| l.path != out.path);
+        all.push(out);
+        write_left_out(&tx, &all)?;
+        tx.commit()?;
         Ok(())
+    }
+
+    fn left_out(&self) -> Vec<LeftOut> {
+        read_left_out(&self.db()).unwrap_or_default()
     }
 
     /// After files were found at new places: an imported folder that is gone because it was
@@ -447,9 +511,9 @@ impl Library {
     /// Takes scans out of the library with their copies, history and thumbnails. The files
     /// stay, and the folder watcher does not add them again; an import or opening one does.
     pub fn remove_scans(&self, scans: &[i64]) -> Result<()> {
-        let mut left_out = self.left_out();
         let mut db = self.db();
         let tx = db.transaction()?;
+        let mut left_out = read_left_out(&tx)?;
         for scan in scans {
             let file: Option<i64> = {
                 let mut st = tx.prepare_cached("SELECT file_id FROM scans WHERE id = ?1")?;
@@ -490,12 +554,7 @@ impl Library {
             left_out.push(out);
             tx.execute("DELETE FROM files WHERE id = ?1", [file])?;
         }
-        let json = serde_json::to_string(&left_out).map_err(|e| Error::Other(e.to_string()))?;
-        tx.execute(
-            "INSERT INTO meta(key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![LEFT_OUT_KEY, json],
-        )?;
+        write_left_out(&tx, &left_out)?;
         tx.commit()?;
         Ok(())
     }

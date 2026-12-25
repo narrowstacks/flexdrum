@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use notify::event::{EventKind, ModifyKind};
 use notify::{RecursiveMode, Watcher as _};
 
-use crate::import::{is_scan_file, outermost};
+use crate::import::{disk_is_there, is_scan_file};
 use crate::{Library, SyncReport};
 
 /// A path is looked at once nothing happened to it for this long.
@@ -143,6 +143,7 @@ impl Follower {
                 Ok(Msg::Changed(Ok(e))) => self.event(e),
                 Ok(Msg::Changed(Err(e))) => {
                     log::warn!("watching library folders: {e}");
+                    self.follow_again(&e.paths);
                     self.read_all();
                 }
                 Ok(Msg::Folders) => self.check_folders(),
@@ -162,13 +163,43 @@ impl Follower {
         if e.need_rescan() {
             return self.read_all();
         }
-        if e.paths.iter().any(|p| self.followed.contains_key(p)) {
-            self.check_folders();
+        // A followed folder went away. Its watch ended with it, also when the folder (or its
+        // drive) is back already.
+        if matches!(
+            e.kind,
+            EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+        ) {
+            self.follow_again(&e.paths);
         }
         let now = Instant::now();
         for p in changed_paths(e) {
             self.pending.changed(p, now);
         }
+    }
+
+    /// Starts to follow those of `paths` that are followed folders from the beginning.
+    fn follow_again(&mut self, paths: &[PathBuf]) {
+        let mut any = false;
+        for p in paths {
+            if self.followed.contains_key(p) {
+                self.unfollow(p);
+                any = true;
+            }
+        }
+        if any {
+            self.check_folders();
+        }
+    }
+
+    fn unfollow(&mut self, folder: &Path) {
+        if self.followed.remove(folder).flatten().is_none()
+            && let Some(os) = &mut self.os
+        {
+            // Fails when the folder is gone, and its watch with it.
+            let _ = os.unwatch(folder);
+        }
+        self.lost |= !folder.is_dir() && disk_is_there(folder);
+        self.pending.changed(folder.to_path_buf(), Instant::now());
     }
 
     fn read_all(&mut self) {
@@ -181,7 +212,7 @@ impl Follower {
     /// Follows the imported folders that are there now and drops the others. A folder that
     /// came or went is read as a whole.
     fn check_folders(&mut self) {
-        let all = outermost(self.library.folders());
+        let all = self.library.folders();
         let now = Instant::now();
         let here: HashSet<&PathBuf> = all.iter().filter(|f| f.is_dir()).collect();
         let gone: Vec<PathBuf> = (self.followed.keys())
@@ -189,14 +220,7 @@ impl Follower {
             .cloned()
             .collect();
         for f in gone {
-            if self.followed.remove(&f).flatten().is_none()
-                && let Some(os) = &mut self.os
-            {
-                // Fails when the folder is gone, and its watch with it.
-                let _ = os.unwatch(&f);
-            }
-            self.lost |= !f.is_dir();
-            self.pending.changed(f, now);
+            self.unfollow(&f);
         }
         for f in here {
             match self.followed.get(f) {
@@ -229,7 +253,11 @@ impl Follower {
         let mut rep = match self.library.sync_paths(&paths, now()) {
             Ok(r) => r,
             Err(e) => {
+                // The database is busy, for example.
                 log::warn!("library folders: {e}");
+                for (p, waited) in due {
+                    self.pending.again(p, waited, Instant::now());
+                }
                 return;
             }
         };

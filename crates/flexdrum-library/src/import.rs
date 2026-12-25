@@ -300,6 +300,15 @@ pub(crate) fn hidden_name(name: &std::ffi::OsStr) -> bool {
     name.starts_with('.') || name.eq_ignore_ascii_case("$RECYCLE.BIN")
 }
 
+/// The disk of `path`, which is gone, is probably connected: a folder above it exists that is
+/// not one of the top folders, where disks are mounted.
+pub(crate) fn disk_is_there(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .find(|d| d.is_dir())
+        .is_some_and(|d| d.components().count() > 3)
+}
+
 /// `roots` without those inside another one, which are searched (or watched) with it.
 pub(crate) fn outermost(mut roots: Vec<PathBuf>) -> Vec<PathBuf> {
     roots.sort();
@@ -390,7 +399,7 @@ impl Library {
         progress: &mut dyn FnMut(usize, usize, &Path),
     ) -> Result<ImportReport> {
         // The folder watcher waits, so it does not read the same files at the same time.
-        let _reading = self.reading();
+        let _reading = self.reading_first();
         let mut files = Vec::new();
         for p in paths {
             let p = crate::paths::canonical(p);
@@ -533,11 +542,11 @@ impl Library {
             let file = tx.last_insert_rowid();
             Outcome::Added(insert_scan(&tx, file, path, &info, now)?)
         };
+        if matches!(outcome, Outcome::Added(_)) {
+            crate::sync::forget_left_out(&tx, path, &hash)?;
+        }
         tx.commit()?;
         drop(db);
-        if matches!(outcome, Outcome::Added(_)) {
-            self.forget_left_out(path, &hash)?;
-        }
         // A thumbnail only for new scans, or for those without edits of their own.
         if let (Some(th), Outcome::Added(id) | Outcome::Updated(id)) = (&info.thumb, &outcome) {
             let edited: bool = self.db().query_row(
@@ -586,6 +595,11 @@ impl Library {
     /// Looks for missing files under `roots` (all depths): a scan file with the size of a
     /// missing one is hashed, and a matching hash moves the library's file to the new path.
     pub fn relink(&self, roots: &[PathBuf], now: i64) -> Result<RelinkReport> {
+        self.search(roots, &[], now)
+    }
+
+    /// [`Library::relink`], leaving out what is in `except`.
+    fn search(&self, roots: &[PathBuf], except: &[PathBuf], now: i64) -> Result<RelinkReport> {
         self.verify()?;
         let mut candidates = Vec::new();
         if self.any_missing()? {
@@ -594,6 +608,7 @@ impl Library {
                 walk(&r, 32, &mut candidates);
             }
         }
+        candidates.retain(|c| !except.iter().any(|e| c.starts_with(e)));
         self.match_missing(&candidates, now)
     }
 
@@ -701,7 +716,8 @@ impl Library {
         }
         // Never walk a whole disk: skip the root and top-level folders.
         roots.retain(|r| r.components().count() > 3);
-        self.relink(&roots, now)
+        // A backup copy never takes the place of its scan by itself.
+        self.search(&roots, &self.backup_folders(), now)
     }
 
     /// The hash of the scan data (the image strips, see archive fixity) of the file at `path`,
@@ -813,7 +829,7 @@ fn moved_match(
         .query_map([scan_data], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(match rows.as_slice() {
-        [(id, p)] if !Path::new(p).is_file() => Some(*id),
+        [(id, p)] if !Path::new(p).is_file() && disk_is_there(Path::new(p)) => Some(*id),
         _ => None,
     })
 }

@@ -38,10 +38,12 @@ Flexdrum follows the folders that you import with **Import...**, and the folders
 
 - A new 3F file in a followed folder joins the Library a few seconds after the copy or the scan is complete. New TIFF files do not join, because exports are also TIFF files. To add TIFF scans, use **Import...**.
 - When you rename or move a scan in the followed folders, the scan keeps its edits, rating and snapshots.
-- A copy of a scan that is already in the Library does not join. Files in a backup folder and 3F files that Flexdrum exported do not join.
+- A copy of a scan that is already in the Library does not join. Files in a backup folder and 3F files that you save from an open scan do not join.
 - When Flexdrum starts, it finds the changes that you made while it was closed.
 
 Some network drives do not report the changes that other computers make. Flexdrum finds these changes when it starts again.
+
+On Windows, close Flexdrum before you remove a drive with a followed folder. Windows can say that the drive is in use.
 
 To stop this for a folder, click **Folders**, then click **Remove** next to the folder. Its scans stay in the Library.
 

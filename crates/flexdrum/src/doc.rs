@@ -228,6 +228,12 @@ impl OpenDoc {
         &self.doc
     }
 
+    /// The library no longer keeps this scan's edits: those that its file does not have are
+    /// unsaved now.
+    pub fn left_library(&mut self) {
+        self.dirty |= self.setting() != self.original;
+    }
+
     /// The scan's file was moved or renamed to `path`.
     pub fn file_moved(&mut self, path: PathBuf) {
         Arc::make_mut(&mut self.doc).image.moved_to(&path);

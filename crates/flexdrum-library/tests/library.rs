@@ -537,6 +537,48 @@ fn files_that_are_no_new_scans_are_not_added() {
 }
 
 #[test]
+fn a_move_that_copies_first_and_a_second_file_of_a_scan() {
+    let (dir, scans, lib) = synced("sync-copy");
+    let (from, to) = (scans.join("loose.fff"), scans.join("other.fff"));
+    std::fs::copy(&from, &to).unwrap();
+    settle(&to);
+    assert!(!sync(&lib, &to).changed(), "a copy so far");
+    std::fs::remove_file(&from).unwrap();
+    // The watcher hears of the deleted file only.
+    assert_eq!(sync(&lib, &from).relinked, [(from, to)]);
+
+    let second = scans.join("second.fff");
+    new_scan(&second, 45);
+    settle(&second);
+    lib.leave_out(&second).unwrap();
+    assert!(!sync(&lib, &scans).changed());
+    assert_eq!(import(&lib, &second).added, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_backup_never_takes_the_place_of_a_scan_by_itself() {
+    // One level down, as in moved_files_are_relinked_by_content_hash.
+    let (dir, scans, lib) = synced("relink-backup/in");
+    let backup = scans.with_file_name("backup");
+    std::fs::rename(&scans, &backup).unwrap();
+    lib.add_backup_folder(&backup).unwrap();
+    assert_eq!(lib.relink_nearby(NOW).unwrap().still_missing, 6);
+    assert_eq!(lib.folders(), [scans]);
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
+#[test]
+fn a_folder_in_another_one_goes_with_it() {
+    let (dir, scans, lib) = synced("nested");
+    import(&lib, &scans.join("2026-041"));
+    assert_eq!(lib.folders(), std::slice::from_ref(&scans));
+    lib.remove_folder(&scans).unwrap();
+    assert!(lib.folders().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_removed_scan_stays_out_until_it_is_imported() {
     let (dir, scans, lib) = synced("sync-removed");
     let loose = scans.join("loose.fff");

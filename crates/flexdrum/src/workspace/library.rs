@@ -242,6 +242,11 @@ impl LibraryUi {
         self.linked.contains_key(&doc)
     }
 
+    /// The library, when it keeps the document's edits.
+    pub(super) fn library_of(&self, doc: u64) -> Option<Arc<Library>> {
+        self.lib.clone().filter(|_| self.is_linked(doc))
+    }
+
     /// The library scan a document is linked to.
     pub(super) fn scan_of(&self, doc: u64) -> Option<i64> {
         self.linked.get(&doc).map(ScanHistory::scan)

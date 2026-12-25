@@ -33,6 +33,7 @@ mod sync;
 pub mod watch;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -96,6 +97,8 @@ pub struct Library {
     conn: Mutex<Connection>,
     /// Held while folders are read into the library, by an import or the folder watcher.
     reading: Mutex<()>,
+    /// Imports that wait for the folder watcher to finish its file.
+    imports_waiting: AtomicUsize,
     path: Option<PathBuf>,
 }
 
@@ -130,6 +133,7 @@ impl Library {
         Ok(Library {
             conn: Mutex::new(conn),
             reading: Mutex::new(()),
+            imports_waiting: AtomicUsize::new(0),
             path,
         })
     }
@@ -145,6 +149,18 @@ impl Library {
 
     pub(crate) fn reading(&self) -> MutexGuard<'_, ()> {
         self.reading.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// [`Library::reading`] for an import: the folder watcher makes way after its current file.
+    pub(crate) fn reading_first(&self) -> MutexGuard<'_, ()> {
+        self.imports_waiting.fetch_add(1, Ordering::Relaxed);
+        let guard = self.reading();
+        self.imports_waiting.fetch_sub(1, Ordering::Relaxed);
+        guard
+    }
+
+    pub(crate) fn import_waits(&self) -> bool {
+        self.imports_waiting.load(Ordering::Relaxed) > 0
     }
 
     pub fn schema_version(&self) -> i64 {
@@ -171,15 +187,18 @@ impl Library {
 
     /// Folders imported so far, which relinking searches (and their parents) and the folder
     /// watcher ([`watch`]) follows.
+    /// A folder inside another one is not listed: it goes with the outer one.
     pub fn folders(&self) -> Vec<PathBuf> {
-        self.meta(FOLDERS_KEY)
+        let all = self
+            .meta(FOLDERS_KEY)
             .and_then(|s| serde_json::from_str::<Vec<PathBuf>>(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        import::outermost(all)
     }
 
     pub(crate) fn add_folder(&self, dir: &Path) -> Result<()> {
         let mut all = self.folders();
-        if !all.iter().any(|d| d == dir) {
+        if !all.iter().any(|d| dir.starts_with(d)) {
             all.push(dir.to_path_buf());
             self.save_folders(&all)?;
         }

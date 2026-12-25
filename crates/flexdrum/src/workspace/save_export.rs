@@ -209,10 +209,18 @@ impl Workspace {
                 .into_owned(),
         );
         let p = path.clone();
+        // A second file of a scan that the library has is not a new scan of a followed folder.
+        let library = self.library.library_of(id);
         self.run_task(
             task,
             cx,
-            move || doc.save_with(&p, flavor, opts),
+            move || {
+                let saved = doc.save_with(&p, flavor, opts)?;
+                if let Some(Err(e)) = library.map(|l| l.leave_out(&p)) {
+                    log::warn!("library: {e}");
+                }
+                Ok::<_, flexdrum_imaging::Error>(saved)
+            },
             move |w, result, cx| {
                 if result.is_ok() {
                     if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {

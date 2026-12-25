@@ -205,8 +205,13 @@ impl Workspace {
         // Open pictures of these scans and of their copies: the library no longer keeps their
         // edits, so closing them asks again.
         let ui = &mut self.library;
-        ui.linked
-            .retain(|_, l| !matches!(lib.scan(l.scan()), Ok(None)));
+        ui.linked.retain(|doc, l| {
+            let there = !matches!(lib.scan(l.scan()), Ok(None));
+            if !there && let Some(d) = self.docs.iter_mut().find(|d| d.id == *doc) {
+                d.left_library();
+            }
+            there
+        });
         ui.picked.clear();
         ui.selected = None;
         ui.anchor = None;
@@ -277,14 +282,17 @@ impl Workspace {
             )
             .child(help_area(
                 "lib-locate",
-                button("lib-locate", ButtonKind::Secondary, ButtonSize::Small, cx)
-                    .icon(icon(IconName::Search))
-                    .label(t!("library-locate"))
-                    .tooltip(t!("library-locate-tip"))
-                    .disabled(self.library.busy.is_some())
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.choose_library_file(scan, cx)),
-                    ),
+                tid(
+                    "lib-locate",
+                    button("lib-locate", ButtonKind::Secondary, ButtonSize::Small, cx)
+                        .icon(icon(IconName::Search))
+                        .label(t!("library-locate"))
+                        .tooltip(t!("library-locate-tip"))
+                        .disabled(self.library.busy.is_some())
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.choose_library_file(scan, cx)),
+                        ),
+                ),
             ))
     }
 
@@ -292,10 +300,15 @@ impl Workspace {
     pub(super) fn remove_button(&self, cx: &mut Context<Self>) -> Div {
         div().h_flex().child(help_area(
             "lib-remove",
-            button("lib-remove", ButtonKind::Ghost, ButtonSize::Small, cx)
-                .icon(icon(IconName::Trash))
-                .label(t!("library-remove-from"))
-                .on_click(cx.listener(|this, _, window, cx| this.ask_library_remove(window, cx))),
+            tid(
+                "lib-remove",
+                button("lib-remove", ButtonKind::Ghost, ButtonSize::Small, cx)
+                    .icon(icon(IconName::Trash))
+                    .label(t!("library-remove-from"))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.ask_library_remove(window, cx)),
+                    ),
+            ),
         ))
     }
 
