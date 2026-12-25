@@ -447,7 +447,10 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
         (l.len() >= 3).then(|| percentile(&mut l, 0.5)).flatten()
     });
     if let Some(len) = typical {
-        complete_along(&map, positive, &mut frames, &support, len, opts.size_cm.1);
+        // A holder that expects more than what was found says less for the frame than a strip
+        // whose own pictures do.
+        let keep = if opts.nominal_cm.is_some() { 0.5 } else { 0.7 };
+        complete_along(&map, positive, &mut frames, &support, (len, keep));
     }
     if let Some(n) = nominal_cm {
         for f in &mut frames {
@@ -542,14 +545,16 @@ fn without_film_edge(map: &Map, positive: bool, rows: Run, p: &[f32], span: Run)
 }
 
 /// 0.2..1: how well a picture's size fits the holder's, or a longer format's: a 6x9 picture in a
-/// 6x6 holder is no worse a find, but a shorter one may be a picture cut short.
+/// 6x6 holder is a likely find, but may be two pictures joined. A shorter one may be cut short.
 fn size_fit(size: (f32, f32), nominal: (f32, f32)) -> f32 {
     let off = |n: (f32, f32)| ((size.0 / n.0 - 1.0).abs(), (size.1 / n.1 - 1.0).abs());
     if FORMATS.iter().any(|f| {
         let (a, b) = off(f.0);
-        a.max(b) < FORMAT_TOL && f.0.1 > nominal.1
+        a.max(b) < FORMAT_TOL
+            && f.0.1 > nominal.1 * (1.0 + FORMAT_TOL)
+            && (f.0.0 / nominal.0 - 1.0).abs() < FORMAT_TOL
     }) {
-        return 1.0;
+        return 0.7;
     }
     let (across, along) = off(nominal);
     (1.0 - along.max(across * 0.5) * 2.0).clamp(0.2, 1.0)
@@ -672,9 +677,19 @@ fn recover_open_sides(
                 .map(|n| if along { n.1 } else { n.0 })
                 .filter(|n| *n > size * 1.02);
             let want = given
-                .or_else(|| format_size(size, other, along, room))
+                .or_else(|| format_size(size, other, along, room, nominal.is_some()))
                 .map(|n| n - size);
-            let reach = given.map_or(room, |n| room.min(n * 1.04 - size));
+            let whole = nominal
+                .map(|n| if along { n.1 } else { n.0 })
+                .is_some_and(|n| (size / n - 1.0).abs() < FORMAT_TOL);
+            let reach = match want {
+                _ if whole => 0.0,
+                Some(w) if given.is_some() || positive => room.min(w + (size + w) * 0.04),
+                // Past a slide's rebate the holder is denser still: a step like the picture's
+                // own edge, so without a size there is no telling which one it is.
+                None if positive => 0.0,
+                _ => room,
+            };
             // One at the side itself is the boundary the side already has.
             let faint = faint_edge(map, positive, &f, side, reach).filter(|o| *o > size * 0.02);
             if part {
@@ -720,8 +735,9 @@ fn recover_open_sides(
 /// The size along (or across) the film that a camera format gives a picture found `size` long
 /// with one side open, from its `other` size. 35 mm lengths are far enough apart to tell; a 120
 /// length counts only where the picture then ends at the scan's border, `room` away.
-/// A picture that has a format's size already is whole.
-fn format_size(size: f32, other: f32, along: bool, room: f32) -> Option<f32> {
+/// With a holder's size (`held`), a 35 mm length does too. A picture that has a format's size
+/// already is whole.
+fn format_size(size: f32, other: f32, along: bool, room: f32, held: bool) -> Option<f32> {
     let near = |a: f32, b: f32| (a / b - 1.0).abs() < FORMAT_TOL;
     let has = |f: &(f32, f32)| {
         let (this, o) = if along { (f.1, f.0) } else { *f };
@@ -735,7 +751,7 @@ fn format_size(size: f32, other: f32, along: bool, room: f32) -> Option<f32> {
         .map(|f| if along { (f.0.1, f.0.0) } else { f.0 })
         .filter(|(this, o)| *this > size * 1.02 && (other / o - 1.0).abs() < FORMAT_TOL)
         .filter(|(this, o)| {
-            let small = if along { *o } else { *this } < 3.0;
+            let small = !held && if along { *o } else { *this } < 3.0;
             small || (this - size - room).abs() < this * FORMAT_TOL
         })
         .map(|(this, _)| this)
@@ -914,15 +930,15 @@ fn align_strip_sides(frames: &mut [FoundFrame]) {
 /// A frame shorter along the film than the strip's usual picture lost an edge to a dark part of
 /// the picture (night sky on a negative, shadow on a slide): it grows to the usual length on
 /// the side with room for it before the next picture, or, with room on both sides, on its
-/// weaker edge.
+/// weaker edge. It keeps the share `keep` of its confidence.
 fn complete_along(
     map: &Map,
     positive: bool,
     frames: &mut [FoundFrame],
     support: &[[f32; 4]],
-    len: f32,
-    image_len: f32,
+    (len, keep): (f32, f32),
 ) {
+    let image_len = map.h as f32 * map.sy;
     let n = frames.len();
     const MIN_GAP: f32 = 0.05;
     for i in 0..n {
@@ -960,7 +976,7 @@ fn complete_along(
         };
         let side = if grow_up { Side::Top } else { Side::Bottom };
         frames[i].move_side(side, short);
-        frames[i].confidence *= 0.5;
+        frames[i].confidence *= keep;
     }
 }
 
@@ -1748,7 +1764,11 @@ mod tests {
         check("35mm,darktop,skew=0.8", 300.0, false, 0.01, 0.1);
         check("120,darktop", 150.0, false, 0.01, 0.1);
         let (d, _, _) = run("35mm,darktop", 300.0, false);
-        assert!(d.frames.iter().all(|f| f.confidence < 0.6));
+        assert!(
+            d.frames
+                .iter()
+                .all(|f| f.confidence < 0.8 && f.confidence > 0.5)
+        );
     }
 
     /// A picture whose side runs into picture as clear as the base, behind a ragged boundary,
@@ -1925,12 +1945,14 @@ mod tests {
     /// the holder's is not called a sure find.
     #[test]
     fn formats_only_complete_what_is_short() {
-        assert_eq!(format_size(3.55, 2.4, true, 4.0), None);
-        assert_eq!(format_size(3.0, 2.43, true, 0.6), Some(3.6));
-        assert_eq!(format_size(1.13, 3.6, false, 1.3), Some(2.4));
-        assert_eq!(format_size(5.0, 5.6, true, 3.0), None);
+        assert_eq!(format_size(3.55, 2.4, true, 4.0, false), None);
+        assert_eq!(format_size(3.0, 2.43, true, 0.6, false), Some(3.6));
+        assert_eq!(format_size(1.13, 3.6, false, 1.3, false), Some(2.4));
+        assert_eq!(format_size(5.0, 5.6, true, 3.0, false), None);
+        assert_eq!(format_size(4.5, 2.4, true, 4.0, true), None);
         assert!(size_fit((2.4, 1.8), (2.4, 3.6)) < 0.3);
-        assert_eq!(size_fit((5.57, 8.24), (5.6, 5.6)), 1.0);
+        assert_eq!(size_fit((5.57, 8.24), (5.6, 5.6)), 0.7);
+        assert_eq!(size_fit((5.6, 5.6), (5.6, 5.6)), 1.0);
     }
 
     /// The dense line of the film's edge, past a narrow rebate, is not the picture's side.
@@ -1957,6 +1979,34 @@ mod tests {
         );
         let b = d.pictures().next().unwrap().bounds(0.0);
         assert!((b[0] + b[2] - 2.39).abs() < 0.01, "{b:?}");
+    }
+
+    /// A whole frame does not grow over a faint one after it, even with its own end half hidden.
+    #[test]
+    fn a_whole_frame_does_not_swallow_a_faint_neighbor() {
+        let size = (3.2, 12.0);
+        let img = render(size, 300.0, |x, y, _| {
+            let dark_end = y > 3.5 && x > 1.2;
+            if !(0.4..2.8).contains(&x) {
+                0.5
+            } else if (0.5..4.1).contains(&y) && !dark_end {
+                0.2 + 0.05 * (x * 5.0).sin()
+            } else if (0.5..4.1).contains(&y) || (4.3..7.9).contains(&y) {
+                0.46
+            } else {
+                0.5
+            }
+        });
+        let d = detect(
+            &img,
+            &DetectOptions {
+                size_cm: size,
+                positive: Some(false),
+                nominal_cm: Some((2.4, 3.6)),
+            },
+        );
+        let f = d.pictures().next().unwrap();
+        assert!((f.size.1 - 3.6).abs() < 0.05, "{f:?}");
     }
 
     /// Half frames in a holder named for full 35 mm frames are not joined in pairs, and long
