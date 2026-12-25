@@ -1,6 +1,6 @@
 # Modern slide engine
 
-Status: done-partly (phases 1 and 2) | Size: L | Group: Image processing and color
+Status: done-partly (left: a second, longer exposure) | Size: L | Group: Image processing and color
 Depends on: icc-color-management (input profile), custom-input-profile (per-unit IT8 profiles help most here)
 
 ## Goal
@@ -87,5 +87,21 @@ faded dye, the knob `FadeRestore` refitting on change as Auto % does; `flexctl -
 scene color moves the fit by up to about 0.2 (a warm sunset reads as a slightly faded slide), so
 it is not automatic. Left: a check on real faded slides.
 
-Left for phase 1: a saturation slider (the parameter exists), the Flat positive export preset for
-slides (`develop::flat_positive` still skips positives), and a check on the owner's slide scans.
+Phase 3: `slide::Recovery` (stored as `Recovery` in the slide params: `Amount`, `Noise`), for Print.
+The fit measures each channel's noise from how much neighbors differ in the darkest tenth of the
+picture, at the fit's own size of 1024 pixels: the noise that shows with the whole picture in view.
+Single pixels of a large scan have more, and at 100 % some of it is lifted. The scanner's stored dark
+standard deviation is not used, because its unit is not certain. The curve lifts the norm between
+three times that noise over the darkest level and 0.1 of white, most halfway between them in stops, by a fifth of the
+distance and at most 2 stops, so a noisy scan gets less and the curve always rises. Near the noise
+the color fades to gray, because there the channels differ by chance. The amount is the user's
+choice ("Dark detail" in Adjust, 0 to 100 %; `flexctl --dark-detail`), 0 by default; Auto
+measures the noise again and keeps it. Checked on simulated slides only.
+
+The saturation slider came with the white balance sliders (#680), and the Flat positive export
+covers slides ([flat-positive-output](flat-positive-output.md)).
+
+Left: a check of the fit, the restoration and the recovery on the owner's slide scans, which should
+also settle whether the black (80 % of the darkest 0.1 %) is a good flare estimate for pictures
+with no dense areas; and blending a second, longer exposure once
+[multi-pass-and-oversampling](multi-pass-and-oversampling.md) has one.
