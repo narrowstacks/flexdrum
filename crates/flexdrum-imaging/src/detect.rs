@@ -428,11 +428,13 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
     let mut edges: Vec<Option<f32>> = Vec::new();
     let mut support: Vec<[f32; 4]> = Vec::new();
     for &(y0, y1) in &segs {
-        let Some((fx0, fx1)) = main_span(&smooth(&map.col_profile(y0, y1), 1), bridge_x) else {
+        let cols = smooth(&map.col_profile(y0, y1), 1);
+        let Some(span) = main_span(&cols, bridge_x) else {
             continue;
         };
+        let ((fx0, fx1), within) = without_film_edge(&cols, span);
         let gap_clear = gap_clarity(&rows, y0, y1);
-        let (f, skew, sides) = fit_frame(&map, (fx0, y0, fx1, y1), gap_clear, nominal);
+        let (f, skew, sides) = fit_frame(&map, (fx0, y0, fx1, y1), within, gap_clear);
         frames.push(f);
         edges.push(skew);
         support.push(sides);
@@ -447,9 +449,60 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
     if let Some(len) = typical {
         complete_along(&map, positive, &mut frames, &support, len, opts.size_cm.1);
     }
+    if let Some(n) = nominal_cm {
+        for f in &mut frames {
+            f.confidence *= size_fit(f.size, n);
+        }
+    }
     add_blank_frames(&mut frames);
     Detection { frames, positive }
 }
+
+/// Leaves out a thin dense line at the scan's border (the film's edge, the holder) that
+/// [`main_span`] bridged to across a narrow rebate. Returns the span and the columns its edges
+/// are looked for in, which end inside that rebate.
+fn without_film_edge(p: &[f32], span: Run) -> (Run, Run) {
+    let n = p.len();
+    let thin = (n / 33).max(2);
+    let half = p.iter().copied().fold(0.0, f32::max) * 0.5;
+    let pieces = runs(&p[span.0..span.1], half, half);
+    let (mut out, mut within) = (span, (0, n));
+    if let [first, second, ..] = pieces[..]
+        && span.0 <= thin
+        && first.1 - first.0 <= thin
+        && second.0 - first.1 >= 2
+    {
+        out.0 = span.0 + second.0;
+        within.0 = span.0 + (first.1 + second.0) / 2;
+    }
+    if let [.., second, last] = pieces[..]
+        && n - span.1 <= thin
+        && last.1 - last.0 <= thin
+        && last.0 - second.1 >= 2
+        && span.0 + second.1 > out.0
+    {
+        out.1 = span.0 + second.1;
+        within.1 = span.0 + (second.1 + last.0).div_ceil(2);
+    }
+    (out, within)
+}
+
+/// 0.2..1: how well a picture's size fits the holder's, or any format's a camera makes (a 6x4.5
+/// picture in a 6x6 holder is no worse a find).
+fn size_fit(size: (f32, f32), nominal: (f32, f32)) -> f32 {
+    let off = |n: (f32, f32)| ((size.0 / n.0 - 1.0).abs(), (size.1 / n.1 - 1.0).abs());
+    if FORMATS.iter().any(|f| {
+        let (a, b) = off(f.0);
+        a.max(b) < FORMAT_TOL
+    }) {
+        return 1.0;
+    }
+    let (across, along) = off(nominal);
+    (1.0 - along.max(across * 0.5) * 2.0).clamp(0.2, 1.0)
+}
+
+/// Cameras' gates differ from the format's size by about this share.
+const FORMAT_TOL: f32 = 0.03;
 
 /// Picture sizes cameras make (across, along the film), cm: 35 mm (half, full, panoramic) and
 /// 120 (6x4.5 to 6x9), with the room between pictures (least, most) their spacing leaves.
@@ -517,8 +570,9 @@ fn format_of_strip(
 }
 
 /// Finds the true place of sides that got no edge line inside the scan: the faint step to the
-/// rebate farther out, else (across the film, with the other side found) the picture's known
-/// width.
+/// rebate farther out, else the picture's known size: the holder's, or the camera format's that
+/// the other two sides tell. A picture that then ends within a gate's tolerance of the scan's
+/// border runs off the scan: with rebate in between, its faint step would have shown.
 fn recover_open_sides(
     map: &Map,
     positive: bool,
@@ -530,7 +584,10 @@ fn recover_open_sides(
     for i in 0..frames.len() {
         for (k, side) in SIDES.into_iter().enumerate() {
             let f = frames[i];
-            if support[i][k] > 0.0 {
+            // A line through less than half the side may follow a stretch of a ragged boundary:
+            // a faint edge farther out is the better one.
+            let part = support[i][k] > 0.0;
+            if support[i][k] >= 0.5 {
                 continue;
             }
             let along = matches!(side, Side::Top | Side::Bottom);
@@ -548,24 +605,67 @@ fn recover_open_sides(
                 Side::Right => film.0 - (b[0] + b[2]),
             };
             let size = if along { f.size.1 } else { f.size.0 };
-            let want = nominal.map(|n| if along { n.1 } else { n.0 } - size);
-            let reach = want.map_or(room, |w| room.min(w + 0.04 * (w + size)));
-            if let Some(out) = faint_edge(map, positive, &f, side, reach) {
+            let other = if along { f.size.0 } else { f.size.1 };
+            let to_border = match side {
+                Side::Top => i == 0,
+                Side::Bottom => i + 1 == frames.len(),
+                Side::Left | Side::Right => true,
+            };
+            // The holder's size, unless the picture is already as long or longer.
+            let given = nominal
+                .map(|n| if along { n.1 } else { n.0 })
+                .filter(|n| *n > size * 1.02);
+            let want = given
+                .or_else(|| format_size(size, other, along, room))
+                .map(|n| n - size);
+            let reach = given.map_or(room, |n| room.min(n * 1.04 - size));
+            let faint = faint_edge(map, positive, &f, side, reach);
+            if part {
+                if let Some(out) = faint.filter(|out| *out > size * 0.02) {
+                    frames[i].move_side(side, out);
+                    frames[i].confidence *= 0.85;
+                    support[i][k] = 0.2;
+                }
+            } else if let Some(out) = faint {
                 frames[i].move_side(side, out);
                 // The side is measured after all, if faintly.
                 frames[i].confidence = (f.confidence * 0.85 / OPEN_SIDE).min(0.85);
                 support[i][k] = 0.2;
-            } else if let Some(w) = want
-                && !along
-                && support[i][k ^ 1] > 0.0
-                && w > size * 0.02
-                && w < (w + size) * 0.6
-                && w <= room + 0.05
-            {
-                frames[i].move_side(side, w);
+            } else if let Some(w) = want {
+                let full = size + w;
+                let opposite = SIDES[k ^ 1];
+                let anchored = support[i][k ^ 1] > 0.0
+                    || match opposite {
+                        Side::Top => b[1] < full * FORMAT_TOL,
+                        Side::Bottom => film.1 - b[1] - b[3] < full * FORMAT_TOL,
+                        Side::Left => b[0] < full * FORMAT_TOL,
+                        Side::Right => film.0 - b[0] - b[2] < full * FORMAT_TOL,
+                    };
+                if !anchored || w > full * 0.6 || w > room + full * FORMAT_TOL {
+                    continue;
+                }
+                let runs_off = to_border && room - w < full * FORMAT_TOL;
+                frames[i].move_side(side, if runs_off { room } else { w.min(room) });
+                frames[i].confidence *= 0.8;
             }
         }
     }
+}
+
+/// The size along (or across) the film that a camera format gives a picture found `size` long
+/// with one side open, from its `other` size. 35 mm lengths are far enough apart to tell; a 120
+/// length counts only where the picture then ends at the scan's border, `room` away.
+fn format_size(size: f32, other: f32, along: bool, room: f32) -> Option<f32> {
+    FORMATS
+        .iter()
+        .map(|f| if along { (f.0.1, f.0.0) } else { f.0 })
+        .filter(|(this, o)| *this > size * 1.02 && (other / o - 1.0).abs() < FORMAT_TOL)
+        .filter(|(this, o)| {
+            let small = if along { *o } else { *this } < 3.0;
+            small || (this - size - room).abs() < this * FORMAT_TOL
+        })
+        .map(|(this, _)| this)
+        .min_by(f32::total_cmp)
 }
 
 /// How far outward (cm, up to `reach`) of a side the picture's real edge lies, when it is too
@@ -669,13 +769,13 @@ fn faint_edge(map: &Map, positive: bool, f: &FoundFrame, side: Side, reach: f32)
     let mut off: Vec<f32> = all.iter().map(|v| (v - usual).abs()).collect();
     let noise = percentile(&mut off, 0.5)? * 1.48;
     let floor = usual + (noise * 5.0).max(0.008);
-    let (b, _) = steps
-        .iter()
-        .enumerate()
-        .skip(back)
-        .filter_map(|(b, v)| v.map(|v| (b, v)))
-        .filter(|(_, v)| *v > floor)
-        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    // The outermost step: beyond the picture there is only plain base, while the boundary the
+    // side was first put at also steps, just inside.
+    let at_step = |b: usize| steps[b].unwrap_or(0.0);
+    let mut b = (back..bins).rev().find(|&b| at_step(b) > floor)?;
+    while b > back && at_step(b - 1) > at_step(b) {
+        b -= 1;
+    }
     // Centroid of the step around its bin.
     let (mut wsum, mut psum) = (0.0f32, 0.0f32);
     for (k, v) in steps
@@ -786,7 +886,7 @@ fn complete_along(
         };
         let side = if grow_up { Side::Top } else { Side::Bottom };
         frames[i].move_side(side, short);
-        frames[i].confidence *= 0.7;
+        frames[i].confidence *= 0.5;
     }
 }
 
@@ -949,9 +1049,11 @@ const SIDES: [Side; 4] = [Side::Top, Side::Bottom, Side::Left, Side::Right];
 
 /// Edge points along one side of the coarse box: per column (top, bottom) or row (left,
 /// right), the sub-pixel position of the step from background into picture near the box edge.
+/// Left and right edges are looked for in the columns `within` only.
 fn edge_points(
     map: &Map,
     bx: (usize, usize, usize, usize),
+    within: Run,
     side: Side,
 ) -> (Vec<(f32, f32)>, usize) {
     let (x0, y0, x1, y1) = bx;
@@ -969,8 +1071,8 @@ fn edge_points(
     };
     let size = if horizontal { y1 - y0 } else { x1 - x0 };
     let r = ((size as f32 * 0.06) as usize).max(4);
-    let limit = if horizontal { map.h } else { map.w };
-    let (c0, c1) = (edge.saturating_sub(r), (edge + r).min(limit - 1));
+    let (first, limit) = if horizontal { (0, map.h) } else { within };
+    let (c0, c1) = (edge.saturating_sub(r).max(first), (edge + r).min(limit - 1));
     if c1 <= c0 + 3 || a1 <= a0 {
         return (Vec::new(), 0);
     }
@@ -1040,19 +1142,19 @@ fn edge_points(
 /// A side of a frame, the edge points found on it and the line fitted through them.
 type SideFit = (Side, Vec<(f32, f32)>, Line);
 
-/// Fits one frame inside the coarse box: its edges, size, center and skew. Returns the frame
+/// Fits one frame inside the coarse box (its side edges in the columns `within`): its edges, size, center and skew. Returns the frame
 /// and its own skew when its edges agreed on one.
 fn fit_frame(
     map: &Map,
     bx: (usize, usize, usize, usize),
+    within: Run,
     gap_clear: f32,
-    nominal: Option<(f32, f32)>,
 ) -> (FoundFrame, Option<f32>, [f32; 4]) {
     let (x0, y0, x1, y1) = bx;
     let sides = SIDES;
     let mut fits: Vec<SideFit> = Vec::new();
     for side in sides {
-        let (pts, n) = edge_points(map, bx, side);
+        let (pts, n) = edge_points(map, bx, within, side);
         if let Some(l) = robust_line(&pts, n) {
             fits.push((side, pts, l));
         }
@@ -1123,19 +1225,12 @@ fn fit_frame(
     let size = ((right - left).max(0.0), (bottom - top).max(0.0));
     let edges_found = found.iter().filter(|f| **f).count() as f32 / 4.0;
     let support = fits.iter().map(|f| f.2.ratio.min(1.0)).sum::<f32>() / 4.0;
-    let size_fit = nominal.map_or(1.0, |(nw, nh)| {
-        let along = size.1 / (nh * map.sy);
-        let across = size.0 / (nw * map.sx);
-        let off = (along - 1.0).abs().max((across - 1.0).abs() * 0.5);
-        (1.0 - off * 2.0).clamp(0.2, 1.0)
-    });
     // A side with no edge found that is not at the scan's border leaves the picture's extent
     // there a guess: picture as clear as the base (or as dense as a slide's rebate) runs on.
     let at_border = [y0 <= 1, y1 + 2 >= map.h, x0 <= 1, x1 + 2 >= map.w];
     let open = (0..4).filter(|&i| !found[i] && !at_border[i]).count();
-    let confidence = (0.35 * edges_found + 0.35 * support + 0.3 * gap_clear)
-        * size_fit
-        * OPEN_SIDE.powi(open as i32);
+    let confidence =
+        (0.35 * edges_found + 0.35 * support + 0.3 * gap_clear) * OPEN_SIDE.powi(open as i32);
     (
         FoundFrame {
             center,
@@ -1612,6 +1707,95 @@ mod tests {
         check("single,lostside", 150.0, true, 0.01, 0.1);
         let (d, _, _) = run("single,lostside", 150.0, true);
         assert!(d.pictures().next().unwrap().confidence < 0.5);
+    }
+
+    /// A 35 mm picture whose dark side runs off the scan, with no rebate there, is whole again
+    /// from the camera's format, up to the scan's border.
+    #[test]
+    fn a_dark_side_running_off_the_scan() {
+        // Clear picture past a ragged line at 1.2 cm across, or 2.4 cm along.
+        for (across, size) in [(true, (2.46, 3.78)), (false, (2.5, 3.63))] {
+            let img = render(size, 400.0, |x, y, _| {
+                let (u, v) = if across { (x, y) } else { (y, x) };
+                let ends = if across { (0.09, 3.69) } else { (0.05, 2.45) };
+                if u < 0.05 || v < ends.0 || v > ends.1 {
+                    0.53
+                } else if u > if across { 1.2 } else { 2.4 } + 0.1 * (v * 9.0).sin() {
+                    0.49
+                } else {
+                    0.2 + 0.1 * (x * 5.0).sin()
+                }
+            });
+            let d = detect(
+                &img,
+                &DetectOptions {
+                    size_cm: size,
+                    positive: Some(false),
+                    nominal_cm: None,
+                },
+            );
+            let f = d.pictures().next().unwrap();
+            let b = f.bounds(0.0);
+            let end = if across {
+                b[0] + b[2] - size.0
+            } else {
+                b[1] + b[3] - size.1
+            };
+            assert!(end.abs() < 0.03, "{f:?}");
+            assert!(f.confidence < 0.5, "{f:?}");
+        }
+    }
+
+    /// A picture longer than the holder's size still gets its dark end back.
+    #[test]
+    fn a_dark_end_past_the_holder_size() {
+        let size = (5.76, 8.46);
+        let img = render(size, 200.0, |x, y, _| {
+            if !(0.08..5.68).contains(&x) || !(0.05..8.28).contains(&y) {
+                0.84
+            } else if y > 7.8 + 0.08 * (x * 6.0).sin() {
+                0.79
+            } else {
+                0.3 + 0.1 * (x * 3.0).sin()
+            }
+        });
+        let d = detect(
+            &img,
+            &DetectOptions {
+                size_cm: size,
+                positive: Some(false),
+                nominal_cm: Some((5.6, 5.6)),
+            },
+        );
+        let f = d.pictures().next().unwrap();
+        assert!((f.size.1 - 8.23).abs() < 0.04, "{f:?}");
+    }
+
+    /// The dense line of the film's edge, past a narrow rebate, is not the picture's side.
+    #[test]
+    fn the_film_edge_is_not_the_picture_edge() {
+        let size = (2.46, 3.71);
+        let img = render(size, 400.0, |x, y, _| {
+            if x > 2.45 {
+                1.0
+            } else if x > 2.43 {
+                0.06
+            } else if x > 2.39 || !(0.05..3.65).contains(&y) {
+                0.5
+            } else {
+                0.25 + 0.1 * (y * 4.0).sin()
+            }
+        });
+        let d = detect(
+            &img,
+            &DetectOptions {
+                size_cm: size,
+                positive: Some(false),
+                nominal_cm: None,
+            },
+        );
+        let b = d.pictures().next().unwrap().bounds(0.0);
+        assert!((b[0] + b[2] - 2.39).abs() < 0.01, "{b:?}");
     }
 
     /// Half frames in a holder named for full 35 mm frames are not joined in pairs, and long
