@@ -71,7 +71,7 @@ pub enum KnobId {
     PrintWhites,
     PrintBlacks,
     /// The slide engine's dense-shadow recovery, percent.
-    DeepShadows,
+    DarkDetail,
     /// The Print and Flat engines' saturation, percent.
     PrintSaturation,
     /// White balance as temperature (kelvin) and tint, another view of Red, Green and Blue.
@@ -927,9 +927,9 @@ pub const KNOBS: &[Knob] = &[
     )),
     // Slides on Print: the shadows close to the scanner's noise (`slide::Recovery`).
     row(
-        KnobId::DeepShadows,
-        "deep-shadows",
-        "Deep shadows",
+        KnobId::DarkDetail,
+        "dark-detail",
+        "Dark detail",
         Section::Adjust,
         (0.0, 100.0, 1.0, 0.0),
         Format::Percent,
@@ -1613,9 +1613,9 @@ mod tests {
     }
 
     #[test]
-    fn deep_shadows_is_a_print_slide_knob() {
+    fn dark_detail_is_a_print_slide_knob() {
         let slide = settings().remove(4).1;
-        let k = knob(KnobId::DeepShadows);
+        let k = knob(KnobId::DarkDetail);
         assert_eq!(k.get(&slide), Some(0.0));
         let mut t = slide.clone();
         assert!(k.set(&mut t, 60.0));

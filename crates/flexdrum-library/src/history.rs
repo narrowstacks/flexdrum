@@ -172,7 +172,7 @@ pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
         develop::shadow_recovery(next),
     ) && r0 != r1
     {
-        parts.push(format!("Deep shadows {:.0} %", r1 * 100.0));
+        parts.push(format!("Dark detail {:.0} %", r1 * 100.0));
     }
     if develop::noise_reduction(prev) != develop::noise_reduction(next)
         || develop::dust(prev).grain != develop::dust(next).grain

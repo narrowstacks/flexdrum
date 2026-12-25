@@ -41,7 +41,7 @@ impl Workspace {
             .selected
             .and_then(|i| develop::shadow_recovery(&self.docs[i].setting()))
         {
-            out += &format!("deep shadows: {:.0}%\n", v * 100.0);
+            out += &format!("dark detail: {:.0}%\n", v * 100.0);
         }
         let readout = self.resolution_readout();
         out += &format!(

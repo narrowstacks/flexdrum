@@ -415,7 +415,12 @@ pub(crate) fn export_linked(
     let mut setting = doc.current();
     let flat_opts;
     let opts = if spec.flat {
-        let (flat, fit) = develop::flat_positive(&setting, &image)?;
+        let cm = |px: usize| (px as f64 / doc.dpi * 2.54) as f32;
+        let hints = develop::FitHints {
+            size_cm: (doc.dpi > 0.0).then(|| (cm(image.width), cm(image.height))),
+            ..Default::default()
+        };
+        let (flat, fit) = develop::flat_positive(&setting, &image, hints)?;
         log::info!(
             "{}: flat positive: ranges widened x{:.3}, {:.4}% of samples clipped (was \
              {:.4}%), output {:.4} to {:.4}",
@@ -2078,8 +2083,12 @@ mod tests {
         );
         let clipped = px.data.iter().filter(|&&v| v == 65535).count();
         assert!(clipped as f64 <= px.data.len() as f64 * crate::negative::FLAT_CLIP_SHARE);
-        let (setting, _) =
-            develop::flat_positive(&pos.current(), &pos.image.load().unwrap()).unwrap();
+        let (setting, _) = develop::flat_positive(
+            &pos.current(),
+            &pos.image.load().unwrap(),
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(develop::engine(&setting), develop::EngineKind::Flat);
         assert_eq!(
             develop::engine(&pos.current()),

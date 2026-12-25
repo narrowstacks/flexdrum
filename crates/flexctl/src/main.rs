@@ -226,7 +226,7 @@ struct Output {
     /// Recover the dense shadows of a slide (positive film, Print engine): 0 to 1, how far they
     /// are lifted (1 for the most the scan's noise allows).
     #[arg(long, value_name = "AMOUNT")]
-    deep_shadows: Option<f32>,
+    dark_detail: Option<f32>,
     /// How the Flat and Print engines make gray for B&W film: luminance or one channel.
     #[arg(long, value_enum, default_value = "luminance")]
     gray_mix: GrayMixArg,
@@ -1055,7 +1055,7 @@ fn fit_setting(
         // A preset file keeps its levels; a setup's levels are fitted again, as in the app.
         auto_levels: out.preset.is_none() || matches!(base, Base::Setup(..)),
         restore_fade: out.restore_fade,
-        deep_shadows: out.deep_shadows,
+        dark_detail: out.dark_detail,
         gray_mix: Some(match out.gray_mix {
             GrayMixArg::Luminance => GrayMix::Luminance,
             GrayMixArg::Red => GrayMix::Red,
@@ -1074,12 +1074,16 @@ fn fit_setting(
         Base::Setting(s) => fit(*s),
         Base::Setup(film, setup) => {
             let mut failed = None;
-            let s = setups::start(Some(&setup), film, engine, |s| {
+            let mut s = setups::start(Some(&setup), film, engine, |s| {
                 fit(s.clone()).unwrap_or_else(|e| {
                     failed = Some(e);
                     s
                 })
             });
+            // The setup's own amount went over the one asked for.
+            if let Some(v) = out.dark_detail {
+                develop::set_shadow_recovery(&mut s, v);
+            }
             failed.map_or(Ok(s), Err)
         }
     }

@@ -321,7 +321,7 @@ fn slide_lines(s: &ImageSetting, p: &SlideParams) -> Vec<String> {
     ];
     lines.extend(tone_line(s));
     if let Some(v) = develop::shadow_recovery(s).filter(|v| *v > 0.0) {
-        lines.push(format!("Deep shadows: {:.0} %.", v * 100.0));
+        lines.push(format!("Dark detail: {:.0} %.", v * 100.0));
     }
     if p.fade.restore > 0.0 {
         lines.push(format!(

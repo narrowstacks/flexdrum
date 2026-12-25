@@ -167,8 +167,8 @@ pub struct FitRequest {
     pub auto_levels: bool,
     /// Fade restoration for color slides on Print or Flat (`flexctl --restore-fade`).
     pub restore_fade: Option<f32>,
-    /// Dense-shadow recovery for slides on Print (`flexctl --deep-shadows`).
-    pub deep_shadows: Option<f32>,
+    /// Dense-shadow recovery for slides on Print (`flexctl --dark-detail`).
+    pub dark_detail: Option<f32>,
     /// The gray mix to store; `None` leaves the setting's own.
     pub gray_mix: Option<GrayMix>,
 }
@@ -180,7 +180,7 @@ impl FitRequest {
             engine,
             auto_levels: true,
             restore_fade: None,
-            deep_shadows: None,
+            dark_detail: None,
             gray_mix: None,
         }
     }
@@ -216,7 +216,7 @@ pub fn fit(
             ),
         }
     }
-    if let Some(v) = req.deep_shadows {
+    if let Some(v) = req.dark_detail {
         if develop::shadow_recovery(&setting).is_some() {
             develop::set_shadow_recovery(&mut setting, v);
         } else {
@@ -813,7 +813,7 @@ mod tests {
         let image = image();
         let req = FitRequest {
             restore_fade: Some(0.5),
-            deep_shadows: Some(0.5),
+            dark_detail: Some(0.5),
             gray_mix: Some(GrayMix::Red),
             ..FitRequest::auto(EngineKind::Classic)
         };
@@ -822,7 +822,7 @@ mod tests {
         assert_eq!(develop::gray_mix(&f.setting), GrayMix::Red);
         assert_eq!(f.notes.len(), 2, "{:?}", f.notes);
         let req = FitRequest {
-            deep_shadows: Some(0.5),
+            dark_detail: Some(0.5),
             ..FitRequest::auto(EngineKind::Print)
         };
         let start = workflow::default_setting(Film::Positive);

@@ -606,6 +606,23 @@ pub fn shadow_recovery(s: &ImageSetting) -> Option<f32> {
         .map(|p| p.recovery.amount)
 }
 
+/// Whether a slide on Print has no measured noise for the dense-shadow recovery: its setting is
+/// from before the recovery.
+pub fn needs_shadow_noise(s: &ImageSetting) -> bool {
+    shadow_recovery(s).is_some() && slide_params(s).is_some_and(|p| !p.recovery.is_measured())
+}
+
+/// Measures that noise on `image`, as a fit does, and changes nothing else in the setting.
+pub fn measure_shadow_noise(s: &mut ImageSetting, image: &Image, hints: FitHints<'_>) {
+    let Some(mut p) = slide_params(s) else { return };
+    let area = fit_area(&image.downscale(1024), hints);
+    p.recovery = Recovery {
+        amount: p.recovery.amount,
+        ..SlideParams::analyze(&area, p.output, is_gray(s), 0.0).recovery
+    };
+    let _ = set_choice(s, &EngineChoice::Slide(p));
+}
+
 /// Sets how much of the dense-shadow recovery applies (0 to 1). False when nothing changed (`s`
 /// has no recovery, see [`shadow_recovery`], or already has this much).
 pub fn set_shadow_recovery(s: &mut ImageSetting, amount: f32) -> bool {
@@ -1424,10 +1441,12 @@ pub fn develop_repaired(
 /// the setting's fit, exposure, balance, saturation, crosstalk and faded-dye restoration (a
 /// classic setting is fitted afresh), its black and white moved apart until next to nothing clips
 /// in `linear` (the scan), and no curves or sharpening, which belong to the editor it is graded
-/// in. Dust repair and orientation stay.
+/// in. Dust repair and orientation stay. A slide fitted afresh is fitted on the pictures that
+/// `hints` find.
 pub fn flat_positive(
     s: &ImageSetting,
     linear: &Image,
+    hints: FitHints<'_>,
 ) -> Result<(ImageSetting, negative::FlatFit)> {
     let flat = |c: EngineChoice| match c {
         EngineChoice::Modern(p) => {
@@ -1443,7 +1462,12 @@ pub fn flat_positive(
     let (choice, flat) = match flat(choice(s)) {
         Some(f) => f,
         None => {
-            let fitted = fit(s.clone(), EngineKind::Flat, linear, false)?;
+            let hints = if film(s).is_positive() {
+                hints
+            } else {
+                FitHints::default()
+            };
+            let fitted = fit_with(s.clone(), EngineKind::Flat, linear, false, hints)?;
             flat(self::choice(&fitted)).expect("a setting fitted for Flat has parameters")
         }
     };

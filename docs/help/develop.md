@@ -64,7 +64,7 @@ With **Print**, on negatives and on positives, four more sliders change one part
 - **Whites** changes the brightest tones, up to pure white. If the brightest parts are white with no detail, set a negative value. If the scan has detail there, it comes back.
 - **Blacks** changes the darkest tones, down to pure black. If the darkest parts are black with no detail, set a positive value.
 
-For positives with **Print**, **Deep shadows** makes the detail in the darkest parts of a slide easier to see. It does not change the bright and middle tones. It keeps the noise of the scanner dark, so it changes a scan with much noise less. At 0 % it changes nothing.
+For positives with **Print**, **Dark detail** makes the detail in the darkest parts of a slide easier to see. It does not change the bright and middle tones. It measures the noise of the scan and starts above it, so it changes a scan with much noise less. To make the noise weaker, use **Noise reduction** in Detail. At 0 % it changes nothing.
 
 With **Print** and **Flat**, these sliders also change the color:
 

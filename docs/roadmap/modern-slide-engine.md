@@ -89,12 +89,13 @@ it is not automatic. Left: a check on real faded slides.
 
 Phase 3: `slide::Recovery` (stored as `Recovery` in the slide params: `Amount`, `Noise`), for Print.
 The fit measures each channel's noise from how much neighbors differ in the darkest tenth of the
-picture (at the fit's own size, so the scan's resolution does not matter); the scanner's stored dark
+picture, at the fit's own size of 1024 pixels: the noise that shows with the whole picture in view.
+Single pixels of a large scan have more, and at 100 % some of it is lifted. The scanner's stored dark
 standard deviation is not used, because its unit is not certain. The curve lifts the norm between
-three times that noise and 0.1 of white, most halfway between them in stops, by a fifth of the
+three times that noise over the darkest level and 0.1 of white, most halfway between them in stops, by a fifth of the
 distance and at most 2 stops, so a noisy scan gets less and the curve always rises. Near the noise
 the color fades to gray, because there the channels differ by chance. The amount is the user's
-choice ("Deep shadows" in Adjust, 0 to 100 %; `flexctl --deep-shadows`), 0 by default; Auto
+choice ("Dark detail" in Adjust, 0 to 100 %; `flexctl --dark-detail`), 0 by default; Auto
 measures the noise again and keeps it. Checked on simulated slides only.
 
 The saturation slider came with the white balance sliders (#680), and the Flat positive export
