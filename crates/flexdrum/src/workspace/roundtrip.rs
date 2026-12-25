@@ -357,8 +357,12 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return self.open_plain_source(path, link, cx);
         };
+        let Some(held) = self.read_file(&path, cx) else {
+            return;
+        };
         let at = crate::clock::now().timestamp();
         cx.spawn(async move |this, cx| {
+            let _held = held;
             let p = path.clone();
             let scan = cx
                 .background_executor()
@@ -374,8 +378,12 @@ impl Workspace {
 
     /// Opens a source scan without the library (none, or it would not take the file).
     fn open_plain_source(&mut self, path: PathBuf, link: ExportLink, cx: &mut Context<Self>) {
+        let Some(held) = self.read_file(&path, cx) else {
+            return;
+        };
         let side = self.settings.performance.working_side();
         cx.spawn(async move |this, cx| {
+            let _held = held;
             let p = path.clone();
             let loaded = cx
                 .background_executor()

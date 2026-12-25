@@ -25,9 +25,16 @@ struct Loaded {
     folders: Vec<PathBuf>,
 }
 
-fn load(lib: &Library, filter: &Filter) -> Loaded {
+/// `newest`: the last scan the library had when the refresh was asked for. One added since, such
+/// as a file that is being opened, waits for the next refresh: otherwise the time a read takes
+/// decides whether an open file moves to the Library's part of the filmstrip.
+fn load(lib: &Library, filter: &Filter, newest: i64) -> Loaded {
+    let mut scans = lib.scans(filter);
+    if let Ok(scans) = &mut scans {
+        scans.retain(|r| r.id <= newest);
+    }
     Loaded {
-        scans: lib.scans(filter),
+        scans,
         counts: lib.counts().unwrap_or_default(),
         rolls: lib.roll_counts().unwrap_or_default(),
         stocks: lib.stocks().unwrap_or_default(),
@@ -80,29 +87,31 @@ impl Workspace {
             return;
         }
         self.library.refresh = Refresh::Running;
+        // Read now and not in the task, which can start after a scan was added.
+        let newest = |lib: &Library| lib.newest_scan().unwrap_or(i64::MAX);
+        let mut upto = newest(&reader);
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(filter) = this.update(cx, |w, _| {
-                    w.library.refresh = Refresh::Running;
-                    w.library_filter()
-                }) else {
+                let Ok(filter) = this.update(cx, |w, _| w.library_filter()) else {
                     return;
                 };
                 let from = reader.clone();
                 let loaded = cx
                     .background_executor()
-                    .spawn(async move { load(&from, &filter) })
+                    .spawn(async move { load(&from, &filter, upto) })
                     .await;
-                let done = this.update(cx, |w, cx| {
+                let again = this.update(cx, |w, cx| {
                     if w.library.refresh == Refresh::Again {
-                        return false;
+                        w.library.refresh = Refresh::Running;
+                        return Some(newest(&reader));
                     }
                     w.library.refresh = Refresh::Idle;
                     w.show_loaded(&lib, loaded, cx);
-                    true
+                    None
                 });
-                if done.unwrap_or(true) {
-                    return;
+                match again {
+                    Ok(Some(id)) => upto = id,
+                    _ => return,
                 }
             }
         })

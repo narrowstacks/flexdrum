@@ -307,6 +307,11 @@ impl Workspace {
                 480.,
             ),
             Sheet::Pair => (t!("sheet-pair"), scrolled(self.pairing_sheet(cx)), 440.),
+            Sheet::RestoreScan => (
+                t!("sheet-restore-scan"),
+                scrolled(self.restore_sheet(cx)),
+                460.,
+            ),
         };
         let card = sheet_surface(cx)
             .id("sheet-card")

@@ -161,7 +161,7 @@ running copy (#530), Sparkle updates, the `flextight` Python package, Homebrew c
 | [Library management](library-management.md) | SQLite library of rolls, scans, thumbnails and edit history (done: import, Library view with search and filters, history across relaunches, snapshots, virtual copies, relinking by content hash, `flexctl library`); follow-ups: history inside the 3F, live preview cache, folder watching | done-partly | L | roll metadata; absorbs the disk side of preview cache |
 | [File name presets](file-name-presets.md) | Named presets (built-in and user), roll/frame variables, padded counters, live preview, conflict policies (number, skip, replace) for scans and exports; `flexctl --name-preset` | done | S | roll metadata |
 | [Custom keyboard shortcuts](custom-keyboard-shortcuts.md) | Shortcut editor in Settings, conflicts, reset, import/export; applied live to keymap and menus | done | M | native menu bar, preferences |
-| [Archive fixity checks](archive-fixity.md) | Periodic re-hash of library files, damage versus outside edits, verified backup copies and restore | done-partly (restore deferred) | S | library |
+| [Archive fixity checks](archive-fixity.md) | Periodic re-hash of library files, damage versus outside edits, verified backup copies and restore | done-partly (AC power, interval setting) | S | library |
 | [Roll exposure report](roll-exposure-report.md) | Per-frame density chart for a roll with thin/normal/dense bands and plain verdicts (underexposed, pushed, metering varied, fog) in the Library and `flexctl roll report`; follow-ups: per-stock curves, tuning on real rolls | done-partly | M | densitometer, library |
 
 ## Platform and distribution

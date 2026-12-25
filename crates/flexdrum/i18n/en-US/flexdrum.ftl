@@ -567,6 +567,7 @@ sheet-source-missing = Source Scan Not Found
 sheet-export = Export
 sheet-export-marked = Export Marked
 sheet-disk-space = Not Enough Disk Space
+sheet-restore-scan = Restore from Backup
 sheet-quit-while-busy = Quit { -app-name }?
 sheet-close = Close (Esc)
 
@@ -1286,6 +1287,9 @@ library-flag-rejected = Rejected
 # A rating filter: this many stars or more.
 library-rating-at-least = { $n }+
 library-missing-only = Missing files only
+# A filter: files that the archive check found missing, damaged or changed.
+library-problems-only = Problems only
+library-problems-only-tip = Files that are missing, damaged or changed outside Flexdrum
 # The one line that the Library sidebar shows for the archive. Click it to see the details.
 library-archive-no-files = Archive: no files
 library-archive-not-checked = Archive: not checked
@@ -1309,6 +1313,24 @@ library-health-problems = { $count ->
 }
 library-health-more = and { $count } more (flexctl library verify)
 library-accept-tip = Accept the file as it is now
+library-restore-backup = Restore from Backup...
+library-restore-tip = Replace this file with its backup copy
+# The question of the sheet that opens before a restore.
+library-restore-ask = Replace { $name } with its backup copy?
+library-restore-copy = Backup copy
+library-restore-kept = Flexdrum checks the copy before and after it writes the file. The old file stays in the same folder, with ".before-restore" at the end of its name.
+library-restore-run = Restore
+library-restoring = Restoring { $name }...
+# $kept: the new name of the file that was replaced.
+status-library-restored = Restored { $name } from its backup copy. The old file is now { $kept }
+status-library-restore-not-needed = { $name } is correct again. Flexdrum did not change it
+status-library-restore-stopped = Restore stopped. { $name } did not change
+status-library-restore-no-copy = Flexdrum found no good backup copy of { $name }. Connect the backup disk, then try again
+status-library-restore-failed = Cannot restore { $name }: { $error }
+status-library-restore-open = Close { $name } before you restore it
+status-library-restore-in-use = Flexdrum reads { $name } now. Try again after a moment
+status-library-import-wait = A restore runs now. Import the files after that
+status-library-restore-wait = Flexdrum restores { $name } now. Open it after that
 library-stop = Stop
 library-check-all = Check all files
 library-check-all-tip = Read all files again and compare them with the records
@@ -1980,6 +2002,7 @@ tone-auto-crop = crop { $crop }
 tone-auto-scan-crop = the crop
 tone-auto-whole = the whole image
 status-auto-corrected = Auto corrected on { $what }.
+status-auto-own-fit = Auto corrected on { $what }. This picture now has its own fit. To go back to the fit of the roll, select Use roll fit.
 status-auto-unchanged = Auto on { $what }: the picture already has the automatic fit.
 status-pick-shadow = Click the darkest point. That point becomes black.
 status-pick-highlight = Click the lightest point. That point becomes white.
@@ -2270,7 +2293,8 @@ status-balanced-limit = Balanced on { $area ->
     }, to the limit of the balance sliders.
 status-pick-neutral = Click a neutral gray or white in the picture.
 status-roll-fit-no-crops = Add crops for the frames first. The roll fit uses the crops.
-status-roll-fit-mark = Mark 2 or more scans in the filmstrip (Print or Flat) to fit them as a roll.
+status-roll-fit-mark = Mark 2 or more scans in the filmstrip (Print or Flat), or open more scans of this roll.
+status-roll-other-output = The picture keeps the fit of its roll. To fit the roll again for this conversion, click Fit roll.
 # $base: rebate or estimated.
 status-roll-fit = Roll { $roll }: { $count } frames share one fit (film base { $base ->
         [rebate] from the rebate
@@ -2289,7 +2313,7 @@ negative-base-rebate = Film base sampled from the rebate.
 negative-base-estimated = Film base estimated from the clearest film.
 negative-fit-roll = Fit roll
 negative-fit-roll-preview-tip = One fit for all crops. Each frame that you scan from these crops uses it.
-negative-fit-roll-tip = One fit for the marked scans, so that the frames of a roll match
+negative-fit-roll-tip = One fit for the marked scans, so that the frames of a roll match. With one scan marked, the fit uses all open scans of its roll.
 negative-use-roll-fit = Use roll fit
 negative-roll-shared = Roll { $roll }: { $count } frames share this fit.
 negative-roll-own = Roll { $roll }: this frame uses its own fit.

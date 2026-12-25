@@ -85,6 +85,26 @@ In **Library**, a flag shows which scans to keep and which not to keep. Select o
 
 X rejects a scan only in **Library** and in a survey. In **Scan** and **Edit**, X changes the orientation of the crop.
 
+## Check the archive and restore a damaged scan
+
+A disk can damage a file and give no warning. Flexdrum can find the damage, because the library has a record of each file.
+
+1. In **Library**, click the **Archive** line at the bottom of the left panel.
+2. Click **Add backup folder...** and select a folder that has copies of your scans.
+3. Click **Check all files**. Flexdrum reads each file and compares it with the record. The list shows the files with problems.
+
+To show only these scans in the grid, click **Problems only**. The filter shows files that are missing, damaged or changed by another application.
+
+If a damaged or changed file has a good backup copy, you can restore it:
+
+1. If the scan is open in **Edit**, close it.
+2. Click the restore button next to the file in the list. You can also select the scan and click **Restore from Backup...** in the panel at the right.
+3. Look at the file and the backup copy in the window, then click **Restore**.
+
+Flexdrum checks the copy before and after it writes the file. If the copy is not good, your file does not change. The old file stays in the same folder, with `.before-restore` at the end of its name. When you are sure that the restored scan is correct, you can delete the old file.
+
+If you changed a file with another application and want to keep the change, click the check mark next to the file instead.
+
 ## Compare scans side by side
 
 A survey shows 2 to 4 scans side by side at the same size. Use it to compare the frames of a roll or the virtual copies of a scan.

@@ -22,6 +22,7 @@ mod history;
 mod import;
 pub mod paths;
 pub mod presets;
+mod restore;
 mod rolls;
 mod roundtrip;
 mod scan_history;
@@ -49,6 +50,7 @@ pub use history::{History, HistoryStep, Snapshot, decode_setting, describe, enco
 pub use import::{
     ImportReport, RelinkReport, ScanInfo, THUMB_SIDE, Thumb, content_hash, is_scan_file, scan_info,
 };
+pub use restore::Restored;
 pub use rolls::{RollMigration, Rolls};
 pub use roundtrip::{ExportRecord, ExportState, SourceLookup, source_ref_of};
 pub use scan_history::{HistoryEvent, ScanHistory};
@@ -75,6 +77,9 @@ pub enum Error {
     /// An export was written but does not read back whole (`flexdrum_imaging::verify`).
     #[error("the written file does not check out: {0}")]
     Check(String),
+    /// No backup copy with the recorded content can be read: what is wrong with each one.
+    #[error("no good backup copy{}{}", if .0.is_empty() { "" } else { ": " }, .0.join(", "))]
+    NoGoodCopy(Vec<String>),
     #[error("{0}")]
     Other(String),
 }
@@ -229,6 +234,13 @@ impl Library {
             |r| r.get(0),
         )?;
         Ok((rolls, scans, missing))
+    }
+
+    /// The id of the scan added last, 0 for an empty library. Ids rise with each scan.
+    pub fn newest_scan(&self) -> Result<i64> {
+        Ok(self
+            .db()
+            .query_row("SELECT COALESCE(max(id), 0) FROM scans", [], |r| r.get(0))?)
     }
 }
 

@@ -49,7 +49,9 @@ The conversion engine turns the scan data into a positive picture.
 - **Print**: on negatives, removes the film base in density space and gives contrast like a print. On positives, it sets the white balance in linear light and keeps the hue of soft highlights. Nothing clips.
 - **Flat**: a flat positive with no clipping, for work in other software.
 
-For negatives, **Sample neutral** sets the color balance from a gray or white in the picture. **Fit roll** makes one fit for the frames of a roll, so that they match. **Match reference** fits exposure, balance and contrast to a lab scan or a photo of the same frame. The match is a start point. It takes a LUT off the picture, because the LUT would change the matched colors.
+For negatives, **Sample neutral** sets the color balance from a gray or white in the picture. **Fit roll** makes one fit for the frames of a roll, so that they match. It uses the scans that you marked in the filmstrip. If you marked only one, it uses all open scans of that roll, but not the scans with **Use roll fit** off. **Match reference** fits exposure, balance and contrast to a lab scan or a photo of the same frame. The match is a start point. It takes a LUT off the picture, because the LUT would change the matched colors.
+
+**Auto** gives a scan its own fit, but the scan stays on its roll. To go back to the fit of the roll, select **Use roll fit**. If you change the conversion, the scan also stays on its roll. After a change from **Print** to **Flat**, click **Fit roll** to make a new fit for **Flat**. It keeps more of the darkest and lightest tones. The **FlexColor** conversion does not use the roll fit, but **Print** and **Flat** use it again when you change back.
 
 After a match, **Strength** sets how much of it applies. Changes that you make after the match stay. **Auto** and a new roll fit end the match, and then the slider goes away. **Compare with reference** shows the reference on the left of the viewer and the picture on the right. Move the divider to compare the same place in the two. Flexdrum does not save the reference, so after you close the picture, match it again to compare.
 

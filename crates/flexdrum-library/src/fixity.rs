@@ -3,8 +3,9 @@
 //! found in backup folders.
 //!
 //! Checks only read. Nothing here writes to a scan file or a backup file; the results go into
-//! the library database. Flexdrum's own writes go through [`Library::refresh_file`], which
-//! records the new hash as verified, so a save never looks like damage.
+//! the library database (`restore.rs` puts a backup copy in place of a damaged file). Flexdrum's
+//! own writes go through [`Library::refresh_file`], which records the new hash as verified, so a
+//! save never looks like damage.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -22,6 +23,10 @@ use crate::{Error, Library, Result, now};
 pub const DEFAULT_INTERVAL_DAYS: u32 = 90;
 /// A file written less than this many seconds ago may still be being saved: left for later.
 const SETTLE_SECS: i64 = 30;
+
+/// The condition on a row `f` of `files` that has something wrong.
+pub(crate) const HAS_PROBLEM: &str =
+    "(f.missing = 1 OR f.fixity IN ('damaged', 'metadata', 'changed'))";
 
 const DAYS_KEY: &str = "fixity_days";
 const BACKUPS_KEY: &str = "backup_folders";
@@ -422,11 +427,9 @@ impl Library {
     pub fn fixity_problems(&self) -> Result<Vec<FixityProblem>> {
         let ids: Vec<(i64, FixityStatus)> = {
             let db = self.db();
-            let mut st = db.prepare(
-                "SELECT id, missing, fixity FROM files
-                 WHERE missing = 1 OR fixity IN ('damaged', 'metadata', 'changed')
-                 ORDER BY path",
-            )?;
+            let mut st = db.prepare(&format!(
+                "SELECT f.id, f.missing, f.fixity FROM files f WHERE {HAS_PROBLEM} ORDER BY f.path"
+            ))?;
             st.query_map([], |r| {
                 let missing: bool = r.get(1)?;
                 let f: Option<String> = r.get(2)?;
@@ -499,25 +502,35 @@ impl Library {
     /// Accepts a changed file as it is now: its current content becomes the recorded one.
     /// Reads the file; never writes it.
     pub fn accept_current(&self, file: i64) -> Result<()> {
-        let path: String =
-            self.db()
-                .query_row("SELECT path FROM files WHERE id = ?1", [file], |r| r.get(0))?;
+        let (path, was): (String, String) = self.db().query_row(
+            "SELECT path, content_hash FROM files WHERE id = ?1",
+            [file],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let p = Path::new(&path);
         let meta = std::fs::metadata(p)?;
         let h = hashes(p, meta.len(), None)?;
-        self.db().execute(
+        // A save or a restore while it was read: what was read is not the file any more.
+        let after = std::fs::metadata(p)?;
+        let changed = || Error::Other(format!("{} changed while it was read", p.display()));
+        if after.len() != meta.len() || after.modified().ok() != meta.modified().ok() {
+            return Err(changed());
+        }
+        let n = self.db().execute(
             "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, scan_data_hash = ?5,
-                missing = 0, verified_at = ?6, fixity = 'ok' WHERE id = ?1",
+                missing = 0, verified_at = ?6, fixity = 'ok'
+             WHERE id = ?1 AND content_hash = ?7",
             params![
                 file,
                 meta.len() as i64,
                 mtime_secs(&meta),
                 h.content,
                 h.scan_data,
-                now()
+                now(),
+                was
             ],
         )?;
-        Ok(())
+        if n == 0 { Err(changed()) } else { Ok(()) }
     }
 
     /// The backup folders: copies of scans found under them are counted.

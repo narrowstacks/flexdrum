@@ -559,6 +559,8 @@ enum Sheet {
     HostCompat,
     /// Pairing with a scanner host found on the network, by the code that it shows.
     Pair,
+    /// Replacing a damaged scan with its backup copy.
+    RestoreScan,
 }
 
 impl Sheet {
@@ -574,7 +576,7 @@ impl Sheet {
             Sheet::PasteSelected => IconName::ClipboardPaste,
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
             Sheet::Contact => IconName::Grid3x3,
-            Sheet::DiskSpace => IconName::HardDriveDownload,
+            Sheet::DiskSpace | Sheet::RestoreScan => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
             Sheet::Pair => IconName::Wifi,
             Sheet::RemoveScans => IconName::Trash,

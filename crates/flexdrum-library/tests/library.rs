@@ -291,6 +291,20 @@ fn a_registered_file_carries_the_time_it_was_given() {
     assert_eq!(lib.scan(id).unwrap().unwrap().imported, NOW);
 }
 
+#[test]
+fn the_newest_scan_is_the_one_added_last() {
+    let dir = temp_dir("newest");
+    let files = fixtures::write_folder(&dir.join("scans")).unwrap();
+    let lib = Library::open_in_memory().unwrap();
+    assert_eq!(lib.newest_scan().unwrap(), 0);
+    let first = lib.register_file(&files[0], NOW, None).unwrap();
+    let second = lib.register_file(&files[1], NOW, None).unwrap();
+    assert!(first < second);
+    // Opening a file the library already has adds nothing.
+    assert_eq!(lib.register_file(&files[0], NOW, None).unwrap(), first);
+    assert_eq!(lib.newest_scan().unwrap(), second);
+}
+
 /// An export's source path is written plainly (`C:\...`, never `\\?\C:\...`), in the library
 /// and outside it, so other programs can read it (#448).
 #[test]
