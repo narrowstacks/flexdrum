@@ -51,6 +51,8 @@ The conversion engine turns the scan data into a positive picture.
 
 For negatives, **Sample neutral** sets the color balance from a gray or white in the picture. **Fit roll** makes one fit for the frames of a roll, so that they match. **Match reference** fits exposure, balance and contrast to a lab scan or a photo of the same frame. The match is a start point.
 
+After a match, **Strength** sets how much of it applies. Changes that you make after the match stay. **Auto** and a new roll fit end the match, and then the slider goes away. **Compare with reference** shows the reference on the left of the viewer and the picture on the right. Move the divider to compare the same place in the two. Flexdrum does not save the reference, so after you close the picture, match it again to compare.
+
 **Export look as LUT** saves the color and tone of this develop as a .cube 3D LUT, for Resolve, Photoshop, darktable and other applications. A LUT does not contain sharpening or dust repair.
 
 ## Adjust

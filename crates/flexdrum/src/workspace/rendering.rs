@@ -260,6 +260,7 @@ impl Workspace {
         if let Some(i) = self.selected {
             self.docs[i].end_step();
             self.ensure_render(i, cx);
+            self.match_amount_to_roll(i, cx);
         }
     }
 
@@ -319,10 +320,13 @@ impl Workspace {
     pub(super) fn ensure_before(&mut self, i: usize, cx: &mut Context<Self>) {
         let color = self.view_color();
         let color_key = color.key();
-        let kind = self.before_kind;
+        let kind = self.before_kind_of(i);
         let d = &mut self.docs[i];
         let before_of = move |d: &Doc| BeforeOf {
             kind,
+            reference: (d.reference.as_ref())
+                .filter(|_| kind == BeforeKind::Reference)
+                .map(|r| Arc::as_ptr(r) as usize),
             film: develop::film(&d.setting()),
             crop: d.shown_crop(),
         };
@@ -333,31 +337,42 @@ impl Workspace {
         d.rendering_before = true;
         let (view, setting, doc_id) = (d.view().clone(), d.render_before(kind), d.id);
         let (cache, repairs) = (d.view_cache.clone(), d.repairs.clone());
-        let tiles_of = (
-            render::view_key(&setting, &color, false),
-            setting.clone(),
-            develop::oriented_size(d.doc().scan_size(), &setting),
-        );
-        let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
+        let scan = d.doc().scan_size();
+        let reference = d
+            .reference
+            .clone()
+            .filter(|_| kind == BeforeKind::Reference);
+        // A reference has no more pixels than it shows, so no tiles.
+        let tiles_of = reference.is_none().then(|| {
+            (
+                render::view_key(&setting, &color, false),
+                setting.clone(),
+                develop::oriented_size(scan, &setting),
+            )
+        });
+        let scale = view_scale(&view, d.doc());
+        let input = render::RenderInput::new(d.doc(), setting.clone(), color.clone(), scale);
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
                 .spawn(async move {
+                    if let Some(r) = reference {
+                        let laid = r.0.lay(&r.1, view.width, view.height);
+                        return color.reference(&laid, &setting, scan);
+                    }
                     let clip = (false, false);
-                    cache.render(&view, None, &input, clip, &repairs)
+                    cache.render(&view, None, &input, clip, &repairs).0.image
                 })
-                .await
-                .0
-                .image;
+                .await;
             let _ = this.update(cx, |w, cx| {
-                let current = w.view_color().key() == color_key && w.before_kind == kind;
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
+                    let current = w.view_color().key() == color_key && w.before_kind_of(i) == kind;
                     let d = &mut w.docs[i];
                     d.rendering_before = false;
                     if current && before_of(d) == want {
                         d.before = Some(image);
                         d.before_for = Some(want);
-                        d.before_setting = Some(tiles_of);
+                        d.before_setting = tiles_of;
                     } else if w.compare.is_some() && w.selected == Some(i) {
                         // The display, output space or choice changed while this rendered.
                         w.ensure_before(i, cx);
@@ -382,12 +397,22 @@ impl Workspace {
         }
     }
 
+    /// What the "before" half of before/after shows for document `i`: the choice, or the saved
+    /// setting when that is a reference and the document has none.
+    pub(super) fn before_kind_of(&self, i: usize) -> BeforeKind {
+        match self.before_kind {
+            BeforeKind::Reference if self.docs[i].reference.is_none() => BeforeKind::Saved,
+            kind => kind,
+        }
+    }
+
     /// Chooses what the "before" half of before/after shows.
     pub(super) fn set_before_kind(&mut self, kind: BeforeKind, cx: &mut Context<Self>) {
         if self.before_kind == kind {
             return;
         }
         self.before_kind = kind;
+        self.neg_ui.before_was = None;
         for d in &mut self.docs {
             d.before = None;
         }

@@ -331,7 +331,8 @@ impl Workspace {
             self.hist_source,
             hist.as_ref().map_or("none", |h| h.1.as_str()),
             hist.as_ref().map_or(0, |h| h.0.total()),
-            self.before_kind,
+            self.selected
+                .map_or(self.before_kind, |i| self.before_kind_of(i)),
         );
         let p = crate::theme::palette(cx);
         let hex = |c: Hsla| {
