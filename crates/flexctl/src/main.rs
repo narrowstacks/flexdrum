@@ -21,6 +21,7 @@ mod library;
 mod names;
 mod negative;
 mod reference;
+mod resolve;
 mod roll;
 mod roundtrip;
 mod self_update;
@@ -500,6 +501,8 @@ enum Cmd {
     Dx(detect::SourceArgs),
     /// Print a scan's focus map and warn when one side of the frame is softer than the rest.
     Focus(focus::FocusArgs),
+    /// Find the lowest dpi that still holds the detail of a scan. More dpi shows only more grain.
+    Resolve(resolve::ResolveArgs),
     /// Sweep the focus over a crop without scanning, as the app's Check focus, and print each
     /// sweep line's lens position and score and the correction autofocus would apply.
     CheckFocus {
@@ -1750,6 +1753,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Dx(args) => detect::run_dx(args)?,
         Cmd::Focus(args) => return focus::run(args),
+        Cmd::Resolve(args) => resolve::run(args)?,
         Cmd::CheckFocus {
             dev,
             geo,
