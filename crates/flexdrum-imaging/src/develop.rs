@@ -568,6 +568,7 @@ pub fn copy_modern_adjustments(from: &ImageSetting, onto: &mut ImageSetting) -> 
                 tone: f.tone,
                 crosstalk: f.crosstalk,
                 saturation: f.saturation,
+                reference_match: None,
                 ..own
             })
         }
@@ -914,6 +915,20 @@ pub fn take_look(
     };
     p.take_look(before, matched, amount);
     set_choice(s, &EngineChoice::Modern(p)).is_ok()
+}
+
+/// How much of a match to a reference is in a Print or Flat setting, 0..1; None without one.
+pub fn match_amount(s: &ImageSetting) -> Option<f32> {
+    Some(negative_params(s)?.reference_match?.amount)
+}
+
+/// Changes how much of the match to a reference applies (see
+/// [`NegativeParams::set_match_amount`]). False when nothing changed.
+pub fn set_match_amount(s: &mut ImageSetting, amount: f32) -> bool {
+    let Some(mut p) = negative_params(s) else {
+        return false;
+    };
+    p.set_match_amount(amount) && set_choice(s, &EngineChoice::Modern(p)).is_ok()
 }
 
 /// `onto` with the orientation (the image description and the skew) of `from`, when `from` has

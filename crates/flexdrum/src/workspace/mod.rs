@@ -157,6 +157,8 @@ enum SaveState {
 #[derive(Clone, Copy, PartialEq)]
 struct BeforeOf {
     kind: BeforeKind,
+    /// The reference's address, for [`BeforeKind::Reference`].
+    reference: Option<usize>,
     film: Film,
     crop: Option<([u64; 4], i64)>,
 }
@@ -204,6 +206,9 @@ struct Doc {
     /// What `before` shows.
     before_for: Option<BeforeOf>,
     rendering_before: bool,
+    /// The picture this was last matched to, on the view's pixels, for before/after. Kept until
+    /// the document closes.
+    reference: Option<Arc<flexdrum_imaging::reference::Laid>>,
     save: SaveState,
     /// The flavor of this session's last write of the document (any destination).
     written: Option<Flavor>,
@@ -298,6 +303,7 @@ impl Doc {
             before: None,
             before_for: None,
             rendering_before: false,
+            reference: None,
             save: SaveState::None,
             written: None,
             crop_thumbs: RefCell::new(Vec::new()),

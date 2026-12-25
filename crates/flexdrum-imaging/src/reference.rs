@@ -71,31 +71,23 @@ impl Reference {
     /// Reads a JPEG, PNG or TIFF (8 or 16 bits, RGB or gray), with its embedded color profile
     /// when it has one (else it is read as sRGB).
     pub fn open(path: &Path) -> Result<Reference> {
-        use image::ImageDecoder;
-        let bad = |e: image::ImageError| Error::Format(format!("{}: {e}", path.display()));
-        let reader = image::ImageReader::open(path)?.with_guessed_format()?;
-        let mut decoder = reader.into_decoder().map_err(bad)?;
-        let icc = decoder
-            .icc_profile()
-            .ok()
-            .flatten()
-            .filter(|p| !p.is_empty());
-        let img = image::DynamicImage::from_decoder(decoder).map_err(bad)?;
-        let (w, h) = (img.width() as usize, img.height() as usize);
-        let long = w.max(h).max(1);
-        let img = if long > WORK_SIDE {
-            let (nw, nh) = (
-                (w * WORK_SIDE / long).max(1) as u32,
-                (h * WORK_SIDE / long).max(1) as u32,
-            );
-            img.resize_exact(nw, nh, image::imageops::FilterType::Triangle)
-        } else {
-            img
-        };
-        let rgb = img.to_rgb32f();
+        let (img, icc) = decode(path)?;
+        Ok(Reference::from_decoded(&img, icc))
+    }
+
+    /// [`Reference::open`], and the picture itself at up to `side` pixels on its long side, to
+    /// show over the scan ([`Picture::lay`]).
+    pub fn open_to_show(path: &Path, side: usize) -> Result<(Reference, Picture)> {
+        let (img, icc) = decode(path)?;
+        let picture = Picture::from_decoded(&img, icc.as_deref(), side)?;
+        Ok((Reference::from_decoded(&img, icc), picture))
+    }
+
+    fn from_decoded(img: &image::DynamicImage, icc: Option<Vec<u8>>) -> Reference {
+        let rgb = reduced(img, WORK_SIDE).to_rgb32f();
         let (w, h) = (rgb.width() as usize, rgb.height() as usize);
         let px = rgb.pixels().map(|p| p.0).collect();
-        Ok(Reference::from_rgb(w, h, px, icc))
+        Reference::from_rgb(w, h, px, icc)
     }
 
     /// A reference from encoded RGB pixels (0..1, rows top to bottom) in the profile `icc`
@@ -163,6 +155,121 @@ impl Reference {
     }
 }
 
+/// A picture file's pixels and its embedded color profile.
+fn decode(path: &Path) -> Result<(image::DynamicImage, Option<Vec<u8>>)> {
+    use image::ImageDecoder;
+    let bad = |e: image::ImageError| Error::Format(format!("{}: {e}", path.display()));
+    let reader = image::ImageReader::open(path)?.with_guessed_format()?;
+    let mut decoder = reader.into_decoder().map_err(bad)?;
+    let icc = decoder
+        .icc_profile()
+        .ok()
+        .flatten()
+        .filter(|p| !p.is_empty());
+    let img = image::DynamicImage::from_decoder(decoder).map_err(bad)?;
+    Ok((img, icc))
+}
+
+/// `img` with at most `side` pixels on its long side.
+fn reduced(img: &image::DynamicImage, side: usize) -> std::borrow::Cow<'_, image::DynamicImage> {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let long = w.max(h).max(1);
+    if long <= side {
+        return std::borrow::Cow::Borrowed(img);
+    }
+    let (nw, nh) = (
+        (w * side / long).max(1) as u32,
+        (h * side / long).max(1) as u32,
+    );
+    std::borrow::Cow::Owned(img.resize_exact(nw, nh, image::imageops::FilterType::Triangle))
+}
+
+/// A reference picture to look at: sRGB on the 14-bit scale.
+#[derive(Clone, Debug)]
+pub struct Picture(Image);
+
+impl Picture {
+    fn from_decoded(img: &image::DynamicImage, icc: Option<&[u8]>, side: usize) -> Result<Picture> {
+        let rgb = reduced(img, side).to_rgb16();
+        let mut out = Image::new(rgb.width() as usize, rgb.height() as usize);
+        for (v, &s) in out.data.iter_mut().zip(rgb.as_raw()) {
+            *v = s >> 2;
+        }
+        // A profile that cannot be read is taken as sRGB, as the match does and warns about.
+        if let Some(icc) = icc {
+            let srgb = icc::output_profile(OutputSpace::Srgb)?;
+            let _ = icc::convert_rgb14(icc, &srgb, out.data.as_chunks_mut::<3>().0);
+        }
+        Ok(Picture(out))
+    }
+
+    /// The picture on a scan of `width` x `height` pixels, where `placement` puts it.
+    pub fn lay(&self, placement: &Placement, width: usize, height: usize) -> Laid {
+        let src = &self.0;
+        let (sw, sh) = (src.width, src.height);
+        let mut picture = Image::new(width, height);
+        let mut covered = Image::new(width, height);
+        for y in 0..height {
+            for x in 0..width {
+                let at = (
+                    (x as f32 + 0.5) / width as f32,
+                    (y as f32 + 0.5) / height as f32,
+                );
+                let Some((u, v)) = placement.on_reference(at) else {
+                    continue;
+                };
+                let (u, v) = (
+                    (u * sw as f32 - 0.5).max(0.0),
+                    (v * sh as f32 - 0.5).max(0.0),
+                );
+                let (x0, y0) = ((u as usize).min(sw - 1), (v as usize).min(sh - 1));
+                let (x1, y1) = ((x0 + 1).min(sw - 1), (y0 + 1).min(sh - 1));
+                let (fx, fy) = (u - x0 as f32, v - y0 as f32);
+                let i = (y * width + x) * 3;
+                for c in 0..3 {
+                    let px = |x: usize, y: usize| f32::from(src.data[(y * sw + x) * 3 + c]);
+                    let top = px(x0, y0) + (px(x1, y0) - px(x0, y0)) * fx;
+                    let bottom = px(x0, y1) + (px(x1, y1) - px(x0, y1)) * fx;
+                    picture.data[i + c] = (top + (bottom - top) * fy).round() as u16;
+                    covered.data[i + c] = 16383;
+                }
+            }
+        }
+        Laid { picture, covered }
+    }
+}
+
+/// A reference picture on the scan's own pixel grid ([`Picture::lay`]): both images take the
+/// scan's crop and turns as its render does.
+#[derive(Clone, Debug)]
+pub struct Laid {
+    /// sRGB on the 14-bit scale, black where the reference does not reach.
+    pub picture: Image,
+    /// White where the reference reaches, else black.
+    pub covered: Image,
+}
+
+/// Where a match put the reference on the scan.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    xf: Xform,
+    /// Sizes of the working pictures `xf` goes between.
+    reference: (usize, usize),
+    scan: (usize, usize),
+}
+
+impl Placement {
+    /// The place on the reference that lies at `p` on the scan, both as fractions of the width
+    /// and height; None past the reference's edges.
+    pub fn on_reference(&self, p: (f32, f32)) -> Option<(f32, f32)> {
+        let q = self
+            .xf
+            .back((p.0 * self.scan.0 as f32, p.1 * self.scan.1 as f32));
+        let q = (q.0 / self.reference.0 as f32, q.1 / self.reference.1 as f32);
+        ((0.0..=1.0).contains(&q.0) && (0.0..=1.0).contains(&q.1)).then_some(q)
+    }
+}
+
 /// How the reference lies on the scan.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Registration {
@@ -223,6 +330,7 @@ pub struct Match {
     /// The fitted parameters: the starting ones with the fitted values in place.
     pub params: NegativeParams,
     pub registration: Registration,
+    pub placement: Placement,
     /// Delta E of the starting parameters' render to the reference, and of the fit's.
     pub before: Quality,
     pub after: Quality,
@@ -312,6 +420,11 @@ pub fn fit(
     Ok(Match {
         params: model.params(&x),
         registration: reg,
+        placement: Placement {
+            xf,
+            reference: (ref_l.w, ref_l.h),
+            scan: (scan_l.w, scan_l.h),
+        },
         before,
         after,
         samples: samples.len(),
@@ -445,6 +558,18 @@ impl Xform {
                 r[1][0] * d[0][1] + r[1][1] * d[1][1],
             ],
         ]
+    }
+
+    /// The reference point that lands on scan point `p`: `q = rc + D^T R(-a) (p - c) / s`.
+    fn back(&self, p: (f32, f32)) -> (f32, f32) {
+        let d = dihedral(self.d);
+        let (sn, cs) = (-self.angle).to_radians().sin_cos();
+        let (x, y) = (p.0 - self.c.0, p.1 - self.c.1);
+        let r = ((cs * x - sn * y) / self.s, (sn * x + cs * y) / self.s);
+        (
+            self.rc.0 + d[0][0] * r.0 + d[1][0] * r.1,
+            self.rc.1 + d[0][1] * r.0 + d[1][1] * r.1,
+        )
     }
 
     fn apply(m: &[[f32; 2]; 2], xf: &Xform, q: (f32, f32)) -> (f32, f32) {
@@ -796,23 +921,15 @@ fn register(scan_l: &Plane, ref_l: &Plane) -> Result<(Registration, Xform, f32)>
 /// Share of a `scan` (w, h) the reference (w, h) placed by `xf` covers: points on a grid over
 /// the scan, mapped back onto the reference, that land inside it.
 fn covered(xf: &Xform, reference: (usize, usize), scan: (usize, usize)) -> f32 {
-    let d = dihedral(xf.d);
-    let (sn, cs) = (-xf.angle).to_radians().sin_cos();
     let (rw, rh) = (reference.0 as f32, reference.1 as f32);
     const N: usize = 200;
     let mut inside = 0usize;
     for j in 0..N {
         for i in 0..N {
-            let p = (
-                (i as f32 + 0.5) / N as f32 * scan.0 as f32 - xf.c.0,
-                (j as f32 + 0.5) / N as f32 * scan.1 as f32 - xf.c.1,
-            );
-            // q = rc + D^T R(-a) p / s.
-            let r = ((cs * p.0 - sn * p.1) / xf.s, (sn * p.0 + cs * p.1) / xf.s);
-            let q = (
-                xf.rc.0 + d[0][0] * r.0 + d[1][0] * r.1,
-                xf.rc.1 + d[0][1] * r.0 + d[1][1] * r.1,
-            );
+            let q = xf.back((
+                (i as f32 + 0.5) / N as f32 * scan.0 as f32,
+                (j as f32 + 0.5) / N as f32 * scan.1 as f32,
+            ));
             if (0.0..=rw).contains(&q.0) && (0.0..=rh).contains(&q.1) {
                 inside += 1;
             }

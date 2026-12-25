@@ -76,6 +76,8 @@ pub enum KnobId {
     Temperature,
     Tint,
     Crosstalk,
+    /// How much of the last match to a reference picture applies, percent.
+    MatchAmount,
     /// The slide engine's faded-dye restoration, percent; setting it refits the white balance.
     FadeRestore,
     DustLevel,
@@ -1177,6 +1179,19 @@ pub const KNOBS: &[Knob] = &[
             },
         ),
     )),
+    // Shown once the picture is matched to a reference.
+    row(
+        KnobId::MatchAmount,
+        "match-amount",
+        "Strength",
+        Section::Negative,
+        (0.0, 100.0, 1.0, 100.0),
+        Format::Percent,
+        (
+            |s| develop::match_amount(s).map(|a| a * 100.0),
+            |s, v| develop::set_match_amount(s, v / 100.0),
+        ),
+    ),
     // The slide engine's faded-dye restoration (color slides on Print and Flat). The app refits
     // the white balance after setting it, as for Auto %.
     color(row(

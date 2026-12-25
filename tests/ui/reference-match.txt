@@ -1,7 +1,8 @@
 # Match to a reference on a simulated 120 color negative strip (Print engine, roll fit): a TIFF
 # exported with other exposure and balance serves as the reference; after undoing those edits,
 # the Negative section's "Match reference..." finds them again as one undo step. A cancelled
-# prompt does nothing, and a picture of something else is refused.
+# prompt does nothing, and a picture of something else is refused. The strength slider makes the
+# match weaker, and the reference shows next to the picture in before/after.
 # env: FLEXDRUM_SIM_STRIP=120
 sim
 idle 60
@@ -47,7 +48,34 @@ expect Delta E
 expect undo=1
 scroll-to ref-match
 shot reference-match-done.png
+# The reference next to the picture, in before/after: shown and closed with one button.
+expect match=100%
+scroll-to ref-compare
+click-id ref-compare
+idle 60
+expect compare: Some
+expect before: Reference
+expect-visible before-reference
+shot reference-match-compare.png
+# Less of the match: the values it is made of move with the slider, as one undo step.
+scroll-to slider-match-amount
+drag-id slider-match-amount 12 0
+idle 30
+expect-not match=100%
+expect undo=2
+shot reference-match-half.png
 keys secondary-z
+idle 30
+expect match=100%
+click-id before-saved
+expect before: Saved
+click-id ref-compare
+expect before: Reference
+click-id ref-compare
+expect compare: None
+keys secondary-z
+expect match=none
+expect-hidden match-amount
 idle 30
 expect exposure=+0.00
 # Something else: refused, nothing changes.

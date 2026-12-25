@@ -1,6 +1,6 @@
 # Match a negative to a reference image
 
-Status: done-partly (amount slider, reference split view and the owner's lab-scan check open) |
+Status: done-partly (manual registration and the owner's lab-scan check open) |
 Size: M | Group: Image processing and color
 Depends on: modern-negative-engines
 
@@ -43,6 +43,17 @@ Code: `crates/flexdrum-imaging/src/reference.rs`, `NegativeParams::develop_pixel
   stores the new ranges as the roll's too. With "Apply to roll" (shown for a frame on a roll),
   every open document that follows the same roll takes the same look. The Negative section
   keeps the last result as a note; the status line has the warnings.
+
+- **Strength** (2026-12-25): the "Strength" slider (the knob `MatchAmount`). The setting
+  keeps what the match changed (`negative::ReferenceMatch`: what it adds to exposure, balance,
+  contrast and crosstalk, and what it multiplies the ranges by), so the slider works after the
+  file is saved and opened again, and edits made after the match stay on top of it. With "Apply to
+  roll" it moves the roll's matched frames together. New density ranges (Auto, a roll fit, "Use
+  roll fit") end the match, because it is part of the ranges it was fitted on.
+- **Compare** (2026-12-25): "Compare with reference" opens before/after with the reference as the
+  "before" (`BeforeKind::Reference`). `reference::Picture` keeps the file at up to the working
+  copy's size, `Picture::lay` puts it on the scan's pixels with the match's `Placement`, and it
+  takes the scan's crop and turns as the render does. Kept in memory until the picture closes.
 
 ### Validation (2026-12-06)
 
@@ -100,8 +111,6 @@ crosstalk 0 and moved nothing else by more than 0.01 (Delta E 3.3 to 1.9 over 8-
 
 ## Follow-ups
 
-- Amount slider in the UI (the core and `flexctl --amount` have it) and a before/after split of
-  the reference against the render.
 - Manual registration (drag the reference's corners) when the automatic one fails.
 - The acceptance criterion's real half: the owner's lab scans against Flexdrum scans of the same
   frames, judged side by side.
