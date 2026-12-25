@@ -19,7 +19,7 @@ use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::naming::{
     Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Place, Target, Template,
-    VARS, film_code, peek_name, reserve_named, rotation_code,
+    VARS, film_code, peek_name, reserve, reserve_named, rotation_code,
 };
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -478,6 +478,52 @@ impl Workspace {
             protected: &open,
         };
         reserve_named(&counters_path(), &t, self.doc_fields(i, now), None, &place).map(|(t, _)| t)
+    }
+
+    /// Where document `i` exports to for each of `presets`, all with the same name but for the
+    /// presets' suffixes and extensions, so the counters advance once. In `place` (a folder and
+    /// a file stem) when the export sheet set one, else like [`Self::export_target`].
+    pub(super) fn export_targets(
+        &self,
+        i: usize,
+        presets: &[flexdrum_library::presets::ExportPreset],
+        place: Option<&(PathBuf, String)>,
+        now: Now,
+    ) -> Vec<std::io::Result<Target>> {
+        let conflict = self.presets().export_preset().conflict;
+        let open = |p: &Path| self.is_open(p);
+        let (dir, stem) = place.cloned().unwrap_or_else(|| self.suggested_place(i));
+        let mut counted = false;
+        presets
+            .iter()
+            .map(|p| {
+                let ext = p.extension();
+                let name = format!("{stem}{}", p.suffix);
+                let target = if counted {
+                    reserve(&dir, &Expansion::plain(&name), ext, conflict, &open)
+                } else if place.is_none() {
+                    self.export_target(i, ext, &p.suffix, now)
+                } else {
+                    let set = self.presets();
+                    let place = Place {
+                        dir: &dir,
+                        ext,
+                        policy: conflict,
+                        protected: &open,
+                    };
+                    reserve_named(
+                        &counters_path(),
+                        &parse_or_default(&set.export_preset().template),
+                        self.doc_fields(i, now),
+                        Some(&name),
+                        &place,
+                    )
+                    .map(|(t, _)| t)
+                };
+                counted |= matches!(target, Ok(Target::New(_) | Target::Replace(_)));
+                target
+            })
+            .collect()
     }
 
     // -----------------------------------------------------------------------------------------

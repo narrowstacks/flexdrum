@@ -1,4 +1,5 @@
 //! Batch export (FlexColor's Batch Save): the filmstrip's marked documents exported in one go,
+//! each with one or several presets (the export sheet also queues its several presets here),
 //! one after another in the background through the one export path (`flexdrum_library::export`:
 //! linked and recorded when "link exports" is on, each checked once written).
 //! Opt-in, a checked export's source 3F then goes to the Trash. Exports run beside the scanner
@@ -24,7 +25,7 @@ use crate::doc::Kind;
 use crate::joblog::{self, Record, Status};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, checkbox, segment};
+use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, checkbox};
 
 /// What a batch export wrote before presets (FlexColor's Batch Save choices), still read from
 /// old settings files: `BatchSettings::preset` names a preset now.
@@ -70,6 +71,8 @@ pub(in crate::workspace) enum ExportState {
 #[derive(Clone, Debug)]
 pub(in crate::workspace) struct ExportItem {
     pub id: u64,
+    /// The run it was queued in: its document's other files in that run share the source.
+    run: u64,
     /// The document exported (its id).
     doc: u64,
     pub name: String,
@@ -77,11 +80,28 @@ pub(in crate::workspace) struct ExportItem {
     pub spec: ExportSpec,
     /// The export settings with the preset applied: color, rounding and compression.
     settings: ExportSettings,
-    /// The 3F to move to the Trash once the export checks out.
+    /// The 3F to move to the Trash once every export of the document in this run checks out.
     trash: Option<PathBuf>,
+    /// Another export of the document in this run failed, so its 3F stays.
+    keep_source: bool,
+    /// Asked for in the export sheet: counts and opens like a single export.
+    from_sheet: bool,
     pub state: ExportState,
     /// What happened to the source: "moved to the Trash", or why it was kept.
     pub source_note: Option<String>,
+}
+
+/// Exports to queue: every document with every preset.
+pub(in crate::workspace) struct ExportRun {
+    /// Document ids.
+    pub docs: Vec<u64>,
+    /// None of them a 3F, which is saved, not exported.
+    pub presets: Vec<ExportPreset>,
+    /// The folder and file stem from the export sheet; `None` names each file by the exports'
+    /// file name preset in the output folder.
+    pub place: Option<(PathBuf, String)>,
+    /// Move each source 3F to the Trash after its exports check out.
+    pub trash: bool,
 }
 
 #[derive(Default)]
@@ -91,6 +111,8 @@ pub(in crate::workspace) struct BatchExport {
     running: bool,
     /// The sheet's "move to the Trash" box; off every time the sheet opens.
     trash: bool,
+    /// A run that waits for an answer about the disk space.
+    held: Option<ExportRun>,
 }
 
 /// The source 3F of a scan document, when it has one on disk.
@@ -107,6 +129,36 @@ fn source_3f(kind: &Kind) -> Option<PathBuf> {
 /// restored 3F is found again by its hash through Relink).
 fn unlinked_note() -> String {
     t!("export-unlinked-note", trash = crate::i18n::trash_label())
+}
+
+/// What moves to the Trash with the export `items[k]`: its source, when this is the document's
+/// last file of the run and none of them failed. The note says why a source stays instead.
+fn trash_with(items: &[ExportItem], k: usize) -> (Option<PathBuf>, Option<String>) {
+    let e = &items[k];
+    let more = items
+        .iter()
+        .any(|o| o.id != e.id && same_source(o, e) && o.state == ExportState::Waiting);
+    match &e.trash {
+        Some(src) if !more && e.keep_source => {
+            let path = src.display().to_string();
+            (None, Some(crate::t!("bx-source-kept", path = path)))
+        }
+        Some(src) if !more => (Some(src.clone()), None),
+        _ => (None, None),
+    }
+}
+
+/// Two files of one document in one run.
+fn same_source(a: &ExportItem, b: &ExportItem) -> bool {
+    a.run == b.run && a.doc == b.doc
+}
+
+/// After a failure of `items[k]`, its document's other exports of the run keep the source.
+fn keep_source_of(items: &mut [ExportItem], k: usize) {
+    let failed = items[k].clone();
+    for o in items.iter_mut().filter(|o| same_source(o, &failed)) {
+        o.keep_source = true;
+    }
 }
 
 fn linked_source<T>(source: Option<T>, trash: Option<&Path>) -> Option<T> {
@@ -161,9 +213,9 @@ fn preset_key(name: &str) -> String {
 }
 
 impl Workspace {
-    /// The preset batch exports use: the one chosen, else what an old settings file chose,
-    /// else Settings. Never a 3F.
-    pub(in crate::workspace) fn batch_preset(&self) -> ExportPreset {
+    /// The presets batch exports use, in list order: the ones chosen, else what an old settings
+    /// file chose, else Settings. Never a 3F, never empty.
+    fn batch_picks(&self) -> Vec<ExportPreset> {
         let list = batch_presets(self.export_list());
         let b = &self.settings.batch;
         let name = if b.preset.is_empty() {
@@ -172,7 +224,29 @@ impl Workspace {
         } else {
             b.preset.as_str()
         };
-        presets::find(&list, name).unwrap_or(&list[0]).clone()
+        let first = presets::find(&list, name).unwrap_or(&list[0]);
+        list.iter()
+            .filter(|p| {
+                p.name == first.name || b.also.iter().any(|n| n.eq_ignore_ascii_case(&p.name))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Ticks or unticks a preset in the batch sheet. The last tick stays.
+    fn toggle_batch_preset(&mut self, name: &str, cx: &mut Context<Self>) {
+        let mut names: Vec<String> = self.batch_picks().into_iter().map(|p| p.name).collect();
+        match names.iter().position(|n| n == name) {
+            Some(_) if names.len() == 1 => return,
+            Some(k) => {
+                names.remove(k);
+            }
+            None => names.push(name.to_string()),
+        }
+        self.settings.batch.preset = names.remove(0);
+        self.settings.batch.also = names;
+        self.save_settings(cx);
+        cx.notify();
     }
 
     /// The documents a batch export takes, by index: the marked ones (the selected one when
@@ -206,71 +280,109 @@ impl Workspace {
         self.open_sheet(Sheet::BatchExport, window, cx);
     }
 
-    /// Queues an export of every document `export_docs` takes, with the chosen preset, and
+    /// Queues an export of every document `export_docs` takes, with each chosen preset, and
     /// starts them.
-    pub(in crate::workspace) fn start_batch_export(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let preset = self.batch_preset();
-        let settings = self.export_settings().with_preset(&preset);
-        let Some(spec) = preset.spec() else { return };
-        let need: u64 = self
-            .export_docs()
-            .into_iter()
-            .map(|i| {
+    fn start_batch_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let docs = self.export_docs().into_iter().map(|i| self.docs[i].id);
+        let run = ExportRun {
+            docs: docs.collect(),
+            presets: export_draft::distinct(self.batch_picks()),
+            place: None,
+            trash: std::mem::take(&mut self.bx.trash),
+        };
+        self.close_sheet(window, cx);
+        self.queue_exports(run, cx);
+    }
+
+    /// Goes on with the exports that waited for an answer about the disk space.
+    pub(in crate::workspace) fn queue_held_exports(&mut self, cx: &mut Context<Self>) {
+        if let Some(run) = self.bx.held.take() {
+            self.queue_exports(run, cx);
+        }
+    }
+
+    /// Queues every document of `run` with every preset, document by document, and starts them.
+    pub(in crate::workspace) fn queue_exports(&mut self, run: ExportRun, cx: &mut Context<Self>) {
+        let writes: Vec<(ExportSpec, ExportSettings)> = run
+            .presets
+            .iter()
+            .filter_map(|p| Some((p.spec()?, self.export_settings().with_preset(p))))
+            .collect();
+        let docs: Vec<usize> = run
+            .docs
+            .iter()
+            .filter_map(|id| self.docs.iter().position(|d| d.id == *id))
+            .collect();
+        let need: u64 = docs
+            .iter()
+            .map(|&i| {
                 let img = &self.docs[i].doc().image;
-                export_bytes(&spec, img.width(), img.height())
+                writes
+                    .iter()
+                    .map(|(spec, _)| export_bytes(spec, img.width(), img.height()))
+                    .sum::<u64>()
             })
             .sum();
-        if !self.disk_room_for(super::disk_space::DiskWhat::Export, need, cx) {
+        let dir = match &run.place {
+            Some((dir, _)) => dir.clone(),
+            None => self.output_dir(),
+        };
+        if !self.disk_room_for(super::disk_space::DiskWhat::Export, dir, need, cx) {
+            self.bx.held = Some(run);
             return;
         }
-        let ext = spec.format.extension();
-        let trash = self.bx.trash;
+        let now = crate::clock::now();
+        let run_id = self.bx.next + 1;
         let mut taken: HashSet<PathBuf> = HashSet::new();
         let mut queued = 0;
-        let now = crate::clock::now();
-        for i in self.export_docs() {
-            let id = self.bx.next + 1;
-            self.bx.next = id;
-            let d = &self.docs[i];
-            let (path, state) = match self.export_target(i, ext, &preset.suffix, now) {
-                Ok(Target::Skipped(p)) => (p, ExportState::Failed(crate::t!("bx-skipped-exists"))),
-                Ok(t) => {
-                    let p = t.path().map(Path::to_path_buf).unwrap_or_default();
-                    // Two documents named alike must not write one file: the second would
-                    // replace an export whose source may already be in the Trash.
-                    if taken.insert(p.clone()) {
-                        (p, ExportState::Waiting)
-                    } else {
-                        (p, ExportState::Failed(crate::t!("bx-same-name")))
+        for i in docs {
+            let first = self.bx.items.len();
+            let targets = self.export_targets(i, &run.presets, run.place.as_ref(), now);
+            for ((spec, settings), target) in writes.iter().zip(targets) {
+                let (path, state) = match target {
+                    Ok(Target::Skipped(p)) => {
+                        (p, ExportState::Failed(crate::t!("bx-skipped-exists")))
                     }
+                    Ok(t) => {
+                        let p = t.path().map(Path::to_path_buf).unwrap_or_default();
+                        // Two documents named alike must not write one file: the second would
+                        // replace an export whose source may already be in the Trash.
+                        if taken.insert(p.clone()) {
+                            (p, ExportState::Waiting)
+                        } else {
+                            (p, ExportState::Failed(crate::t!("bx-same-name")))
+                        }
+                    }
+                    Err(e) => (PathBuf::new(), ExportState::Failed(e.to_string())),
+                };
+                if state == ExportState::Waiting {
+                    queued += 1;
                 }
-                Err(e) => (PathBuf::new(), ExportState::Failed(e.to_string())),
-            };
-            if state == ExportState::Waiting {
-                queued += 1;
+                self.bx.next += 1;
+                let d = &self.docs[i];
+                self.bx.items.push(ExportItem {
+                    id: self.bx.next,
+                    run: run_id,
+                    doc: d.id,
+                    name: d.name.clone(),
+                    path,
+                    spec: spec.clone(),
+                    settings: settings.clone(),
+                    trash: run.trash.then(|| source_3f(d.kind())).flatten(),
+                    keep_source: false,
+                    from_sheet: run.place.is_some(),
+                    state,
+                    source_note: None,
+                });
             }
-            let item = ExportItem {
-                id,
-                doc: d.id,
-                name: d.name.clone(),
-                path,
-                spec: spec.clone(),
-                settings: settings.clone(),
-                trash: if trash { source_3f(d.kind()) } else { None },
-                state,
-                source_note: None,
-            };
-            if let ExportState::Failed(e) = &item.state {
-                self.log_export(&item, Err(e.clone()), now);
+            for k in first..self.bx.items.len() {
+                let item = self.bx.items[k].clone();
+                if let ExportState::Failed(e) = &item.state {
+                    keep_source_of(&mut self.bx.items, k);
+                    self.log_export(&item, Err(e.clone()), now);
+                }
             }
-            self.bx.items.push(item);
         }
-        self.bx.trash = false;
-        self.close_sheet(window, cx);
         self.status = t!("status-batch-exporting", count = queued);
         self.peek_drawer(cx);
         self.run_exports(cx);
@@ -304,13 +416,13 @@ impl Workspace {
             let unlinked = source.is_some() && self.bx.items[k].trash.is_some();
             let source = linked_source(source, self.bx.items[k].trash.as_deref());
             let lib = self.library.lib.clone();
+            let (trash, kept) = trash_with(&self.bx.items, k);
             self.bx.items[k].state = ExportState::Running;
             self.bx.running = true;
             let item = self.bx.items[k].clone();
             self.status = t!("status-exporting", name = item.name.clone());
             cx.spawn(async move |this, cx| {
-                let (path, spec, trash) =
-                    (item.path.clone(), item.spec.clone(), item.trash.clone());
+                let (path, spec) = (item.path.clone(), item.spec.clone());
                 let (result, note) = cx
                     .background_executor()
                     .spawn(async move {
@@ -328,14 +440,21 @@ impl Workspace {
                         export_one(&job, lib.as_deref(), trash.as_deref())
                     })
                     .await;
-                let note = match (note, unlinked) {
+                let note = match (note.or(kept), unlinked) {
                     (Some(n), true) => Some(format!("{n}; {}", unlinked_note())),
                     (n, _) => n,
                 };
                 let _ = this.update(cx, |w, cx| {
                     w.bx.running = false;
                     if let Ok(done) = &result {
+                        if item.from_sheet {
+                            let format = item.spec.format.label();
+                            w.stats_export(&item.path, format, None, crate::clock::now());
+                            w.exported(item.doc, &item.path, cx);
+                        }
                         w.export_written(item.doc, &item.path, done);
+                    } else if let Some(k) = w.bx.items.iter().position(|e| e.id == item.id) {
+                        keep_source_of(&mut w.bx.items, k);
                     }
                     if let Some(e) = w.bx.items.iter_mut().find(|e| e.id == item.id) {
                         e.state = match &result {
@@ -422,7 +541,11 @@ impl Workspace {
     pub(in crate::workspace) fn batch_export_state(&self) -> String {
         let mut out = format!(
             "batch export: preset={} trash={} docs={}\n",
-            preset_key(&self.batch_preset().name),
+            self.batch_picks()
+                .iter()
+                .map(|p| preset_key(&p.name))
+                .collect::<Vec<_>>()
+                .join("+"),
             self.bx.trash,
             self.export_docs().len()
         );
@@ -451,28 +574,24 @@ impl Workspace {
             .iter()
             .filter(|&&i| source_3f(self.docs[i].kind()).is_some())
             .count();
-        let preset = self.batch_preset();
-        let mut seg = div().flex().flex_wrap().gap_1();
+        let picks = export_draft::distinct(self.batch_picks());
+        let files = n * picks.len();
+        let mut list = div().flex().flex_wrap().gap_y_2();
         for pr in batch_presets(self.export_list()) {
             let id = SharedString::from(format!("bx-preset-{}", preset_key(&pr.name)));
             let name = pr.name.clone();
-            seg = seg.child(tid(
-                id.clone(),
-                div().min_w(px(96.)).child(
-                    segment(
-                        id,
-                        &export_draft::shown_name(&pr.name),
-                        None,
-                        pr.name == preset.name,
-                        false,
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings.batch.preset = name.clone();
-                        this.save_settings(cx);
-                    })),
-                ),
-            ));
+            let on = picks.iter().any(|q| q.name == pr.name);
+            list = list.child(
+                div().w(relative(0.5)).child(tid(
+                    id.clone(),
+                    checkbox(id)
+                        .label(export_draft::shown_name(&pr.name))
+                        .checked(on)
+                        .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                            this.toggle_batch_preset(&name, cx)
+                        })),
+                )),
+            );
         }
         let names: Vec<String> = docs
             .iter()
@@ -491,12 +610,12 @@ impl Workspace {
         let start_label = if trash && sources > 0 {
             t!(
                 "batch-start-and-move",
-                count = n,
+                count = files,
                 sources = sources,
                 trash = crate::i18n::trash_label()
             )
         } else {
-            t!("batch-start", count = n)
+            t!("batch-start", count = files)
         };
         div()
             .v_flex()
@@ -512,16 +631,24 @@ impl Workspace {
             } else {
                 t!("batch-documents", count = n, names = names.join(", "))
             }))
-            .child(seg)
-            .child(caption(if preset.suffix.is_empty() {
-                crate::labels::preset_summary(&preset)
-            } else {
-                t!(
-                    "batch-preset-suffix",
-                    preset = crate::labels::preset_summary(&preset),
-                    suffix = preset.suffix.trim().to_string()
-                )
-            }))
+            .child(list)
+            .child(div().v_flex().gap_0p5().children(picks.iter().map(|pr| {
+                let what = if pr.suffix.is_empty() {
+                    crate::labels::preset_summary(pr)
+                } else {
+                    t!(
+                        "batch-preset-suffix",
+                        preset = crate::labels::preset_summary(pr),
+                        suffix = pr.suffix.trim().to_string()
+                    )
+                };
+                caption(if picks.len() == 1 {
+                    what
+                } else {
+                    let name = export_draft::shown_name(&pr.name);
+                    t!("batch-preset-line", name = name, what = what)
+                })
+            })))
             .child(caption(t!(
                 "batch-where",
                 folder = self.output_dir().display().to_string()
@@ -616,6 +743,7 @@ mod tests {
 
     use flexdrum_imaging::document::ExportOptions;
 
+    use super::{ExportItem, ExportState, keep_source_of, trash_with};
     use super::{ExportJob, ExportPreset, ExportSettings, ExportSpec, Format, Kind, Library};
     use super::{LegacyBatchPreset, batch_presets, export_draft, preset_key, presets};
     use super::{Source, Write, export_bytes, export_one, linked_source, source_3f};
@@ -700,6 +828,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn item(id: u64, doc: u64, state: ExportState) -> ExportItem {
+        ExportItem {
+            id,
+            run: 1,
+            doc,
+            name: String::new(),
+            path: PathBuf::new(),
+            spec: ExportSpec::default(),
+            settings: ExportSettings::default(),
+            trash: Some(PathBuf::from("scan.fff")),
+            keep_source: false,
+            from_sheet: false,
+            state,
+            source_note: None,
+        }
+    }
+
+    /// With several presets, the source goes with the document's last file, and stays when any
+    /// of them failed, also after the failed row was cleared from the queue.
+    #[test]
+    fn a_source_is_trashed_after_the_last_export_and_only_if_all_succeeded() {
+        use ExportState::{Done, Failed, Waiting};
+        let mut items = vec![
+            item(1, 7, Waiting),
+            item(2, 7, Waiting),
+            item(3, 8, Waiting),
+        ];
+        assert_eq!(trash_with(&items, 0), (None, None));
+        items[0].state = Done;
+        assert_eq!(trash_with(&items, 1).0, Some(PathBuf::from("scan.fff")));
+        items[0].state = Failed("disk".into());
+        keep_source_of(&mut items, 0);
+        items.remove(0);
+        let (trash, note) = trash_with(&items, 0);
+        assert_eq!(trash, None);
+        assert!(note.unwrap().starts_with("source kept"));
+        // The other document is not touched.
+        assert_eq!(trash_with(&items, 1).0, Some(PathBuf::from("scan.fff")));
     }
 
     /// With Link exports on, a batch that trashes the source writes a plain export instead of a

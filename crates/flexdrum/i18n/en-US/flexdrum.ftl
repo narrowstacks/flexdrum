@@ -1455,6 +1455,11 @@ export-result = Result
 export-size-bound = File size: about { $size } without compression
 # $folder: such as ~/Pictures/Flexdrum/2026-043; $file: such as 2026-043_03.tif
 export-dest = To { $folder } as { $file }
+# $count: how many files; $folder: such as ~/Pictures/Flexdrum/2026-043
+export-dest-several = { $count } files to { $folder }
+export-dest-change-several-tip = Set the folder for the files.
+export-preset-tick-tip = Export with this preset too. Each preset writes its own file.
+export-3f-alone = A 3F file is exported alone. Clear the other presets first.
 export-dest-change = Change...
 export-dest-change-tip = Set the folder that the Save dialog opens in.
 export-dest-prompt = Select a folder
@@ -1482,8 +1487,8 @@ export-unlinked-note = exported without a link (its source goes to the { $trash 
 status-batch-nothing = Nothing to export. Mark scans in the filmstrip first.
 status-batch-exporting =
     { $count ->
-        [one] Exporting { $count } document...
-       *[other] Exporting { $count } documents...
+        [one] Exporting { $count } file...
+       *[other] Exporting { $count } files...
     }
 status-exporting = Exporting { $name }...
 status-exported = Exported { $path }
@@ -1496,7 +1501,12 @@ batch-start-and-move =
         [one] Export { $count }, then move { $sources } 3F file to the { $trash }
        *[other] Export { $count }, then move { $sources } 3F files to the { $trash }
     }
-batch-start = Export { $count }
+# $count: files to write, each document once for each selected preset.
+batch-start =
+    { $count ->
+        [one] Export { $count } File
+       *[other] Export { $count } Files
+    }
 # $names: up to four document names, with commas.
 batch-documents =
     { $count ->
@@ -1510,10 +1520,12 @@ batch-documents-more =
     }
 # $preset: what the preset writes; $suffix: the end of the file names.
 batch-preset-suffix = { $preset }. File names end in { $suffix }
+# One line for each preset when more than one is selected. $name: the preset; $what: what it writes.
+batch-preset-line = { $name }: { $what }
 batch-where = To { $folder }, with names from the file name preset for exports. Exports run one at a time in the background. The queue shows the progress, and its Log tab shows each result.
-batch-move-sources = Move each source 3F to the { $trash } after its export is checked
+batch-move-sources = Move each source 3F to the { $trash } after its exports are checked
 batch-no-sources = No document in this batch has a 3F file on disk.
-batch-move-note = A 3F moves only after its export is written and reads back complete. If an export fails, its 3F stays. The { $trash } keeps the files until you empty it ({ $sources } of { $count } have a 3F).
+batch-move-note = A 3F moves only after all its exports are written and read back complete. If an export fails, its 3F stays. The { $trash } keeps the files until you empty it ({ $sources } of { $count } have a 3F).
 batch-move-note-unlinked = { $note } Those exports are written without a link to their 3F.
 batch-move-off = Off. The 3F files stay where they are.
 

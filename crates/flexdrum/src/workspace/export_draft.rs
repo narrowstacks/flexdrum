@@ -350,6 +350,182 @@ impl ExportDraft {
     }
 }
 
+/// The presets one export writes, in list order: one, or several at once. One of them is the
+/// current one, whose settings the sheet shows; each keeps its own changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picks {
+    drafts: Vec<ExportDraft>,
+    at: usize,
+}
+
+/// Whether `kind` can be exported together with others: a 3F is saved, not exported.
+pub fn combines(kind: OutputKind) -> bool {
+    !matches!(kind, OutputKind::File3F { .. })
+}
+
+impl Picks {
+    pub fn one(d: ExportDraft) -> Picks {
+        Picks {
+            drafts: vec![d],
+            at: 0,
+        }
+    }
+
+    /// `last` as the current preset, with the presets named `also` ticked too. Names that are
+    /// gone, and presets that cannot be combined, are left out.
+    pub fn restore(last: &ExportPreset, also: &[String], list: &[ExportPreset]) -> Picks {
+        let mut picks = Picks::one(ExportDraft::of(last));
+        if combines(last.kind) {
+            for p in also.iter().filter_map(|n| presets::find(list, n)) {
+                if combines(p.kind) && !picks.has(&p.name) {
+                    picks.add(p, list);
+                }
+            }
+            picks.at = picks.position(&last.name).unwrap_or(0);
+        }
+        picks
+    }
+
+    pub fn current(&self) -> &ExportDraft {
+        &self.drafts[self.at]
+    }
+
+    pub fn current_mut(&mut self) -> &mut ExportDraft {
+        &mut self.drafts[self.at]
+    }
+
+    pub fn drafts(&self) -> &[ExportDraft] {
+        &self.drafts
+    }
+
+    /// More than one preset is ticked.
+    pub fn several(&self) -> bool {
+        self.drafts.len() > 1
+    }
+
+    fn position(&self, name: &str) -> Option<usize> {
+        self.drafts
+            .iter()
+            .position(|d| d.from.eq_ignore_ascii_case(name))
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.position(name).is_some()
+    }
+
+    /// The draft that started from the preset `name`, when it is ticked.
+    pub fn get(&self, name: &str) -> Option<&ExportDraft> {
+        self.position(name).map(|k| &self.drafts[k])
+    }
+
+    /// Adds a copy of `p` in list order and makes it the current one.
+    fn add(&mut self, p: &ExportPreset, list: &[ExportPreset]) {
+        let rank = |name: &str| list.iter().position(|q| q.name.eq_ignore_ascii_case(name));
+        self.at = self
+            .drafts
+            .iter()
+            .position(|d| rank(&d.from) > rank(&p.name))
+            .unwrap_or(self.drafts.len());
+        self.drafts.insert(self.at, ExportDraft::of(p));
+    }
+
+    /// A click on the row of `p`. With one preset ticked, `p` replaces it. With several, `p`
+    /// becomes the current one with its changes kept, ticked now if it was not. A 3F always
+    /// goes alone.
+    pub fn show(&mut self, p: &ExportPreset, list: &[ExportPreset]) {
+        if !self.several() || !combines(p.kind) {
+            *self = Picks::one(ExportDraft::of(p));
+        } else if let Some(k) = self.position(&p.name) {
+            self.at = k;
+        } else {
+            self.add(p, list);
+        }
+    }
+
+    /// A click on the checkbox of `p`. The last tick stays: an export writes something.
+    pub fn toggle(&mut self, p: &ExportPreset, list: &[ExportPreset]) {
+        match self.position(&p.name) {
+            Some(k) => self.remove(k),
+            None if combines(p.kind) && combines(self.current().kind()) => self.add(p, list),
+            None => *self = Picks::one(ExportDraft::of(p)),
+        }
+    }
+
+    fn remove(&mut self, k: usize) {
+        if self.several() {
+            self.drafts.remove(k);
+            if self.at > k || self.at == self.drafts.len() {
+                self.at -= 1;
+            }
+        }
+    }
+
+    /// Puts the current draft back to `p`, the preset it came from.
+    pub fn revert(&mut self, p: &ExportPreset) {
+        *self.current_mut() = ExportDraft::of(p);
+    }
+
+    /// The current draft was saved as `p`: it is that preset now, and a second tick of the same
+    /// name goes.
+    pub fn saved(&mut self, p: &ExportPreset) {
+        self.revert(p);
+        if let Some(k) = (0..self.drafts.len())
+            .find(|&k| k != self.at && self.drafts[k].from.eq_ignore_ascii_case(&p.name))
+        {
+            self.remove(k);
+        }
+    }
+
+    /// The current draft's preset was deleted: its tick goes, or `fallback` takes its place.
+    pub fn deleted(&mut self, fallback: &ExportPreset) {
+        if self.several() {
+            self.remove(self.at);
+        } else {
+            *self = Picks::one(ExportDraft::of(fallback));
+        }
+    }
+
+    /// What each ticked preset writes, with file name suffixes that keep the files apart.
+    pub fn to_write(&self) -> Vec<ExportPreset> {
+        distinct(self.drafts.iter().map(|d| d.preset.clone()).collect())
+    }
+
+    /// The names to tick again next time beside the current preset. A changed preset is left
+    /// out, because only the current one's changes are kept ("Last used").
+    pub fn also(&self, list: &[ExportPreset]) -> Vec<String> {
+        let replaced = self.current().changed(list);
+        self.drafts
+            .iter()
+            .enumerate()
+            .filter(|(k, d)| {
+                *k != self.at && !d.changed(list) && !(replaced && d.from == LAST_USED)
+            })
+            .map(|(_, d)| d.from.clone())
+            .collect()
+    }
+
+    /// What the sheet keeps after an export: see [`remember`]. The "Last used" copy also stays
+    /// while it is ticked.
+    pub fn remember(&self, list: &[ExportPreset]) -> (String, Option<ExportPreset>) {
+        let (last, kept) = remember(self.current(), list);
+        let ticked = || {
+            self.has(LAST_USED)
+                .then(|| presets::find(list, LAST_USED).cloned())
+                .flatten()
+        };
+        (last, kept.or_else(ticked))
+    }
+}
+
+/// `presets` with file name suffixes that keep their files apart in one folder.
+pub fn distinct(mut all: Vec<ExportPreset>) -> Vec<ExportPreset> {
+    let suffixes = presets::distinct_suffixes(&all);
+    for (p, s) in all.iter_mut().zip(suffixes) {
+        p.suffix = s;
+    }
+    all
+}
+
 /// A heading in the sheet's preset list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresetGroup {
@@ -530,6 +706,93 @@ mod tests {
         assert_eq!(list[0].kind, OutputKind::Edited);
         assert_eq!(list[0].space, Some(OutputSpace::AdobeRgb));
         assert_eq!(list.len(), 1 + ExportPreset::builtins().len());
+    }
+
+    fn preset(list: &[ExportPreset], name: &str) -> ExportPreset {
+        presets::find(list, name).unwrap().clone()
+    }
+
+    fn names(p: &Picks) -> Vec<&str> {
+        p.drafts().iter().map(|d| d.from.as_str()).collect()
+    }
+
+    #[test]
+    fn one_tick_moves_with_a_click_and_a_checkbox_adds_more() {
+        let (list, d) = draft("Web JPEG");
+        let mut p = Picks::one(d);
+        p.show(&preset(&list, "Print TIFF"), &list);
+        assert_eq!(names(&p), ["Print TIFF"]);
+        p.toggle(&preset(&list, "Web JPEG"), &list);
+        // List order, and the new one is current.
+        assert_eq!(names(&p), ["Web JPEG", "Print TIFF"]);
+        assert_eq!(p.current().from, "Web JPEG");
+        // Each keeps its own changes while the other shows.
+        p.current_mut().set_quality("60");
+        p.show(&preset(&list, "Print TIFF"), &list);
+        assert_eq!(p.current().from, "Print TIFF");
+        p.show(&preset(&list, "Web JPEG"), &list);
+        assert_eq!(p.current().spec().quality, 60);
+        p.toggle(&preset(&list, "Web JPEG"), &list);
+        assert_eq!(names(&p), ["Print TIFF"]);
+        // The last tick stays.
+        p.toggle(&preset(&list, "Print TIFF"), &list);
+        assert_eq!(names(&p), ["Print TIFF"]);
+    }
+
+    #[test]
+    fn a_3f_goes_alone() {
+        let (list, d) = draft("Web JPEG");
+        let mut p = Picks::one(d);
+        p.toggle(&preset(&list, "Print TIFF"), &list);
+        p.show(&preset(&list, "3F"), &list);
+        assert_eq!(names(&p), ["3F"]);
+        p.toggle(&preset(&list, "Web JPEG"), &list);
+        assert_eq!(names(&p), ["Web JPEG"]);
+    }
+
+    #[test]
+    fn the_ticks_come_back_next_time_without_what_was_not_kept() {
+        let list = listed(
+            &ExportSettings::default(),
+            &[],
+            Some(&ExportPreset::default()),
+        );
+        let also: Vec<String> = ["Web JPEG", "Gone", "3F", LAST_USED]
+            .map(String::from)
+            .into();
+        let mut p = Picks::restore(&preset(&list, "Print TIFF"), &also, &list);
+        assert_eq!(names(&p), [LAST_USED, "Web JPEG", "Print TIFF"]);
+        assert_eq!(p.current().from, "Print TIFF");
+        assert_eq!(p.also(&list), [LAST_USED, "Web JPEG"]);
+        // Last used is ticked, so its copy stays.
+        let (last, kept) = p.remember(&list);
+        assert_eq!((last.as_str(), kept.is_some()), ("Print TIFF", true));
+        // A changed current preset becomes the new Last used, in place of the ticked one.
+        p.current_mut().preset.spec.bits = 8;
+        assert_eq!(p.also(&list), ["Web JPEG"]);
+        let (last, kept) = p.remember(&list);
+        assert_eq!((last.as_str(), kept.unwrap().spec.bits), (LAST_USED, 8));
+    }
+
+    #[test]
+    fn saving_and_deleting_keep_one_tick_for_each_preset() {
+        let mut list = listed(&ExportSettings::default(), &[], None);
+        let own = ExportPreset {
+            name: "Small web".into(),
+            ..preset(&list, "Web JPEG")
+        };
+        list.push(own.clone());
+        let mut p = Picks::one(ExportDraft::of(&own));
+        p.toggle(&preset(&list, "Web JPEG"), &list);
+        // Web JPEG saved over Small web, which is ticked too.
+        p.saved(&own);
+        assert_eq!(names(&p), ["Small web"]);
+        p.toggle(&preset(&list, "Print TIFF"), &list);
+        p.show(&own, &list);
+        p.deleted(&list[0]);
+        assert_eq!(names(&p), ["Print TIFF"]);
+        p.deleted(&list[0]);
+        assert_eq!(names(&p), [SETTINGS]);
     }
 
     #[test]

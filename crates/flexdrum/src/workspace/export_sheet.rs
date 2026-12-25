@@ -1,6 +1,7 @@
 //! The export sheet (File > Export..., Cmd/Ctrl E): pick a preset from the list on the left,
 //! grouped by kind; change its kind, format, size and quality on the right, where only the rows
-//! that apply show; save the result as a preset, then choose where to write. The rules are in `export_draft.rs`; this file draws them.
+//! that apply show; save the result as a preset, then choose where to write. With several presets
+//! ticked, one export writes a file for each, through the batch exports' list. The rules are in `export_draft.rs`; this file draws them.
 
 use flexdrum_imaging::develop;
 use flexdrum_imaging::document::Flavor;
@@ -14,7 +15,8 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::export_draft::{self, ExportDraft, LAST_USED, SETTINGS, SizeBy};
+use super::batch_export::ExportRun;
+use super::export_draft::{self, ExportDraft, LAST_USED, Picks, SETTINGS, SizeBy};
 use super::pick::{PickKind, pick_new_path, pick_path};
 use super::testid::tid;
 use super::{Sheet, Workspace};
@@ -24,7 +26,7 @@ use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
-    ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, segment, segmented,
+    ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, checkbox, segment, segmented,
     select_chrome, select_content,
 };
 
@@ -61,10 +63,10 @@ fn quality_label(f: Format, q: u8) -> String {
     }
 }
 
-/// The sheet's state: the draft and its fields.
+/// The sheet's state: the ticked presets' drafts and the fields of the current one.
 #[derive(Default)]
 pub(super) struct ExportUi {
-    pub draft: Option<ExportDraft>,
+    pub picks: Option<Picks>,
     quality: Option<Entity<InputState>>,
     size_a: Option<Entity<InputState>>,
     size_b: Option<Entity<InputState>>,
@@ -143,7 +145,7 @@ impl Workspace {
         self.ensure_export_inputs(window, cx);
         let list = self.export_list();
         let p = presets::find(&list, &self.settings.export_last).unwrap_or(&list[0]);
-        self.ex.draft = Some(ExportDraft::of(p));
+        self.ex.picks = Some(Picks::restore(p, &self.settings.export_also, &list));
         self.ex.naming = false;
         self.ex.notice = None;
         self.ex.dest = self.selected.map(|i| self.suggested_place(i));
@@ -193,7 +195,9 @@ impl Workspace {
 
     /// Fills the fields from the draft, after anything but typing changed it.
     fn sync_export_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = &self.ex.draft else { return };
+        let Some(d) = self.export_draft() else {
+            return;
+        };
         let (a, b) = d.size_text();
         let q = d.spec().quality().to_string();
         for (input, v) in [
@@ -210,7 +214,10 @@ impl Workspace {
     }
 
     fn export_field_changed(&mut self, f: Field, text: &str, cx: &mut Context<Self>) {
-        let Some(d) = &mut self.ex.draft else { return };
+        let Some(picks) = &mut self.ex.picks else {
+            return;
+        };
+        let d = picks.current_mut();
         let changed = match f {
             Field::Quality => d.set_quality(text),
             Field::SizeA => d.set_size_value(text, false),
@@ -221,6 +228,11 @@ impl Workspace {
         }
     }
 
+    /// The draft the sheet shows.
+    fn export_draft(&self) -> Option<&ExportDraft> {
+        self.ex.picks.as_ref().map(Picks::current)
+    }
+
     /// Changes the draft with `f`, then refills the fields.
     fn edit_draft(
         &mut self,
@@ -229,8 +241,8 @@ impl Workspace {
         f: impl FnOnce(&mut ExportDraft, (usize, usize)),
     ) {
         let size = self.export_scan_size();
-        if let Some(d) = &mut self.ex.draft {
-            f(d, size);
+        if let Some(picks) = &mut self.ex.picks {
+            f(picks.current_mut(), size);
         }
         self.ex.notice = None;
         self.sync_export_inputs(window, cx);
@@ -245,10 +257,18 @@ impl Workspace {
             .unwrap_or((1, 1))
     }
 
-    fn pick_export_preset(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Changes the ticks with `f`, which gets the listed preset `name` and the list, then
+    /// refills the fields from the current preset.
+    fn change_picks(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Picks, &ExportPreset, &[ExportPreset]),
+    ) {
         let list = self.export_list();
-        if let Some(p) = presets::find(&list, name) {
-            self.ex.draft = Some(ExportDraft::of(p));
+        if let (Some(p), Some(picks)) = (presets::find(&list, name), &mut self.ex.picks) {
+            f(picks, p, &list);
             self.ex.notice = None;
             self.sync_export_inputs(window, cx);
             cx.notify();
@@ -257,15 +277,19 @@ impl Workspace {
 
     /// Saves the draft as the user's preset `name`.
     fn save_export_preset(&mut self, name: &str, cx: &mut Context<Self>) {
-        let Some(d) = &self.ex.draft else { return };
+        let Some(d) = self.export_draft() else {
+            return;
+        };
         let preset = d.preset.clone();
         match export_draft::save_user(&mut self.settings.export_presets, &preset, name) {
             Ok(()) => {
                 let name = name.trim().to_string();
-                self.ex.draft = Some(ExportDraft::of(&ExportPreset {
-                    name: name.clone(),
-                    ..preset
-                }));
+                if let Some(picks) = &mut self.ex.picks {
+                    picks.saved(&ExportPreset {
+                        name: name.clone(),
+                        ..preset
+                    });
+                }
                 self.ex.naming = false;
                 self.ex.notice = Some(t!("export-preset-saved", name = name.clone()));
                 self.save_settings(cx);
@@ -276,7 +300,7 @@ impl Workspace {
     }
 
     fn delete_export_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.ex.draft.as_ref().map(|d| d.from.clone()) else {
+        let Some(name) = self.export_draft().map(|d| d.from.clone()) else {
             return;
         };
         if export_draft::delete_user(&mut self.settings.export_presets, &name) {
@@ -284,7 +308,7 @@ impl Workspace {
                 self.settings.export_last.clear();
             }
             self.save_settings(cx);
-            self.pick_export_preset(SETTINGS, window, cx);
+            self.change_picks(SETTINGS, window, cx, |picks, p, _| picks.deleted(p));
             self.ex.notice = Some(t!("export-preset-deleted", name = name));
         }
     }
@@ -304,18 +328,35 @@ impl Workspace {
         );
     }
 
-    /// Export...: closes the sheet and asks where to write the draft's file.
+    /// Export...: closes the sheet and asks where to write the draft's file. With several presets
+    /// ticked, their files go straight to the folder shown.
     fn export_from_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(i), Some(d)) = (self.selected, self.ex.draft.clone()) else {
+        let (Some(i), Some(picks)) = (self.selected, self.ex.picks.clone()) else {
             return;
         };
         let list = self.export_list();
-        let (last, last_used) = export_draft::remember(&d, &list);
-        if last != self.settings.export_last || last_used != self.settings.export_last_used {
+        let (last, last_used) = picks.remember(&list);
+        let also = picks.also(&list);
+        let s = &self.settings;
+        if last != s.export_last || last_used != s.export_last_used || also != s.export_also {
             self.settings.export_last = last;
+            self.settings.export_also = also;
             self.settings.export_last_used = last_used;
             self.save_settings(cx);
         }
+        if picks.several() {
+            let place = self.ex.dest.clone().or(Some(self.suggested_place(i)));
+            let run = ExportRun {
+                docs: vec![self.docs[i].id],
+                presets: picks.to_write(),
+                place,
+                trash: false,
+            };
+            self.close_sheet(window, cx);
+            self.queue_exports(run, cx);
+            return;
+        }
+        let d = picks.current().clone();
         let (dir, name) = match self.ex.dest.clone() {
             Some((dir, stem)) => {
                 let _ = std::fs::create_dir_all(&dir);
@@ -357,9 +398,10 @@ impl Workspace {
 
     /// A line of the window state for the UI test harness.
     pub(super) fn export_sheet_state(&self) -> String {
-        let Some(d) = &self.ex.draft else {
+        let Some(picks) = &self.ex.picks else {
             return String::new();
         };
+        let d = picks.current();
         let (w, h) = self.export_scan_size();
         let dest = self.ex.dest.as_ref().map(|(dir, stem)| {
             dir.join(export_draft::file_name(stem, d))
@@ -368,7 +410,8 @@ impl Workspace {
         });
         format!(
             "export sheet: preset={} changed={} kind={} size_by={:?} result={} presets={}\n\
-             export dest: {} bytes={:?}\n",
+             export dest: {} bytes={:?}\n\
+             export files: {}\n",
             d.from,
             d.changed(&self.export_list()),
             d.kind().label(),
@@ -377,7 +420,20 @@ impl Workspace {
             self.settings.export_presets.len(),
             dest.unwrap_or_default(),
             d.size_uncompressed(w, h),
+            self.export_files().join(" | "),
         )
+    }
+
+    /// The name of each file the sheet writes.
+    fn export_files(&self) -> Vec<String> {
+        let (Some(picks), Some((_, stem))) = (&self.ex.picks, &self.ex.dest) else {
+            return Vec::new();
+        };
+        picks
+            .to_write()
+            .iter()
+            .map(|p| format!("{stem}{}.{}", p.suffix, p.extension()))
+            .collect()
     }
 
     /// One row: a label, its control, and an optional caption under the control.
@@ -437,9 +493,11 @@ impl Workspace {
     /// the right, only the rows its kind and format use; the result and the buttons under them.
     pub(in crate::workspace) fn export_sheet(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let Some(d) = self.ex.draft.clone() else {
+        let Some(picks) = self.ex.picks.clone() else {
             return div();
         };
+        let d = picks.current().clone();
+        let several = picks.several();
         let list = self.export_list();
         let (w, h) = self.export_scan_size();
         let changed = d.changed(&list);
@@ -475,7 +533,7 @@ impl Workspace {
                             t!("export-revert-tip")
                         })
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.pick_export_preset(&from, window, cx)
+                            this.change_picks(&from, window, cx, |picks, p, _| picks.revert(p))
                         })),
                 ))
             });
@@ -483,6 +541,8 @@ impl Workspace {
         // What kind of file.
         let mut kinds = segmented(cx);
         for k in OutputKind::ALL {
+            // A 3F goes alone, so it is no choice while other presets are ticked too.
+            let off = several && !export_draft::combines(k);
             let id = SharedString::from(format!("ex-kind-{}", kind_id(k)));
             kinds = kinds.child(tid(
                 id.clone(),
@@ -491,13 +551,19 @@ impl Workspace {
                     &crate::labels::output_kind(k),
                     None,
                     d.kind().same_kind(k),
-                    false,
+                    off,
                     cx,
                 )
-                .tooltip(tip(crate::labels::output_kind_tip(k)))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.edit_draft(window, cx, |d, _| d.set_kind(k))
-                })),
+                .tooltip(tip(if off {
+                    t!("export-3f-alone")
+                } else {
+                    crate::labels::output_kind_tip(k)
+                }))
+                .when(!off, |s| {
+                    s.on_click(cx.listener(move |this, _, window, cx| {
+                        this.edit_draft(window, cx, |d, _| d.set_kind(k))
+                    }))
+                }),
             ));
         }
 
@@ -585,11 +651,22 @@ impl Workspace {
         body = body.when_some(self.ex.notice.clone(), |b, t| b.child(Self::note(t, cx)));
 
         // The result, and the buttons.
-        let problem = d.problem(w, h);
+        let problem = picks.drafts().iter().find_map(|d| d.problem(w, h));
+        let files = self.export_files();
         // Where the Save dialog opens, on a full-width line so the file name has room.
         let dest = self.ex.dest.clone().map(|(dir, stem)| {
             let folder = export_draft::short_dir(&dir, dirs::home_dir().as_deref());
-            let file = export_draft::file_name(&stem, &d);
+            let (text, full) = if several {
+                let count = files.len();
+                (
+                    t!("export-dest-several", count = count, folder = folder),
+                    dir.clone(),
+                )
+            } else {
+                let file = export_draft::file_name(&stem, &d);
+                let full = dir.join(&file);
+                (t!("export-dest", folder = folder, file = file), full)
+            };
             div()
                 .flex_shrink_0()
                 .h_flex()
@@ -608,17 +685,47 @@ impl Workspace {
                         .text_role(TextRole::Caption, cx)
                         .text_color(p.muted)
                         .truncate()
-                        .tooltip(tip(dir.join(&file).display().to_string()))
-                        .child(t!("export-dest", folder = folder, file = file)),
+                        .tooltip(tip(full.display().to_string()))
+                        .child(text),
                 ))
                 .child(tid(
                     "ex-dest-change",
                     button("ex-dest-change", ButtonKind::Ghost, ButtonSize::Small, cx)
                         .label(t!("export-dest-change"))
-                        .tooltip(t!("export-dest-change-tip"))
+                        .tooltip(if several {
+                            t!("export-dest-change-several-tip")
+                        } else {
+                            t!("export-dest-change-tip")
+                        })
                         .on_click(cx.listener(|this, _, _, cx| this.change_export_folder(cx))),
                 ))
         });
+        // One file's result, or a line for each file.
+        let line = || div().text_role(TextRole::Body, cx).numeric();
+        let result = if several {
+            div()
+                .id("ex-files")
+                .v_flex()
+                .max_h(px(96.))
+                .overflow_y_scroll()
+                .children(picks.drafts().iter().zip(&files).map(|(d, file)| {
+                    div()
+                        .flex_shrink_0()
+                        .h_flex()
+                        .gap_2()
+                        .child(line().min_w_0().truncate().child(file.clone()))
+                        .child(
+                            line()
+                                .flex_shrink_0()
+                                .text_color(p.muted)
+                                .child(d.summary(w, h)),
+                        )
+                }))
+                .into_any_element()
+        } else {
+            line().child(d.summary(w, h)).into_any_element()
+        };
+        let bytes = d.size_uncompressed(w, h).filter(|_| !several);
         let footer = div()
             .flex_shrink_0()
             .h_flex()
@@ -627,9 +734,11 @@ impl Workspace {
             .px_5()
             .py_3()
             .when(dest.is_none(), |f| f.border_t_1().border_color(p.border))
+            // The list of files gets the full width, with the buttons under it.
+            .when(several, |f| f.flex_wrap().justify_end())
             .child(
                 div()
-                    .flex_1()
+                    .map(|b| if several { b.w_full() } else { b.flex_1() })
                     .min_w_0()
                     .v_flex()
                     .gap_0p5()
@@ -639,14 +748,8 @@ impl Workspace {
                             .text_color(p.muted)
                             .child(t!("export-result")),
                     )
-                    .child(tid(
-                        "ex-result",
-                        div()
-                            .text_role(TextRole::Body, cx)
-                            .numeric()
-                            .child(d.summary(w, h)),
-                    ))
-                    .when_some(d.size_uncompressed(w, h), |b, n| {
+                    .child(tid("ex-result", result))
+                    .when_some(bytes, |b, n| {
                         b.child(tid(
                             "ex-bytes",
                             div()
@@ -674,7 +777,12 @@ impl Workspace {
             .child(tid(
                 "ex-export",
                 button("ex-export", ButtonKind::Primary, ButtonSize::Small, cx)
-                    .label(t!("export-export"))
+                    .label(if several {
+                        let count = picks.drafts().len();
+                        t!("batch-start", count = count)
+                    } else {
+                        t!("export-export")
+                    })
                     .unavailable(problem.is_some())
                     .on_click(
                         cx.listener(|this, _, window, cx| this.export_from_sheet(window, cx)),
@@ -704,20 +812,16 @@ impl Workspace {
             .min_h_0()
             .h_flex()
             .items_start()
-            .child(self.export_presets(&d, &list, changed, cx))
+            .child(self.export_presets(&picks, &list, cx))
             .child(content)
     }
 
-    /// The preset list: one row per preset under its kind's heading, each with what it writes;
+    /// The preset list: one row per preset under its kind's heading, each with what it writes and
+    /// a checkbox to export with it too (not for a 3F, which goes alone);
     /// under it, Save as Preset and, for one of the user's own, Delete Preset.
-    fn export_presets(
-        &self,
-        d: &ExportDraft,
-        list: &[ExportPreset],
-        changed: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn export_presets(&self, picks: &Picks, list: &[ExportPreset], cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
+        let d = picks.current();
         let user = self
             .settings
             .export_presets
@@ -746,21 +850,34 @@ impl Workspace {
                 let selected = pr.name == d.from;
                 let id = preset_id(&pr.name);
                 let name = pr.name.clone();
-                let what = if selected && changed {
+                let changed = picks.get(&pr.name).is_some_and(|d| d.changed(list));
+                let what = if changed {
                     t!("export-changed-not-saved")
                 } else {
                     crate::labels::preset_summary(&pr)
                 };
-                rows = rows.child(tid(
+                let tick_id = SharedString::from(format!("{id}-tick"));
+                let tick = export_draft::combines(pr.kind).then(|| {
+                    let name = pr.name.clone();
+                    tid(
+                        tick_id.clone(),
+                        checkbox(tick_id)
+                            .tooltip(t!("export-preset-tick-tip"))
+                            .checked(picks.has(&pr.name))
+                            .on_click(cx.listener(move |this, _: &bool, window, cx| {
+                                this.change_picks(&name, window, cx, Picks::toggle)
+                            })),
+                    )
+                });
+                let text = tid(
                     id.clone(),
                     div()
                         .id(id)
+                        .flex_1()
+                        .min_w_0()
                         .v_flex()
-                        .px_2()
+                        .pr_2()
                         .py_1()
-                        .rounded(px(6.))
-                        .selected_row(selected, cx)
-                        .when(!selected, |r| r.cursor_pointer().hover(|r| r.bg(p.hover)))
                         .when(pr.name == LAST_USED, |r| {
                             r.tooltip(tip(t!("export-preset-last-used-tip")))
                         })
@@ -775,7 +892,7 @@ impl Workspace {
                         .child(
                             div()
                                 .text_role(TextRole::Caption, cx)
-                                .text_color(if selected && changed {
+                                .text_color(if changed {
                                     p.accent_text
                                 } else {
                                     row_muted(&p)
@@ -785,9 +902,26 @@ impl Workspace {
                                 .child(what),
                         )
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.pick_export_preset(&name, window, cx)
+                            this.change_picks(&name, window, cx, Picks::show)
                         })),
-                ));
+                );
+                rows = rows.child(
+                    div()
+                        .h_flex()
+                        .items_start()
+                        .rounded(px(6.))
+                        .selected_row(selected, cx)
+                        .when(!selected, |r| r.cursor_pointer().hover(|r| r.bg(p.hover)))
+                        .child(
+                            div()
+                                .w(px(28.))
+                                .flex_shrink_0()
+                                .pl_2()
+                                .pt_1p5()
+                                .children(tick),
+                        )
+                        .child(text),
+                );
             }
         }
 
