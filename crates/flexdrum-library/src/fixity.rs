@@ -3,8 +3,9 @@
 //! found in backup folders.
 //!
 //! Checks only read. Nothing here writes to a scan file or a backup file; the results go into
-//! the library database. Flexdrum's own writes go through [`Library::refresh_file`], which
-//! records the new hash as verified, so a save never looks like damage.
+//! the library database (`restore.rs` puts a backup copy in place of a damaged file). Flexdrum's
+//! own writes go through [`Library::refresh_file`], which records the new hash as verified, so a
+//! save never looks like damage.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -22,6 +23,10 @@ use crate::{Error, Library, Result, now};
 pub const DEFAULT_INTERVAL_DAYS: u32 = 90;
 /// A file written less than this many seconds ago may still be being saved: left for later.
 const SETTLE_SECS: i64 = 30;
+
+/// The condition on a row `f` of `files` that has something wrong.
+pub(crate) const HAS_PROBLEM: &str =
+    "(f.missing = 1 OR f.fixity IN ('damaged', 'metadata', 'changed'))";
 
 const DAYS_KEY: &str = "fixity_days";
 const BACKUPS_KEY: &str = "backup_folders";
@@ -422,11 +427,9 @@ impl Library {
     pub fn fixity_problems(&self) -> Result<Vec<FixityProblem>> {
         let ids: Vec<(i64, FixityStatus)> = {
             let db = self.db();
-            let mut st = db.prepare(
-                "SELECT id, missing, fixity FROM files
-                 WHERE missing = 1 OR fixity IN ('damaged', 'metadata', 'changed')
-                 ORDER BY path",
-            )?;
+            let mut st = db.prepare(&format!(
+                "SELECT f.id, f.missing, f.fixity FROM files f WHERE {HAS_PROBLEM} ORDER BY f.path"
+            ))?;
             st.query_map([], |r| {
                 let missing: bool = r.get(1)?;
                 let f: Option<String> = r.get(2)?;

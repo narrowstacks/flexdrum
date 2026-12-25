@@ -278,6 +278,12 @@ impl Workspace {
         let side = self.settings.performance.working_side();
         cx.spawn(async move |this, cx| {
             for path in paths {
+                if matches!(
+                    this.update(cx, |w, cx| w.blocked_by_restore(&path, cx)),
+                    Ok(true)
+                ) {
+                    continue;
+                }
                 let p = path.clone();
                 // An export Flexdrum wrote opens its source scan ("Edit in Flexdrum").
                 let origin = cx

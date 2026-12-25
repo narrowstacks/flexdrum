@@ -78,6 +78,17 @@ impl Cache {
         let _ = std::fs::remove_file(self.path(kind, key));
     }
 
+    /// Removes the entries of every kind made from the scan data with the hash `scan_data`
+    /// (their keys start with it).
+    pub fn remove_scan(&self, scan_data: &str) {
+        for (path, ..) in self.entries() {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if (name.split_once('-')).is_some_and(|(_, key)| key.starts_with(scan_data)) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+
     /// Bytes in the folder now.
     #[cfg(test)]
     fn size(&self) -> u64 {

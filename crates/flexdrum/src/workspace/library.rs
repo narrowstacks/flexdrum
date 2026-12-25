@@ -49,6 +49,7 @@ use flexdrum_imaging::ScanDocumentExt;
 
 pub(super) mod cell_size;
 mod load;
+mod restore;
 mod roll_report;
 mod selection;
 mod stack;
@@ -123,8 +124,9 @@ pub(super) struct LibraryUi {
     /// The archive's details show under its line in the sidebar. Closed at start.
     archive_open: bool,
     backups: Vec<PathBuf>,
-    /// Set while an archive check runs; setting it stops the check.
+    /// Set while an archive check or a restore runs; setting it stops it.
     check_cancel: Option<Arc<AtomicBool>>,
+    restore: restore::RestoreUi,
     /// The Contact sheet section's choices.
     pub(super) sheet: super::contact_sheet::SheetUi,
     report: roll_report::RollReportUi,
@@ -217,6 +219,7 @@ impl LibraryUi {
             archive_open: false,
             backups: Vec::new(),
             check_cancel: None,
+            restore: Default::default(),
             sheet: Default::default(),
             report: Default::default(),
             stack: Default::default(),
@@ -849,6 +852,9 @@ impl Workspace {
                 path = row.path.display().to_string()
             );
             cx.notify();
+            return;
+        }
+        if self.blocked_by_restore(&row.path, cx) {
             return;
         }
         if let Some(waiting) = self.library.opening.get_mut(&scan) {
@@ -1610,18 +1616,33 @@ impl Workspace {
                 );
         }
         side = side.child(flags);
-        let missing_only = f.missing_only;
+        let (missing_only, problems_only) = (f.missing_only, f.problems_only);
         side = side.child(
-            div().pt_2().child(tid(
-                "lib-missing",
-                button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                    .icon(icon(IconName::TriangleAlert))
-                    .toggle_on(missing_only, IconName::TriangleAlert, cx)
-                    .label(t!("library-missing-only"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_library_filter(|f| f.missing_only = !missing_only, cx)
-                    })),
-            )),
+            div()
+                .v_flex()
+                .items_start()
+                .pt_2()
+                .child(tid(
+                    "lib-missing",
+                    button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::TriangleAlert))
+                        .toggle_on(missing_only, IconName::TriangleAlert, cx)
+                        .label(t!("library-missing-only"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_library_filter(|f| f.missing_only = !missing_only, cx)
+                        })),
+                ))
+                .child(tid(
+                    "lib-problems",
+                    button("lib-problems", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::TriangleAlert))
+                        .toggle_on(problems_only, IconName::TriangleAlert, cx)
+                        .label(t!("library-problems-only"))
+                        .tooltip(t!("library-problems-only-tip"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_library_filter(|f| f.problems_only = !problems_only, cx)
+                        })),
+                )),
         );
         side.child(
             div()
@@ -1757,6 +1778,14 @@ impl Workspace {
                             .icon(icon(IconName::FolderOpen))
                             .tooltip(crate::i18n::reveal_label())
                             .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                        ))
+                        .children(self.restore_button(
+                            format!("fix-restore-{k}").into(),
+                            file,
+                            pr.status,
+                            pr.backup_copies,
+                            true,
+                            cx,
                         ))
                         .when(accept, |d| {
                             d.child(tid(
@@ -2388,6 +2417,12 @@ impl Workspace {
                 t!("library-field-backups"),
                 t!("library-backup-copies", count = r.backup_copies),
             ));
+        if let Some(b) = status.and_then(|st| {
+            let id = "lib-restore".into();
+            self.restore_button(id, r.file_id, st, r.backup_copies, false, cx)
+        }) {
+            panel = panel.child(div().h_flex().child(b));
+        }
         // The whole path, wrapped, so the file can be found on disk, with buttons to show it
         // in the file manager and to copy it (issue 732).
         let path = r.path.clone();
