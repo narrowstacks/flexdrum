@@ -538,23 +538,40 @@ pub fn join_roll(
 }
 
 /// Puts a Print or Flat setting just fitted to `image` back on `roll`, the roll it was on before:
-/// with the roll's fit, or with its own over the roll's base when it had opted out. The roll's
-/// ranges stay as they are for the other output too, so its frames match in whichever they show.
-pub fn rejoin_roll(s: &mut ImageSetting, roll: negative::Roll, image: &Image, hints: FitHints<'_>) {
+/// with the roll's fit, or when it had opted out, with its own fit of `region` over the roll's
+/// base. The roll's ranges stay as they are for the other output too, so its frames match in
+/// whichever they show; a Flat picture can then clip a little more than with a fit for Flat.
+pub fn rejoin_roll(
+    s: &mut ImageSetting,
+    roll: negative::Roll,
+    image: &Image,
+    region: Option<(f32, f32, f32, f32)>,
+    hints: FitHints<'_>,
+) {
     let Some(mut p) = negative_params(s) else {
         return;
     };
     let follow = roll.follow;
     p.roll = Some(roll);
     let _ = set_choice(s, &EngineChoice::Modern(p.clone()));
-    let own = if follow {
-        Some(p)
+    if follow {
+        follow_roll(s, true, &p);
     } else {
-        fit_own(s, image, hints)
-    };
-    if let Some(own) = own {
-        follow_roll(s, follow, &own);
+        *s = auto_correct_frame(s, image, region, hints);
     }
+}
+
+/// Gives a frame that opted out of its roll's fit the roll's new one, `roll`, to go back to. The
+/// picture stays as it is.
+pub fn offer_roll(s: &mut ImageSetting, roll: &negative::Roll) -> bool {
+    let Some(mut p) = negative_params(s) else {
+        return false;
+    };
+    p.roll = Some(negative::Roll {
+        follow: false,
+        ..roll.clone()
+    });
+    set_choice(s, &EngineChoice::Modern(p)).is_ok()
 }
 
 /// Switches a roll frame between the roll's fit and `own` (see [`fit_own`]).
@@ -3326,7 +3343,7 @@ mod tests {
         assert_eq!(auto_correct_frame(&alone, &scan, None, hints), alone);
 
         let mut flat = fresh(EngineKind::Flat);
-        rejoin_roll(&mut flat, on_roll.roll.clone().unwrap(), &scan, hints);
+        rejoin_roll(&mut flat, on_roll.roll.clone().unwrap(), &scan, None, hints);
         let f = negative_params(&flat).unwrap();
         assert_eq!(
             (f.output, f.roll.as_ref()),
@@ -3334,10 +3351,19 @@ mod tests {
         );
         assert_eq!((f.base, f.d_max), (shared.base, shared.d_max));
         let mut flat = fresh(EngineKind::Flat);
-        rejoin_roll(&mut flat, roll.clone(), &scan, hints);
+        rejoin_roll(&mut flat, roll.clone(), &scan, None, hints);
         let f = negative_params(&flat).unwrap();
         assert_eq!((f.base, f.roll.as_ref()), (shared.base, Some(&roll)));
         assert_ne!(f.d_max, shared.d_max);
+        // A new fit of the roll waits for a frame that opted out.
+        let mut newer = on_roll.roll.clone().unwrap();
+        newer.d_max[0] += 0.1;
+        let mut offered = auto.clone();
+        assert!(offer_roll(&mut offered, &newer));
+        let o = negative_params(&offered).unwrap();
+        assert_eq!((o.base, o.d_max), (p.base, p.d_max));
+        follow_roll(&mut offered, true, &own);
+        assert_eq!(negative_params(&offered).unwrap().d_max, newer.d_max);
     }
 
     /// `ALL` lists every engine once; the match has no wildcard, so a new engine fails to

@@ -2235,6 +2235,7 @@ status-balanced-limit = Balanced on { $area ->
 status-pick-neutral = Click a neutral gray or white in the picture.
 status-roll-fit-no-crops = Add crops for the frames first. The roll fit uses the crops.
 status-roll-fit-mark = Mark 2 or more scans in the filmstrip (Print or Flat), or open more scans of this roll.
+status-roll-other-output = The picture keeps the fit of its roll. To fit the roll again for this conversion, click Fit roll.
 # $base: rebate or estimated.
 status-roll-fit = Roll { $roll }: { $count } frames share one fit (film base { $base ->
         [rebate] from the rebate

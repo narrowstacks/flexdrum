@@ -174,8 +174,12 @@ impl Workspace {
             sample: sample.as_deref(),
             ..FitHints::default()
         };
-        // A preview has no roll to go back to: its fit is the roll's.
-        let auto = if self.docs[i].is_preview() {
+        // A preview, or a scan of a strip, has no roll to go back to: its own fit is the roll's.
+        let alone = self.docs[i].is_preview()
+            || develop::negative_params(s)
+                .and_then(|p| p.roll)
+                .is_some_and(|r| self.own_roll(i, &r));
+        let auto = if alone {
             develop::auto_correct
         } else {
             develop::auto_correct_frame

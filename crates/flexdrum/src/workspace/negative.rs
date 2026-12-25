@@ -14,7 +14,7 @@ use flexdrum_imaging::detect;
 use flexdrum_imaging::develop::{self, Adjustments, Film, FitHints};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KnobId, knob};
-use flexdrum_imaging::negative::Roll;
+use flexdrum_imaging::negative::{NegOutput, Roll};
 use flexdrum_imaging::rebate::{self, FilmSample};
 use flexdrum_imaging::reference::Reference;
 use flexdrum_imaging::roll::{self, RollFrame};
@@ -74,12 +74,13 @@ impl RollIds {
         }
     }
 
-    /// Whether two scans are of one roll. The catalog says so when both are in it.
+    /// Whether two scans are of one roll. The catalog decides for a scan that is in it: a scan
+    /// taken off its roll there can still have the roll's fit.
     fn same_roll(&self, other: &RollIds) -> bool {
-        match (&self.catalog, &other.catalog) {
-            (Some(a), Some(b)) => a == b,
-            _ => self.fit.is_some() && self.fit == other.fit,
+        if self.catalog.is_some() || other.catalog.is_some() {
+            return self.catalog == other.catalog;
         }
+        self.fit.is_some() && self.fit == other.fit
     }
 }
 
@@ -235,56 +236,108 @@ impl Workspace {
         self.neutralize(i, rect, "picked", cx);
     }
 
+    /// Whether `roll` is only document `i`'s own automatic fit over the frames it shows: a
+    /// preview's, or a scan's of a piece of strip. Its next fit makes it again.
+    pub(super) fn own_roll(&self, i: usize, roll: &Roll) -> bool {
+        !roll.explicit
+            && (self.docs[i].is_preview() || {
+                let pictures = self.film_sample(i).pictures.len();
+                pictures > 1 && pictures == roll.frames as usize
+            })
+    }
+
     /// Keeps document `i` on its roll in `s`, its new fit with another conversion: `old` is the
-    /// setting before. A new film type leaves the roll, and so does a preview's automatic roll,
-    /// which its own fit makes again.
-    pub(super) fn keep_roll(&mut self, i: usize, old: &ImageSetting, s: &mut ImageSetting) {
-        let (id, film) = (self.docs[i].id, develop::film(old));
-        let left = self.neg_ui.left_rolls.remove(&id);
-        let roll = develop::negative_params(old)
-            .and_then(|p| p.roll)
-            .map(|r| (film, r))
-            .or(left);
-        let Some((film, roll)) = roll
-            .filter(|(f, r)| *f == develop::film(s) && (r.explicit || !self.docs[i].is_preview()))
-        else {
-            return;
+    /// setting before. A new film type leaves the roll. Whether the roll's fit was made for the
+    /// other kind of output, so that Fit roll would make a better one.
+    pub(super) fn keep_roll(&mut self, i: usize, old: &ImageSetting, s: &mut ImageSetting) -> bool {
+        let id = self.docs[i].id;
+        let before = develop::negative_params(old);
+        let Some(p) = develop::negative_params(s) else {
+            // An undo can come back to the FlexColor conversion, so the entry stays when it is
+            // read, and each change to that conversion writes it.
+            if let Some(p) = before {
+                match p.roll.filter(|r| !self.own_roll(i, r)) {
+                    Some(r) => self.neg_ui.left_rolls.insert(id, (develop::film(old), r)),
+                    None => self.neg_ui.left_rolls.remove(&id),
+                };
+            }
+            return false;
         };
-        if develop::negative_params(s).is_none() {
-            self.neg_ui.left_rolls.insert(id, (film, roll));
-            return;
-        }
+        let film = develop::film(s);
+        let (roll, other_output) = match before {
+            Some(b) => {
+                let kind = std::mem::discriminant::<NegOutput>;
+                let roll = b.roll.filter(|_| develop::film(old) == film);
+                (roll, kind(&b.output) != kind(&p.output))
+            }
+            None => {
+                let left = self.neg_ui.left_rolls.get(&id);
+                (left.filter(|l| l.0 == film).map(|l| l.1.clone()), false)
+            }
+        };
+        let Some(roll) = roll.filter(|r| !self.own_roll(i, r)) else {
+            return false;
+        };
+        let follow = roll.follow;
         let sample = self.film_sample(i);
         let hints = FitHints {
             sample: Some(&sample),
             ..FitHints::default()
         };
-        develop::rejoin_roll(s, roll, self.docs[i].view(), hints);
+        develop::rejoin_roll(s, roll, self.docs[i].view(), self.auto_region(i), hints);
+        follow && other_output
     }
 
-    /// The scans that Fit roll fits with the selected scan `sel`: the marked ones, or with fewer
-    /// than two marked, the open scans of its roll that did not opt out of the roll's fit. Scans
-    /// of another film type stay out, because the fit depends on it.
-    fn roll_fit_members(&self, sel: usize) -> Vec<usize> {
+    /// The scans that Fit roll fits with the selected scan `sel`, and whether they are its whole
+    /// roll: the marked scans when there are two or more, else the open scans of its roll that
+    /// did not opt out of the roll's fit. Scans of another film type or on the FlexColor
+    /// conversion stay out.
+    fn roll_fit_members(&self, sel: usize) -> (Vec<usize>, bool) {
         let film = develop::film(&self.docs[sel].setting());
-        let fits: Vec<(usize, bool)> = (0..self.docs.len())
-            .filter(|&i| !self.docs[i].is_preview())
-            .filter_map(|i| {
+        let scans = || (0..self.docs.len()).filter(|&i| !self.docs[i].is_preview());
+        let marked = |i: usize| self.marked.contains(&self.docs[i].id);
+        let by_mark = scans().filter(|&i| marked(i)).count() > 1;
+        let ids = RollIds::of(&self.docs[sel]);
+        let members = scans()
+            .filter(|&i| {
                 let s = self.docs[i].setting();
-                let p = develop::negative_params(&s).filter(|_| develop::film(&s) == film)?;
-                Some((i, p.roll.is_none_or(|r| r.follow)))
+                let Some(p) = develop::negative_params(&s) else {
+                    return false;
+                };
+                let takes = if by_mark {
+                    marked(i)
+                } else {
+                    p.roll.is_none_or(|r| r.follow) && ids.same_roll(&RollIds::of(&self.docs[i]))
+                };
+                develop::film(&s) == film && (i == sel || takes)
             })
             .collect();
-        let members = |take: &dyn Fn(usize, bool) -> bool| -> Vec<usize> {
-            let all = fits.iter().filter(|&&(i, f)| i == sel || take(i, f));
-            all.map(|&(i, _)| i).collect()
-        };
-        let marked = members(&|i, _| self.marked.contains(&self.docs[i].id));
-        if marked.len() > 1 {
-            return marked;
+        (members, !by_mark)
+    }
+
+    /// The rolls of document `i`, also while it is on the FlexColor conversion.
+    fn roll_ids(&self, i: usize) -> RollIds {
+        let mut ids = RollIds::of(&self.docs[i]);
+        if ids.fit.is_none() {
+            let left = self.neg_ui.left_rolls.get(&self.docs[i].id);
+            ids.fit = left.map(|(_, r)| r.id.clone());
         }
-        let ids = RollIds::of(&self.docs[sel]);
-        members(&|i, follows| follows && ids.same_roll(&RollIds::of(&self.docs[i])))
+        ids
+    }
+
+    /// Gives the new fit `roll` to the open scans `rest` of the roll that did not take it, for
+    /// when they go back to the roll's fit.
+    fn offer_roll(&mut self, rest: &[usize], roll: &Roll, cx: &mut Context<Self>) {
+        self.edit_docs(rest, Step::New, cx, |s| develop::offer_roll(s, roll));
+        for &i in rest {
+            if let Some((_, left)) = self.neg_ui.left_rolls.get_mut(&self.docs[i].id) {
+                let follow = left.follow;
+                *left = Roll {
+                    follow,
+                    ..roll.clone()
+                };
+            }
+        }
     }
 
     /// Roll fit: over the crops of the selected preview, or over scans
@@ -299,6 +352,8 @@ impl Workspace {
         let (film, output) = (develop::film(&setting), p.output);
         let mut crops = self.docs[sel].crops().to_vec();
         crops.retain(|c| c.look.film.is_none_or(|f| f == film));
+        // The roll's other open scans, which keep their look.
+        let mut rest = Vec::new();
         let (members, fit) = if self.docs[sel].is_preview() {
             if crops.is_empty() {
                 self.status = t!("status-roll-fit-no-crops");
@@ -316,7 +371,7 @@ impl Workspace {
                 .collect();
             (vec![sel], roll::fit(&frames, film, output))
         } else {
-            let members = self.roll_fit_members(sel);
+            let (members, whole_roll) = self.roll_fit_members(sel);
             if members.len() < 2 {
                 self.status = t!("status-roll-fit-mark");
                 return cx.notify();
@@ -327,6 +382,14 @@ impl Workspace {
                 .collect();
             let scans: Vec<(&Image, (f32, f32))> =
                 views.iter().map(|(v, cm)| (v.as_ref(), *cm)).collect();
+            if whole_roll {
+                let ids = RollIds::of(&self.docs[sel]);
+                rest = (0..self.docs.len())
+                    .filter(|i| !members.contains(i) && !self.docs[*i].is_preview())
+                    .filter(|&i| develop::film(&self.docs[i].setting()) == film)
+                    .filter(|&i| ids.same_roll(&self.roll_ids(i)))
+                    .collect();
+            }
             // The selected scan's output, as for a preview's crops (#442).
             let fit = roll::fit_scans(&scans, film, output);
             (members, fit)
@@ -341,6 +404,10 @@ impl Workspace {
         self.edit_docs(&members, Step::New, cx, |s| {
             develop::join_roll(s, &id, n, &fit, true)
         });
+        if let Some(roll) = develop::negative_params(&self.docs[sel].setting()).and_then(|p| p.roll)
+        {
+            self.offer_roll(&rest, &roll, cx);
+        }
         self.status = t!(
             "status-roll-fit",
             roll = id.clone(),
@@ -357,14 +424,15 @@ impl Workspace {
     /// Opts the selected frame in or out of its roll's fit.
     fn follow_roll(&mut self, follow: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let (cm, nominal) = self.film_size(i);
+        let sample = self.film_sample(i);
         let hints = FitHints {
-            size_cm: Some(cm),
-            nominal_cm: nominal,
-            sample: None,
+            sample: Some(&sample),
+            ..FitHints::default()
         };
-        let Some(own) = develop::fit_own(&self.docs[i].setting(), self.docs[i].view(), hints)
-        else {
+        // Its own fit is the one Auto makes, of the crop when there is one.
+        let (s, area) = (self.docs[i].setting(), self.auto_region(i));
+        let own = develop::auto_correct_frame(&s, self.docs[i].view(), area, hints);
+        let Some(own) = develop::negative_params(&own) else {
             return;
         };
         self.edit_selected(Step::New, cx, |s| {
