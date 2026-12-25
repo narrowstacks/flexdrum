@@ -18,6 +18,22 @@ shot slide-print.png
 click-id eng-flat
 idle 30
 expect engine: Flat
+expect-hidden slider-deep-shadows
+# Shadow recovery is for slides on Print: undoable, and gone on Flat.
+click-id eng-print
+idle 30
+scroll-to slider-deep-shadows
+expect deep shadows: 0%
+drag-id slider-deep-shadows 60 0
+idle 30
+expect-not deep shadows: 0%
+shot slide-recover.png
+keys secondary-z
+idle 30
+expect deep shadows: 0%
+click-id eng-flat
+idle 30
+expect engine: Flat
 # Negatives get back their own engine; positives return to Flat.
 click-id film-neg
 idle 30

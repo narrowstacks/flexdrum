@@ -29,7 +29,7 @@ use crate::roll;
 use crate::settings::{FilmType, ImageSetting};
 use crate::sharpen::modern::{ModernSharpen, Sharpened};
 pub use crate::slide::Fade;
-use crate::slide::SlideParams;
+use crate::slide::{Recovery, SlideParams};
 use crate::straighten;
 use crate::tile;
 use crate::white_balance::{self, TempTint};
@@ -459,6 +459,7 @@ pub fn auto_correct(
             p.balance = old.balance;
             p.saturation = old.saturation;
             p.tone = old.tone;
+            p.recovery.amount = old.recovery.amount;
             let _ = set_choice(&mut out, &EngineChoice::Slide(p));
         }
     }
@@ -550,8 +551,8 @@ pub fn set_saturation(s: &mut ImageSetting, v: f32) -> bool {
     set_choice(s, &new).is_ok()
 }
 
-/// Puts `from`'s exposure, balance, Print contrast, tone sliders, crosstalk and saturation on `onto`, which
-/// keeps its own film base and density ranges. False, with nothing changed, unless both have the
+/// Puts `from`'s exposure, balance, Print contrast, tone sliders, shadow recovery, crosstalk and
+/// saturation on `onto`, which keeps its own film base and density ranges. False, with nothing changed, unless both have the
 /// same film type and use the same Print or Flat engine.
 pub fn copy_modern_adjustments(from: &ImageSetting, onto: &mut ImageSetting) -> bool {
     if film(from) != film(onto) || engine(from) != engine(onto) {
@@ -577,6 +578,10 @@ pub fn copy_modern_adjustments(from: &ImageSetting, onto: &mut ImageSetting) -> 
             output: f.output,
             tone: f.tone,
             saturation: f.saturation,
+            recovery: Recovery {
+                amount: f.recovery.amount,
+                ..own.recovery
+            },
             ..own
         }),
         _ => return false,
@@ -592,6 +597,27 @@ pub fn print_tone(s: &ImageSetting) -> Option<PrintTone> {
         EngineChoice::Classic => return None,
     };
     matches!(output, NegOutput::Print { .. }).then_some(tone)
+}
+
+/// How much of the dense-shadow recovery a slide on Print has, 0 to 1 (None for anything else).
+pub fn shadow_recovery(s: &ImageSetting) -> Option<f32> {
+    slide_params(s)
+        .filter(|p| matches!(p.output, NegOutput::Print { .. }))
+        .map(|p| p.recovery.amount)
+}
+
+/// Sets how much of the dense-shadow recovery applies (0 to 1). False when nothing changed (`s`
+/// has no recovery, see [`shadow_recovery`], or already has this much).
+pub fn set_shadow_recovery(s: &mut ImageSetting, amount: f32) -> bool {
+    let amount = amount.clamp(0.0, 1.0);
+    if shadow_recovery(s).is_none_or(|old| (old - amount).abs() < 1e-4) {
+        return false;
+    }
+    let Some(mut p) = slide_params(s) else {
+        return false;
+    };
+    p.recovery.amount = amount;
+    set_choice(s, &EngineChoice::Slide(p)).is_ok()
 }
 
 /// Stores a Print setting's tone sliders. False when nothing changed (another engine, or the
@@ -1394,33 +1420,39 @@ pub fn develop_repaired(
     }
 }
 
-/// The setting of a flat positive of a negative (docs/roadmap/flat-positive-output.md): the Flat
-/// engine with the setting's fit, exposure, balance and crosstalk (a classic setting is fitted
-/// afresh), its density ranges widened until next to nothing clips in `linear` (the scan), and
-/// no curves or sharpening, which belong to the editor it is graded in. Dust repair and
-/// orientation stay. None for positives, which have no Flat engine.
+/// The setting of a flat positive (docs/roadmap/flat-positive-output.md): the Flat engine with
+/// the setting's fit, exposure, balance, saturation, crosstalk and faded-dye restoration (a
+/// classic setting is fitted afresh), its black and white moved apart until next to nothing clips
+/// in `linear` (the scan), and no curves or sharpening, which belong to the editor it is graded
+/// in. Dust repair and orientation stay.
 pub fn flat_positive(
     s: &ImageSetting,
     linear: &Image,
-) -> Result<Option<(ImageSetting, negative::FlatFit)>> {
-    if film(s).is_positive() {
-        return Ok(None);
-    }
-    let fitted;
-    let p = match choice(s) {
-        EngineChoice::Modern(p) => p,
-        EngineChoice::Classic | EngineChoice::Slide(_) => {
-            fitted = fit(s.clone(), EngineKind::Flat, linear, false)?;
-            negative_params(&fitted).expect("a negative fitted for Flat has parameters")
+) -> Result<(ImageSetting, negative::FlatFit)> {
+    let flat = |c: EngineChoice| match c {
+        EngineChoice::Modern(p) => {
+            let (p, f) = p.flat_unclipped(linear);
+            Some((EngineChoice::Modern(p), f))
+        }
+        EngineChoice::Slide(p) => {
+            let (p, f) = p.flat_unclipped(linear);
+            Some((EngineChoice::Slide(p), f))
+        }
+        EngineChoice::Classic => None,
+    };
+    let (choice, flat) = match flat(choice(s)) {
+        Some(f) => f,
+        None => {
+            let fitted = fit(s.clone(), EngineKind::Flat, linear, false)?;
+            flat(self::choice(&fitted)).expect("a setting fitted for Flat has parameters")
         }
     };
-    let flat = p.flat_unclipped(linear);
     let mut out = s.clone();
-    set_choice(&mut out, &EngineChoice::Modern(flat.params.clone()))?;
+    set_choice(&mut out, &choice)?;
     out.correction.apply_curves = Some(false);
     out.extra.remove(SHARPEN_KEY);
     out.extra.remove(NOISE_KEY);
-    Ok(Some((out, flat)))
+    Ok((out, flat))
 }
 
 /// The engine that renders a setting: [`pipeline::engine`], followed by the noise reduction and

@@ -37,6 +37,12 @@ impl Workspace {
                 f.gamma[2]
             );
         }
+        if let Some(v) = self
+            .selected
+            .and_then(|i| develop::shadow_recovery(&self.docs[i].setting()))
+        {
+            out += &format!("deep shadows: {:.0}%\n", v * 100.0);
+        }
         let readout = self.resolution_readout();
         out += &format!(
             "resolution: {:?} zoom={} readout={}{}\n",

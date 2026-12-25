@@ -167,6 +167,8 @@ pub struct FitRequest {
     pub auto_levels: bool,
     /// Fade restoration for color slides on Print or Flat (`flexctl --restore-fade`).
     pub restore_fade: Option<f32>,
+    /// Dense-shadow recovery for slides on Print (`flexctl --deep-shadows`).
+    pub deep_shadows: Option<f32>,
     /// The gray mix to store; `None` leaves the setting's own.
     pub gray_mix: Option<GrayMix>,
 }
@@ -178,6 +180,7 @@ impl FitRequest {
             engine,
             auto_levels: true,
             restore_fade: None,
+            deep_shadows: None,
             gray_mix: None,
         }
     }
@@ -211,6 +214,13 @@ pub fn fit(
             None => notes.push(
                 "fade restoration applies only to color slides on the Print or Flat engine".into(),
             ),
+        }
+    }
+    if let Some(v) = req.deep_shadows {
+        if develop::shadow_recovery(&setting).is_some() {
+            develop::set_shadow_recovery(&mut setting, v);
+        } else {
+            notes.push("shadow recovery applies only to slides on the Print engine".into());
         }
     }
     if let Some(mix) = req.gray_mix {
@@ -796,20 +806,29 @@ mod tests {
         }
     }
 
-    /// flexctl's extras (gray mix, fade restoration) are applied by `fit` too; a fade asked for
-    /// where it does not apply gives a note instead.
+    /// flexctl's extras (gray mix, fade restoration, shadow recovery) are applied by `fit` too;
+    /// one asked for where it does not apply gives a note instead.
     #[test]
     fn fit_applies_the_gray_mix_and_notes_a_fade_that_does_not_apply() {
         let image = image();
         let req = FitRequest {
             restore_fade: Some(0.5),
+            deep_shadows: Some(0.5),
             gray_mix: Some(GrayMix::Red),
             ..FitRequest::auto(EngineKind::Classic)
         };
         let start = workflow::default_setting(Film::ColorNegative);
         let f = fit(start, &image, None, None, req).unwrap();
         assert_eq!(develop::gray_mix(&f.setting), GrayMix::Red);
-        assert_eq!(f.notes.len(), 1, "{:?}", f.notes);
+        assert_eq!(f.notes.len(), 2, "{:?}", f.notes);
+        let req = FitRequest {
+            deep_shadows: Some(0.5),
+            ..FitRequest::auto(EngineKind::Print)
+        };
+        let start = workflow::default_setting(Film::Positive);
+        let f = fit(start, &image, None, None, req).unwrap();
+        assert_eq!(develop::shadow_recovery(&f.setting), Some(0.5));
+        assert!(f.notes.is_empty(), "{:?}", f.notes);
     }
 
     #[test]

@@ -968,6 +968,7 @@ same corrected image, and each one is optional.
 | `--engine` | `classic` | `classic` (FlexColor 4.8's pipeline), `flat` (density-based, low contrast, unclipped), `print` (density-based with a print-like curve). On positives, `flat` and `print` use the slide engine. |
 | `--gray-mix` | `luminance` | How Flat and Print make gray for B&W film: `luminance`, `red`, `green`, `blue`. |
 | `--restore-fade AMOUNT` | | Restore faded dyes on a color slide (positive film on the Print or Flat engine): how much of the fitted restoration applies, 0 to 1. Other scans get a note and no change. |
+| `--deep-shadows AMOUNT` | | Recover the dense shadows of a slide (positive film on the Print engine): how far to lift the detail between the scan's noise and the normal shadows, 0 to 1. Other scans get a note and no change. |
 | `--preset FILE\|SETUP` | | Start from a FlexColor preset `.xml` instead of the defaults, or from a setup by its name: one of Flexdrum's own (`Vivid`) or one from the app, also with its folder (`"Film Specific/KODAK/Gold 100"`). A setup gives its film type when `--film` does not. The engine is always `--engine`, and the levels are fitted to the scan. |
 
 **The 3F file**
@@ -995,7 +996,7 @@ settings" below for the list.
 | `--long-edge PX` | app | Longest side of `--export`; never enlarges. Replaces the app's size setting (pixels or percent). |
 | `--ppi N` | app, else the scan's | Pixels per inch written in `--export` (a print size). Without it, the app's print size, else the scan's resolution scaled with any resize. |
 | `--output-sharpening` | app (`off`) | `off`, `low`, `standard`, `high`, applied after resizing. |
-| `--flat` | off | Make `--export` a flat positive for grading elsewhere: negatives through the Flat engine with their ranges widened until nothing clips, no curves or sharpening, in ProPhoto RGB (positives as developed). Use a 16-bit TIFF. |
+| `--flat` | off | Make `--export` a flat positive for grading elsewhere: the Flat engine with its ranges widened until nothing clips, no curves or sharpening, in ProPhoto RGB. A setting on the classic engine is fitted for Flat first. Use a 16-bit TIFF. |
 | `--link`, `--no-link` | app | Link `--export` to its source scan for [round-trip editing](#round-trip-editing), or not. |
 | `--byline`, `--copyright` | app | Written into exports whose roll has none. |
 | `--keywords` | app | Added to every export, comma separated. |

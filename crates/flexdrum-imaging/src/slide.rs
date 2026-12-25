@@ -13,7 +13,8 @@
 //! 5. the tone curve, applied to the largest channel with the channels' ratios kept: scaling the
 //!    three channels by one factor keeps chromaticity in any linear space, and since the largest
 //!    channel lands under white, no channel clips. Only the last tenth below white moves toward
-//!    neutral (a path to white);
+//!    neutral (a path to white). Shadow recovery, when asked for, lifts the dense shadows that lie
+//!    above the scan's noise and takes the color out of the noise ([`Recovery`]);
 //! 6. encoding as the classic engine's output (gamma 2.0, scanner RGB), so the scanner's input
 //!    profile describes it like a classic develop.
 
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::color::GrayMix;
 use crate::helpers::{BLOCK, interpolate, look_up, percentile, round14};
 use crate::image::Image;
-use crate::negative::NegOutput;
+use crate::negative::{FlatFit, NegOutput, tail_bin};
 use crate::pipeline::{Engine, band_rows, par_bands};
 use crate::print_tone::PrintTone;
 
@@ -60,6 +61,65 @@ pub struct SlideParams {
     /// Faded-dye restoration: the fit's per-channel correction and how much of it applies.
     #[serde(rename = "Fade", default)]
     pub fade: Fade,
+    /// Dense-shadow recovery; Flat ignores it.
+    #[serde(rename = "Recovery", default)]
+    pub recovery: Recovery,
+}
+
+/// Dense-shadow recovery (docs/roadmap/modern-slide-engine.md, phase 3). Slide film holds detail
+/// at densities that a print curve shows as black, down to where the scanner's noise takes over.
+/// The recovery brightens what lies between that noise and the normal shadows, in stops, most
+/// halfway between the two: noise stays as dark as it was, and nothing above the shadows moves.
+/// How far it goes follows from the room between the ends, so a noisy scan gets less.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Recovery {
+    /// How much of the recovery applies: 0 none, 1 all of it.
+    #[serde(rename = "Amount", default)]
+    pub amount: f32,
+    /// The noise (standard deviation) per channel in the darkest parts of the picture, linear,
+    /// 0..1 of full scale, at the size the fit looks at. The same whatever the scan's resolution.
+    #[serde(rename = "Noise", default = "typical_noise")]
+    pub noise: [f32; 3],
+}
+
+impl Default for Recovery {
+    fn default() -> Recovery {
+        Recovery {
+            amount: 0.0,
+            noise: typical_noise(),
+        }
+    }
+}
+
+/// The noise of a setting whose fit did not measure it: two 14-bit levels.
+fn typical_noise() -> [f32; 3] {
+    [2.0 / 16383.0; 3]
+}
+
+impl Recovery {
+    /// Measures the noise on linear pixels in reading order: how much neighbors differ in the
+    /// darkest tenth. Only the smaller half of the differences counts, so edges and texture move
+    /// it little.
+    fn measure(px: &[[f32; 3]]) -> Recovery {
+        let luma = |p: &[f32; 3]| (p[0] + 2.0 * p[1] + p[2]) / 4.0;
+        let mut l: Vec<f32> = px.iter().map(luma).collect();
+        let dark = percentile(&mut l, 0.1).unwrap_or(0.0);
+        let pairs: Vec<&[[f32; 3]]> = px
+            .windows(2)
+            .filter(|w| luma(&w[0]) <= dark && luma(&w[1]) <= dark)
+            .collect();
+        if pairs.len() < MIN_NOISE_PAIRS {
+            return Recovery::default();
+        }
+        let noise = std::array::from_fn(|c| {
+            let mut d: Vec<f32> = pairs.iter().map(|w| (w[0][c] - w[1][c]).abs()).collect();
+            let half = d.len() / 2;
+            d.select_nth_unstable_by(half, f32::total_cmp);
+            let mean = d[..half].iter().sum::<f32>() / half as f32;
+            (mean / LOWER_HALF_MEAN).max(LEAST_NOISE)
+        });
+        Recovery { amount: 0.0, noise }
+    }
 }
 
 /// Faded-dye restoration (docs/roadmap/modern-slide-engine.md, phase 2). A dye that fades loses
@@ -160,6 +220,9 @@ const MAX_AUTO_BALANCE_STOPS: f32 = 0.75;
 const CLIPPED: u16 = 16300;
 /// Share of samples the Flat output lets clip.
 const FLAT_CLIP_SHARE: f64 = 1e-4;
+/// Width and number of the bins [`SlideParams::flat_unclipped`] counts normalized values in.
+const FLAT_BIN: f32 = 1.0 / 4096.0;
+const FLAT_BINS: usize = (NORM_MAX / FLAT_BIN) as usize;
 /// The percentile each channel's shadow depth is read at for the fade fit: in the shadows, above
 /// the noise at the very bottom.
 const FADE_SHADOW: f32 = 0.02;
@@ -167,6 +230,21 @@ const FADE_SHADOW: f32 = 0.02;
 const FADE_FLARE: f32 = 0.5;
 /// Least shadow depth (density) the fade fit divides by.
 const MIN_FADE_DEPTH: f32 = 0.2;
+/// Fewest neighboring dark pixels the noise is measured on.
+const MIN_NOISE_PAIRS: usize = 64;
+/// Mean of the smaller half of the differences between two samples with noise of 1 (normal).
+const LOWER_HALF_MEAN: f32 = 0.459;
+/// Least noise the recovery counts on: half a 14-bit level, the rounding of the samples.
+const LEAST_NOISE: f32 = 0.5 / 16383.0;
+/// Where the shadow recovery starts, in noise standard deviations.
+const RECOVERY_SNR: f32 = 3.0;
+/// Where it ends: normalized scene value, about a stop under mid gray, so that normal shadows keep
+/// their contrast.
+const RECOVERY_TOP: f32 = 0.1;
+/// Most stops it lifts by, and the most per stop between its ends. The second keeps the curve
+/// rising: its slope in stops stays above 1 - 3.1 times this.
+const RECOVERY_STOPS: f32 = 2.0;
+const RECOVERY_SHARE: f32 = 0.2;
 /// Strongest faded-dye restoration: a channel that kept 40 % of its density.
 const MAX_FADE_GAMMA: f32 = 2.5;
 
@@ -190,6 +268,7 @@ impl SlideParams {
         if px.len() < 16 {
             return SlideParams::identity(output);
         }
+        let recovery = Recovery::measure(&px);
         let mut black: [f32; 3] = std::array::from_fn(|c| {
             let mut v: Vec<f32> = px.iter().map(|p| p[c]).collect();
             0.8 * percentile(&mut v, 0.001).unwrap_or(0.0)
@@ -239,6 +318,7 @@ impl SlideParams {
             saturation: 1.0,
             tone: PrintTone::default(),
             fade,
+            recovery,
         }
     }
 
@@ -253,7 +333,109 @@ impl SlideParams {
             saturation: 1.0,
             tone: PrintTone::default(),
             fade: Fade::default(),
+            recovery: Recovery::default(),
         }
+    }
+
+    /// These parameters with the Flat output, for every sample of `linear` (a scan's linear
+    /// data): the black goes down and the white up, the same for each channel, until no more than
+    /// [`FLAT_CLIP_SHARE`] of the pixels clip at each end. Pixels that the sensor clipped (clear
+    /// film, open light) have no detail to keep and do not count.
+    pub fn flat_unclipped(&self, linear: &Image) -> (SlideParams, FlatFit) {
+        let mut p = SlideParams {
+            output: NegOutput::Flat,
+            ..self.clone()
+        };
+        let px = linear.data.as_chunks::<3>().0;
+        let kept = || px.iter().filter(|p| p.iter().all(|&v| v < CLIPPED));
+        let mut levels = [(); 3].map(|()| vec![0u64; usize::from(CLIPPED)]);
+        for s in kept() {
+            for c in 0..3 {
+                levels[c][usize::from(s[c])] += 1;
+            }
+        }
+        let total: u64 = levels[0].iter().sum();
+        let allowed = (FLAT_CLIP_SHARE * total as f64) as u64;
+        for c in 0..3 {
+            if let Some(v) = tail_bin(levels[c].iter().enumerate(), allowed) {
+                // One level lower, so the darkest sample kept is above black.
+                p.black[c] = p.black[c].min((v as f32 - 1.0) / 16383.0).max(0.0);
+            }
+        }
+        // Each pixel's largest channel, which the tone curve looks at.
+        let hist = |p: &SlideParams| {
+            let norm = p.norm_tables();
+            let mut hist = vec![0u64; FLAT_BINS + 1];
+            for s in kept() {
+                let v = std::array::from_fn(|c| norm[c][usize::from(s[c])]);
+                let m = saturate(v, p.saturation).into_iter().fold(0.0, f32::max);
+                hist[((m / FLAT_BIN) as usize).min(FLAT_BINS)] += 1;
+            }
+            hist
+        };
+        let share = |n: u64| n as f64 / total.max(1) as f64;
+        let over = |h: &[u64]| h[(1.0 / FLAT_BIN) as usize..].iter().sum::<u64>();
+        let under = |p: &SlideParams| {
+            (0..3)
+                .map(|c| {
+                    let end = (p.black[c] * 16383.0).ceil().max(0.0) as usize;
+                    levels[c].iter().take(end).sum::<u64>()
+                })
+                .max()
+                .unwrap_or(0)
+        };
+        let clipped_before = share(over(&hist(self)) + under(self));
+        let h = hist(&p);
+        // The upper edge of the brightest bin that has to stay.
+        let top = tail_bin(h.iter().enumerate().rev(), allowed)
+            .map_or(1.0, |i| (i + 1) as f32 * FLAT_BIN);
+        let widened = if top > 1.0 { top * 1.001 } else { 1.0 };
+        p.white = p.white.map(|w| w * widened);
+        let h = hist(&p);
+        let edge = |i: Option<usize>| (i.unwrap_or(0) as f32 * FLAT_BIN).min(1.0).sqrt();
+        let fit = FlatFit {
+            widened,
+            clipped_before,
+            clipped: share(over(&h) + under(&p)),
+            min: edge(h.iter().position(|&n| n > 0)),
+            max: edge(h.iter().rposition(|&n| n > 0)),
+        };
+        (p, fit)
+    }
+
+    /// The black-subtracted, restored, normalized value of each 14-bit sample, per channel.
+    fn norm_tables(&self) -> [Vec<f32>; 3] {
+        let g = self.gains();
+        std::array::from_fn(|c| {
+            (0..16384u16)
+                .map(|v| self.fade.apply(c, f32::from(v) / 16383.0 - self.black[c]) * g[c])
+                .collect()
+        })
+    }
+
+    /// The normalized value the shadow recovery starts at, [`RECOVERY_SNR`] times the noise in the
+    /// noisiest channel. None when there is nothing to recover: Flat, an amount of 0, or noise up
+    /// to the normal shadows.
+    fn recovery_floor(&self) -> Option<f32> {
+        if self.recovery.amount <= 0.0 || self.output == NegOutput::Flat {
+            return None;
+        }
+        let g = self.gains();
+        let floor = (0..3)
+            .map(|c| self.fade.apply(c, RECOVERY_SNR * self.recovery.noise[c]) * g[c])
+            .fold(1e-6, f32::max);
+        (floor < RECOVERY_TOP).then_some(floor)
+    }
+
+    /// The norm after the shadow recovery from `floor` up.
+    fn recover(&self, m: f32, floor: f32) -> f32 {
+        if m <= floor || m >= RECOVERY_TOP {
+            return m;
+        }
+        let room = (RECOVERY_TOP / floor).log2();
+        let t = (m / floor).log2() / room;
+        let stops = (RECOVERY_SHARE * room).min(RECOVERY_STOPS) * self.recovery.amount.min(1.0);
+        m * (stops * 16.0 * (t * (1.0 - t)).powi(2)).exp2()
     }
 
     /// Balance offsets that make a patch with mean linear values `patch` (0..16383) come out
@@ -288,6 +470,7 @@ impl SlideParams {
         match self.output {
             NegOutput::Flat => m.min(1.0),
             NegOutput::Print { contrast } => {
+                let m = self.recovery_floor().map_or(m, |f| self.recover(m, f));
                 let m = if self.tone.is_neutral() {
                     m
                 } else {
@@ -302,6 +485,20 @@ impl SlideParams {
             }
         }
     }
+}
+
+/// Saturation `sat` about a luminance estimate, in linear light. The push away from gray is
+/// limited to keep every channel at or above zero.
+#[inline(always)]
+fn saturate([r, g, b]: [f32; 3], sat: f32) -> [f32; 3] {
+    let y = 0.25 * r + 0.5 * g + 0.25 * b;
+    let lowest = r.min(g).min(b);
+    let k = if lowest < y {
+        sat.min(y / (y - lowest))
+    } else {
+        sat
+    };
+    [r, g, b].map(|v| y + k * (v - y))
 }
 
 /// Per-channel ratios (green 1) that a neutral has in `x`: half a white patch (each channel's
@@ -341,23 +538,18 @@ pub struct SlideEngine {
     /// Output linear at no light, above 0 only when Blacks lifts it. The gain holds the curve
     /// without it, and every channel gets it alike, so lifted shadows stay neutral.
     lift: f32,
+    /// Where the shadow recovery starts and how much color it takes out there.
+    recover: Option<(f32, f32)>,
     gray: Option<GrayMix>,
     curves: Option<Arc<[Vec<u16>; 3]>>,
 }
 
 impl SlideEngine {
     pub fn new(params: SlideParams, gray: Option<GrayMix>) -> SlideEngine {
-        let g = params.gains();
-        let norm = Arc::new(std::array::from_fn(|c| {
-            (0..16384u16)
-                .map(|v| {
-                    params
-                        .fade
-                        .apply(c, f32::from(v) / 16383.0 - params.black[c])
-                        * g[c]
-                })
-                .collect()
-        }));
+        let norm = Arc::new(params.norm_tables());
+        let recover = params
+            .recovery_floor()
+            .map(|f| (f, params.recovery.amount.min(1.0)));
         let lift = params.tone(0.0);
         // The gain of a lifted curve grows without end toward no light: the first step takes the
         // second's.
@@ -376,6 +568,7 @@ impl SlideEngine {
             norm,
             gain,
             lift,
+            recover,
             gray,
             curves: None,
         }
@@ -404,17 +597,17 @@ impl SlideEngine {
         let sat = self.params.saturation;
         if sat != 1.0 {
             for ((r, g), b) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()) {
+                [*r, *g, *b] = saturate([*r, *g, *b], sat);
+            }
+        }
+        if let Some((floor, amount)) = self.recover {
+            // Near the noise the channels differ by chance, which the lift would show as colored
+            // specks: the color goes as the signal sinks into the noise.
+            for ((r, g), b) in r.iter_mut().zip(g.iter_mut()).zip(b.iter_mut()) {
+                let m = r.max(*g).max(*b) / floor;
+                let keep = 1.0 - amount / (1.0 + m * m);
                 let y = 0.25 * *r + 0.5 * *g + 0.25 * *b;
-                // Keep every channel at or above zero by limiting the push away from gray.
-                let lowest = r.min(*g).min(*b);
-                let k = if lowest < y {
-                    sat.min(y / (y - lowest))
-                } else {
-                    sat
-                };
-                for v in [r, g, b] {
-                    *v = y + k * (*v - y);
-                }
+                [*r, *g, *b] = [*r, *g, *b].map(|v| y + keep * (v - y));
             }
         }
         // The norm and the tone table's gain at it, linearly interpolated.
@@ -647,6 +840,136 @@ mod tests {
         let clipped = out.data.iter().filter(|&&v| v >= 16383).count();
         assert!(clipped as f64 <= out.data.len() as f64 * FLAT_CLIP_SHARE + 3.0);
         assert!(out.data.iter().max().unwrap() > &15000);
+    }
+
+    #[test]
+    fn flat_unclipped_moves_both_ends_only_as_far_as_needed() {
+        // Two stops too bright and with a black above the darkest film, next to open light.
+        let mut img = ramp([1.0, 0.9, 0.8], 0.001);
+        let open = img.data.len();
+        img.data.extend([16383; 300]);
+        img.width += 100;
+        let fit = SlideParams::analyze(&pixels(&img), PRINT, false, 0.0);
+        let hot = SlideParams {
+            exposure: 2.0,
+            black: [0.05; 3],
+            ..fit.clone()
+        };
+        let (p, f) = hot.flat_unclipped(&img);
+        assert!(f.clipped_before > 0.1, "{f:?}");
+        assert!(
+            f.widened > 3.0 && f.clipped <= 2.0 * FLAT_CLIP_SHARE,
+            "{f:?}"
+        );
+        assert_eq!((p.output, p.exposure), (NegOutput::Flat, 2.0));
+        let out = render(&p, &img);
+        let film = &out.data[..open];
+        assert!(film.iter().all(|&v| v > 0 && v < 16383));
+        assert!(
+            film.iter().max().unwrap() > &15000,
+            "not darker than needed"
+        );
+        // Nothing clips now, so a second pass keeps it.
+        assert_eq!(p.flat_unclipped(&img).0, p);
+    }
+
+    /// A slide in the dense shadows: neutral steps from 11 stops under white to 1, each a run of
+    /// pixels with noise of `sigma` levels.
+    fn dense(sigma: f32) -> (Image, Vec<std::ops::Range<usize>>) {
+        let mut seed = 7u32;
+        let mut noise = || {
+            // Twelve uniform values make a near normal one.
+            let sum: f32 = (0..12)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (seed >> 16) as f32 / 65536.0
+                })
+                .sum();
+            sum - 6.0
+        };
+        const RUN: usize = 3000;
+        let mut px = Vec::new();
+        for step in 0..21 {
+            let l = 15000.0 * (0.5 * step as f32 - 11.0).exp2();
+            for _ in 0..RUN {
+                px.push([0; 3].map(|_: u16| (20.0 + l + sigma * noise()).round().max(0.0) as u16));
+            }
+        }
+        let runs = (0..21).map(|i| i * RUN..(i + 1) * RUN).collect();
+        (image(&px), runs)
+    }
+
+    fn recovered(p: &SlideParams, amount: f32) -> SlideParams {
+        let mut p = p.clone();
+        p.recovery.amount = amount;
+        p
+    }
+
+    #[test]
+    fn the_noise_is_measured_in_the_shadows() {
+        for sigma in [1.0, 4.0, 12.0] {
+            let (img, _) = dense(sigma);
+            let p = SlideParams::analyze(&pixels(&img), PRINT, false, 0.0);
+            for n in p.recovery.noise {
+                let n = n * 16383.0;
+                assert!((n / sigma - 1.0).abs() < 0.25, "{sigma}: {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn recovery_lifts_dense_shadows_and_leaves_noise_and_midtones() {
+        let mean = |o: &Image, r: &std::ops::Range<usize>| {
+            let v = &o.data[r.start * 3..r.end * 3];
+            // Linear light: the output is gamma 2.
+            v.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>() / v.len() as f64
+        };
+        let lifts = |sigma| {
+            let (img, runs) = dense(sigma);
+            let p = SlideParams::analyze(&pixels(&img), PRINT, false, 0.0);
+            let (plain, up) = (render(&p, &img), render(&recovered(&p, 1.0), &img));
+            let lift = |r| (mean(&up, r) / mean(&plain, r)).log2();
+            runs.iter().map(lift).collect::<Vec<f64>>()
+        };
+        let clean = lifts(1.0);
+        let most = clean.iter().copied().fold(0.0, f64::max);
+        assert!((0.9..2.1).contains(&most), "{clean:?}");
+        // From 2 stops under white up nothing moves.
+        assert!(clean[18..].iter().all(|v| v.abs() < 0.01), "{clean:?}");
+        // Noise leaves less room, and the shadows it hides stay as dark as they were.
+        let noisy = lifts(40.0);
+        let less = noisy.iter().copied().fold(0.0, f64::max);
+        assert!(less < 0.75 * most, "{less} {most}");
+        assert!(noisy[..4].iter().all(|v| *v < 0.15), "{noisy:?}");
+    }
+
+    #[test]
+    fn recovery_takes_the_color_out_of_noise_and_keeps_it_in_the_picture() {
+        let p = SlideParams::identity(PRINT);
+        let floor = recovered(&p, 1.0).recovery_floor().unwrap() * 16383.0;
+        let at = |k: f32| [k, 0.5 * k, 0.5 * k].map(|v| (v * floor).round() as u16);
+        let img = image(&[at(1.0), at(100.0)]);
+        let ratio = |o: &Image, i: usize| f32::from(o.data[3 * i]) / f32::from(o.data[3 * i + 1]);
+        let (plain, up) = (render(&p, &img), render(&recovered(&p, 1.0), &img));
+        assert!(ratio(&up, 0) - 1.0 < 0.7 * (ratio(&plain, 0) - 1.0));
+        assert!((ratio(&up, 1) / ratio(&plain, 1) - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_recovery_curve_rises_and_flat_ignores_it() {
+        for noise in [LEAST_NOISE, 1e-3, 1e-2, 0.04, 0.2] {
+            for contrast in [0.4, 1.0, 2.5] {
+                let mut p = recovered(&SlideParams::identity(NegOutput::Print { contrast }), 1.0);
+                p.recovery.noise = [noise; 3];
+                let y: Vec<f32> = (0..4000)
+                    .map(|i| p.tone((i as f32 / 4000.0).powi(3)))
+                    .collect();
+                assert!(y.windows(2).all(|w| w[1] >= w[0]), "{noise} {contrast}");
+            }
+        }
+        let img = ramp([1.0, 0.9, 0.8], 0.001);
+        let flat = SlideParams::analyze(&pixels(&img), NegOutput::Flat, false, 0.0);
+        assert_eq!(render(&flat, &img), render(&recovered(&flat, 1.0), &img));
     }
 
     #[test]
