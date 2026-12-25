@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::Result;
 pub use crate::color::GrayMix;
 use crate::crop::{ScanSize, clear_crop};
+use crate::cube_look::{self, CreativeLut};
 use crate::dust_edits::DustEdits;
 use crate::icc;
 use crate::image::Image;
@@ -61,6 +62,9 @@ pub(crate) const SHARPEN_KEY: &str = "FlexdrumSharpen";
 /// Settings key for the Print and Flat engines' noise reduction ([`NoiseReduction`]). Dropped like
 /// `ENGINE_KEY`.
 pub(crate) const NOISE_KEY: &str = "FlexdrumNoise";
+/// Settings key for the `.cube` LUT over a color negative on Print or Flat ([`CreativeLut`]).
+/// Dropped like `ENGINE_KEY`.
+pub(crate) const LUT_KEY: &str = "FlexdrumLut";
 
 /// The film a setting is for. B&W positive has no FlexColor film type of its own: it is stored as
 /// FlexColor would, a positive (FilmType 0) with a gray Mode.
@@ -794,6 +798,31 @@ pub fn set_noise_reduction(s: &mut ImageSetting, n: &NoiseReduction) -> bool {
     true
 }
 
+/// Whether a setting can have a `.cube` LUT: color negatives on Print and Flat, whose sRGB is what
+/// such LUTs read. Slides and the classic engine develop to the scanner's RGB, and gray exports
+/// hold one channel.
+pub fn takes_lut(s: &ImageSetting) -> bool {
+    !is_gray(s) && negative_params(s).is_some()
+}
+
+/// The `.cube` LUT over the picture; None when there is none or the setting cannot have one.
+pub fn creative_lut(s: &ImageSetting) -> Option<CreativeLut> {
+    let v = s.extra.get(LUT_KEY)?;
+    takes_lut(s).then(|| plist::from_value(v).ok()).flatten()
+}
+
+/// Stores the `.cube` LUT, or takes it off; false when nothing changed.
+pub fn set_creative_lut(s: &mut ImageSetting, lut: Option<&CreativeLut>) -> bool {
+    if !takes_lut(s) || creative_lut(s).as_ref() == lut {
+        return false;
+    }
+    match lut.map(plist::to_value) {
+        Some(Ok(v)) => s.extra.insert(LUT_KEY.into(), v),
+        _ => s.extra.remove(LUT_KEY),
+    };
+    true
+}
+
 /// The slider values of the engine a setting uses.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Adjustments {
@@ -1455,8 +1484,8 @@ pub fn develop_repaired(
 /// The setting of a flat positive (docs/roadmap/flat-positive-output.md): the Flat engine with
 /// the setting's fit, exposure, balance, saturation, crosstalk and faded-dye restoration (a
 /// classic setting is fitted afresh), its black and white moved apart until next to nothing clips
-/// in `linear` (the scan), and no curves or sharpening, which belong to the editor it is graded
-/// in. Dust repair and orientation stay. A slide fitted afresh is fitted on the pictures that
+/// in `linear` (the scan), and no curves, sharpening or LUT, which belong to the editor it is
+/// graded in. Dust repair and orientation stay. A slide fitted afresh is fitted on the pictures that
 /// `hints` find.
 pub fn flat_positive(
     s: &ImageSetting,
@@ -1491,11 +1520,12 @@ pub fn flat_positive(
     out.correction.apply_curves = Some(false);
     out.extra.remove(SHARPEN_KEY);
     out.extra.remove(NOISE_KEY);
+    out.extra.remove(LUT_KEY);
     Ok((out, flat))
 }
 
-/// The engine that renders a setting: [`pipeline::engine`], followed by the noise reduction and
-/// the modern sharpener when a Print or Flat setting has them. `dpi` is the full scan's and
+/// The engine that renders a setting: [`pipeline::engine`], followed by the noise reduction, the
+/// modern sharpener and the `.cube` LUT when a Print or Flat setting has them. `dpi` is the full scan's and
 /// `scale` the render's size over it: the classic filters' radii scale as FlexColor's preview
 /// does, the modern ones are sized in microns on the film. Every develop, banded export and tile builds its engine here.
 pub fn render_engine(
@@ -1511,10 +1541,12 @@ pub fn render_engine(
         None => engine,
     };
     let modern = modern_sharpening(s).and_then(|m| ModernSharpen::new(&m, dpi));
-    match modern {
+    let engine = match modern {
         Some(m) => Box::new(Sharpened::new(engine, m)),
         None => engine,
-    }
+    };
+    // Last, so that noise reduction and sharpening do the same with and without it.
+    cube_look::over(engine, s)
 }
 
 /// The per-pixel part of a setting's render: its engine at full size with the classic unsharp
@@ -1525,7 +1557,8 @@ pub fn look_engine(s: &ImageSetting, dark_std_dev: f32) -> Box<dyn pipeline::Eng
     let mut c = s.correction.clone();
     c.apply_usm = Some(false);
     c.apply_color_noise = Some(false);
-    pipeline::engine(&choice(s), &c, dark_std_dev, gray_mix(s), 1.0)
+    let engine = pipeline::engine(&choice(s), &c, dark_std_dev, gray_mix(s), 1.0);
+    cube_look::over(engine, s)
 }
 
 /// A mask oriented like [`orient_image`].
@@ -1626,7 +1659,7 @@ fn develop_bands(
 
 /// [`develop`] at full resolution, oriented and converted by `conv` (skipped when it is the
 /// identity), handed to `sink` in bands of rows from the top: the export's pixels, streamed to a
-/// TIFF or collected into an image. The bands are identical to [`develop`] (see `develop_bands`).
+/// TIFF or collected into an image. An error when the setting's LUT is not on this computer. The bands are identical to [`develop`] (see `develop_bands`).
 pub fn converted_bands(
     linear: &Image,
     s: &ImageSetting,
@@ -1635,6 +1668,7 @@ pub fn converted_bands(
     conv: Option<&icc::Conversion>,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
+    cube_look::require(s).map_err(io::Error::other)?;
     match conv {
         Some(c) if !c.is_identity() => develop_bands(linear, s, dark_std_dev, dpi, &mut |b| {
             let mut b = b.clone();

@@ -238,6 +238,11 @@ impl Setup {
                 color: n.color,
             });
         }
+        if let Some(l) = develop::creative_lut(&self.setting).filter(|l| l.amount > 0.0) {
+            parts.push(SummaryPart::Lut {
+                amount: l.amount * 100.0,
+            });
+        }
         parts
     }
 
@@ -323,6 +328,10 @@ pub enum SummaryPart {
         radius_px: f32,
     },
     ColorNoise,
+    /// A `.cube` LUT over the picture, at `amount` percent.
+    Lut {
+        amount: f32,
+    },
     /// Modern sharpening: `amount` percent at `radius_um` microns.
     ModernSharpening {
         amount: f32,
@@ -366,6 +375,7 @@ impl SummaryPart {
             SummaryPart::ModernSharpening { amount, radius_um } => {
                 format!("modern sharpening {amount:.0}% at {radius_um:.0} \u{b5}m")
             }
+            SummaryPart::Lut { amount } => format!("LUT {amount:.0}%"),
             SummaryPart::NoiseReduction { grain, color } => {
                 format!("noise reduction (grain {grain:.0}%, color {color:.0}%)")
             }

@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog::Roll;
 use crate::crop::ScanSize;
+use crate::cube_look;
 use crate::develop;
 use crate::export;
 use crate::helpers::to8_full_scale;
@@ -472,6 +473,7 @@ pub fn render_frame(
     color: &ColorOptions,
     box_px: (usize, usize),
 ) -> Result<Image> {
+    cube_look::require(setting)?;
     let oriented = develop::oriented_size(ScanSize::new(linear.width, linear.height, dpi), setting);
     let (tw, th) = fit_size(oriented, box_px);
     let s = (tw as f64 / oriented.0.max(1) as f64).max(th as f64 / oriented.1.max(1) as f64);
@@ -497,6 +499,8 @@ pub fn render_developed(
     color: &ColorOptions,
     box_px: (usize, usize),
 ) -> Result<Image> {
+    // A thumbnail was made without the LUT too when this computer does not have it.
+    cube_look::require(setting)?;
     let conv = color.conversion_for(setting)?;
     conv.apply(&mut img);
     let (w, h) = fit_size((img.width, img.height), box_px);
