@@ -1,0 +1,73 @@
+# Match reference (#841): before/after goes back to the choice from before "Compare with
+# reference" however it closes, and a match strength goes to the roll of the picture it was
+# dragged on, also when another picture is selected before the drag ends.
+# env: FLEXDRUM_SIM_STRIP=120
+sim
+idle 60
+click-id detect-frames
+wait-for Found
+click-id crop-row-0
+click-id res-dropdown
+click-id res-1600
+keys secondary-r
+idle 600
+click-id doc-1
+idle 30
+click-id mode-edit
+click-id tab-develop
+drag-id slider-exp 30 0
+idle 30
+export reference.tif
+wait-for Exported
+keys secondary-z
+idle 30
+click-id devgroup-color
+scroll-to ref-match
+click-id ref-match-roll
+expect match_roll=true
+answer out:reference.tif
+click-id ref-match
+wait-for matching=false
+idle 60
+expect match=100%
+click-id doc-3
+idle 30
+expect match=100%
+# Esc and the crop tool close before/after as its button does.
+click-id doc-1
+idle 30
+click-id compare
+click-id before-defaults
+click-id compare
+expect before: Defaults
+scroll-to ref-compare
+click-id ref-compare
+expect before: Reference
+keys escape
+expect compare: None
+expect before: Defaults
+click-id ref-compare
+expect before: Reference
+click-id crop-scan
+expect compare: None
+expect before: Defaults
+keys escape
+# Picture 2 leaves the roll, and is selected while the slider of picture 1 is held.
+click-id doc-2
+idle 30
+scroll-to roll-follow
+click-id roll-follow
+idle 30
+click-id doc-1
+idle 30
+scroll-to slider-match-amount
+hold-id slider-match-amount -40 0
+expect-not match=100%
+keys secondary-right
+expect selected: Some(2)
+release
+idle 30
+expect match=none
+click-id doc-3
+idle 30
+expect-not match=100%

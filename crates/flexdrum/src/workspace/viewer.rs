@@ -289,17 +289,24 @@ impl Workspace {
     }
 
     pub(super) fn toggle_compare(&mut self, cx: &mut Context<Self>) {
-        self.compare = match self.compare {
-            Some(_) => None,
-            None => Some(0.5),
-        };
-        if self.compare.is_none()
-            && let Some(kind) = self.neg_ui.before_was
-        {
-            self.set_before_kind(kind, cx);
+        if self.compare.is_some() {
+            return self.close_compare(cx);
         }
-        if let (Some(_), Some(i)) = (self.compare, self.selected) {
+        self.compare = Some(0.5);
+        if let Some(i) = self.selected {
             self.ensure_before(i, cx);
+        }
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
+    /// Closes before/after, and goes back to the "before" that "Compare with reference" replaced.
+    pub(super) fn close_compare(&mut self, cx: &mut Context<Self>) {
+        if self.compare.take().is_none() {
+            return;
+        }
+        if let Some(kind) = self.neg_ui.before_was {
+            self.set_before_kind(kind, cx);
         }
         self.refresh_menus(cx);
         cx.notify();
