@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- **Auto** and a change of conversion keep a scan on its roll. After **Auto**, select **Use roll fit** to go back to the fit of the roll. With one scan marked, **Fit roll** now uses all open scans of its roll ([#578](https://github.com/narrowstacks/flexdrum/issues/578)).
 - The **Flat positive** export preset and `flexctl --flat` now also give slides a flat picture with no clipping. Before, slides went out as developed ([#315](https://github.com/narrowstacks/flexdrum/issues/315)).
 - **Auto** dust removal keeps small real things that it used to erase, such as stage lights, lamps, reflections, microphone stands and cables, and it finds more long fibers ([#219](https://github.com/narrowstacks/flexdrum/issues/219)).
 - The histogram behind the curve stays the same while you change the curve, so you always see the original tones. Drag the two end points to set the black point and the white point ([#822](https://github.com/narrowstacks/flexdrum/pull/822)).

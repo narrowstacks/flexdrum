@@ -174,7 +174,17 @@ impl Workspace {
             sample: sample.as_deref(),
             ..FitHints::default()
         };
-        let mut out = develop::auto_correct(s, self.docs[i].view(), self.auto_region(i), hints);
+        // A preview, or a scan of a strip, has no roll to go back to: its own fit is the roll's.
+        let alone = self.docs[i].is_preview()
+            || develop::negative_params(s)
+                .and_then(|p| p.roll)
+                .is_some_and(|r| self.own_roll(i, &r));
+        let auto = if alone {
+            develop::auto_correct
+        } else {
+            develop::auto_correct_frame
+        };
+        let mut out = auto(s, self.docs[i].view(), self.auto_region(i), hints);
         // Levels that were off are on again, as after any edit of them, so that the fit shows.
         if develop::engine(&out) == EngineKind::Classic && !out.correction.apply_histogram() {
             out.correction.apply_histogram = Some(true);
@@ -213,11 +223,17 @@ impl Workspace {
             _ => t!("tone-auto-whole"),
         };
         self.tone.auto_done = Some((self.docs[i].id, self.auto_region(i), s.clone()));
+        let follows = |s: &ImageSetting| {
+            develop::negative_params(s).is_some_and(|p| p.roll.is_some_and(|r| r.follow))
+        };
+        let left = !self.docs[i].is_preview() && follows(&self.docs[i].setting()) && !follows(&s);
         let changed = self.edit_selected(Step::New, cx, |cur| {
             *cur = s;
             true
         });
-        self.status = if changed {
+        self.status = if changed && left {
+            t!("status-auto-own-fit", what = what)
+        } else if changed {
             t!("status-auto-corrected", what = what)
         } else {
             t!("status-auto-unchanged", what = what)
