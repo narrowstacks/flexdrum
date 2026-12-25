@@ -1,0 +1,80 @@
+# Several presets in one export: in the export sheet, a checkbox adds a preset to the one shown,
+# and one click writes a file for each into the folder shown, through the batch exports' list.
+# Then the marked scans with two presets, where a source 3F goes to the Trash only after both of
+# its files are written.
+sim
+idle 60
+expect preview 60x60
+drag 400 120 650 370
+drag 700 418 980 708
+click-id res-dropdown
+click-id res-1600
+keys secondary-r
+idle 300
+expect job 2: 60x60-60x45 2 Done
+click-id doc-2
+keys secondary-e
+expect export sheet: preset=Settings changed=false
+# One tick moves with a click on a row.
+click-id ex-preset-print-tiff
+expect export files: 60x60-60x45 2.tif
+click-id ex-preset-web-jpeg
+expect-end export files: | 60x60-60x45 2.jpg
+# A checkbox adds a preset. Each row keeps its own changes.
+click-id ex-preset-print-tiff-tick
+expect export sheet: preset=Print TIFF changed=false
+expect-end export files: | 60x60-60x45 2.jpg | 60x60-60x45 2.tif
+click-id ex-preset-web-jpeg
+click-id ex-quality-60
+expect export sheet: preset=Web JPEG changed=true
+click-id ex-preset-print-tiff
+expect export sheet: preset=Print TIFF changed=false
+click-id ex-preset-web-jpeg
+expect quality 60
+click-id ex-revert
+expect export sheet: preset=Web JPEG changed=false
+# Two presets with the same file name: the later one gets its preset's name.
+click-id ex-preset-settings-tick
+expect-end export files: | 60x60-60x45 2.tif | 60x60-60x45 2.jpg | 60x60-60x45 2-print-tiff.tif
+shot export-several-sheet.png
+# A 3F goes alone: no choice while more are ticked.
+click-id ex-kind-3f
+expect kind=Edited image
+click-id ex-preset-settings-tick
+expect-end export files: | 60x60-60x45 2.jpg | 60x60-60x45 2.tif
+click-id ex-export
+idle 120
+expect sheet: None
+expect export 1: 60x60-60x45 2 Done -> 60x60-60x45 2.jpg
+expect export 2: 60x60-60x45 2 Done -> 60x60-60x45 2.tif
+expect-file "60x60-60x45 2.jpg" JFIF
+expect-file "60x60-60x45 2.tif" II
+shot export-several-queue.png
+# Both ticks come back next time; a click on a 3F leaves only it.
+keys secondary-e
+expect-end export files: | 60x60-60x45 2.jpg | 60x60-60x45 2.tif
+click-id ex-preset-3f
+expect-end export files: | 60x60-60x45 2.fff
+keys escape
+# Export Marked with two presets.
+keys secondary-a
+keys shift-secondary-e
+expect batch export: preset=settings trash=false docs=2
+# The last tick stays.
+click-id bx-preset-settings
+expect batch export: preset=settings
+click-id bx-preset-web-jpeg
+click-id bx-preset-raw-dng
+click-id bx-preset-settings
+expect batch export: preset=web-jpeg+raw-dng trash=false docs=2
+click-id bx-trash
+shot export-several-marked.png
+click-id bx-start
+idle 180
+expect export 3: 60x60-60x45 1 Done -> 60x60-60x45 1.jpg source=None
+expect export 4: 60x60-60x45 1 Done -> 60x60-60x45 1.dng source=Some("source moved to the Trash: 
+# The JPEG of the second scan exists, so it gets a number.
+expect export 5: 60x60-60x45 2 Done -> 60x60-60x45 2 2.jpg source=None
+expect export 6: 60x60-60x45 2 Done -> 60x60-60x45 2.dng source=Some("source moved to the Trash: 
+expect-file "Trash/60x60-60x45 1.fff"
+expect-file "Trash/60x60-60x45 2.fff"

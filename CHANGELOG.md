@@ -46,6 +46,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - **LUT**, in the Color group of the Develop tab, puts the look of a .cube LUT file on color negatives that use **Print** or **Flat**. **Strength** sets how much of it applies ([#588](https://github.com/narrowstacks/flexdrum/issues/588)).
+- One export can write several files, for example a full TIFF and a web JPEG: select the checkbox of each preset in **Export** or in **Export Marked** ([#584](https://github.com/narrowstacks/flexdrum/issues/584)).
 - **Dark detail** in **Adjust**, for slides with **Print**, shows the detail in the darkest parts of a slide and changes the scanner noise as little as possible. In `flexctl`, use `--dark-detail` ([#315](https://github.com/narrowstacks/flexdrum/issues/315)).
 - After **Match reference**, the new **Strength** slider makes the match weaker, and **Compare with reference** shows the reference and your picture next to each other in the viewer ([#581](https://github.com/narrowstacks/flexdrum/issues/581)).
 - **Noise reduction** in Edit > Detail: with **Print** and **Flat**, new sliders make film grain and color noise weaker and keep the detail. The **Color noise filter** and the **Grain filter** of the **FlexColor** conversion are now also in this section, and the grain filter works with **Remove dust** off ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
@@ -85,6 +86,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- **Print** keeps the color of bright, strong colors on slides, such as yellow in sunlight. Before, they became almost white ([#838](https://github.com/narrowstacks/flexdrum/issues/838)).
 - A crop with a fine rotation now gives a scan with the aspect ratio that you select ([#833](https://github.com/narrowstacks/flexdrum/issues/833)).
 - The **Color noise filter** switch now goes into files as FlexColor writes it. FlexColor reads the switch from Flexdrum files, and Flexdrum reads it from FlexColor files. If a FlexColor file has the switch off, the filter is now off, also when you set its strength in an older version of Flexdrum. The strength goes up to 5 px, as in FlexColor ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 - New previews on the **Print** and **Flat** engines now get the look of the **Positive** or **Negative** setup. Before, most of the setup had no effect on them ([#275](https://github.com/narrowstacks/flexdrum/issues/275)).

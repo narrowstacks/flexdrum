@@ -213,6 +213,15 @@ impl Workspace {
                 guards_quit: true,
             });
         }
+        let exports = self.exports_active();
+        if exports > 0 {
+            out.push(BgTask {
+                what: "Exporting".into(),
+                detail: t!("task-exports-detail", count = exports),
+                fraction: None,
+                guards_quit: true,
+            });
+        }
         for (_, what, detail) in &self.tasks.running {
             out.push(BgTask {
                 what: what.clone(),
@@ -279,6 +288,7 @@ impl Workspace {
     /// Quit Anyway: cancels the scan, gives the scanner and saves a moment to stop, then quits.
     fn quit_anyway(&mut self, cx: &mut Context<Self>) {
         self.tasks.quitting = true;
+        self.release_export_names();
         if self.busy {
             self.session.cancel();
         }
