@@ -285,20 +285,23 @@ impl Workspace {
         false
     }
 
-    /// Quit Anyway: cancels the scan, gives the scanner and saves a moment to stop, then quits.
+    /// Quit Anyway: cancels the scan and a restore, gives them and saves a moment to stop, then quits.
     fn quit_anyway(&mut self, cx: &mut Context<Self>) {
         self.tasks.quitting = true;
         self.release_export_names();
         if self.busy {
             self.session.cancel();
         }
+        self.stop_restore();
         cx.notify();
         let start = Instant::now();
         cx.spawn(async move |this, cx| {
             loop {
                 let settled = this
                     .update(cx, |w, _| {
-                        !w.busy && !w.docs.iter().any(|d| d.save == SaveState::Saving)
+                        !w.busy
+                            && !w.restoring()
+                            && !w.docs.iter().any(|d| d.save == SaveState::Saving)
                     })
                     .unwrap_or(true);
                 if settled || start.elapsed() > QUIT_GRACE {

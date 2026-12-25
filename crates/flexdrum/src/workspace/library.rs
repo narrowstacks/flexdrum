@@ -49,6 +49,7 @@ use flexdrum_imaging::ScanDocumentExt;
 
 pub(super) mod cell_size;
 mod load;
+mod restore;
 mod roll_report;
 mod selection;
 mod stack;
@@ -123,8 +124,9 @@ pub(super) struct LibraryUi {
     /// The archive's details show under its line in the sidebar. Closed at start.
     archive_open: bool,
     backups: Vec<PathBuf>,
-    /// Set while an archive check runs; setting it stops the check.
+    /// Set while an archive check or a restore runs; setting it stops it.
     check_cancel: Option<Arc<AtomicBool>>,
+    restore: restore::RestoreUi,
     /// The Contact sheet section's choices.
     pub(super) sheet: super::contact_sheet::SheetUi,
     report: roll_report::RollReportUi,
@@ -217,6 +219,7 @@ impl LibraryUi {
             archive_open: false,
             backups: Vec::new(),
             check_cancel: None,
+            restore: Default::default(),
             sheet: Default::default(),
             report: Default::default(),
             stack: Default::default(),
@@ -231,6 +234,11 @@ impl LibraryUi {
             Some(l) => Rolls::Library(l.clone()),
             None => Rolls::Files(RollStore::new(config_dir().rolls())),
         }
+    }
+
+    /// The files that are read in the background, which a restore leaves alone.
+    pub(super) fn files(&self) -> restore::FileUse {
+        self.restore.files.clone()
     }
 
     /// The document's edits are kept in the library (closing it loses nothing).
@@ -421,6 +429,12 @@ impl Workspace {
 
     /// Imports files and folders of scans in the background.
     pub fn library_import(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        // It would record what it reads of the damaged file.
+        if self.restoring() {
+            self.status = t!("status-library-import-wait");
+            cx.notify();
+            return;
+        }
         let Some(lib) = self.library.lib.clone() else {
             self.status = t!(
                 "status-library-unavailable",
@@ -671,15 +685,19 @@ impl Workspace {
     }
 
     /// Accepts a changed file as it is now (reads it again; the file is not written).
-    fn accept_changed_file(&mut self, file: i64, cx: &mut Context<Self>) {
+    fn accept_changed_file(&mut self, file: i64, path: &std::path::Path, cx: &mut Context<Self>) {
         let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        let Some(held) = self.read_file(path, cx) else {
             return;
         };
         self.run_task(
             Task::new("Library", t!("library-accepting-change")),
             cx,
             move || lib.accept_current(file),
-            |w, r, cx| {
+            move |w, r, cx| {
+                drop(held);
                 if let Err(e) = r {
                     w.status = t!("status-library-error", error = e.to_string());
                 }
@@ -851,6 +869,9 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let Some(held) = self.read_file(&row.path, cx) else {
+            return;
+        };
         if let Some(waiting) = self.library.opening.get_mut(&scan) {
             if link.is_some() {
                 *waiting = link;
@@ -874,6 +895,7 @@ impl Workspace {
                 Ok::<_, flexdrum_imaging::Error>((shown, history))
             },
             move |w, loaded, cx| {
+                let _held = held;
                 let link = w.library.opening.remove(&scan).flatten();
                 match loaded {
                     Ok((shown, history)) => {
@@ -918,6 +940,7 @@ impl Workspace {
             return;
         };
         self.library.linking.insert(doc);
+        let held = self.library.restore.files.read(&path);
         // Once the file is hashed, its view and focus map go into the cache.
         let store = self.library.scan_store();
         let side = self.settings.performance.working_side();
@@ -930,6 +953,7 @@ impl Workspace {
             let got = cx
                 .background_executor()
                 .spawn(async move {
+                    let _held = held;
                     let id = lib.register_file(&path, now.timestamp(), hashes.as_ref())?;
                     if let (Some(store), Some((view, focus))) = (store, shown) {
                         store.keep(&path, side, &view, focus.as_deref());
@@ -984,8 +1008,10 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
+        let held = self.library.restore.files.read(&path);
         cx.background_executor()
             .spawn(async move {
+                let _held = held;
                 if let Err(e) = lib.refresh_file(&path, now.timestamp(), Some(&hashes)) {
                     log::warn!("library: {e}");
                 }
@@ -1610,18 +1636,33 @@ impl Workspace {
                 );
         }
         side = side.child(flags);
-        let missing_only = f.missing_only;
+        let (missing_only, problems_only) = (f.missing_only, f.problems_only);
         side = side.child(
-            div().pt_2().child(tid(
-                "lib-missing",
-                button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                    .icon(icon(IconName::TriangleAlert))
-                    .toggle_on(missing_only, IconName::TriangleAlert, cx)
-                    .label(t!("library-missing-only"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_library_filter(|f| f.missing_only = !missing_only, cx)
-                    })),
-            )),
+            div()
+                .v_flex()
+                .items_start()
+                .pt_2()
+                .child(tid(
+                    "lib-missing",
+                    button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::TriangleAlert))
+                        .toggle_on(missing_only, IconName::TriangleAlert, cx)
+                        .label(t!("library-missing-only"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_library_filter(|f| f.missing_only = !missing_only, cx)
+                        })),
+                ))
+                .child(tid(
+                    "lib-problems",
+                    button("lib-problems", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::TriangleAlert))
+                        .toggle_on(problems_only, IconName::TriangleAlert, cx)
+                        .label(t!("library-problems-only"))
+                        .tooltip(t!("library-problems-only-tip"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_library_filter(|f| f.problems_only = !problems_only, cx)
+                        })),
+                )),
         );
         side.child(
             div()
@@ -1723,58 +1764,66 @@ impl Workspace {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let path = pr.path.clone();
+            let accepted = pr.path.clone();
             let file = pr.file_id;
             let accept = !matches!(pr.status, FixityStatus::Missing);
             let danger = matches!(pr.status, FixityStatus::Damaged | FixityStatus::Missing);
-            sec =
-                sec.child(
-                    div()
-                        .h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            div()
-                                .v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .text_role(TextRole::Caption, cx)
-                                .child(div().truncate().child(name))
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_color(if danger { p.danger } else { p.warn })
-                                        .child(crate::labels::fixity(pr.status)),
-                                ),
+            sec = sec.child(
+                div()
+                    .h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        div()
+                            .v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .text_role(TextRole::Caption, cx)
+                            .child(div().truncate().child(name))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_color(if danger { p.danger } else { p.warn })
+                                    .child(crate::labels::fixity(pr.status)),
+                            ),
+                    )
+                    .child(tid(
+                        format_args!("fix-reveal-{k}"),
+                        button(
+                            SharedString::from(format!("fix-reveal-{k}")),
+                            ButtonKind::Ghost,
+                            ButtonSize::XSmall,
+                            cx,
                         )
-                        .child(tid(
-                            format_args!("fix-reveal-{k}"),
+                        .icon(icon(IconName::FolderOpen))
+                        .tooltip(crate::i18n::reveal_label())
+                        .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                    ))
+                    .children(self.restore_button(
+                        format!("fix-restore-{k}").into(),
+                        file,
+                        pr.status,
+                        pr.backup_copies,
+                        true,
+                        cx,
+                    ))
+                    .when(accept, |d| {
+                        d.child(tid(
+                            format_args!("fix-accept-{k}"),
                             button(
-                                SharedString::from(format!("fix-reveal-{k}")),
+                                SharedString::from(format!("fix-accept-{k}")),
                                 ButtonKind::Ghost,
                                 ButtonSize::XSmall,
                                 cx,
                             )
-                            .icon(icon(IconName::FolderOpen))
-                            .tooltip(crate::i18n::reveal_label())
-                            .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                            .icon(icon(IconName::Check))
+                            .tooltip(t!("library-accept-tip"))
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| this.accept_changed_file(file, &accepted, cx),
+                            )),
                         ))
-                        .when(accept, |d| {
-                            d.child(tid(
-                                format_args!("fix-accept-{k}"),
-                                button(
-                                    SharedString::from(format!("fix-accept-{k}")),
-                                    ButtonKind::Ghost,
-                                    ButtonSize::XSmall,
-                                    cx,
-                                )
-                                .icon(icon(IconName::Check))
-                                .tooltip(t!("library-accept-tip"))
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| this.accept_changed_file(file, cx),
-                                )),
-                            ))
-                        }),
-                );
+                    }),
+            );
         }
         if bad > 8 {
             let more = bad - 8;
@@ -2388,6 +2437,12 @@ impl Workspace {
                 t!("library-field-backups"),
                 t!("library-backup-copies", count = r.backup_copies),
             ));
+        if let Some(b) = status.filter(|_| !r.missing).and_then(|st| {
+            let id = "lib-restore".into();
+            self.restore_button(id, r.file_id, st, r.backup_copies, false, cx)
+        }) {
+            panel = panel.child(div().h_flex().child(b));
+        }
         // The whole path, wrapped, so the file can be found on disk, with buttons to show it
         // in the file manager and to copy it (issue 732).
         let path = r.path.clone();

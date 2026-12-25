@@ -566,6 +566,7 @@ sheet-source-missing = Source Scan Not Found
 sheet-export = Export
 sheet-export-marked = Export Marked
 sheet-disk-space = Not Enough Disk Space
+sheet-restore-scan = Restore from Backup
 sheet-quit-while-busy = Quit { -app-name }?
 sheet-close = Close (Esc)
 
@@ -1262,6 +1263,9 @@ library-flag-rejected = Rejected
 # A rating filter: this many stars or more.
 library-rating-at-least = { $n }+
 library-missing-only = Missing files only
+# A filter: files that the archive check found missing, damaged or changed.
+library-problems-only = Problems only
+library-problems-only-tip = Files that are missing, damaged or changed outside Flexdrum
 # The one line that the Library sidebar shows for the archive. Click it to see the details.
 library-archive-no-files = Archive: no files
 library-archive-not-checked = Archive: not checked
@@ -1285,6 +1289,24 @@ library-health-problems = { $count ->
 }
 library-health-more = and { $count } more (flexctl library verify)
 library-accept-tip = Accept the file as it is now
+library-restore-backup = Restore from Backup...
+library-restore-tip = Replace this file with its backup copy
+# The question of the sheet that opens before a restore.
+library-restore-ask = Replace { $name } with its backup copy?
+library-restore-copy = Backup copy
+library-restore-kept = Flexdrum checks the copy before and after it writes the file. The old file stays in the same folder, with ".before-restore" at the end of its name.
+library-restore-run = Restore
+library-restoring = Restoring { $name }...
+# $kept: the new name of the file that was replaced.
+status-library-restored = Restored { $name } from its backup copy. The old file is now { $kept }
+status-library-restore-not-needed = { $name } is correct again. Flexdrum did not change it
+status-library-restore-stopped = Restore stopped. { $name } did not change
+status-library-restore-no-copy = Flexdrum found no good backup copy of { $name }. Connect the backup disk, then try again
+status-library-restore-failed = Cannot restore { $name }: { $error }
+status-library-restore-open = Close { $name } before you restore it
+status-library-restore-in-use = Flexdrum reads { $name } now. Try again after a moment
+status-library-import-wait = A restore runs now. Import the files after that
+status-library-restore-wait = Flexdrum restores { $name } now. Open it after that
 library-stop = Stop
 library-check-all = Check all files
 library-check-all-tip = Read all files again and compare them with the records

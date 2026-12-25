@@ -42,6 +42,7 @@ impl Workspace {
         let Some(i) = self.selected else { return };
         let store = self.library.scan_store();
         let side = self.settings.performance.working_side();
+        let files = self.library.files();
         let d = &mut self.docs[i];
         let id = d.id;
         if self.focus_ui.map {
@@ -59,7 +60,9 @@ impl Workspace {
             let view = d.view().clone();
             // Kept in the cache with the scan's view, for the next time it opens.
             let keep = match d.kind() {
-                crate::doc::Kind::Scan { path: Some(p) } => store.map(|s| (s, p.clone())),
+                crate::doc::Kind::Scan { path: Some(p) } => store
+                    .zip(files.read(p))
+                    .map(|(s, held)| (s, p.clone(), held)),
                 _ => None,
             };
             cx.spawn(async move |this, cx| {
@@ -68,7 +71,7 @@ impl Workspace {
                     .spawn(async move {
                         flexdrum_pool::background(|| {
                             let focus = render::Focus::measure(&scan, &view);
-                            if let Some((store, path)) = keep {
+                            if let Some((store, path, _held)) = keep {
                                 store.keep(&path, side, &view, Some(&focus));
                             }
                             Arc::new(focus)
