@@ -140,10 +140,12 @@ impl Library {
                     tried.push(format!("{}: damaged", copy.display()));
                     continue;
                 }
-                Err(e) => {
+                Ok(Copied::Unreadable(e)) => {
                     tried.push(format!("{}: {e}", copy.display()));
                     continue;
                 }
+                // The scan's own disk: another copy does not help.
+                Err(e) => return Err(e),
             };
             let _ = std::fs::set_permissions(&tmp.0, before.permissions());
             before_swap();
@@ -237,11 +239,13 @@ enum Copied {
     Good(Temp, FileHashes),
     /// The copy does not have the recorded content.
     Differs,
+    Unreadable(std::io::Error),
     Cancelled,
 }
 
 /// Copies `copy` to a temporary file beside `target`, on disk and read back, with the
-/// modification time that the library recorded.
+/// modification time that the library recorded. An error is one of the temporary file, never of
+/// the copy.
 fn copy_verified(
     copy: &Path,
     target: &Path,
@@ -249,7 +253,10 @@ fn copy_verified(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Copied> {
     static N: AtomicU64 = AtomicU64::new(0);
-    let mut from = File::open(copy)?;
+    let mut from = match File::open(copy) {
+        Ok(f) => f,
+        Err(e) => return Ok(Copied::Unreadable(e)),
+    };
     let path = beside(
         target,
         &format!(
@@ -266,7 +273,10 @@ fn copy_verified(
         if cancelled() {
             return Ok(Copied::Cancelled);
         }
-        let n = from.read(&mut buf)?;
+        let n = match from.read(&mut buf) {
+            Ok(n) => n,
+            Err(e) => return Ok(Copied::Unreadable(e)),
+        };
         if n == 0 {
             break;
         }
@@ -549,6 +559,22 @@ mod tests {
             s.lib.refresh_file(&s.path, now(), None).unwrap();
         });
         assert!(r.is_err(), "{r:?}");
+        s.untouched(&s.bad);
+    }
+
+    #[test]
+    fn a_fault_of_the_scans_disk_is_not_blamed_on_the_copy() {
+        let s = setup("restore-disk");
+        let rec = s.lib.record_to_restore(s.file).unwrap();
+        let nowhere = s.dir.join("no folder").join("a.fff");
+        assert!(matches!(
+            copy_verified(&s.copy, &nowhere, &rec, &|| false),
+            Err(Error::Io(_))
+        ));
+        assert!(matches!(
+            copy_verified(&nowhere, &s.path, &rec, &|| false),
+            Ok(Copied::Unreadable(_))
+        ));
         s.untouched(&s.bad);
     }
 

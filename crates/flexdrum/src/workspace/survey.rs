@@ -267,6 +267,7 @@ impl Workspace {
             return;
         };
         let store = self.library.scan_store();
+        let files = self.library.files();
         let side = self.settings.performance.working_side();
         let color = self.view_color();
         let key = color.key();
@@ -279,11 +280,16 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             for (scan, path) in want {
                 let (lib, store, color) = (lib.clone(), store.clone(), color.clone());
+                // While the scan is restored: the survey asks again after that.
+                let Some(held) = files.read(&path) else {
+                    continue;
+                };
                 let image = cx
                     .background_executor()
-                    .spawn(
-                        async move { develop_tile(&lib, scan, &path, store.as_ref(), side, color) },
-                    )
+                    .spawn(async move {
+                        let _held = held;
+                        develop_tile(&lib, scan, &path, store.as_ref(), side, color)
+                    })
                     .await;
                 let goes_on = this.update(cx, |w, cx| {
                     let current = w.view_color().key() == key;

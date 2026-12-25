@@ -502,25 +502,35 @@ impl Library {
     /// Accepts a changed file as it is now: its current content becomes the recorded one.
     /// Reads the file; never writes it.
     pub fn accept_current(&self, file: i64) -> Result<()> {
-        let path: String =
-            self.db()
-                .query_row("SELECT path FROM files WHERE id = ?1", [file], |r| r.get(0))?;
+        let (path, was): (String, String) = self.db().query_row(
+            "SELECT path, content_hash FROM files WHERE id = ?1",
+            [file],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let p = Path::new(&path);
         let meta = std::fs::metadata(p)?;
         let h = hashes(p, meta.len(), None)?;
-        self.db().execute(
+        // A save or a restore while it was read: what was read is not the file any more.
+        let after = std::fs::metadata(p)?;
+        let changed = || Error::Other(format!("{} changed while it was read", p.display()));
+        if after.len() != meta.len() || after.modified().ok() != meta.modified().ok() {
+            return Err(changed());
+        }
+        let n = self.db().execute(
             "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, scan_data_hash = ?5,
-                missing = 0, verified_at = ?6, fixity = 'ok' WHERE id = ?1",
+                missing = 0, verified_at = ?6, fixity = 'ok'
+             WHERE id = ?1 AND content_hash = ?7",
             params![
                 file,
                 meta.len() as i64,
                 mtime_secs(&meta),
                 h.content,
                 h.scan_data,
-                now()
+                now(),
+                was
             ],
         )?;
-        Ok(())
+        if n == 0 { Err(changed()) } else { Ok(()) }
     }
 
     /// The backup folders: copies of scans found under them are counted.

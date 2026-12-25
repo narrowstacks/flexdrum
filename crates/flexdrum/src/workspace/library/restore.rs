@@ -1,9 +1,10 @@
 //! Restoring a damaged scan from its backup copy (issue 593): the button beside a file that the
 //! archive check reported, and the sheet that asks first. `flexdrum_library` does the work.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use flexdrum_library::{Error, FixityStatus, Restored};
 use gpui_kit::component::{Disableable, StyledExt};
@@ -28,9 +29,73 @@ struct Ask {
 #[derive(Default)]
 pub(super) struct RestoreUi {
     ask: Option<Ask>,
-    /// The file being restored. It cannot be opened until then: the window would show, and
-    /// possibly save, the damaged pixels.
-    running: Option<PathBuf>,
+    pub(super) files: FileUse,
+}
+
+/// Which files something reads in the background, and which one is being restored: never both
+/// for one file. A reader that ended after the restore would show the damaged pixels, and a
+/// save would write them back.
+#[derive(Clone, Default)]
+pub(in crate::workspace) struct FileUse(Arc<Mutex<HashMap<PathBuf, Use>>>);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    Readers(usize),
+    Restore,
+}
+
+/// Ends the use of a file when it is dropped.
+pub(in crate::workspace) struct InUse {
+    files: FileUse,
+    path: PathBuf,
+}
+
+impl FileUse {
+    fn map(&self) -> MutexGuard<'_, HashMap<PathBuf, Use>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Marks `path` as read until the result is dropped; None while it is being restored.
+    pub(in crate::workspace) fn read(&self, path: &Path) -> Option<InUse> {
+        self.take(path, |now| match now {
+            None => Some(Use::Readers(1)),
+            Some(Use::Readers(n)) => Some(Use::Readers(n + 1)),
+            Some(Use::Restore) => None,
+        })
+    }
+
+    /// Marks `path` as being restored; None while it is in use.
+    fn restore(&self, path: &Path) -> Option<InUse> {
+        self.take(path, |now| now.is_none().then_some(Use::Restore))
+    }
+
+    fn take(&self, path: &Path, next: impl FnOnce(Option<Use>) -> Option<Use>) -> Option<InUse> {
+        let path = flexdrum_library::paths::canonical(path);
+        let mut map = self.map();
+        let now = next(map.get(&path).copied())?;
+        map.insert(path.clone(), now);
+        drop(map);
+        Some(InUse {
+            files: self.clone(),
+            path,
+        })
+    }
+
+    fn restoring(&self) -> bool {
+        self.map().values().any(|u| *u == Use::Restore)
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        let mut map = self.files.map();
+        match map.get_mut(&self.path) {
+            Some(Use::Readers(n)) if *n > 1 => *n -= 1,
+            _ => {
+                map.remove(&self.path);
+            }
+        }
+    }
 }
 
 fn name(path: &Path) -> String {
@@ -80,6 +145,9 @@ impl Workspace {
             return;
         };
         let (path, status) = (problem.path.clone(), problem.status);
+        if !status.can_restore() {
+            return;
+        }
         if self.shows_file(&path) {
             self.status = t!("status-library-restore-open", name = name(&path));
             cx.notify();
@@ -116,30 +184,45 @@ impl Workspace {
         .detach();
     }
 
-    /// `path` is open in a window tab, or opens now.
+    /// A document of `path` is open.
     fn shows_file(&self, path: &Path) -> bool {
-        let opening = |r: &&flexdrum_library::ScanRow| self.library.opening.contains_key(&r.id);
         self.docs.iter().any(|d| {
             matches!(d.kind(), Kind::Scan { path: Some(p) }
                 if flexdrum_library::paths::canonical(p) == path)
-        }) || (self.library.results.iter())
-            .filter(opening)
-            .any(|r| r.path == path)
+        })
     }
 
-    /// Whether `path` is being restored; the status line then says why it does not open.
-    pub(in crate::workspace) fn blocked_by_restore(
+    /// Marks `path` as read until the result is dropped. None while it is being restored; the
+    /// status line then says why it does not open.
+    pub(in crate::workspace) fn read_file(
         &mut self,
         path: &Path,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let blocked = (self.library.restore.running.as_ref())
-            .is_some_and(|r| *r == flexdrum_library::paths::canonical(path));
-        if blocked {
+    ) -> Option<InUse> {
+        let held = self.library.restore.files.read(path);
+        if held.is_none() {
             self.status = t!("status-library-restore-wait", name = name(path));
             cx.notify();
         }
-        blocked
+        held
+    }
+
+    /// Whether a restore runs.
+    pub(in crate::workspace) fn restoring(&self) -> bool {
+        self.library.restore.files.restoring()
+    }
+
+    /// Stops a restore that runs, before the application quits: it then removes its temporary
+    /// file.
+    pub(in crate::workspace) fn stop_restore(&self) {
+        if let Some(c) = self
+            .library
+            .check_cancel
+            .as_ref()
+            .filter(|_| self.restoring())
+        {
+            c.store(true, Ordering::Relaxed);
+        }
     }
 
     fn run_restore(&mut self, cx: &mut Context<Self>) {
@@ -156,11 +239,15 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let Some(held) = self.library.restore.files.restore(&ask.path) else {
+            self.status = t!("status-library-restore-in-use", name = name(&ask.path));
+            cx.notify();
+            return;
+        };
         let cancel = Arc::new(AtomicBool::new(false));
         let ui = &mut self.library;
         ui.check_cancel = Some(cancel.clone());
         ui.busy = Some(t!("library-restoring", name = name(&ask.path)));
-        ui.restore.running = Some(ask.path.clone());
         // Its Stop button is there.
         ui.archive_open = true;
         let cache = ui.cache.clone();
@@ -174,7 +261,8 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 w.library.busy = None;
                 w.library.check_cancel = None;
-                w.library.restore.running = None;
+                drop(held);
+                w.forget_pictures(file);
                 let name = name(&ask.path);
                 w.status = match done {
                     Ok(Restored::Replaced { kept, .. }) => t!(
@@ -200,6 +288,21 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Drops the pictures in memory that were possibly made from the damaged file, and has a
+    /// survey ask for those that it could not read during the restore.
+    fn forget_pictures(&mut self, file: i64) {
+        let scans: Vec<i64> = (self.library.results.iter())
+            .filter(|r| r.file_id == file)
+            .map(|r| r.id)
+            .collect();
+        for scan in scans {
+            self.library.forget_thumb(scan);
+        }
+        if let Some(s) = &mut self.library.survey {
+            s.forget_all();
+        }
     }
 
     /// The sheet that asks before a restore: which file, from which copy, and what happens to
@@ -266,5 +369,28 @@ impl Workspace {
                             })),
                     )),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FileUse, Path};
+
+    #[test]
+    fn a_file_is_read_or_restored_never_both() {
+        let files = FileUse::default();
+        let (a, b) = (Path::new("a.fff"), Path::new("b.fff"));
+        let first = files.read(a).unwrap();
+        let second = files.read(a).unwrap();
+        drop(first);
+        assert!(files.restore(a).is_none(), "one reader is left");
+        drop(second);
+        let held = files.restore(a).unwrap();
+        assert!(files.restoring());
+        assert!(files.read(a).is_none() && files.restore(a).is_none());
+        assert!(files.read(b).is_some(), "another file is free");
+        drop(held);
+        assert!(!files.restoring());
+        assert!(files.read(a).is_some());
     }
 }
