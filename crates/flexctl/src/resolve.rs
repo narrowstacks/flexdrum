@@ -15,7 +15,8 @@ pub struct ResolveArgs {
     /// Scans to measure (3F or TIFF), made at the highest dpi you can.
     #[arg(required = true)]
     inputs: Vec<PathBuf>,
-    /// Print the detail over the grain for each band of the spectrum too.
+    /// Print each band of the spectrum too: the detail over the grain, and the grain over its own
+    /// low frequencies.
     #[arg(long)]
     spectrum: bool,
     /// Print one JSON object instead of text.
@@ -84,6 +85,7 @@ pub fn run(a: ResolveArgs) -> Result<()> {
                 "spectrum": r.bands.iter().map(|b| json!({
                     "dpi": crate::num(b.dpi),
                     "detail": crate::num(b.detail),
+                    "grain": crate::num(b.noise),
                 })).collect::<Vec<_>>(),
             }));
             continue;
@@ -102,7 +104,13 @@ pub fn run(a: ResolveArgs) -> Result<()> {
             for b in &r.bands {
                 // Three # per doubling, from a tenth of the grain's power up.
                 let bar = ((b.detail.max(0.1) * 10.0).log2() * 3.0).round() as usize;
-                println!("{:7.0} dpi {:9.2} {}", b.dpi, b.detail, "#".repeat(bar));
+                println!(
+                    "{:7.0} dpi {:9.2} {:7.3} {}",
+                    b.dpi,
+                    b.detail,
+                    b.noise,
+                    "#".repeat(bar)
+                );
             }
         }
     }

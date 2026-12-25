@@ -155,8 +155,9 @@ null, or an object with `message` and `ratio`.
 
 `resolve`: `files`, one object each: `file`, `dpi` (the scan's), `finding` (`enough`, `beyond` or
 `unclear`), `useful_dpi` (null unless `enough`), `reason` (null unless `unclear`), `grain_dpi` (or
-null), `soft`, `tiles`, `detailed`, `elapsed_ms` and `spectrum`: one object per band with `dpi` and
-`detail` (the detail's power over the grain's).
+null), `soft`, `tiles`, `detailed`, `elapsed_ms` and `spectrum`: one object per band with `dpi`,
+`detail` (the detail's power over the grain's) and `grain` (the grain's power over its own at low
+frequencies).
 
 `library list`: `scans`, one object each: `id`, `title`, `roll_id`, `roll`, `frame`, `stock`, `film`,
 `engine`, `rating` (0 to 5), `width`, `height`, `dpi`, `path`, `missing`. With `--rolls`: `rolls`,

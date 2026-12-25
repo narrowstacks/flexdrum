@@ -18,6 +18,7 @@ use std::f32::consts::PI;
 use crate::crop::PixelCrop;
 use crate::helpers::{median, percentile};
 use crate::image::Image;
+use crate::repair::{Mask, state};
 
 /// Side of a measured tile, pixels.
 const TILE: usize = 256;
@@ -33,11 +34,16 @@ const FIRST: usize = 1;
 const TOP: usize = BANDS * 27 / 32;
 /// The bands the noise under a tile's detail is worked out from: the upper third.
 const TAIL: usize = BANDS * 11 / 16;
-/// Tiles are compared with plain ones whose noise is at most this many times weaker or stronger.
+/// Tiles are compared with plain ones at most this much lighter or darker (natural logarithm of
+/// the light, 0.22 in density): grain and scanner noise mix differently at another density.
+const SAME_DENSITY: f32 = 0.5;
+/// ... and their own noise is at most this many times weaker or stronger. More is detail that
+/// goes on to the limit of the scan.
 const SAME_NOISE: f32 = 2.0;
-/// ... or, when there are none, with weaker ones up to this many times: detail that goes on to
-/// the limit of the scan counts as noise there.
-const LESS_NOISE: f32 = 10.0;
+/// Top bands at most this many times stronger than the plain tiles' are noise alone.
+const NOISE_ALONE: f32 = 1.25;
+/// Dust is left out as Auto dust removal finds it at this level.
+const DUST_LEVEL: f64 = 0.5;
 /// A tile whose noise is at least this share rounding to whole levels is too dark to judge.
 const ROUNDED: f32 = 0.1;
 /// Plain tiles taken for one comparison: a tenth of those there are, and at least this many...
@@ -109,6 +115,8 @@ pub struct Band {
     pub dpi: f64,
     /// Power of the detail over the noise's; 0 when there is only noise.
     pub detail: f32,
+    /// Power of the noise (the grain) over its own at low frequencies.
+    pub noise: f32,
 }
 
 /// The measured resolution of a scan.
@@ -134,9 +142,9 @@ pub struct Resolve {
 /// A tile's spectrum.
 struct Tile {
     bands: [f32; BANDS],
-    /// Power of the top bands: the noise.
-    top: f32,
-    /// Power of the low bands over `top`.
+    /// Mean of the logarithm of the light.
+    light: f32,
+    /// Power of the low bands.
     texture: f32,
     /// Power of the slowest rings over the next ones.
     slope: f32,
@@ -160,7 +168,7 @@ fn mean(v: &[f32]) -> f32 {
 pub fn measure(img: &Image, dpi: f64, crop: Option<PixelCrop>) -> Resolve {
     let crop = crop.unwrap_or((0, 0, img.width, img.height));
     let tiles = if dpi > 0.0 {
-        tiles(img, crop)
+        tiles(img, dpi, crop)
     } else {
         Vec::new()
     };
@@ -185,15 +193,14 @@ pub fn measure(img: &Image, dpi: f64, crop: Option<PixelCrop>) -> Resolve {
         }
         return out;
     }
-    // By noise, so the tiles with noise like one's own are next to it.
+    // By density, so the tiles as light as one are next to it.
     let mut order: Vec<&Tile> = tiles.iter().collect();
-    order.sort_by(|a, b| a.top.total_cmp(&b.top));
+    order.sort_by(|a, b| a.light.total_cmp(&b.light));
     let judged = flexdrum_pool::map(0..order.len(), |i| {
         let t = order[i];
-        let lo = order.partition_point(|o| o.top < t.top / SAME_NOISE);
-        let hi = order.partition_point(|o| o.top <= t.top * SAME_NOISE);
-        let less = order.partition_point(|o| o.top < t.top / LESS_NOISE);
-        compare(t, &order[lo..hi], &order[less..lo])
+        let lo = order.partition_point(|o| o.light < t.light - SAME_DENSITY);
+        let hi = order.partition_point(|o| o.light <= t.light + SAME_DENSITY);
+        compare(t, &order[lo..hi])
     });
     let mut found: Vec<Box<Compared>> = Vec::new();
     let (mut plain, mut no_plain) = (0, 0);
@@ -225,17 +232,18 @@ pub fn measure(img: &Image, dpi: f64, crop: Option<PixelCrop>) -> Resolve {
     let mid = |f: &dyn Fn(&Compared) -> f32| {
         median(&mut deciding.iter().map(|c| f(c)).collect::<Vec<_>>()).unwrap_or(0.0)
     };
+    let noise: Vec<f32> = (0..BANDS)
+        .map(|b| mid(&|c| c.noise[b] / c.noise_level()))
+        .collect();
     out.bands = (FIRST..BANDS)
         .map(|b| Band {
             dpi: nyquist_dpi(frequency(b as f64), dpi),
             detail: mid(&|c| c.detail[b]),
+            noise: noise[b],
         })
         .collect();
-    let noise: Vec<f32> = (0..BANDS).map(|b| mid(&|c| c.noise[b])).collect();
-    // Grain's level where nothing has worn it down yet.
-    let level = mean(&noise[FIRST..FIRST + 3]).max(mean(&noise[FIRST + 3..FIRST + 6]));
-    out.grain_dpi = (FIRST..BANDS).find(|&b| noise[b] < level / 2.0).map(|b| {
-        let end = crossing(b, noise[b - 1], noise[b], level / 2.0);
+    out.grain_dpi = (FIRST..BANDS).find(|&b| noise[b] < 0.5).map(|b| {
+        let end = crossing(b, noise[b - 1], noise[b], 0.5);
         nyquist_dpi(frequency(f64::from(end)), dpi)
     });
     let held = nyquist_dpi(frequency(f64::from(end)), dpi);
@@ -247,7 +255,7 @@ pub fn measure(img: &Image, dpi: f64, crop: Option<PixelCrop>) -> Resolve {
     // shows the end of the detail.
     let enough = ((held * MARGIN / STEP).ceil() * STEP).min(dpi);
     out.finding = Finding::Enough(enough);
-    out.soft = noise[(end.round() as usize).min(BANDS - 1)] < level * SOFT_GRAIN;
+    out.soft = noise[(end.round() as usize).min(BANDS - 1)] < SOFT_GRAIN;
     out
 }
 
@@ -259,6 +267,14 @@ struct Compared {
     noise: [f32; BANDS],
 }
 
+impl Compared {
+    /// The noise's power where nothing has worn it down yet.
+    fn noise_level(&self) -> f32 {
+        let low = |b: usize| mean(&self.noise[b..b + 3]);
+        low(FIRST).max(low(FIRST + 3))
+    }
+}
+
 enum Judged {
     Detail(Box<Compared>),
     /// Only grain, or too little more to judge.
@@ -267,17 +283,13 @@ enum Judged {
     NoPlain,
 }
 
-/// Compares `t` with the plainest of `like`, the tiles with noise as strong as its own, or
-/// with the plain tiles of `less`, those with weaker noise, weakest first.
-fn compare(t: &Tile, like: &[&Tile], less: &[&Tile]) -> Judged {
-    let is_plain = |o: &&Tile| o.slope < PLAIN_SLOPE;
-    let mut plain: Vec<&Tile> = like.iter().copied().filter(is_plain).collect();
-    if plain.len() < MIN_PLAIN {
-        plain = (less.iter().rev().copied())
-            .filter(is_plain)
-            .take(PLAIN)
-            .collect();
-    }
+/// Compares `t` with the plainest of `like`, the tiles about as light as it.
+fn compare(t: &Tile, like: &[&Tile]) -> Judged {
+    let mut plain: Vec<&Tile> = like
+        .iter()
+        .copied()
+        .filter(|o| o.slope < PLAIN_SLOPE)
+        .collect();
     if plain.len() < MIN_PLAIN {
         return Judged::NoPlain;
     }
@@ -286,12 +298,11 @@ fn compare(t: &Tile, like: &[&Tile], less: &[&Tile]) -> Judged {
     if t.texture < DETAILED * plain[plain.len() / 2].texture {
         return Judged::Plain;
     }
-    // Relative to their own top bands, so only the shape of the noise counts.
     let noise: [f32; BANDS] = std::array::from_fn(|b| {
-        median(&mut plain.iter().map(|o| o.bands[b] / o.top).collect::<Vec<_>>()).unwrap_or(1.0)
+        median(&mut plain.iter().map(|o| o.bands[b]).collect::<Vec<_>>()).unwrap_or(1.0)
     });
-    let ratio: [f32; BANDS] = std::array::from_fn(|b| t.bands[b] / t.top / noise[b].max(1e-9));
-    let floor = noise_under(&ratio);
+    let ratio: [f32; BANDS] = std::array::from_fn(|b| t.bands[b] / noise[b].max(1e-9));
+    let floor = noise_under(&ratio).clamp(1.0 / SAME_NOISE, SAME_NOISE);
     let detail = ratio.map(|r| (r / floor - 1.0).max(0.0));
     // The first band where the detail drowns, and stays so in the next: one band alone can be
     // a gap in the picture's own pattern.
@@ -324,6 +335,10 @@ fn crossing(b: usize, over: f32, under: f32, level: f32) -> f32 {
 /// possibly still falls toward it in the top bands, so it is the constant part of a fit of
 /// `noise + detail / f^3` to them.
 fn noise_under(ratio: &[f32; BANDS]) -> f32 {
+    let top = mean(&ratio[TOP..]);
+    if top < NOISE_ALONE {
+        return top;
+    }
     let n = (BANDS - TAIL) as f32;
     let x = |b: usize| (BANDS as f32 / (b as f32 + 0.5)).powi(3);
     let mx = (TAIL..BANDS).map(x).sum::<f32>() / n;
@@ -334,11 +349,11 @@ fn noise_under(ratio: &[f32; BANDS]) -> f32 {
         xx += (x(b) - mx).powi(2);
     }
     let slope = (xy / xx).max(0.0);
-    (my - slope * mx).max(my * 0.3)
+    my - slope * mx
 }
 
 /// The spectra of tiles spread evenly over the crop of `img`.
-fn tiles(img: &Image, (left, top, width, height): PixelCrop) -> Vec<Tile> {
+fn tiles(img: &Image, dpi: f64, (left, top, width, height): PixelCrop) -> Vec<Tile> {
     if width < TILE || height < TILE {
         return Vec::new();
     }
@@ -352,6 +367,7 @@ fn tiles(img: &Image, (left, top, width, height): PixelCrop) -> Vec<Tile> {
                 .map(move |x| (x, y))
         })
         .collect();
+    let dust = crate::dust::detect(img, dpi, DUST_LEVEL);
     let fft = Fft::new(TILE);
     let window: Vec<f32> = (0..TILE)
         .map(|i| 0.5 - 0.5 * (2.0 * PI * (i as f32 + 0.5) / TILE as f32).cos())
@@ -361,7 +377,7 @@ fn tiles(img: &Image, (left, top, width, height): PixelCrop) -> Vec<Tile> {
         let mut buf = vec![[0f32; 2]; TILE * TILE];
         chunk
             .iter()
-            .filter_map(|&(x, y)| tile(img, x, y, &window, &fft, &mut buf))
+            .filter_map(|&(x, y)| tile(img, &dust, x, y, &window, &fft, &mut buf))
             .collect::<Vec<_>>()
     })
     .into_iter()
@@ -373,6 +389,7 @@ fn tiles(img: &Image, (left, top, width, height): PixelCrop) -> Vec<Tile> {
 /// dark parts, or one flat value).
 fn tile(
     img: &Image,
+    dust: &Mask,
     x0: usize,
     y0: usize,
     window: &[f32],
@@ -389,7 +406,10 @@ fn tile(
             *px = [v.ln(), 0.0];
             rounding += f64::from(1.0 / (12.0 * v * v));
         }
+        let from = (y0 + y) * dust.width + x0;
+        fill(row, &dust.data[from..from + TILE]);
     }
+    let light = buf.iter().map(|p| p[0]).sum::<f32>() / buf.len() as f32;
     flatten(buf);
     for (y, row) in buf.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
         for (px, w) in row.iter_mut().zip(window) {
@@ -422,10 +442,36 @@ fn tile(
     let rounding = (rounding / (TILE * TILE) as f64) as f32 * through;
     (rounding < top * ROUNDED).then(|| Tile {
         bands,
-        top,
-        texture: ring(RINGS, 4 * RINGS) / top,
+        light,
+        texture: ring(RINGS, 4 * RINGS),
         slope: ring(2, 5) / ring(8, 15).max(f32::MIN_POSITIVE),
     })
+}
+
+/// Draws an even line over the marked pixels of a row, from the clean pixel before them to the
+/// one after: dust has hard edges, which would count as fine detail.
+fn fill(row: &mut [[f32; 2]; TILE], marks: &[u8]) {
+    let mut x = 0;
+    while x < TILE {
+        if marks[x] == state::CLEAN {
+            x += 1;
+            continue;
+        }
+        let end = (x..TILE)
+            .find(|&i| marks[i] == state::CLEAN)
+            .unwrap_or(TILE);
+        let (before, after) = match (x.checked_sub(1), row.get(end)) {
+            (Some(b), Some(a)) => (row[b][0], a[0]),
+            (Some(b), None) => (row[b][0], row[b][0]),
+            (None, Some(a)) => (a[0], a[0]),
+            (None, None) => return,
+        };
+        let n = (end - x + 1) as f32;
+        for (i, p) in row[x..end].iter_mut().enumerate() {
+            p[0] = before + (after - before) * (i + 1) as f32 / n;
+        }
+        x = end;
+    }
 }
 
 /// Takes the mean and an even slope out of a tile: light falloff is not detail.
@@ -563,8 +609,8 @@ mod tests {
             } else {
                 contrast * detail[i]
             };
-            // The right half is also darker: grain is the same in density.
-            let base = if i % SIDE < SIDE / 2 { 9.0 } else { 8.0 };
+            // The right half is also a little darker: grain is the same in density.
+            let base = if i % SIDE < SIDE / 2 { 9.0 } else { 8.8 };
             p.fill((base + detail + 0.03 * grain[i]).exp().round() as u16);
         }
         img
@@ -644,9 +690,33 @@ mod tests {
     #[test]
     fn detail_that_ends_just_below_the_limit_needs_this_scan_and_no_more() {
         assert_eq!(
-            measure(&film(0.42, |_| 1.0), 8000.0, None).finding,
+            measure(&film_of(0.3, 0.4, |_| 1.0), 8000.0, None).finding,
             Finding::Enough(8000.0)
         );
+    }
+
+    #[test]
+    fn dust_is_not_detail() {
+        let clean = film(0.12, |f| (-(f / 0.3).powi(2)).exp());
+        let mut dusty = clean.clone();
+        // Hard-edged specks, about one in each tile.
+        let mut at = Noise(7);
+        for _ in 0..80 {
+            let mut side = || ((at.next().abs() * 1e4) as usize) % (SIDE - 8);
+            let (x0, y0) = (side(), side());
+            for y in y0..y0 + 7 {
+                for x in x0..x0 + 7 {
+                    dusty.data[(y * SIDE + x) * 3..][..3].fill(800);
+                }
+            }
+        }
+        let (Finding::Enough(a), Finding::Enough(b)) = (
+            measure(&clean, 8000.0, None).finding,
+            measure(&dusty, 8000.0, None).finding,
+        ) else {
+            panic!("no answer");
+        };
+        assert!((b / a - 1.0).abs() < 0.1, "{a} clean, {b} dusty");
     }
 
     #[test]

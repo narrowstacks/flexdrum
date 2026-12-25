@@ -218,7 +218,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Band, Finding, Resolve, Unclear, bar, summary};
 
     #[test]
     fn bars_fit_the_chart() {
@@ -226,6 +226,7 @@ mod tests {
             bar(&Band {
                 dpi: 1000.0,
                 detail,
+                noise: 1.0,
             })
         };
         assert_eq!(of(0.0), 0.0);
