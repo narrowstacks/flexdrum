@@ -46,6 +46,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - **Dark detail** in **Adjust**, for slides with **Print**, shows the detail in the darkest parts of a slide and changes the scanner noise as little as possible. In `flexctl`, use `--dark-detail` ([#315](https://github.com/narrowstacks/flexdrum/issues/315)).
+- After **Match reference**, the new **Strength** slider makes the match weaker, and **Compare with reference** shows the reference and your picture next to each other in the viewer ([#581](https://github.com/narrowstacks/flexdrum/issues/581)).
 - **Noise reduction** in Edit > Detail: with **Print** and **Flat**, new sliders make film grain and color noise weaker and keep the detail. The **Color noise filter** and the **Grain filter** of the **FlexColor** conversion are now also in this section, and the grain filter works with **Remove dust** off ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 - The densitometer (**View > Densitometer** or D) has a card in the viewer that tells you what each point reads, such as "Midtone, more green", and what you can do with it: **Make Neutral**, **Set Black**, **Set White**, **Show on Curve** or **Use as Film Base**. Drag a point to move it. Each picture has its own points, and a saved scan has them again when you open it ([#580](https://github.com/narrowstacks/flexdrum/issues/580)).
 - The **FlexColor** conversion has the controls of the original that were missing: **Output levels** for each channel, a neutral point slider for each channel, switches to turn off the levels, the curves or the contrast sliders, and the full range of values for saturation, selective color, the unsharp mask and Auto % ([#829](https://github.com/narrowstacks/flexdrum/pull/829)).
@@ -79,6 +80,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - Click the status line, or **Details** on a failed scan in the queue, to see all of a message that is too long for its line, with the scanner, the holder and the time. **Copy details** puts it on the clipboard for a bug report ([#755](https://github.com/narrowstacks/flexdrum/issues/755)).
 - The Scan panel has a **Roll** row that shows the roll new scans go on, with its film, camera and next frame number. **Change...** opens the roll fields in Scan, so you do not have to go to **Edit > Info** before you scan ([#752](https://github.com/narrowstacks/flexdrum/issues/752)).
 - A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
+- **Best resolution** in the **Info** tab measures a scan and tells you the lowest dpi that keeps all its detail, so you can scan the other frames of that film faster and with smaller files. `flexctl resolve` does the same ([#571](https://github.com/narrowstacks/flexdrum/issues/571)).
 
 ### Fixed
 

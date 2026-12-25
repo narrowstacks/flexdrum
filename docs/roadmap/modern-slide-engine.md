@@ -1,6 +1,6 @@
 # Modern slide engine
 
-Status: done-partly (left: a check on real slides, a second longer exposure) | Size: L | Group: Image processing and color
+Status: done-partly (left: a second, longer exposure) | Size: L | Group: Image processing and color
 Depends on: icc-color-management (input profile), custom-input-profile (per-unit IT8 profiles help most here)
 
 ## Goal
