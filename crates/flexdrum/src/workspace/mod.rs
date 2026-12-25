@@ -163,6 +163,8 @@ struct BeforeOf {
     reference: Option<usize>,
     film: Film,
     crop: Option<([u64; 4], i64)>,
+    /// It renders without its LUT, which can be loaded later.
+    lut_missing: bool,
 }
 
 /// An open document as the window holds it: the document and its edit history, plus what the

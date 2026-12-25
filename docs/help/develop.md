@@ -49,7 +49,7 @@ The conversion engine turns the scan data into a positive picture.
 - **Print**: on negatives, removes the film base in density space and gives contrast like a print. On positives, it sets the white balance in linear light and keeps the hue of soft highlights. Nothing clips.
 - **Flat**: a flat positive with no clipping, for work in other software.
 
-For negatives, **Sample neutral** sets the color balance from a gray or white in the picture. **Fit roll** makes one fit for the frames of a roll, so that they match. **Match reference** fits exposure, balance and contrast to a lab scan or a photo of the same frame. The match is a start point.
+For negatives, **Sample neutral** sets the color balance from a gray or white in the picture. **Fit roll** makes one fit for the frames of a roll, so that they match. **Match reference** fits exposure, balance and contrast to a lab scan or a photo of the same frame. The match is a start point. It takes a LUT off the picture, because the LUT would change the matched colors.
 
 After a match, **Strength** sets how much of it applies. Changes that you make after the match stay. **Auto** and a new roll fit end the match, and then the slider goes away. **Compare with reference** shows the reference on the left of the viewer and the picture on the right. Move the divider to compare the same place in the two. Flexdrum does not save the reference, so after you close the picture, match it again to compare.
 

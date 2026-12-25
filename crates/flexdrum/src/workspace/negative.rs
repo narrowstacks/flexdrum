@@ -356,7 +356,9 @@ impl Workspace {
                 w.docs[i].before = None;
                 let members = w.match_members(i);
                 w.edit_docs(&members, Step::New, cx, |s| {
-                    develop::take_look(s, &before, &m.params, 1.0)
+                    // The fit is of the picture without a LUT, so a LUT would undo the match.
+                    let off = develop::set_creative_lut(s, None);
+                    develop::take_look(s, &before, &m.params, 1.0) || off
                 });
                 if w.compare.is_some() && w.selected == Some(i) {
                     w.ensure_before(i, cx);

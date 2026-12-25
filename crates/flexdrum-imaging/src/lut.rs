@@ -22,6 +22,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use crate::ScanDocumentExt;
+use crate::cube_look;
 use crate::develop::{self, EngineKind};
 use crate::document::{SOFTWARE, ScanDocument};
 use crate::icc::{self, ColorOptions};
@@ -111,6 +112,7 @@ impl Lut {
         if !(2..=256).contains(&n) {
             return Err(Error::Format(format!("LUT size {n}: use 2 to 256 points")));
         }
+        cube_look::require(setting)?;
         let gray = develop::is_gray(setting);
         let conv = opts.color.conversion_for(setting)?;
         // Every grid point as a pixel: red along a row, then green, then blue down the rows.

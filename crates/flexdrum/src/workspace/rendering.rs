@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 
 use flexdrum_imaging::image::Image;
-use flexdrum_imaging::{develop, tone};
+use flexdrum_imaging::{cube_look, develop, tone};
 
 use super::{BeforeOf, Doc, HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
@@ -329,6 +329,7 @@ impl Workspace {
                 .map(|r| Arc::as_ptr(r) as usize),
             film: develop::film(&d.setting()),
             crop: d.shown_crop(),
+            lut_missing: cube_look::missing(&d.render_before(kind)).is_some(),
         };
         let want = before_of(d);
         if (d.before.is_some() && d.before_for == Some(want)) || d.rendering_before {

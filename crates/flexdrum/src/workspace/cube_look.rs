@@ -73,7 +73,6 @@ impl Workspace {
                             // already.
                             let id = lut.id.clone();
                             w.set_lut(doc, Some(lut), cx);
-                            w.dens.drop_look();
                             for i in 0..w.docs.len() {
                                 let has = develop::creative_lut(&w.docs[i].setting());
                                 if has.is_some_and(|l| l.id == id) {

@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use flexdrum_imaging::color;
+use flexdrum_imaging::cube_look::{self, Presence};
 use flexdrum_imaging::density::{AreaStats, Bound, Densitometer, PixelRect, Reading, WHITE_TARGET};
 use flexdrum_imaging::develop;
 use flexdrum_imaging::document::ScanDocument;
@@ -60,8 +61,8 @@ const MAX_SAMPLES: usize = 400_000;
 const LOUPE: f32 = 132.0;
 const LOUPE_ZOOM: f32 = 6.0;
 
-/// A document's id, its setting, and the per-pixel look of that setting.
-type Look = (u64, ImageSetting, Arc<dyn Engine>);
+/// A document's id, its setting, whether its LUT is at hand, and the per-pixel look of these.
+type Look = (u64, ImageSetting, Presence, Arc<dyn Engine>);
 
 /// The densitometer's state in the window.
 pub(super) struct Densi {
@@ -87,11 +88,6 @@ pub(super) struct Densi {
 }
 
 impl Densi {
-    /// Forgets the engine kept for the readings, for a change that is not in the setting.
-    pub(super) fn drop_look(&self) {
-        self.look.take();
-    }
-
     /// The state at start, with the marks and the sample size of earlier sessions.
     pub fn load() -> Densi {
         Densi {
@@ -290,18 +286,23 @@ impl Workspace {
     }
 
     /// The output values of linear pixels of `d`: rendered with the document's look and converted
-    /// like its export. None when the export conversion cannot be built.
+    /// like its export. None when the export conversion cannot be built, and until the render of
+    /// the picture has read its LUT.
     fn output_of(&self, d: &Doc, patch: &[[u16; 3]]) -> Option<Output> {
         let s = d.setting();
+        let lut = cube_look::presence(&s);
+        if lut == Presence::Unread {
+            return None;
+        }
         let gray = develop::is_gray(&s);
         let conv = self.export_color().conversion_for(&s).ok()?;
         let mut look = self.dens.look.borrow_mut();
         let engine = match &*look {
-            Some((id, cached, e)) if *id == d.id && *cached == s => e.clone(),
+            Some((id, cached, l, e)) if (*id, *l) == (d.id, lut) && *cached == s => e.clone(),
             _ => {
                 let e: Arc<dyn Engine> =
                     Arc::from(develop::look_engine(&s, d.doc().dark_std_dev()));
-                *look = Some((d.id, s, e.clone()));
+                *look = Some((d.id, s, lut, e.clone()));
                 e
             }
         };

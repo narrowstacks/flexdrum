@@ -86,3 +86,18 @@ click-id ref-match
 wait-for failed
 expect does not line up
 expect exposure=+0.00
+# A match takes a LUT off: the fit is of the picture without one. One undo brings both back.
+scroll-to lut-menu
+click-id lut-menu
+wait 200
+answer "tests/ui/fixtures/warm-fade.cube"
+click-id lut-load
+wait-for lut: warm-fade 100% missing=false
+idle 30
+scroll-to ref-match
+answer out:reference.tif
+click-id ref-match
+wait-for lut: none
+keys secondary-z
+idle 30
+expect lut: warm-fade 100% missing=false

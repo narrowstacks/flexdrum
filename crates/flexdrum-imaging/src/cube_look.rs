@@ -107,25 +107,25 @@ pub fn add(path: &Path) -> Result<CreativeLut> {
         id: id_of(&bytes),
         amount: 1.0,
     };
-    let (dir, known) = {
+    let to = {
         let store = STORE.lock().unwrap();
-        // A kept file that was found damaged is written again.
-        let damaged = matches!(store.tables.get(&lut.id), Some(None));
-        let known = store.files.contains_key(&lut.id) && !damaged;
-        (store.dir.clone(), known)
+        let new = |d: &PathBuf| d.join(format!("{}-{}.cube", lut.name, lut.id));
+        // One file per id: the kept one again, whatever its name.
+        (store.files.get(&lut.id).cloned()).or_else(|| store.dir.as_ref().map(new))
     };
-    let mut kept = None;
-    if let Some(dir) = dir.filter(|_| !known) {
-        std::fs::create_dir_all(&dir)?;
-        let to = dir.join(format!("{}-{}.cube", lut.name, lut.id));
+    // The kept copy may be gone or damaged since it was found.
+    let whole = |p: &PathBuf| std::fs::read(p).is_ok_and(|b| b == bytes);
+    if let Some(to) = to.as_ref().filter(|p| !whole(p)) {
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
         // Whole or not at all: a file cut short would not match its id.
         let part = to.with_extension("part");
         std::fs::write(&part, &bytes)?;
-        std::fs::rename(&part, &to)?;
-        kept = Some(to);
+        std::fs::rename(&part, to)?;
     }
     let mut store = STORE.lock().unwrap();
-    if let Some(to) = kept {
+    if let Some(to) = to {
         store.files.insert(lut.id.clone(), to);
     }
     store.tables.insert(lut.id.clone(), Some(Arc::new(table)));
@@ -174,16 +174,34 @@ fn table(id: &str) -> Option<Arc<Lut>> {
     table
 }
 
-/// The LUT that `s` should render with and this computer does not have. Reads no file: a file
-/// that turns out to be damaged counts from the first render on.
-pub fn missing(s: &ImageSetting) -> Option<CreativeLut> {
-    let lut = develop::creative_lut(s).filter(|l| l.amount > 0.0)?;
-    let store = STORE.lock().unwrap();
-    let there = match store.tables.get(&lut.id) {
-        Some(t) => t.is_some(),
-        None => store.files.contains_key(&lut.id),
+/// Whether the LUT of a setting is at hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    /// The setting needs none, or its table is in memory.
+    Ready,
+    /// The file is there and not read yet: the next render with it reads megabytes.
+    Unread,
+    /// This computer does not have it, or its file is damaged.
+    Missing,
+}
+
+/// Whether the LUT that `s` renders with is at hand. Reads no file: one that turns out to be
+/// damaged counts as missing from the first render on.
+pub fn presence(s: &ImageSetting) -> Presence {
+    let Some(lut) = develop::creative_lut(s).filter(|l| l.amount > 0.0) else {
+        return Presence::Ready;
     };
-    (!there).then_some(lut)
+    let store = STORE.lock().unwrap();
+    match store.tables.get(&lut.id) {
+        Some(Some(_)) => Presence::Ready,
+        None if store.files.contains_key(&lut.id) => Presence::Unread,
+        _ => Presence::Missing,
+    }
+}
+
+/// The LUT that `s` should render with and this computer does not have (see [`presence`]).
+pub fn missing(s: &ImageSetting) -> Option<CreativeLut> {
+    develop::creative_lut(s).filter(|_| presence(s) == Presence::Missing)
 }
 
 /// An error when `s` cannot render with its LUT, for exports.
@@ -249,6 +267,7 @@ impl Engine for Graded {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contact_sheet;
     use crate::develop::{EngineKind, Film};
     use crate::knobs::{KnobId, knob};
     use crate::workflow::default_setting;
@@ -343,6 +362,11 @@ mod tests {
             develop::converted_bands(&scan(), s, 2.0, 3200.0, None, &mut |_| Ok(()))
         };
         assert!(export(&s).unwrap_err().to_string().contains("Gone"));
+        let table = Lut::look(&s, 2.0, "x", &Default::default());
+        assert!(table.unwrap_err().to_string().contains("Gone"));
+        let color = Default::default();
+        let frame = contact_sheet::render_frame(&scan(), &s, 2.0, 3200.0, &color, (24, 24));
+        assert!(frame.unwrap_err().to_string().contains("Gone"));
         // At 0 % it is not needed.
         develop::set_creative_lut(&mut s, Some(&CreativeLut { amount: 0.0, ..lut }));
         assert_eq!(missing(&s), None);
@@ -414,11 +438,16 @@ mod tests {
         );
         restart();
         assert!(table(&lut.id).is_none());
-        // Loading the right file again repairs it.
-        let file = swap_file(&root, "My look - 2.cube", "kept");
-        assert_eq!(add(&file).unwrap(), lut);
-        restart();
-        assert!(table(&lut.id).is_some());
+        // Loading the right file again, under any name, repairs that copy, and brings back one
+        // that was deleted while its table was in memory.
+        let file = swap_file(&root, "Copy.cube", "kept");
+        for _ in 0..2 {
+            assert_eq!(add(&file).unwrap().id, lut.id);
+            restart();
+            assert!(table(&lut.id).is_some());
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+            std::fs::remove_file(&kept).unwrap();
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 }
