@@ -257,6 +257,7 @@ impl Workspace {
             self.fit_doc(self.engine, workflow::default_setting(self.film), i),
         );
         develop::set_gray_mix(&mut s, develop::gray_mix(&old));
+        self.keep_roll(i, &old, &mut s);
         // Positives always use the classic engine; keep the panel in step with what was applied.
         self.engine = develop::engine(&s);
         self.edit_selected(Step::New, cx, |cur| {

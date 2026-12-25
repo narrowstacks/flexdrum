@@ -8,11 +8,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::density::PixelRect;
 use flexdrum_imaging::detect;
-use flexdrum_imaging::develop::{self, Adjustments, FitHints};
+use flexdrum_imaging::develop::{self, Adjustments, Film, FitHints};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KnobId, knob};
+use flexdrum_imaging::negative::Roll;
 use flexdrum_imaging::rebate::{self, FilmSample};
 use flexdrum_imaging::reference::Reference;
 use flexdrum_imaging::roll::{self, RollFrame};
@@ -21,10 +23,10 @@ use flexdrum_imaging::workflow::EngineKind;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
-use super::Workspace;
 use super::pick::{PickKind, pick_path};
 use super::tasks::Task;
 use super::testid::tid;
+use super::{Doc, Workspace};
 use crate::doc::{BeforeKind, Kind, Step};
 use crate::icons::IconName;
 use crate::t;
@@ -52,6 +54,33 @@ pub(super) struct NegUi {
     pub before_was: Option<BeforeKind>,
     /// The last reference match's result, by document id, for the Negative section's note.
     last_match: HashMap<u64, String>,
+    /// The roll and film type a picture had when it went to the FlexColor conversion, which has no
+    /// roll, by document id: it goes back on the roll with Print or Flat.
+    left_rolls: HashMap<u64, (Film, Roll)>,
+}
+
+/// The rolls a scan is on: its catalog roll and the roll of its fit.
+#[derive(Default)]
+struct RollIds {
+    catalog: Option<String>,
+    fit: Option<String>,
+}
+
+impl RollIds {
+    fn of(d: &Doc) -> RollIds {
+        RollIds {
+            catalog: d.doc().catalog().map(|c| c.roll.id),
+            fit: develop::negative_params(&d.setting()).and_then(|p| Some(p.roll?.id)),
+        }
+    }
+
+    /// Whether two scans are of one roll. The catalog says so when both are in it.
+    fn same_roll(&self, other: &RollIds) -> bool {
+        match (&self.catalog, &other.catalog) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.fit.is_some() && self.fit == other.fit,
+        }
+    }
 }
 
 impl Workspace {
@@ -206,9 +235,61 @@ impl Workspace {
         self.neutralize(i, rect, "picked", cx);
     }
 
-    /// Roll fit: over the crops of the selected preview, or over the marked scans. Every frame
-    /// gets the same film base and ranges and keeps its own adjustments; one undo step each. Marked
-    /// scans of another film type than the selected one's stay out, because the fit depends on it.
+    /// Keeps document `i` on its roll in `s`, its new fit with another conversion: `old` is the
+    /// setting before. A new film type leaves the roll, and so does a preview's automatic roll,
+    /// which its own fit makes again.
+    pub(super) fn keep_roll(&mut self, i: usize, old: &ImageSetting, s: &mut ImageSetting) {
+        let (id, film) = (self.docs[i].id, develop::film(old));
+        let left = self.neg_ui.left_rolls.remove(&id);
+        let roll = develop::negative_params(old)
+            .and_then(|p| p.roll)
+            .map(|r| (film, r))
+            .or(left);
+        let Some((film, roll)) = roll
+            .filter(|(f, r)| *f == develop::film(s) && (r.explicit || !self.docs[i].is_preview()))
+        else {
+            return;
+        };
+        if develop::negative_params(s).is_none() {
+            self.neg_ui.left_rolls.insert(id, (film, roll));
+            return;
+        }
+        let sample = self.film_sample(i);
+        let hints = FitHints {
+            sample: Some(&sample),
+            ..FitHints::default()
+        };
+        develop::rejoin_roll(s, roll, self.docs[i].view(), hints);
+    }
+
+    /// The scans that Fit roll fits with the selected scan `sel`: the marked ones, or with fewer
+    /// than two marked, the open scans of its roll that did not opt out of the roll's fit. Scans
+    /// of another film type stay out, because the fit depends on it.
+    fn roll_fit_members(&self, sel: usize) -> Vec<usize> {
+        let film = develop::film(&self.docs[sel].setting());
+        let fits: Vec<(usize, bool)> = (0..self.docs.len())
+            .filter(|&i| !self.docs[i].is_preview())
+            .filter_map(|i| {
+                let s = self.docs[i].setting();
+                let p = develop::negative_params(&s).filter(|_| develop::film(&s) == film)?;
+                Some((i, p.roll.is_none_or(|r| r.follow)))
+            })
+            .collect();
+        let members = |take: &dyn Fn(usize, bool) -> bool| -> Vec<usize> {
+            let all = fits.iter().filter(|&&(i, f)| i == sel || take(i, f));
+            all.map(|&(i, _)| i).collect()
+        };
+        let marked = members(&|i, _| self.marked.contains(&self.docs[i].id));
+        if marked.len() > 1 {
+            return marked;
+        }
+        let ids = RollIds::of(&self.docs[sel]);
+        members(&|i, follows| follows && ids.same_roll(&RollIds::of(&self.docs[i])))
+    }
+
+    /// Roll fit: over the crops of the selected preview, or over scans
+    /// ([`Self::roll_fit_members`]). Every frame gets the same film base and ranges and keeps its
+    /// own adjustments; one undo step each.
     fn fit_roll(&mut self, cx: &mut Context<Self>) {
         let Some(sel) = self.selected else { return };
         let setting = self.docs[sel].setting();
@@ -235,15 +316,7 @@ impl Workspace {
                 .collect();
             (vec![sel], roll::fit(&frames, film, output))
         } else {
-            let members: Vec<usize> = (0..self.docs.len())
-                .filter(|&i| {
-                    let setting = self.docs[i].setting();
-                    (i == sel || self.marked.contains(&self.docs[i].id))
-                        && !self.docs[i].is_preview()
-                        && develop::negative_params(&setting).is_some()
-                        && develop::film(&setting) == film
-                })
-                .collect();
+            let members = self.roll_fit_members(sel);
             if members.len() < 2 {
                 self.status = t!("status-roll-fit-mark");
                 return cx.notify();

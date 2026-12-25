@@ -1943,6 +1943,7 @@ tone-auto-crop = crop { $crop }
 tone-auto-scan-crop = the crop
 tone-auto-whole = the whole image
 status-auto-corrected = Auto corrected on { $what }.
+status-auto-own-fit = Auto corrected on { $what }. This picture now has its own fit. To go back to the fit of the roll, select Use roll fit.
 status-auto-unchanged = Auto on { $what }: the picture already has the automatic fit.
 status-pick-shadow = Click the darkest point. That point becomes black.
 status-pick-highlight = Click the lightest point. That point becomes white.
@@ -2233,7 +2234,7 @@ status-balanced-limit = Balanced on { $area ->
     }, to the limit of the balance sliders.
 status-pick-neutral = Click a neutral gray or white in the picture.
 status-roll-fit-no-crops = Add crops for the frames first. The roll fit uses the crops.
-status-roll-fit-mark = Mark 2 or more scans in the filmstrip (Print or Flat) to fit them as a roll.
+status-roll-fit-mark = Mark 2 or more scans in the filmstrip (Print or Flat), or open more scans of this roll.
 # $base: rebate or estimated.
 status-roll-fit = Roll { $roll }: { $count } frames share one fit (film base { $base ->
         [rebate] from the rebate
@@ -2252,7 +2253,7 @@ negative-base-rebate = Film base sampled from the rebate.
 negative-base-estimated = Film base estimated from the clearest film.
 negative-fit-roll = Fit roll
 negative-fit-roll-preview-tip = One fit for all crops. Each frame that you scan from these crops uses it.
-negative-fit-roll-tip = One fit for the marked scans, so that the frames of a roll match
+negative-fit-roll-tip = One fit for the marked scans, so that the frames of a roll match. With one scan marked, the fit uses all open scans of its roll.
 negative-use-roll-fit = Use roll fit
 negative-roll-shared = Roll { $roll }: { $count } frames share this fit.
 negative-roll-own = Roll { $roll }: this frame uses its own fit.
