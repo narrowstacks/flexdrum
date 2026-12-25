@@ -163,6 +163,11 @@ impl ConfigDir {
         self.root.join("Profiles").join("Scanner input.icc")
     }
 
+    /// The scanner profiles made from target scans, one file each.
+    pub fn scanner_profiles(&self) -> PathBuf {
+        self.root.join("Profiles").join("Scanner")
+    }
+
     /// The RGB or gray output profile the user chose in Settings.
     pub fn output_profile(&self, gray: bool) -> PathBuf {
         let name = if gray {

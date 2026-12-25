@@ -38,6 +38,7 @@ use crate::icc::{self, InputProfile, LinearMatrix, SRGB_TO_XYZ_D50};
 use crate::image::Image;
 use crate::metadata::{self, ExportMeta};
 use crate::negative::{NegOutput, NegativeParams};
+use crate::provenance::ProfileUsed;
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, TiffKind, ty};
 use crate::{Error, Result};
 
@@ -169,6 +170,8 @@ struct Plan {
     forward: [[f64; 3]; 3],
     profile_name: String,
     notes: Vec<String>,
+    /// The scanner profile the color matrices come from.
+    input: Option<ProfileUsed>,
 }
 
 fn gray_weights(mix: GrayMix) -> [f32; 3] {
@@ -269,6 +272,7 @@ fn plan(doc: &ScanDocument, opts: &DngOptions) -> Result<Plan> {
                 forward: to_xyz,
                 profile_name,
                 notes,
+                input: Some(input.used()),
             }
         }
         DngContent::LinearPositive => {
@@ -297,6 +301,7 @@ fn plan(doc: &ScanDocument, opts: &DngOptions) -> Result<Plan> {
                 forward: SRGB_TO_XYZ_D50,
                 profile_name: "Flexdrum linear positive (sRGB primaries)".into(),
                 notes,
+                input: None,
             }
         }
     })
@@ -320,7 +325,7 @@ pub fn export_linear_tiff(
     let setting = doc.current();
     let size = develop::oriented_size(doc.scan_size(), &setting);
     let icc = icc::linear_srgb_icc()?;
-    let json = crate::document::provenance_json(doc);
+    let json = crate::document::provenance_json(doc, None);
     let plain = crate::document::PlainTiff {
         dpi: doc.dpi,
         enc16: |v| v,
@@ -416,6 +421,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     // to XMP (`metadata`).
     let (_, model) = metadata::scanner_make_model(doc);
     let meta = ExportMeta::credited(ExportMeta::of(doc, opts.gps), doc, opts.gps, &opts.credit);
+    let meta = meta.map(|m| m.with_input(doc, p.input.as_ref()));
 
     // Raw IFD.
     let mut raw_entries = vec![
@@ -501,7 +507,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
             children = child;
         }
         None => {
-            if let Some(json) = doc.provenance().map(|p| p.export_json()) {
+            if let Some(json) = crate::document::provenance_json(doc, p.input.as_ref()) {
                 ifd0.push(Entry::ascii(tiff::tag::IMAGE_DESCRIPTION, &json));
             }
         }

@@ -320,6 +320,7 @@ impl Workspace {
         self.tone.tool = (self.tone.tool != Some(t)).then_some(t);
         if self.tone.tool.is_some() {
             self.dens.on = false;
+            self.close_target();
             self.neg_ui.picking = false;
             self.status = match t {
                 ToneTool::Shadow => t!("status-pick-shadow"),

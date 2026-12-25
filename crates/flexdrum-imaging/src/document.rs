@@ -19,7 +19,7 @@ use crate::hash::FileHashes;
 use crate::icc::ColorOptions;
 use crate::image::{Image, to16};
 use crate::metadata::ExportMeta;
-use crate::provenance::Provenance;
+use crate::provenance::{ProfileUsed, Provenance};
 use crate::settings::ImageSetting;
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, tag, ty};
 use crate::{Error, Result};
@@ -141,7 +141,8 @@ impl ScanDocumentExt for ScanDocument {
     }
 
     fn export_tiff_with(&self, path: &Path, bits: u16, opts: &ExportOptions) -> Result<()> {
-        let meta = ExportMeta::of(self, false);
+        let input = (opts.color.as_ref()).and_then(|c| c.input_used(&self.current()));
+        let meta = ExportMeta::of(self, false).map(|m| m.with_input(self, input.as_ref()));
         export_tiff_meta(
             self,
             &*self.image.load()?,
@@ -187,7 +188,7 @@ impl ScanDocumentExt for ScanDocument {
 /// The uncorrected scan, oriented, as a 16-bit RGB TIFF with each 14-bit sample encoded by `enc16`.
 fn export_scan_tiff(doc: &ScanDocument, path: &Path, enc16: fn(u16) -> u16) -> Result<()> {
     let setting = doc.current();
-    let json = provenance_json(doc);
+    let json = provenance_json(doc, None);
     let plain = PlainTiff {
         dpi: doc.dpi,
         enc16,
@@ -223,7 +224,8 @@ pub(crate) fn export_tiff_meta(
 ) -> Result<()> {
     let setting = setting.clone();
     let gray = develop::is_gray(&setting);
-    let json = provenance_json(doc);
+    let input = opts.color.as_ref().and_then(|c| c.input_used(&setting));
+    let json = provenance_json(doc, input.as_ref());
     let conversion = opts
         .color
         .as_ref()
@@ -246,9 +248,11 @@ pub(crate) fn export_tiff_meta(
     write_plain_with(path, size, gray, bits, &plain, bands)
 }
 
-/// Provenance as JSON for export descriptions (without the serial).
-pub(crate) fn provenance_json(doc: &ScanDocument) -> Option<String> {
-    doc.provenance().map(|p| p.export_json())
+/// Provenance as JSON for export descriptions (without the serial), with the scanner profile
+/// that the export used.
+pub(crate) fn provenance_json(doc: &ScanDocument, input: Option<&ProfileUsed>) -> Option<String> {
+    doc.provenance()
+        .map(|p| crate::provenance::export_json(&p, input))
 }
 
 /// A small positive scan for tests in other modules.
@@ -953,6 +957,7 @@ mod tests {
                     let v: serde_json::Value = serde_json::from_str(&j).unwrap();
                     assert_eq!(v["flexdrum"]["integration_time"], 1234);
                     assert_eq!(v["flexdrum"]["calibration_reused"], true);
+                    assert!(v["flexdrum"]["input_profile"]["sha256"].is_string());
                     assert!(!j.contains("SIM0000848"), "serial must not be exported");
                 }
                 None => assert!(!with),

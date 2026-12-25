@@ -22,11 +22,13 @@ use lcms2::{
     Profile, ProfileClassSignature, Tag, TagSignature, ThreadContext, ToneCurve, Transform,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::helpers::to8_from16_lcms;
 use crate::host;
 
 use crate::image::Image;
+use crate::provenance::ProfileUsed;
 use crate::{Error, Result};
 
 /// File names of the 848's input profile in FlexColor's Mac and Windows installs (the 848 is
@@ -90,7 +92,9 @@ impl InputProfile {
                 path.display()
             )));
         }
-        let name = describe(&p).unwrap_or_else(|| {
+        // Little CMS gives the ASCII text only, which has no other letters.
+        let unicode = unicode_description(&bytes).filter(|n| !n.is_ascii());
+        let name = unicode.or_else(|| describe(&p)).unwrap_or_else(|| {
             path.file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default()
@@ -196,6 +200,15 @@ impl InputProfile {
     /// Hash of the profile's bytes: equal profiles have equal ids.
     pub fn id(&self) -> u64 {
         self.id
+    }
+
+    /// The profile's name and SHA-256, as exports record them.
+    pub fn used(&self) -> ProfileUsed {
+        let hash = Sha256::digest(&self.icc);
+        ProfileUsed {
+            name: self.name.clone(),
+            sha256: hash.iter().map(|b| format!("{b:02x}")).collect(),
+        }
     }
 }
 
@@ -576,16 +589,30 @@ impl ColorOptions {
         self.input.clone().unwrap_or_else(InputProfile::default_848)
     }
 
-    /// The conversion for a developed image from `source` (gray or RGB), cached.
-    pub fn conversion(&self, source: Source, gray: bool) -> Result<Arc<Conversion>> {
+    /// The scanner profile `source` stands for, and the source to convert from it.
+    fn resolve(&self, source: Source) -> (Arc<InputProfile>, Source) {
         let input = self.input();
-        let (input, source) = match source {
+        match source {
             Source::Named(id) if !input.is_chosen() => {
                 (named_profile(id).unwrap_or(input), Source::Scanner)
             }
             Source::Named(_) => (input, Source::Scanner),
             s => (input, s),
-        };
+        }
+    }
+
+    /// The scanner profile that the colors of pixels developed with `s` start from. None for
+    /// negatives with Print or Flat, which start from sRGB.
+    pub fn input_used(&self, s: &crate::settings::ImageSetting) -> Option<ProfileUsed> {
+        match self.resolve(crate::develop::color_source(s)) {
+            (input, Source::Scanner) => Some(input.used()),
+            _ => None,
+        }
+    }
+
+    /// The conversion for a developed image from `source` (gray or RGB), cached.
+    pub fn conversion(&self, source: Source, gray: bool) -> Result<Arc<Conversion>> {
+        let (input, source) = self.resolve(source);
         let key = Key {
             input: input.id,
             source,
@@ -1373,6 +1400,34 @@ fn parse(bytes: &[u8]) -> Result<Profile<ThreadContext>> {
     Profile::new_icc_context(ThreadContext::new(), bytes).map_err(cms)
 }
 
+/// The Unicode text of a v2 profile's description, which Little CMS keeps under a language code
+/// that its Rust binding cannot ask for (ICC.1:2001-04, 6.5.17).
+fn unicode_description(icc: &[u8]) -> Option<String> {
+    let u32_at = |b: &[u8], at: usize| {
+        let b = b.get(at..at.checked_add(4)?)?;
+        Some(u32::from_be_bytes(b.try_into().ok()?) as usize)
+    };
+    let tags = u32_at(icc, 128)?.min(1024);
+    let entry = (0..tags)
+        .map(|n| 132 + n * 12)
+        .find(|at| icc.get(*at..at + 4) == Some(b"desc"))?;
+    let tag = icc.get(u32_at(icc, entry + 4)?..)?;
+    if tag.get(..4) != Some(b"desc") {
+        return None;
+    }
+    let count = 12usize.checked_add(u32_at(tag, 8)?)?.checked_add(4)?;
+    let units = u32_at(tag, count)?;
+    let start = count + 4;
+    let text = tag.get(start..start.checked_add(units.checked_mul(2)?)?)?;
+    let units: Vec<u16> = (text.as_chunks::<2>().0.iter())
+        .map(|b| u16::from_be_bytes(*b))
+        .take_while(|c| *c != 0)
+        .collect();
+    String::from_utf16(&units)
+        .ok()
+        .filter(|s| !s.is_empty() && !s.contains(char::is_control))
+}
+
 fn describe(p: &Profile<ThreadContext>) -> Option<String> {
     p.info(InfoType::Description, Locale::none())
         .filter(|s| !s.is_empty())
@@ -1429,7 +1484,7 @@ pub(crate) fn finish(p: &mut Profile<ThreadContext>, name: &str) -> Result<Arc<[
         (TagSignature::CopyrightTag, COPYRIGHT),
     ] {
         let mut mlu = MLU::new(1);
-        mlu.set_text_ascii(text, Locale::none());
+        mlu.set_text(text, Locale::none());
         p.write_tag(sig, Tag::MLU(&mlu));
     }
     p.remove_tag(TagSignature::DeviceMfgDescTag);
@@ -1759,6 +1814,24 @@ fn delta_e(a: [f64; 3], b: [f64; 3]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_keeps_a_name_with_letters_outside_ascii() {
+        let dir = std::env::temp_dir().join(format!("fd-icc-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "My 848",
+            "F\u{f6}hn 848",
+            "\u{65e5}\u{672c}\u{8a9e} 848",
+            "Why? 848",
+        ] {
+            let icc = crate::it8::SYNTHETIC_SCANNER.icc(name).unwrap();
+            let file = dir.join("p.icc");
+            std::fs::write(&file, icc).unwrap();
+            assert_eq!(InputProfile::from_file(&file).unwrap().name(), name);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn lab_of(icc: &[u8], px: [u16; 3]) -> [f64; 3] {
         let ctx = ThreadContext::new();

@@ -32,7 +32,7 @@ use crate::workspace::inspector::{DevelopGroup, InspectorTab};
 use crate::workspace::testid::tid;
 use crate::workspace::{Doc, Mode, Workspace};
 
-const WIDTH: f32 = 304.0;
+pub(in crate::workspace) const WIDTH: f32 = 304.0;
 /// Column widths of the output values and the density.
 const CODE_W: f32 = 31.0;
 const D_W: f32 = 44.0;
@@ -372,9 +372,10 @@ impl Workspace {
         out
     }
 
-    /// The width the card takes at the left of the viewer: the notes in that corner move by it.
+    /// The width the card of the densitometer or of the target takes at the left of the viewer:
+    /// the notes in that corner move by it.
     pub(in crate::workspace) fn dens_inset(&self) -> f32 {
-        if self.dens.on {
+        if self.dens.on || self.target_on() {
             f32::from(INSET) + WIDTH
         } else {
             0.0

@@ -124,6 +124,8 @@
 //!   checker-fixture PATH   write a positive scan of a gray checker to PATH (relative: in the
 //!                          output folder), big enough to zoom into tiles, for
 //!                          expect-seamless-tiles
+//!   target-fixture DIR     write a made-up IT8 target to DIR (relative: in the output folder):
+//!                          its scan, target.fff, and its reference file, target.txt
 //!   expect-seamless-tiles  on the checker-fixture picture, fail unless the picture runs on
 //!                          across every boundary between two tiles in view: no seam line and
 //!                          no step (also fails when no boundary is in view)
@@ -1789,6 +1791,12 @@ impl Harness {
                 flexdrum_library::fixtures::write_checker(&path)
                     .map_err(|e| format!("checker-fixture: {e}"))?;
                 println!("checker-fixture {}", path.display());
+            }
+            "target-fixture" => {
+                let dir = output_path(&unquote(rest));
+                flexdrum_library::fixtures::write_target(&dir)
+                    .map_err(|e| format!("target-fixture: {e}"))?;
+                println!("target-fixture {}", dir.display());
             }
             "dusty-fixture" => {
                 let path = output_path(&unquote(rest));

@@ -65,10 +65,11 @@ pub(super) fn display_size(d: &Doc) -> (f32, f32) {
 impl Workspace {
     // ---- geometry ----------------------------------------------------------------------
 
+    /// The size of the area that the picture is fitted to.
     fn viewer_size(&self) -> (f32, f32) {
         let b = self.viewer_bounds.get();
         (
-            f32::from(b.size.width) - 2.0 * MARGIN,
+            f32::from(b.size.width) - 2.0 * MARGIN - self.target_inset(),
             f32::from(b.size.height) - 2.0 * MARGIN,
         )
     }
@@ -102,7 +103,7 @@ impl Workspace {
             }
         };
         (
-            snap(MARGIN + (bw - w) / 2.0 + self.pan.0),
+            snap(MARGIN + self.target_inset() + (bw - w) / 2.0 + self.pan.0),
             snap(MARGIN + (bh - h) / 2.0 + self.pan.1),
             w,
             h,
@@ -160,7 +161,7 @@ impl Workspace {
         let new = (old * factor).clamp(1.0, self.max_zoom());
         let b = self.viewer_bounds.get();
         let center = (
-            f32::from(b.size.width) / 2.0,
+            (f32::from(b.size.width) + self.target_inset()) / 2.0,
             f32::from(b.size.height) / 2.0,
         );
         let a = anchor
@@ -493,7 +494,8 @@ impl Workspace {
     pub(super) fn nudge(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
         // Shift moves by 10: in the Library it selects a range.
         let shift = dx.abs().max(dy.abs()) > 1.0;
-        if self.step_survey(dx, dy, cx)
+        if self.nudge_mark(dx, dy, cx)
+            || self.step_survey(dx, dy, cx)
             || self.move_library_selection(Move::By(dx, dy), shift, cx)
             || self.nudge_curve_point(dx, dy, cx)
         {
@@ -574,6 +576,15 @@ impl Workspace {
             .flatten();
         // Alt on a handle resizes from the center; anywhere else it pans.
         let pan = ev.button == MouseButton::Middle || (ev.modifiers.alt && grab.is_none());
+        if !pan
+            && let Some(index) = self.mark_at(local)
+            && let (Some(grab), Some(orig)) =
+                (self.to_image_coords(ev.position), self.mark_in_view(index))
+        {
+            self.target.sel = Some(index);
+            self.gesture = Some(Gesture::MoveMark { index, grab, orig });
+            return cx.notify();
+        }
         if !pan && self.neg_ui.picking {
             if let Some(p) = self.to_image_coords(ev.position) {
                 self.wb_pick_at(p, cx);
@@ -599,6 +610,7 @@ impl Workspace {
             && ev.button == MouseButton::Left
             && ev.click_count < 2
             && !self.dens.on
+            && !self.target_on()
             && !cropping
             && self.spotting()
             && let Some(p) = self.to_image_coords(ev.position)
@@ -813,6 +825,10 @@ impl Workspace {
                 self.move_point(index, (orig.0 + dx, orig.1 + dy));
                 return self.notify_viewer(cx);
             }
+            Gesture::MoveMark { index, grab, orig } => {
+                self.move_mark(index, (orig.0 + p.0 - grab.0, orig.1 + p.1 - grab.1));
+                return self.notify_viewer(cx);
+            }
             Gesture::Navigate => {}
             Gesture::Brush => {
                 if let Some((_, _, w, h)) = self.selected_rect() {
@@ -860,6 +876,9 @@ impl Workspace {
         if let (Gesture::Sample { anchor, to }, Some((_, _, w, h))) = (g, self.selected_rect()) {
             let click = is_click(((to.0 - anchor.0) * w, (to.1 - anchor.1) * h));
             self.dens_sample(anchor, to, click);
+        }
+        if let Gesture::MoveMark { .. } = g {
+            self.measure_target(cx);
         }
         if let Gesture::MovePoint { moved: true, .. } = g {
             self.point_moved();
@@ -1013,7 +1032,8 @@ impl Workspace {
             let s = self.fit_scale(lw, lh);
             let (bw, bh) = self.viewer_size();
             let (w, h) = (lw * s, lh * s);
-            let area = (MARGIN + (bw - w) / 2.0, MARGIN + (bh - h) / 2.0, w, h);
+            let left = MARGIN + self.target_inset() + (bw - w) / 2.0;
+            let area = (left, MARGIN + (bh - h) / 2.0, w, h);
             if let Some(view) = &self.live_view {
                 view.update(cx, |view, cx| view.set_area(area, cx));
                 v = v.child(view.clone().cached(super::live_view::LiveView::layout()));
@@ -1568,6 +1588,7 @@ impl Workspace {
             v = v.cursor_grab();
         }
         v = v.children(self.densitometer_overlays((x, y, w, h), cx));
+        v = v.children(self.target_overlays((x, y, w, h), cx));
         if self.dens.on || self.neg_ui.picking || self.tone_picking() {
             v = v.cursor_crosshair();
         }

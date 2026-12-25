@@ -195,6 +195,7 @@ impl Workspace {
         self.neg_ui.picking = !self.neg_ui.picking;
         if self.neg_ui.picking {
             self.dens.on = false;
+            self.close_target();
             self.tone.tool = None;
             self.status = t!("status-pick-neutral");
         }

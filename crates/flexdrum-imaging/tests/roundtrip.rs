@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::develop;
 use flexdrum_imaging::document::{ExportOptions, ScanDocument, SourceInfo};
 use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_imaging::icc::{ColorOptions, GrayOutput, InputProfile, OutputSpace};
@@ -15,6 +16,7 @@ use flexdrum_imaging::roundtrip::{
     read_origin, update_export,
 };
 use flexdrum_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};
+use flexdrum_imaging::workflow::EngineKind;
 
 fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("fd-roundtrip-{}-{name}", std::process::id()));
@@ -261,6 +263,80 @@ fn an_oversized_setting_is_left_out_not_the_link() {
     let o = read_origin(&path).unwrap();
     assert!(o.setting.is_none());
     assert_eq!(o.source, source());
+}
+
+/// An export names the scanner profile its colors start from, and an update names the new one.
+/// Print does not use it on a negative, so nothing is recorded.
+#[test]
+fn an_export_records_the_scanner_profile_it_used() {
+    let d = dir("input-profile");
+    let used = input().used();
+    assert_eq!(used.sha256.len(), 64);
+    let recorded = |path: &std::path::Path| {
+        let props = flexdrum_props(&roundtrip::read_xmp(path).unwrap()).unwrap();
+        let get = |k: &str| {
+            props
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.to_string())
+        };
+        (get("InputProfile"), get("InputProfileHash"))
+    };
+    for format in [Format::Tiff, Format::Jpeg, Format::Avif] {
+        let path = d.join(format!("classic.{}", format.extension()));
+        let (spec, opts) = (spec(format), opts());
+        export_with_origin(&doc(), &path, &spec, &opts, &source(), &mut |_| Ok(())).unwrap();
+        let want = (Some(used.name.clone()), Some(used.sha256.clone()));
+        assert_eq!(recorded(&path), want, "{format:?}");
+    }
+
+    // The flat positive of the same negative starts from sRGB, also in an AVIF's sidecar.
+    for format in [Format::Tiff, Format::Avif] {
+        let path = d.join(format!("flat.{}", format.extension()));
+        let flat = ExportSpec {
+            flat: true,
+            ..spec(format)
+        };
+        export_with_origin(&doc(), &path, &flat, &opts(), &source(), &mut |_| Ok(())).unwrap();
+        assert_eq!(recorded(&path), (None, None), "flat {format:?}");
+    }
+
+    // A profile made from a target takes its place in an update.
+    let icc = flexdrum_imaging::it8::SYNTHETIC_SCANNER
+        .icc("My 848")
+        .unwrap();
+    let file = d.join("my.icc");
+    std::fs::write(&file, icc).unwrap();
+    let mine = Arc::new(InputProfile::from_file(&file).unwrap());
+    let path = d.join(format!("classic.{}", Format::Jpeg.extension()));
+    let render = Render::of(&spec(Format::Jpeg), &opts());
+    update_export(
+        &brighter(doc()),
+        &path,
+        &source(),
+        &render,
+        Some(mine.clone()),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    let want = (Some("My 848".into()), Some(mine.used().sha256));
+    assert_eq!(recorded(&path), want);
+
+    let mut print = doc();
+    let setting = print.settings.current_mut().unwrap();
+    let image = print.image.load().unwrap();
+    *setting = develop::fit(setting.clone(), EngineKind::Print, &image, true).unwrap();
+    let path = d.join("print.jpg");
+    export_with_origin(
+        &print,
+        &path,
+        &spec(Format::Jpeg),
+        &opts(),
+        &source(),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(recorded(&path), (None, None));
 }
 
 fn input() -> Arc<InputProfile> {

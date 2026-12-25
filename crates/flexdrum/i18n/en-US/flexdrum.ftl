@@ -146,6 +146,7 @@ action-resolution-up = Higher Resolution
 action-resolution-down = Lower Resolution
 action-new-holder = New Holder from Selected Frame
 action-import-holders = Import { -flexcolor } Holders
+action-make-scanner-profile = Make Scanner Profile
 
 # Image menu.
 action-film-positive = Positive
@@ -867,11 +868,14 @@ prefs-output-open-after-export = Open each export after it is written
 prefs-output-group-credit = Credit
 prefs-output-group-color = Exports
 prefs-output-color-space = Color space
-    .info = { -app-name } converts each export to this color space and attaches the profile. The { -flexcolor } engine starts from the scanner profile. Print and Flat start from sRGB.
+    .info = { -app-name } converts each export to this color space and attaches the profile. The { -flexcolor } engine and all slides start from the scanner profile. Negatives on Print and Flat start from sRGB.
 prefs-output-rgb-profile = RGB profile
 prefs-output-gray-images = Gray images
 prefs-output-gray-profile = Gray profile
 prefs-output-scanner-profile = Scanner profile
+    .info = This profile tells { -app-name } which color the scanner sees. The menu has the profiles that you made from a target scan. You can also select an ICC file.
+prefs-output-make-profile = Make from Target Scan
+prefs-output-make-profile-no-scan = Make from Target Scan (open the scan first)
 
 ## Settings > Application: performance
 
@@ -2278,6 +2282,43 @@ dens-empty = Click the picture to add a point, up to { $max }. Drag to measure a
 dens-note = R, G and B are the values from 0 to 255 that an export has at the point. D is the density of the film, the mean of the three channels. The sign ≤ means that the scan is clipped. The sign > means past the noise limit, D { $limit }. The densities are for the scanner, not Status M.
 dens-frame-note = The density of the full picture, or of the selected crop. Dmin and Dmax are the 1st and 99th percentiles, so dust does not change them. The densities are for the scanner, not Status M.
 
+## The card that makes a scanner profile from the scan of a target
+
+target-title = Scanner profile
+target-info = An IT8.7/1 target is a slide with 288 color patches that a laboratory measured. { -app-name } compares the scan of your target with the measured values, and makes a profile for your scanner. The { -flexcolor } conversion and all slides use the scanner profile. Negatives with Print or Flat do not use it.
+target-close-tip = Close the scanner profile card. The marks stay on this scan.
+target-reference = Select file...
+target-reference-prompt = Use
+target-reference-none = No reference file
+target-reference-hint = Select the reference file of your target. The file has the measured colors, and comes with the target or from the website of its maker.
+target-marks-hint = Drag each mark to the center of its patch. The outlines must be fully inside the patches. Zoom in to see more.
+# $error: why no profile could be made, in English.
+target-failed = No profile from these marks: { $error }
+target-error = Color error (Delta E 2000)
+target-mean = Mean
+target-largest = Largest
+target-new-profile = New profile
+target-profile-in-use = Profile in use
+target-verdict-better = The new profile is more accurate on this target.
+target-verdict-worse = The profile in use is as accurate or better on this target.
+target-verdict-bad = The error is too large. Check the marks and the reference file.
+# $patch: a patch name such as H14. $error: its color error, a number.
+target-worst = Largest error of all patches: { $error } at { $patch }
+target-clipped = { $count ->
+    [one] { $count } patch is clipped in the scan, so its color is not correct.
+   *[other] { $count } patches are clipped in the scan, so their colors are not correct.
+}
+target-film-note = The profile is for the film of this target. For other films, it is approximate.
+target-name-placeholder = Flextight
+# $target: the name in the target's reference file.
+target-default-name = Flextight ({ $target })
+target-save = Save and Use
+# $profile: the new scanner profile's name.
+status-target-saved = Saved the scanner profile { $profile }. { -app-name } uses it now.
+# $error: why it failed, in English.
+status-target-save-failed = Could not save the scanner profile: { $error }
+status-target-reference-failed = Could not read { $file }: { $error }
+
 ## Negative
 
 # $area: measured (the densitometer's area), point (its selected point) or picked (the picker's).
@@ -3088,6 +3129,7 @@ task-kind-reconnecting = Reconnecting
 task-kind-exporting = Exporting
 task-kind-opening = Opening
 task-kind-matching = Matching
+task-kind-scanner-profile = Scanner profile
 task-batch-detail = { $index } of { $total }
 task-working = Working
 task-exports-detail =

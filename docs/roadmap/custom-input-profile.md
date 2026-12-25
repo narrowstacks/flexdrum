@@ -40,8 +40,20 @@ Done (#207):
   `icc.rs` uses it.
 - `flexctl build-profile scan.3f --target it8.txt --grid "x,y x,y x,y x,y" --gray "x,y x,y"
   -o my848.icc` prints the report. `--synthetic` runs it on the built-in synthetic target.
-- To use a profile, pick the file as the scanner profile in Settings > Output. That setting
-  already exists (`InputProfile::from_file`), so the profile changes every render and export.
+- To use a profile, select it as the scanner profile in Settings > Color.
+
+Done (#295):
+
+- **Scanner > Make Scanner Profile** (`crates/flexdrum/src/workspace/target.rs`): select the
+  reference file, drag six marks onto the corner patches in the viewer, and read the held-out
+  Delta E 2000 of the new profile next to that of the profile in use. Each change fits again. It
+  names the patch with the largest error and counts clipped patches.
+- Profiles are saved in `Profiles/Scanner` in the config folder, one file each, and Settings >
+  Color > Scanner profile lists them, so there can be one for each film.
+- Exports record the name and SHA-256 of the scanner profile that their colors came through
+  (`flexdrum:InputProfile` and `flexdrum:InputProfileHash` in XMP, `input_profile` in the
+  provenance JSON). Negatives on Print and Flat do not use it, so they record none. A plain file
+  (no roll, credit, link or scan provenance) stays without metadata, so it has no record.
 
 Synthetic target (288 patches, noise 0.05 % of full scale, `cargo test -p flexdrum-imaging it8`).
 The model recovers gammas 2.08, 1.97 and 2.12 exactly:
@@ -55,12 +67,11 @@ The approximate (sRGB) stand-in profile reads the same scan at mean dE2000 above
 
 Open:
 
-- An in-app sheet to pick the reference file and drag the grid on the scan, plus storing
-  profiles in the app's profiles folder. Today the grid is given as pixel coordinates.
 - An optional A2B0 LUT for higher accuracy than matrix/TRC.
-- Recording the profile name and hash in provenance.
 - The hardware check: an IT8 scan on the owner's 848, compared against the FlexColor 848
-  profile. This needs `highlight-headroom-calibration` so the white patches are unclipped.
+  profile. This needs `highlight-headroom-calibration` so the white patches are unclipped. The
+  tool has only seen the synthetic target, and the error from which it says that the marks or the
+  file are wrong (`BAD_FIT`, 6.0) is a guess until then.
 
 ## Implementation ideas
 

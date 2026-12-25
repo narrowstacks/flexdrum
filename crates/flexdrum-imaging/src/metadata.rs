@@ -20,7 +20,8 @@
 
 use crate::ScanDocumentExt;
 use crate::catalog::{Catalog, Resolved};
-use crate::document::{SOFTWARE, ScanDocument};
+use crate::document::{SOFTWARE, ScanDocument, provenance_json};
+use crate::provenance::ProfileUsed;
 use crate::stocks::{self, StockDb};
 use crate::tiff::{ByteOrder, Entry, tag, ty};
 
@@ -91,6 +92,8 @@ pub struct ExportMeta {
     pub scanner: (String, String),
     /// Provenance JSON, written to ImageDescription when there is no caption.
     pub provenance: Option<String>,
+    /// The scanner profile the export's colors start from.
+    pub input: Option<ProfileUsed>,
     /// Round-trip properties for Flexdrum's XMP namespace (source scan, setting, choices).
     pub round: Vec<(&'static str, String)>,
     /// An existing XMP packet to keep: only the `flexdrum:` properties of it are replaced.
@@ -127,7 +130,8 @@ impl ExportMeta {
             frame: c.resolve(Some(db)),
             gps,
             scanner: scanner_make_model(doc),
-            provenance: doc.provenance().map(|p| p.export_json()),
+            provenance: provenance_json(doc, None),
+            input: None,
             round: Vec::new(),
             merge_into: None,
         })
@@ -143,14 +147,7 @@ impl ExportMeta {
         if credit.is_empty() {
             return meta;
         }
-        let mut m = meta.unwrap_or_else(|| ExportMeta {
-            frame: Resolved::default(),
-            gps,
-            scanner: scanner_make_model(doc),
-            provenance: doc.provenance().map(|p| p.export_json()),
-            round: Vec::new(),
-            merge_into: None,
-        });
+        let mut m = meta.unwrap_or_else(|| ExportMeta::bare(doc, gps));
         credit.apply(&mut m.frame);
         Some(m)
     }
@@ -164,18 +161,32 @@ impl ExportMeta {
     ) -> Option<ExportMeta> {
         let mut m = ExportMeta::of(doc, gps);
         if let Some(l) = link {
-            let m = m.get_or_insert_with(|| ExportMeta {
-                frame: Resolved::default(),
-                gps,
-                scanner: scanner_make_model(doc),
-                provenance: doc.provenance().map(|p| p.export_json()),
-                round: Vec::new(),
-                merge_into: None,
-            });
+            let m = m.get_or_insert_with(|| ExportMeta::bare(doc, gps));
             m.round = l.origin.props();
             m.merge_into = l.existing_xmp.clone();
         }
         m
+    }
+
+    /// Metadata of a scan without a roll.
+    fn bare(doc: &ScanDocument, gps: bool) -> ExportMeta {
+        ExportMeta {
+            frame: Resolved::default(),
+            gps,
+            scanner: scanner_make_model(doc),
+            provenance: provenance_json(doc, None),
+            input: None,
+            round: Vec::new(),
+            merge_into: None,
+        }
+    }
+
+    /// `meta` with the scanner profile that the export of `doc` uses. A file without metadata (no
+    /// roll, credit or link) stays plain: only its provenance names the profile, when it has one.
+    pub(crate) fn with_input(mut self, doc: &ScanDocument, input: Option<&ProfileUsed>) -> Self {
+        self.provenance = provenance_json(doc, input);
+        self.input = input.cloned();
+        self
     }
 
     fn coordinates(&self) -> Option<(f64, f64)> {
@@ -442,6 +453,10 @@ impl ExportMeta {
             && let Some(p) = &self.provenance
         {
             x.prop("flexdrum:Provenance", p);
+        }
+        if let Some(i) = &self.input {
+            x.prop("flexdrum:InputProfile", &i.name);
+            x.prop("flexdrum:InputProfileHash", &i.sha256);
         }
         for (k, v) in &self.round {
             x.prop(&format!("flexdrum:{k}"), v);

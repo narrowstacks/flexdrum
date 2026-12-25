@@ -97,6 +97,7 @@ declare_actions! {
     "Scanner" ResolutionDown crate::t!("action-resolution-down");
     "Scanner" NewHolder crate::t!("action-new-holder");
     "Scanner" ImportHolders crate::t!("action-import-holders");
+    "Scanner" MakeScannerProfile crate::t!("action-make-scanner-profile");
     "Image" FilmPositive crate::t!("action-film-positive");
     "Image" FilmColorNeg crate::t!("action-film-color-neg");
     "Image" FilmBw crate::t!("action-film-bw");
@@ -406,6 +407,10 @@ impl Workspace {
                 MenuItem::separator(),
                 menu_item(NewHolder),
                 dialog_item(ImportHolders),
+                MenuItem::separator(),
+                menu_item(MakeScannerProfile)
+                    .checked(self.target_on())
+                    .disabled(!self.can_make_profile()),
             ],
         );
         let image = menu(
@@ -690,6 +695,8 @@ impl Workspace {
         });
         let d = on!(d, ToggleAutoDetect, |this, window, cx| this
             .toggle_auto_detect(cx));
+        let d = on!(d, MakeScannerProfile, |this, window, cx| this
+            .toggle_target(cx));
         let d = on!(d, NewHolder, |this, window, cx| this.new_holder(window, cx));
         let d = on!(d, ImportHolders, |this, window, cx| this.import_holders(cx));
         let d = on!(d, FilmPositive, |this, window, cx| this

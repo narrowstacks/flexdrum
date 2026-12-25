@@ -59,6 +59,7 @@ impl Workspace {
         }
         // The pointer draws and moves the crop now.
         self.dens.on = false;
+        self.close_target();
         self.neg_ui.picking = false;
         self.tone.tool = None;
         self.put_brush_away();

@@ -362,8 +362,10 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   and `flexctl --flat` (16-bit ProPhoto TIFF, ranges widened until under 0.01 % clips), for negatives and slides
   ([flat-positive-output](roadmap/flat-positive-output.md)).
 - **Per-unit scanner input profile** from a scan of an IT8.7/1 target, with a Delta E 1976 and
-  2000 report on fitted and held-out patches (`img/it8.rs`, `flexctl build-profile`;
-  [custom-input-profile](roadmap/custom-input-profile.md)).
+  2000 report on fitted and held-out patches (`img/it8.rs`, `flexctl build-profile`; in the app,
+  Scanner > Make Scanner Profile, `app/workspace/target.rs`). Exports record the profile's name
+  and hash;
+  see [custom-input-profile](roadmap/custom-input-profile.md).
 - **Linear DNG** of the scan or of a negative's linear positive (`img/dng.rs`).
 - **Crop-aware optical zoom** and honest dpi, never silent upsampling
   ([crop-aware-optical-zoom](roadmap/crop-aware-optical-zoom.md)).

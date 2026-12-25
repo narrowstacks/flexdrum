@@ -103,6 +103,7 @@ mod stats;
 mod strip_menu;
 mod strip_view;
 mod survey;
+mod target;
 mod tasks;
 pub mod testid;
 mod tile_view;
@@ -519,6 +520,13 @@ enum Gesture {
         orig: (f32, f32),
         moved: bool,
     },
+    /// Moving mark `index` of the target grid from `orig`, grabbed at `grab` (image coordinates,
+    /// 0..1).
+    MoveMark {
+        index: usize,
+        grab: (f32, f32),
+        orig: (f32, f32),
+    },
     /// Dragging on the navigator: the view follows the pointer.
     Navigate,
     /// Painting a dust mask stroke (the points are in `DustUi::stroke`).
@@ -799,6 +807,7 @@ pub struct Workspace {
     /// Screen pixels per point where the window is.
     screen_scale: f32,
     dens: densitometer::Densi,
+    target: target::TargetUi,
     dust_ui: dust::DustUi,
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
@@ -1114,6 +1123,7 @@ impl Workspace {
             theme_menu_lit: Rc::new(Cell::new(None)),
             screen_scale: 1.0,
             dens: densitometer::Densi::load(),
+            target: Default::default(),
             dust_ui: Default::default(),
             focus_ui: Default::default(),
             neg_ui: Default::default(),

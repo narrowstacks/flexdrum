@@ -41,6 +41,7 @@ use crate::icc::{self, ColorOptions, Conversion, GrayOutput, OutputSpace, Tone};
 use crate::image::Image;
 use crate::metadata::{self, Credit, ExportMeta};
 use crate::pipeline::fill_rows;
+use crate::provenance::ProfileUsed;
 use crate::settings::ImageSetting;
 use crate::{Error, Result};
 
@@ -367,18 +368,19 @@ pub(crate) fn export(
     spec: &ExportSpec,
     opts: &ExportOptions,
 ) -> Result<Written> {
-    export_linked(doc, path, spec, opts, None)
+    export_linked(doc, path, spec, opts, None).map(|(written, _)| written)
 }
 
 /// [`export`], recording the source and setting in the file's XMP when `link` is given
-/// (round-trip editing); DNG is never linked.
+/// (round-trip editing); DNG is never linked. Also gives the scanner profile it recorded, None
+/// for a DNG or a raw TIFF.
 pub(crate) fn export_linked(
     doc: &ScanDocument,
     path: &Path,
     spec: &ExportSpec,
     opts: &ExportOptions,
     link: Option<&crate::roundtrip::Link>,
-) -> Result<Written> {
+) -> Result<(Written, Option<ProfileUsed>)> {
     let format = spec.format;
     if format == Format::Dng {
         let dng = DngOptions {
@@ -390,10 +392,11 @@ pub(crate) fn export_linked(
         for note in doc.export_dng(path, &dng)?.notes {
             log::info!("{}: {note}", path.display());
         }
-        return Ok(Written {
+        let written = Written {
             dpi: doc.dpi,
             bits: spec.bits(),
-        });
+        };
+        return Ok((written, None));
     }
     if spec.is_raw() {
         let dng = DngOptions {
@@ -405,10 +408,11 @@ pub(crate) fn export_linked(
         for note in crate::dng::export_linear_tiff(doc, path, &dng)? {
             log::info!("{}: {note}", path.display());
         }
-        return Ok(Written {
+        let written = Written {
             dpi: doc.dpi,
             bits: 16,
-        });
+        };
+        return Ok((written, None));
     }
     // The pixels, loaded once (read back from the 3F when unloaded) for every stage below.
     let image = doc.image.load()?;
@@ -438,12 +442,14 @@ pub(crate) fn export_linked(
         opts
     };
     let (width, height) = develop::oriented_size(doc.scan_size(), &setting);
+    let input = opts.color.as_ref().and_then(|c| c.input_used(&setting));
     let export_meta = ExportMeta::credited(
         ExportMeta::for_export(doc, spec.gps, link),
         doc,
         spec.gps,
         &spec.credit,
     );
+    let export_meta = export_meta.map(|m| m.with_input(doc, input.as_ref()));
     let (out_w, out_h) = spec.output_size(width, height);
     let written = Written {
         dpi: spec
@@ -462,7 +468,7 @@ pub(crate) fn export_linked(
             opts,
             export_meta.as_ref(),
         )?;
-        return Ok(written);
+        return Ok((written, input));
     }
     if out_w.max(out_h) > format.max_side() {
         return Err(Error::Format(format!(
@@ -491,7 +497,7 @@ pub(crate) fn export_linked(
     };
     let description = match &export_meta {
         Some(m) => m.description(),
-        None => crate::document::provenance_json(doc),
+        None => crate::document::provenance_json(doc, input.as_ref()),
     };
     let meta = Meta {
         dpi: written.dpi,
@@ -581,7 +587,7 @@ pub(crate) fn export_linked(
         }
         Format::Dng => unreachable!("written above"),
     }?;
-    Ok(written)
+    Ok((written, input))
 }
 
 /// Export options for a flat positive: ProPhoto RGB (wide gamut, gamma 1.8), gray as set.
