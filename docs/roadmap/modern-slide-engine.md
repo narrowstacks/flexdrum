@@ -32,7 +32,8 @@ Per pixel, on the scanner's linear 14-bit data (`slide.rs`):
 4. Tone: contrast about mid gray, a smooth shoulder above a knee, a shadow toe. Applied to the
    max-RGB norm and the ratios kept: scaling the three channels by one factor keeps
    chromaticity in any linear space, and no channel can clip. A path to white takes the
-   color out of near-neutral tones in the last tenth below white. Strong colors keep theirs:
+   color out of tones near neutral (the warm whites of real slides too) in the last tenth below
+   white. Strong colors keep theirs:
    a bright yellow has red at the top long before blue gets there (#838).
 5. Encode as the classic engine does (gamma 2.0, scanner RGB). The output is described by the
    scanner input profile (`icc::Source::Scanner`), so FlexColor's, a named, or a per-unit IT8
