@@ -602,9 +602,10 @@ flexctl resolve INPUT... [--spectrum] [--json]
 ```
 
 Finds the lowest dpi that still holds the detail of a scan: past it, more pixels only show more
-grain. Give it a sharp scan at a high dpi with some fine detail and a plain area (sky, a wall),
-which shows the grain alone. If the scan has a crop, only the crop counts. It compares the spectrum of the detailed parts with that of plain
-parts whose grain is as strong, and finds where they meet:
+grain. Give it a sharp scan at a high dpi with some fine detail and a plain area (sky, a wall)
+about as light as the detail, which shows the grain alone. If the scan has a crop, only the crop
+counts. It compares the spectrum of the detailed parts with that of plain parts whose grain is as
+strong, and finds where they meet:
 
 ```
 all detail: 3200 dpi (scanned at 8000 dpi)

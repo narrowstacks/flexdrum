@@ -8,7 +8,8 @@ Implemented, on a finished scan (no test strip yet):
 
 - Measurement (`crates/flexdrum-imaging/src/resolve.rs`): power spectra of 256 px tiles of the green
   channel, in density, with dust left out. Each detailed tile is compared with the plainest tiles of
-  the same density; its detail ends where its power falls to 0.35 of the noise. The answer is the
+  the same density; its detail ends where its power falls to 0.35 of the noise. Tiles whose detail stops
+  falling with frequency have stronger grain than the plain ones, and do not count. The answer is the
   90th percentile of the tiles, times 1.25, rounded up to 50 dpi. It refuses scans with no plain
   area, no fine detail or too few pixels.
 - Focus: not checked. A warning from how early the grain fades was tried and dropped, because it

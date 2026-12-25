@@ -45,7 +45,8 @@ const SAME_DENSITY: f32 = 0.5;
 const SAME_NOISE: f32 = 2.0;
 /// Top bands at most this many times stronger than the plain tiles' are noise alone.
 const NOISE_ALONE: f32 = 1.25;
-/// Dust is left out as Auto dust removal finds it at this level.
+/// Dust is left out as Auto dust removal finds it at this level. It can take a few small, dense
+/// points of the picture (stars) for dust, which the many other tiles make up for.
 const DUST_LEVEL: f64 = 0.5;
 /// A tile whose noise is at least this share rounding to whole levels is too dark to judge.
 const ROUNDED: f32 = 0.1;
@@ -59,7 +60,9 @@ const PLAIN_SLOPE: f32 = 4.0;
 /// A tile has detail when its low bands are this many times stronger than a plain tile's.
 const DETAILED: f32 = 4.0;
 /// Tiles with detail needed for an answer.
-const MIN_DETAILED: usize = 6;
+const MIN_DETAILED: usize = 12;
+/// Tiles that overlap by half share a missed speck of dust: this many never decide alone.
+const SHARED: usize = 4;
 /// Detail counts while its power is at least this share of the noise's.
 const DETAIL_TO_NOISE: f32 = 0.35;
 /// The share of the detailed tiles whose detail may end above the answer: the sharp subject
@@ -72,9 +75,12 @@ const MARGIN: f64 = 1.25;
 const LIMIT: f64 = 0.9;
 /// An answer is a multiple of this, dpi.
 const STEP: f64 = 50.0;
-/// Detail fades with frequency. Where it rises again by more than this, the plain tiles have
-/// other noise than the tile (the holder's edge, or a part out of focus) and tell nothing.
-const RISE: f32 = 1.3;
+/// The power of a picture's detail falls about with the square of the frequency, and faster past
+/// what the lens held. Where less than this share is gone at [`FURTHER`] times the frequency, the
+/// tile's grain is stronger than the plain tiles' (the holder's edge, or a part out of focus), and
+/// the comparison tells nothing.
+const STALL: f32 = 0.8;
+const FURTHER: f32 = 1.4;
 
 /// Why a scan gave no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,7 +102,9 @@ impl Unclear {
             Unclear::NoDpi => "the file does not say its resolution",
             Unclear::TooSmall => "the scan is too small to measure",
             Unclear::NoDetail => "the scan has too little fine detail to measure",
-            Unclear::NoPlainArea => "the scan has no plain area that shows the grain alone",
+            Unclear::NoPlainArea => {
+                "the scan has no plain area, about as light as its detail, that shows the grain alone"
+            }
         }
     }
 }
@@ -220,8 +228,9 @@ pub fn measure(img: &Image, dpi: f64, crop: Option<PixelCrop>) -> Resolve {
         return out;
     }
     let mut ends: Vec<f32> = found.iter().map(|c| c.end).collect();
-    let end = percentile(&mut ends, QUANTILE).unwrap_or(0.0);
-    let half = percentile(&mut ends, QUANTILE - 0.2).unwrap_or(0.0);
+    let q = QUANTILE.min(1.0 - (SHARED + 1) as f32 / ends.len() as f32);
+    let end = percentile(&mut ends, q).unwrap_or(0.0);
+    let half = percentile(&mut ends, q - 0.2).unwrap_or(0.0);
     // The tiles around the answer show what it rests on.
     let deciding: Vec<&Compared> = found
         .iter()
@@ -300,11 +309,14 @@ fn compare(t: &Tile, like: &[&Tile]) -> Judged {
         median(&mut plain.iter().map(|o| o.bands[b]).collect::<Vec<_>>()).unwrap_or(1.0)
     });
     let ratio: [f32; BANDS] = std::array::from_fn(|b| t.bands[b] / noise[b].max(1e-9));
-    if rises(&ratio) {
+    if flat(&ratio) {
         return Judged::NoPlain;
     }
     let floor = noise_under(&ratio).clamp(1.0 / SAME_NOISE, SAME_NOISE);
     let detail = ratio.map(|r| (r / floor - 1.0).max(0.0));
+    if stalls(&detail) {
+        return Judged::NoPlain;
+    }
     // The first band where the detail drowns, and stays so in the next: one band alone can be
     // a gap in the picture's own pattern.
     let below = |b: usize| detail[b] < DETAIL_TO_NOISE;
@@ -325,15 +337,24 @@ fn compare(t: &Tile, like: &[&Tile]) -> Judged {
     }))
 }
 
-/// Whether a tile's spectrum over a plain one's rises again, by [`RISE`], after it fell. The
-/// lowest bands are left out: they average few rings.
-fn rises(ratio: &[f32; BANDS]) -> bool {
-    let mut least = f32::INFINITY;
-    ratio[2 * FIRST + 2..].windows(3).any(|w| {
-        let now = mean(w);
-        least = least.min(now);
-        now > least * RISE
+/// Whether the detail stops falling while it still counts. Much stronger detail is left alone: a
+/// pattern in the picture, such as the weave of a fabric, can have a bump there. The lowest bands
+/// average few rings and are left out too.
+fn stalls(detail: &[f32; BANDS]) -> bool {
+    let at = |b: usize| detail.get(b..b + 3).map(mean);
+    (2 * FIRST + 2..BANDS).any(|b| {
+        let further = (b as f32 * FURTHER).round() as usize;
+        let (Some(here), Some(there)) = (at(b), at(further)) else {
+            return false;
+        };
+        here < DETAILED && there > DETAIL_TO_NOISE && there > here * STALL
     })
+}
+
+/// Whether a tile is about equally stronger than the plain ones at all frequencies: stronger
+/// grain (the plain tiles are clear film, for example), and no detail.
+fn flat(ratio: &[f32; BANDS]) -> bool {
+    mean(&ratio[FIRST..FIRST + 3]) < DETAILED * mean(&ratio[TOP..])
 }
 
 /// Where power falls through `level` between band `b - 1` (at `over`) and band `b` (at
@@ -410,6 +431,7 @@ fn tile(
 ) -> Option<Tile> {
     // The variance of rounding, in density.
     let mut rounding = 0f64;
+    let mut marked = vec![false; TILE * TILE];
     for (y, row) in buf.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
         let from = ((y0 + y) * img.width + x0) * 3;
         // Green: the channel with most of the picture's detail, and the only one in B&W.
@@ -419,8 +441,14 @@ fn tile(
             rounding += f64::from(1.0 / (12.0 * v * v));
         }
         let from = (y0 + y) * dust.width + x0;
-        fill(row, &dust.data[from..from + TILE]);
+        for (m, d) in marked[y * TILE..]
+            .iter_mut()
+            .zip(&dust.data[from..from + TILE])
+        {
+            *m = *d != state::CLEAN;
+        }
     }
+    fill(buf, &marked);
     let light = buf.iter().map(|p| p[0]).sum::<f32>() / buf.len() as f32;
     flatten(buf);
     for (y, row) in buf.as_chunks_mut::<TILE>().0.iter_mut().enumerate() {
@@ -460,29 +488,35 @@ fn tile(
     })
 }
 
-/// Draws an even line over the marked pixels of a row, from the clean pixel before them to the
-/// one after: dust has hard edges, which would count as fine detail.
-fn fill(row: &mut [[f32; 2]; TILE], marks: &[u8]) {
-    let mut x = 0;
-    while x < TILE {
-        if marks[x] == state::CLEAN {
-            x += 1;
+/// Draws an even line over each marked pixel, between the clean ones on both sides of it, across
+/// the mark where it is narrowest: dust has hard edges, which would count as fine detail.
+fn fill(buf: &mut [[f32; 2]], marked: &[bool]) {
+    // The clean pixels before and after place `i` of the line from `from`, by `step`.
+    let ends = |from: usize, step: usize, i: usize| {
+        let clean = |k: &usize| !marked[from + k * step];
+        ((0..i).rev().find(clean), (i + 1..TILE).find(clean))
+    };
+    for at in (0..buf.len()).filter(|&at| marked[at]) {
+        let (x, y) = (at % TILE, at / TILE);
+        // A mark that goes on past the tile's edge is as wide as the tile.
+        let line = [(at - x, 1, x), (x, TILE, y)]
+            .into_iter()
+            .map(|(from, step, i)| (from, step, i, ends(from, step, i)))
+            .min_by_key(|(_, _, _, e)| match e {
+                (Some(a), Some(b)) => b - a,
+                (None, None) => usize::MAX,
+                _ => TILE,
+            });
+        let Some((from, step, i, (before, after))) = line else {
             continue;
-        }
-        let end = (x..TILE)
-            .find(|&i| marks[i] == state::CLEAN)
-            .unwrap_or(TILE);
-        let (before, after) = match (x.checked_sub(1), row.get(end)) {
-            (Some(b), Some(a)) => (row[b][0], a[0]),
-            (Some(b), None) => (row[b][0], row[b][0]),
-            (None, Some(a)) => (a[0], a[0]),
-            (None, None) => return,
         };
-        let n = (end - x + 1) as f32;
-        for (i, p) in row[x..end].iter_mut().enumerate() {
-            p[0] = before + (after - before) * (i + 1) as f32 / n;
-        }
-        x = end;
+        // Only clean pixels are read, so the order of the marked ones does not matter.
+        let v = |k: usize| buf[from + k * step][0];
+        buf[at][0] = match (before, after) {
+            (Some(a), Some(b)) => v(a) + (v(b) - v(a)) * (i - a) as f32 / (b - a) as f32,
+            (Some(k), None) | (None, Some(k)) => v(k),
+            (None, None) => continue,
+        };
     }
 }
 
@@ -665,15 +699,19 @@ mod tests {
 
     #[test]
     fn plain_tiles_with_other_noise_tell_nothing() {
-        let falling: [f32; BANDS] = std::array::from_fn(|b| 1.0 + 100.0 / (b as f32 + 1.0).powi(2));
-        assert!(!rises(&falling));
-        let mut hump = falling;
-        hump[14..20].iter_mut().for_each(|r| *r += 2.0);
-        assert!(rises(&hump));
-        // Noise alone goes up and down a little.
-        let mut flat = [1.0; BANDS];
-        flat[9] = 1.2;
-        assert!(!rises(&flat));
+        let falling: [f32; BANDS] = std::array::from_fn(|b| 200.0 / (b as f32 + 1.0).powi(2));
+        assert!(!stalls(&falling));
+        // Measured on a real scan: stronger grain, until the scanner's own noise is over it.
+        let grain: [f32; BANDS] = std::array::from_fn(|b| match b {
+            10..18 => 2.3,
+            _ => falling[b],
+        });
+        assert!(stalls(&grain));
+        // The weave of a fabric, in a part with clear detail.
+        let mut weave = falling.map(|d| 10.0 * d);
+        weave[10..16].iter_mut().for_each(|r| *r += 9.0);
+        assert!(!stalls(&weave));
+        assert!(flat(&[5.0; BANDS]) && !flat(&falling), "stronger grain");
     }
 
     #[test]
@@ -723,6 +761,12 @@ mod tests {
                 for x in x0..x0 + 7 {
                     dusty.data[(y * SIDE + x) * 3..][..3].fill(800);
                 }
+            }
+        }
+        // Scratches along the rows, wider than a tile.
+        for y in (100..SIDE).step_by(400) {
+            for x in 0..SIDE {
+                dusty.data[((y + x / 700) * SIDE + x) * 3..][..3].fill(800);
             }
         }
         let (Finding::Enough(a), Finding::Enough(b)) = (

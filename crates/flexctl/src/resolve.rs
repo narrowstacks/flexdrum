@@ -141,7 +141,7 @@ mod tests {
         assert!(lines(&of(Finding::Beyond))[0].starts_with("all detail: 8000 dpi or more"));
         assert_eq!(
             lines(&of(Finding::Unclear(Unclear::NoPlainArea)))[0],
-            "unclear: the scan has no plain area that shows the grain alone"
+            "unclear: the scan has no plain area, about as light as its detail, that shows the grain alone"
         );
     }
 }

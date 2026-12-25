@@ -2276,7 +2276,7 @@ info-software = Software
 
 ## Best resolution
 
-best-dpi-help = Finds the lowest dpi that keeps the detail of this scan. A higher dpi than this shows only more grain. Use a sharp scan at the highest dpi, with fine detail and a plain area such as sky. The result is a guide, because grain hides faint detail.
+best-dpi-help = Finds the lowest dpi that keeps the detail of this scan. A higher dpi than this shows only more grain. Use a sharp scan at the highest dpi, with fine detail and a plain area about as light as the detail. The result is a guide, because grain hides faint detail.
 best-dpi-find = Find Best Resolution
 best-dpi-find-tip = Compares the detail in the picture with the grain. The scan does not change.
 best-dpi-measuring = Measuring the detail...
@@ -2289,7 +2289,7 @@ best-dpi-beyond = This scan has detail up to its limit of { $dpi } dpi. A higher
 best-dpi-no-dpi = The file does not contain its resolution, so there is no result.
 best-dpi-too-small = This scan is too small to measure.
 best-dpi-no-detail = This scan does not have sufficient fine detail to measure.
-best-dpi-no-plain = This scan has no plain area that shows only grain, so there is no result.
+best-dpi-no-plain = This scan has no plain area that is about as light as the detail, so there is no result.
 # $error: why the file could not be read.
 best-dpi-failed = Flexdrum cannot read the scan: { $error }
 best-dpi-axis = Detail above the grain
