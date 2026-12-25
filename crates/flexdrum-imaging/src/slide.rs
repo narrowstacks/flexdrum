@@ -13,7 +13,7 @@
 //! 5. the tone curve, applied to the largest channel with the channels' ratios kept: scaling the
 //!    three channels by one factor keeps chromaticity in any linear space, and since the largest
 //!    channel lands under white, no channel clips. Only the last tenth below white moves toward
-//!    neutral (a path to white). Shadow recovery, when asked for, lifts the dense shadows that lie
+//!    neutral (a path to white), and only colors near neutral: a strong color keeps its color. Shadow recovery, when asked for, lifts the dense shadows that lie
 //!    above the scan's noise and takes the color out of the noise ([`Recovery`]);
 //! 6. encoding as the classic engine's output (gamma 2.0, scanner RGB), so the scanner's input
 //!    profile describes it like a classic develop.
@@ -218,6 +218,9 @@ const MID_GRAY: f32 = 0.18;
 const KNEE: f32 = 0.8;
 /// Where the path to white starts, as a fraction of white.
 const PATH_TO_WHITE: f32 = 0.9;
+/// Which colors take the path to white, by their smallest channel over their largest, in linear
+/// light: none up to the first, all of the way from the second.
+const NEAR_NEUTRAL: (f32, f32) = (0.75, 0.95);
 /// Largest normalized value the tone table covers (6 stops over white).
 const NORM_MAX: f32 = 64.0;
 /// Entries in the tone table, spaced evenly in the square root of the norm.
@@ -535,6 +538,16 @@ fn most_stops(floor: f32) -> f32 {
     (RECOVERY_SHARE * (RECOVERY_TOP / floor).log2()).min(RECOVERY_STOPS)
 }
 
+/// How far a pixel goes toward neutral on the path to white, 0 to 1: `top` is its largest channel
+/// after the tone curve, `ratio` its smallest channel over its largest before it.
+#[inline(always)]
+fn whiten(top: f32, ratio: f32) -> f32 {
+    let bright = ((top - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
+    let (none, all) = NEAR_NEUTRAL;
+    let neutral = ((ratio - none) / (all - none)).clamp(0.0, 1.0);
+    bright * bright * neutral * neutral * (3.0 - 2.0 * neutral)
+}
+
 /// Saturation `sat` about a luminance estimate, in linear light. The push away from gray is
 /// limited to keep every channel at or above zero.
 #[inline(always)]
@@ -673,12 +686,15 @@ impl SlideEngine {
             *t *= m;
         }
         let lift = self.lift;
+        let mut w = [0.0f32; BLOCK];
+        for (((((w, t), m), r), g), b) in w.iter_mut().zip(&t).zip(&m).zip(&*r).zip(&*g).zip(&*b) {
+            // No light has no color; its output does not use this.
+            *w = whiten(lift + t, r.min(*g).min(*b) / m.max(1e-9));
+        }
         let black = round14(lift.sqrt() * 16383.0);
         for (c, p) in p.iter().enumerate() {
-            for (((d, v), m), t) in dst.iter_mut().zip(p).zip(&m).zip(&t) {
+            for ((((d, v), m), t), w) in dst.iter_mut().zip(p).zip(&m).zip(&t).zip(&w) {
                 let top = lift + t;
-                let toward_white = ((top - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
-                let w = toward_white * toward_white;
                 let o = lift + v * (t / m);
                 let o = o + w * (top - o);
                 let o = round14(o.clamp(0.0, 1.0).sqrt() * 16383.0);
@@ -761,8 +777,7 @@ mod tests {
         }
         let t = m * gain_at(e, m);
         let top = e.lift + t;
-        let toward_white = ((top - PATH_TO_WHITE) / (1.0 - PATH_TO_WHITE)).clamp(0.0, 1.0);
-        let w = toward_white * toward_white;
+        let w = whiten(top, x[0].min(x[1]).min(x[2]) / m.max(1e-9));
         x.map(|v| {
             let o = e.lift + v * (t / m);
             let o = o + w * (top - o);
@@ -881,6 +896,34 @@ mod tests {
         let lin = |v: u16| (f32::from(v) / 16383.0).powi(2);
         let r = lin(px[0][1]) / lin(px[0][0]);
         assert!((r - 0.5).abs() < 0.01, "{r}");
+    }
+
+    #[test]
+    fn bright_strong_colors_keep_their_color_and_near_neutrals_go_white() {
+        let p = SlideParams {
+            exposure: 2.0,
+            ..SlideParams::identity(PRINT)
+        };
+        let lin = |v: u16| (f32::from(v) / 16383.0).powi(2);
+        // Smallest over largest channel, in linear light, of a yellow two stops over white.
+        let shown = |ratio: f32| {
+            let img = image(&[[16000, 15200, (16000.0 * ratio) as u16]]);
+            let o = render(&p, &img).data;
+            assert!(lin(o[0]) > 0.99, "{o:?}");
+            lin(o[2]) / lin(o[0])
+        };
+        for ratio in [0.1, 0.4, 0.7] {
+            assert!((shown(ratio) - ratio).abs() < 0.01, "{}", shown(ratio));
+        }
+        assert!(shown(0.95) > 0.995, "{}", shown(0.95));
+        // The stronger the color, the more of it shows, with no step between the two.
+        let steps: Vec<f32> = (0..=60).map(|i| shown(0.4 + 0.01 * i as f32)).collect();
+        assert!(
+            steps
+                .windows(2)
+                .all(|s| (0.0..0.03).contains(&(s[1] - s[0]))),
+            "{steps:?}"
+        );
     }
 
     #[test]
