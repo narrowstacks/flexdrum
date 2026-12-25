@@ -430,6 +430,9 @@ pub struct AppSettings {
     /// The preset the export sheet used last; empty starts from Settings.
     #[serde(default)]
     pub export_last: String,
+    /// The presets ticked beside `export_last`, for several files in one export.
+    #[serde(default)]
+    pub export_also: Vec<String>,
     /// The settings of the last export that used no preset as it is ("Last used" in the
     /// export sheet). Not a preset: `flexctl` does not list it.
     #[serde(default)]
@@ -486,6 +489,8 @@ pub struct BatchSettings {
     /// The export preset a batch export uses (`flexdrum_library::presets`); empty follows
     /// `export_preset`.
     pub preset: String,
+    /// More presets the batch uses beside `preset`, for several files from each scan.
+    pub also: Vec<String>,
     /// What a batch export wrote before presets, read from old settings files.
     pub export_preset: crate::workspace::batch_export::LegacyBatchPreset,
 }
@@ -709,6 +714,7 @@ impl Default for AppSettings {
             export: ExportSpec::default(),
             export_presets: Vec::new(),
             export_last: String::new(),
+            export_also: Vec::new(),
             export_last_used: None,
             size_mode: SizeMode::Pixels,
             print_long_mm: 200.0,

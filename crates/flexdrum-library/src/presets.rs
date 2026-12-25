@@ -247,6 +247,11 @@ impl ExportPreset {
         Some(s)
     }
 
+    /// The file name extension of what the preset writes, without the dot.
+    pub fn extension(&self) -> &'static str {
+        self.spec().map_or("fff", |s| s.format.extension())
+    }
+
     /// What the preset writes, in a few words: "JPEG 8-bit q85, long edge 2048 px, sRGB".
     pub fn describe(&self) -> String {
         let Some(spec) = self.spec() else {
@@ -369,9 +374,76 @@ pub fn find<'a>(presets: &'a [ExportPreset], name: &str) -> Option<&'a ExportPre
         .find(|p| p.name.eq_ignore_ascii_case(name.trim()))
 }
 
+/// The file name suffixes for `presets` when one scan is exported with all of them into one
+/// folder: each preset's own, with the preset's name added to a later one that would write the
+/// same file name as an earlier one ("frame.tif", then "frame-print-tiff.tif").
+pub fn distinct_suffixes(presets: &[ExportPreset]) -> Vec<String> {
+    let mut taken: Vec<(String, &'static str)> = Vec::new();
+    presets
+        .iter()
+        .map(|p| {
+            let ext = p.extension();
+            // Some disks ignore letter case in names.
+            let free = |s: &str, taken: &[(String, &'static str)]| {
+                !taken.contains(&(s.to_lowercase(), ext))
+            };
+            let mut suffix = p.suffix.clone();
+            if !free(&suffix, &taken) {
+                let slug: String = p
+                    .name
+                    .to_lowercase()
+                    .chars()
+                    .map(|c| if c.is_alphanumeric() { c } else { '-' })
+                    .collect();
+                let named = format!("{}-{slug}", p.suffix);
+                suffix = named.clone();
+                let mut n = 2;
+                while !free(&suffix, &taken) {
+                    suffix = format!("{named}-{n}");
+                    n += 1;
+                }
+            }
+            taken.push((suffix.to_lowercase(), ext));
+            suffix
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presets_with_the_same_file_name_get_their_own_suffix() {
+        let b = ExportPreset::builtins();
+        let get = |n: &str| find(&b, n).unwrap().clone();
+        // Different extensions share a stem.
+        let s = distinct_suffixes(&[get("Print TIFF"), get("Web JPEG"), get("Flat positive")]);
+        assert_eq!(s, ["", "", "-flat"]);
+        let own = |name: &str, suffix: &str| ExportPreset {
+            name: name.into(),
+            suffix: suffix.into(),
+            ..get("Web JPEG")
+        };
+        let s = distinct_suffixes(&[
+            get("Web JPEG"),
+            own("Small Übersicht", ""),
+            own("Small-Übersicht", ""),
+            own("Upper", "-SMALL-ÜBERSICHT"),
+        ]);
+        assert_eq!(
+            s,
+            [
+                "",
+                "-small-übersicht",
+                "-small-übersicht-2",
+                "-SMALL-ÜBERSICHT-upper"
+            ]
+        );
+        // Both raw negatives keep their suffix: one is a DNG, one a TIFF.
+        let s = distinct_suffixes(&[get("Raw negative DNG"), get("Raw negative TIFF")]);
+        assert_eq!(s, ["-negative", "-negative"]);
+    }
 
     #[test]
     fn builtins_have_unique_names_and_each_kind() {

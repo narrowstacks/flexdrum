@@ -230,7 +230,8 @@ impl Workspace {
             |(_, job)| self.skip_existing(job),
             |(_, job)| job.estimate(out).map(|e| e.bytes_3f),
         );
-        if !self.disk_room_for(super::disk_space::DiskWhat::Scan, start.bytes_needed, cx) {
+        let (what, dir) = (super::disk_space::DiskWhat::Scan, self.output_dir());
+        if !self.disk_room_for(what, dir, start.bytes_needed, cx) {
             return;
         }
         let planned: Vec<(usize, batch::PlannedJob)> = start

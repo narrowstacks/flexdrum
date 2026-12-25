@@ -27,6 +27,7 @@ expect job 2: 60x60-60x45 2 Done
 keys secondary-a
 keys shift-secondary-e
 click-id bx-preset-raw-dng
+click-id bx-preset-settings
 click-id bx-start
 expect sheet: Some(DiskSpace)
 expect prompt=Some(DiskPrompt { what: Export
@@ -34,8 +35,18 @@ click-id disk-cancel
 expect-not export 1:
 keys shift-secondary-e
 click-id bx-preset-web-jpeg
+click-id bx-preset-raw-dng
 click-id bx-start
 expect sheet: None
 idle 120
 expect export 1: 60x60-60x45 1 Done
 expect export 2: 60x60-60x45 2 Done
+# Anyway goes on with the exports that waited.
+keys shift-secondary-e
+click-id bx-preset-raw-dng
+click-id bx-start
+expect sheet: Some(DiskSpace)
+click-id disk-anyway
+expect sheet: None
+idle 180
+expect export 6: 60x60-60x45 2 Done -> 60x60-60x45 2.dng

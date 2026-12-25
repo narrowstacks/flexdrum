@@ -104,13 +104,16 @@ export and metadata are follow-ups.
   or a linear 16-bit TIFF (`ExportSpec::linear`, `dng::export_linear_tiff`; the positive tagged
   with a linear sRGB profile). Batch export picks any non-3F preset; old `export_preset`
   choices map to Settings, Web JPEG, Raw (negative) DNG and Flat positive. UI test:
-  `tests/ui/export-sheet.txt`. Still open: several presets per export.
+  `tests/ui/export-sheet.txt`. Several presets per export
+  (#584): a checkbox per preset (`export_draft::Picks`), written through the batch exports' list;
+  not for a 3F. UI test: `tests/ui/export-several.txt`.
 - Size limits beside long edge and percent: short edge and a W x H box (`ExportSpec::short_edge`,
   `fit`); every limit set applies and the smallest result wins.
 - Batch export of selected filmstrip documents: done (#193) as File > Export Marked with
   Normal, Preview and DNG (`workspace/batch_export.rs`), one at a time beside the scanner queue,
   each export read back (`flexdrum_imaging::verify`) before an opt-in move of its source 3F to
-  the Trash. Still open: several presets per run, parallel exports with a memory cap, library
+  the Trash. Several presets per run (#584): the source goes
+  to the Trash after its last export, and stays if one failed. Still open: parallel exports with a memory cap, library
   selections, and `flexctl export FILES...`.
 - Metadata: EXIF/XMP/IPTC from roll and frame (`roll-cataloging-and-metadata.md`); JPEG has no
   provenance yet (PNG has it as iTXt).
