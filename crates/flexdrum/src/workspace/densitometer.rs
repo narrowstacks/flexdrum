@@ -87,6 +87,11 @@ pub(super) struct Densi {
 }
 
 impl Densi {
+    /// Forgets the engine kept for the readings, for a change that is not in the setting.
+    pub(super) fn drop_look(&self) {
+        self.look.take();
+    }
+
     /// The state at start, with the marks and the sample size of earlier sessions.
     pub fn load() -> Densi {
         Densi {

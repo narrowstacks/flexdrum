@@ -4,6 +4,7 @@ use std::any::{Any, TypeId};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use flexdrum_imaging::crop::{ScanSize, crop_key};
+use flexdrum_imaging::cube_look;
 use flexdrum_imaging::develop::{self, RepairKey};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::export::Format;
@@ -1164,10 +1165,21 @@ pub fn box_thumbnail(src: &RenderImage, max_side: u32) -> Option<Arc<RenderImage
 /// for one already done.
 const DRAFT_KEY: u64 = 0x9e37_79b9_7f4a_7c15;
 
-/// Render key of a view: the setting, the view color and whether it is a half-size draft.
+/// Mixed into the render key of a picture that shows without its LUT.
+const MISSING_LUT_KEY: u64 = 0xc2b2_ae3d_27d4_eb4f;
+
+/// Render key of a view: the setting, the view color, whether it is a half-size draft and whether
+/// its LUT is missing.
 /// The renderer and the UI state dump both use it, so they agree on what "fresh" means.
 pub fn view_key(setting: &ImageSetting, color: &ViewColor, draft: bool) -> u64 {
-    setting_key(setting) ^ color.key() ^ if draft { DRAFT_KEY } else { 0 }
+    let draft = if draft { DRAFT_KEY } else { 0 };
+    // Loading the file changes the picture and not its setting.
+    let lut = if cube_look::missing(setting).is_some() {
+        MISSING_LUT_KEY
+    } else {
+        0
+    };
+    setting_key(setting) ^ color.key() ^ draft ^ lut
 }
 
 /// Cache key for a rendered setting: the setting's serialized form.

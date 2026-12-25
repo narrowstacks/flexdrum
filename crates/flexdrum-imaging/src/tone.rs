@@ -428,12 +428,19 @@ pub fn has_curves(c: &ImageCorrection) -> bool {
     c.apply_curves() && (0..CURVES).any(|i| !is_identity(&curve(c, i)))
 }
 
-/// `s` with every gradation curve off: the picture the curves start from. The same for any
+/// Whether the picture that the curves of `s` start from differs from its render: it has curves,
+/// or a LUT, which comes after them.
+pub fn differs_from_curve_input(s: &ImageSetting) -> bool {
+    has_curves(&s.correction) || develop::creative_lut(s).is_some_and(|l| l.amount > 0.0)
+}
+
+/// `s` with every gradation curve and the LUT off: the picture the curves start from. The same for any
 /// curves, so it can key what is made from it.
 pub fn without_curves(s: &ImageSetting) -> ImageSetting {
     let mut s = s.clone();
     s.correction.gradations = None;
     s.correction.apply_curves = Some(false);
+    develop::set_creative_lut(&mut s, None);
     s
 }
 

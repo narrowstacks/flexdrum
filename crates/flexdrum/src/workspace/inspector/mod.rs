@@ -162,6 +162,7 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Curves" => crate::t!("section-curves"),
         "Color" => crate::t!("section-color"),
         "Negative" => crate::t!("section-negative"),
+        "Lut" => crate::t!("section-lut"),
         "Noise" => crate::t!("section-noise"),
         "Sharpening" => crate::t!("section-sharpening"),
         "Dust" => crate::t!("section-dust"),
@@ -493,7 +494,8 @@ impl Workspace {
                 }
                 DevelopGroup::Color => {
                     let panel = self.color_section(panel, cx);
-                    self.negative_section(panel, cx)
+                    let panel = self.negative_section(panel, cx);
+                    self.lut_section(panel, cx)
                 }
                 DevelopGroup::Detail => {
                     let panel = self.noise_section(panel, cx);

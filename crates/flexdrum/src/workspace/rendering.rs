@@ -123,8 +123,8 @@ impl Workspace {
             return;
         }
         d.rendering = true;
-        // With no curve the render is the curve editor's reference too.
-        let ref_key = (!tone::has_curves(&setting.correction))
+        // With no curve and no LUT the render is the curve editor's reference too.
+        let ref_key = (!tone::differs_from_curve_input(&setting))
             .then(|| render::view_key(&tone::without_curves(&setting), &color, false));
         let mask_key = develop::mask_key(&setting, d.doc().dpi);
         let view = d.view().clone();
@@ -202,7 +202,7 @@ impl Workspace {
         let color = self.view_color();
         let d = &mut self.docs[i];
         let setting = d.render_setting();
-        if d.rendering_curve_ref || !tone::has_curves(&setting.correction) {
+        if d.rendering_curve_ref || !tone::differs_from_curve_input(&setting) {
             return;
         }
         let setting = tone::without_curves(&setting);

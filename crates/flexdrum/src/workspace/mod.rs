@@ -15,6 +15,7 @@ mod batch_start;
 mod contact_sheet;
 mod crop_entry;
 mod crop_pick;
+mod cube_look;
 pub(crate) use library::cell_size::default as library_cell_default;
 mod debug_state;
 mod densitometer;
@@ -914,6 +915,7 @@ impl Workspace {
             settings.section_defaults_v4 = true;
             settings.collapsed.push(inspector::SCAN_HISTOGRAM.into());
         }
+        flexdrum_imaging::cube_look::use_dir(&config_dir().luts());
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
         session.send(Command::SetStateBackups(Some(config_dir().scanners())));

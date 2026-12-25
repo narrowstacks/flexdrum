@@ -1055,9 +1055,10 @@ and `convert` then:
   (`{seq}` and the like), which live in the config folder.
 
 `names` lists and previews with the built-in presets only and no counters. Every other command ignores the flag.
-Nothing in the config folder is read or written by these commands then. (The scanner's input
-profile still comes from `--input-profile`, `FLEXDRUM_INPUT_PROFILE` or a FlexColor install, as
-before; `scan` never records usage statistics.)
+Except LUTs, nothing in the config folder is read or written by these commands then: a picture that
+has a LUT from the app's **LUT** section needs it there, or the export stops with an error. (The
+scanner's input profile still comes from `--input-profile`, `FLEXDRUM_INPUT_PROFILE` or a FlexColor
+install, as before; `scan` never records usage statistics.)
 
 **File names**
 

@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod cie;
 pub mod color;
 pub mod contact_sheet;
+pub mod cube_look;
 pub mod curves;
 pub mod density;
 pub mod detect;
