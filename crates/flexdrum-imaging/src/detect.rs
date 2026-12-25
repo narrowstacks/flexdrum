@@ -14,6 +14,10 @@
 //! 4. Each frame's four edges at sub-pixel precision (the step in transmittance, located by
 //!    its centroid), a robust line through each; skew from the edges' angles. Frames on one strip
 //!    share the strip's skew.
+//! 5. A side that got no line ends in picture as clear as the base (or as dense as a slide's
+//!    rebate). Averaged along the whole side, the faint straight step to the real rebate still
+//!    shows ([`faint_edge`]); failing that, the picture's known size gives the side. Without a
+//!    size from the holder, the strip's own frames or spacing can name the film format.
 //!
 //! Film and frames run along the image's y axis, as the scanner reads them (the drum direction).
 //! Skew is degrees, positive when the picture is turned clockwise as shown (y down).
@@ -83,6 +87,24 @@ impl FoundFrame {
         );
         let (bw, bh) = crate::straighten::outer_size(w, h, self.skew_deg);
         [self.center.0 - bw / 2.0, self.center.1 - bh / 2.0, bw, bh]
+    }
+
+    /// Moves one side outward by `out` cm, along the frame's own axes.
+    fn move_side(&mut self, side: Side, out: f32) {
+        let (s, c) = self.skew_deg.to_radians().sin_cos();
+        let half = out / 2.0;
+        let (du, dv) = match side {
+            Side::Top => (0.0, -half),
+            Side::Bottom => (0.0, half),
+            Side::Left => (-half, 0.0),
+            Side::Right => (half, 0.0),
+        };
+        self.center.0 += du * c - dv * s;
+        self.center.1 += du * s + dv * c;
+        match side {
+            Side::Top | Side::Bottom => self.size.1 += out,
+            Side::Left | Side::Right => self.size.0 += out,
+        }
     }
 }
 
@@ -382,10 +404,6 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
         return Detection::default();
     }
     let (map, positive) = Map::build(image, opts);
-    let nominal = opts
-        .nominal_cm
-        .filter(|n| n.0 > 0.0 && n.1 > 0.0)
-        .map(|(a, b)| (a / map.sx, b / map.sy));
     // Across: where pictures are, over the whole length.
     let cols = smooth(&map.col_profile(0, map.h), 1);
     let bridge_x = (map.w / 30).max(2);
@@ -399,6 +417,12 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
     // Unsmoothed: a gap may be only a few pixels long.
     let rows = map.row_profile(x0, x1);
     let mut segs = runs(&rows, 0.35, 0.12);
+    // The strip's own evidence of its format beats a holder that says otherwise.
+    let format = format_of_strip(&segs, (x1 - x0) as f32 * map.sx, map.sy, opts.nominal_cm);
+    let nominal_cm = format
+        .or(opts.nominal_cm)
+        .filter(|n| n.0 > 0.0 && n.1 > 0.0);
+    let nominal = nominal_cm.map(|(a, b)| (a / map.sx, b / map.sy));
     segs = merge_and_split(segs, &rows, nominal.map(|n| n.1), map.sy);
     let mut frames: Vec<FoundFrame> = Vec::new();
     let mut edges: Vec<Option<f32>> = Vec::new();
@@ -414,16 +438,258 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
         support.push(sides);
     }
     share_strip_skew(&mut frames, &edges);
+    recover_open_sides(&map, positive, &mut frames, &mut support, nominal_cm);
     align_strip_sides(&mut frames);
-    let typical = opts.nominal_cm.map(|n| n.1).or_else(|| {
+    let typical = nominal_cm.map(|n| n.1).or_else(|| {
         let mut l: Vec<f32> = frames.iter().map(|f| f.size.1).collect();
         (l.len() >= 3).then(|| percentile(&mut l, 0.5)).flatten()
     });
     if let Some(len) = typical {
-        complete_along(&mut frames, &support, len, opts.size_cm.1);
+        complete_along(&map, positive, &mut frames, &support, len, opts.size_cm.1);
     }
     add_blank_frames(&mut frames);
     Detection { frames, positive }
+}
+
+/// Picture sizes cameras make (across, along the film), cm: 35 mm (half, full, panoramic) and
+/// 120 (6x4.5 to 6x9), with the room between pictures (least, most) their spacing leaves.
+const FORMATS: [((f32, f32), (f32, f32)); 8] = [
+    ((2.4, 1.8), (0.05, 0.15)),
+    ((2.4, 3.6), (0.1, 0.35)),
+    ((2.4, 6.5), (0.1, 0.6)),
+    ((5.6, 4.15), (0.1, 0.7)),
+    ((5.6, 5.6), (0.1, 0.7)),
+    ((5.6, 6.95), (0.1, 0.7)),
+    ((5.6, 7.7), (0.1, 0.65)),
+    ((5.6, 8.4), (0.1, 0.7)),
+];
+
+/// The picture size a strip shows by itself: most runs have one format's length, or (with no
+/// size given) runs all cut short are spaced as one format's pictures are.
+fn format_of_strip(
+    segs: &[Run],
+    width: f32,
+    sy: f32,
+    given: Option<(f32, f32)>,
+) -> Option<(f32, f32)> {
+    let len = |s: &Run| (s.1 - s.0) as f32 * sy;
+    // Edge print and specks are far shorter than any picture.
+    let segs: Vec<&Run> = segs.iter().filter(|s| len(s) >= 1.0).collect();
+    let wide = |size: (f32, f32)| (width / size.0 - 1.0).abs() < 0.05;
+    let formats = || FORMATS.iter().filter(|f| wide(f.0));
+    if segs.len() < 3 {
+        return None;
+    }
+    // Start to start and end to end are both the pitch, whichever edge a dark band hides.
+    let mut pitch: Vec<f32> = segs
+        .windows(2)
+        .flat_map(|w| [w[1].0 - w[0].0, w[1].1 - w[0].1])
+        .map(|p| p as f32 * sy)
+        .collect();
+    let mid = percentile(&mut pitch, 0.5)?;
+    // Spaced much wider than its length allows, a run is a longer picture cut short.
+    let voted = formats().find(|((_, l), room)| {
+        let n = segs
+            .iter()
+            .filter(|s| (len(s) / l - 1.0).abs() < 0.03)
+            .count();
+        n >= 3 && n * 3 >= segs.len() * 2 && mid <= l + room.1 * 1.3
+    });
+    if let Some(f) = voted {
+        return Some(f.0);
+    }
+    if given.is_some() {
+        return None;
+    }
+    let even = pitch
+        .iter()
+        .filter(|p| (**p / mid - 1.0).abs() < 0.04)
+        .count();
+    if even * 3 < pitch.len() * 2 {
+        return None;
+    }
+    formats()
+        .find(|((_, l), room)| {
+            (l + room.0..=l + room.1).contains(&mid)
+                && segs.iter().all(|s| (0.6..1.03).contains(&(len(s) / l)))
+        })
+        .map(|f| f.0)
+}
+
+/// Finds the true place of sides that got no edge line inside the scan: the faint step to the
+/// rebate farther out, else (across the film, with the other side found) the picture's known
+/// width.
+fn recover_open_sides(
+    map: &Map,
+    positive: bool,
+    frames: &mut [FoundFrame],
+    support: &mut [[f32; 4]],
+    nominal: Option<(f32, f32)>,
+) {
+    let film = (map.w as f32 * map.sx, map.h as f32 * map.sy);
+    for i in 0..frames.len() {
+        for (k, side) in SIDES.into_iter().enumerate() {
+            let f = frames[i];
+            if support[i][k] > 0.0 {
+                continue;
+            }
+            let along = matches!(side, Side::Top | Side::Bottom);
+            let b = f.bounds(0.0);
+            let room = match side {
+                Side::Top => {
+                    let prev = i.checked_sub(1).map(|p| frames[p].bounds(0.0));
+                    b[1] - prev.map_or(0.0, |p| p[1] + p[3])
+                }
+                Side::Bottom => {
+                    let next = frames.get(i + 1).map(|n| n.bounds(0.0)[1]);
+                    next.unwrap_or(film.1) - (b[1] + b[3])
+                }
+                Side::Left => b[0],
+                Side::Right => film.0 - (b[0] + b[2]),
+            };
+            let size = if along { f.size.1 } else { f.size.0 };
+            let want = nominal.map(|n| if along { n.1 } else { n.0 } - size);
+            let reach = want.map_or(room, |w| room.min(w + 0.04 * (w + size)));
+            if let Some(out) = faint_edge(map, positive, &f, side, reach) {
+                frames[i].move_side(side, out);
+                // The side is measured after all, if faintly.
+                frames[i].confidence = (f.confidence * 0.85 / OPEN_SIDE).min(0.85);
+                support[i][k] = 0.2;
+            } else if let Some(w) = want
+                && !along
+                && support[i][k ^ 1] > 0.0
+                && w > size * 0.02
+                && w < (w + size) * 0.6
+                && w <= room + 0.05
+            {
+                frames[i].move_side(side, w);
+            }
+        }
+    }
+}
+
+/// How far outward (cm, up to `reach`) of a side the picture's real edge lies, when it is too
+/// faint to see pixel by pixel. The density step across a line parallel to the side is averaged
+/// in pieces along it; an edge is a line where most pieces step the same way, from picture to
+/// even film background. A ragged boundary inside the picture steps at a different place in each
+/// piece.
+fn faint_edge(map: &Map, positive: bool, f: &FoundFrame, side: Side, reach: f32) -> Option<f32> {
+    const PIECES: usize = 12;
+    /// Bins averaged on each side of a step, with one between for the soft edge itself.
+    const SPAN: usize = 3;
+    let along = matches!(side, Side::Top | Side::Bottom);
+    let (cell, len) = if along {
+        (map.sy, f.size.0)
+    } else {
+        (map.sx, f.size.1)
+    };
+    if reach < cell * 2.0 || len <= 0.0 {
+        return None;
+    }
+    let (s, c) = f.skew_deg.to_radians().sin_cos();
+    let half = if along { f.size.1 } else { f.size.0 } / 2.0;
+    let sign = if matches!(side, Side::Top | Side::Left) {
+        -1.0
+    } else {
+        1.0
+    };
+    // Bins one work pixel deep, from a little inside the side outward.
+    let back = SPAN + 1;
+    let bins = (reach / cell) as usize + 2 * back;
+    let per = ((len / PIECES as f32 / map.sx.min(map.sy)) as usize).clamp(3, 60);
+    // Mean density and share of background pixels per bin and piece; None off the image or
+    // where open light shows.
+    let bin = |b: usize, piece: usize| -> Option<(f32, f32)> {
+        let out = sign * (half + (b as f32 - back as f32 + 0.5) * cell);
+        let (mut sum, mut plain) = (0.0, 0.0);
+        for j in 0..per {
+            // The middle nine tenths of the side: corners belong to two sides.
+            let q = (piece as f32 + (j as f32 + 0.5) / per as f32) / PIECES as f32 - 0.5;
+            let (u, v) = if along {
+                (q * 0.9 * len, out)
+            } else {
+                (out, q * 0.9 * len)
+            };
+            let x = (f.center.0 + u * c - v * s) / map.sx;
+            let y = (f.center.1 + u * s + v * c) / map.sy;
+            if x < 0.0 || y < 0.0 || x >= map.w as f32 || y >= map.h as f32 {
+                return None;
+            }
+            let i = y as usize * map.w + x as usize;
+            let d = map.t[i].map(|t| density::from_transmittance(t).clamp(0.0, 4.0));
+            if d.iter().all(|&d| d < OPEN_D) {
+                return None;
+            }
+            sum += (d[0] + d[1] + d[2]) / 3.0;
+            plain += f32::from(u8::from(map.e[i] <= 0.0));
+        }
+        Some((sum / per as f32, plain / per as f32))
+    };
+    let grid: Vec<Vec<Option<(f32, f32)>>> = (0..bins)
+        .map(|b| (0..PIECES).map(|p| bin(b, p)).collect())
+        .collect();
+    let mean = |bs: std::ops::Range<usize>, p: usize| -> Option<(f32, f32)> {
+        let n = bs.len() as f32;
+        let mut m = (0.0, 0.0);
+        for b in bs {
+            let v = grid[b][p]?;
+            m = (m.0 + v.0 / n, m.1 + v.1 / n);
+        }
+        Some(m)
+    };
+    // A picture is denser than a negative's base, and clearer than a slide's rebate.
+    let way = if positive { -1.0 } else { 1.0 };
+    let need = PIECES * 3 / 4;
+    let mut steps: Vec<Option<f32>> = vec![None; bins];
+    let mut all: Vec<f32> = Vec::new();
+    for b in SPAN..bins.saturating_sub(SPAN) {
+        let mut step = Vec::new();
+        let mut outer = Vec::new();
+        for p in 0..PIECES {
+            if let (Some(a), Some(o)) = (mean(b - SPAN..b, p), mean(b + 1..b + 1 + SPAN, p)) {
+                step.push(way * (a.0 - o.0));
+                outer.push(o);
+            }
+        }
+        if step.len() < need {
+            continue;
+        }
+        let m = percentile(&mut step.clone(), 0.5)?;
+        all.push(m);
+        let same = step.iter().filter(|&&v| v > m * 0.4).count();
+        let plain = outer.iter().filter(|o| o.1 > 0.9).count();
+        let level = percentile(&mut outer.iter().map(|o| o.0).collect::<Vec<_>>(), 0.5)?;
+        let flat = outer.iter().filter(|o| (o.0 - level).abs() < 0.04).count();
+        if m > 0.0 && same >= need && plain >= need && flat >= need {
+            steps[b] = Some(m);
+        }
+    }
+    let usual = percentile(&mut all, 0.5)?;
+    let mut off: Vec<f32> = all.iter().map(|v| (v - usual).abs()).collect();
+    let noise = percentile(&mut off, 0.5)? * 1.48;
+    let floor = usual + (noise * 5.0).max(0.008);
+    let (b, _) = steps
+        .iter()
+        .enumerate()
+        .skip(back)
+        .filter_map(|(b, v)| v.map(|v| (b, v)))
+        .filter(|(_, v)| *v > floor)
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    // Centroid of the step around its bin.
+    let (mut wsum, mut psum) = (0.0f32, 0.0f32);
+    for k in b.saturating_sub(2)..=(b + 2).min(bins - 1) {
+        if let Some(v) = steps[k] {
+            let w = (v - floor).max(0.0);
+            wsum += w;
+            psum += w * (k as f32 + 0.5);
+        }
+    }
+    let at = if wsum > 0.0 {
+        psum / wsum
+    } else {
+        b as f32 + 0.5
+    };
+    Some(((at - back as f32) * cell).clamp(0.0, reach))
 }
 
 /// The pictures on one strip share the camera gate's width: with three or more frames, a frame
@@ -469,7 +735,14 @@ fn align_strip_sides(frames: &mut [FoundFrame]) {
 /// the picture (night sky on a negative, shadow on a slide): it grows to the usual length on
 /// the side with room for it before the next picture, or, with room on both sides, on its
 /// weaker edge.
-fn complete_along(frames: &mut [FoundFrame], support: &[[f32; 4]], len: f32, image_len: f32) {
+fn complete_along(
+    map: &Map,
+    positive: bool,
+    frames: &mut [FoundFrame],
+    support: &[[f32; 4]],
+    len: f32,
+    image_len: f32,
+) {
     let n = frames.len();
     const MIN_GAP: f32 = 0.05;
     for i in 0..n {
@@ -489,17 +762,25 @@ fn complete_along(frames: &mut [FoundFrame], support: &[[f32; 4]], len: f32, ima
         };
         let (up, down) = (above - MIN_GAP >= short, below - MIN_GAP >= short);
         let grow_up = match (up, down) {
-            (true, true) => support[i][0] <= support[i][1],
+            // The side whose real edge still shows faintly at the full length, else the weaker.
+            (true, true) => {
+                let shows = |side| {
+                    faint_edge(map, positive, &f, side, short * 1.3)
+                        .is_some_and(|out| (out - short).abs() < len * 0.03)
+                };
+                match (shows(Side::Top), shows(Side::Bottom)) {
+                    (true, false) => true,
+                    (false, true) => false,
+                    _ => support[i][0] <= support[i][1],
+                }
+            }
             (true, false) => true,
             (false, true) => false,
             (false, false) => continue,
         };
-        let (s, c) = f.skew_deg.to_radians().sin_cos();
-        let shift = if grow_up { -short / 2.0 } else { short / 2.0 };
-        let g = &mut frames[i];
-        g.center = (g.center.0 - shift * s, g.center.1 + shift * c);
-        g.size.1 = len;
-        g.confidence *= 0.7;
+        let side = if grow_up { Side::Top } else { Side::Bottom };
+        frames[i].move_side(side, short);
+        frames[i].confidence *= 0.7;
     }
 }
 
@@ -649,13 +930,16 @@ fn robust_line(pts: &[(f32, f32)], samples: usize) -> Option<Line> {
 }
 
 /// Which side of a frame an edge is.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Side {
     Top,
     Bottom,
     Left,
     Right,
 }
+
+/// The sides, in the order edge support is kept.
+const SIDES: [Side; 4] = [Side::Top, Side::Bottom, Side::Left, Side::Right];
 
 /// Edge points along one side of the coarse box: per column (top, bottom) or row (left,
 /// right), the sub-pixel position of the step from background into picture near the box edge.
@@ -759,7 +1043,7 @@ fn fit_frame(
     nominal: Option<(f32, f32)>,
 ) -> (FoundFrame, Option<f32>, [f32; 4]) {
     let (x0, y0, x1, y1) = bx;
-    let sides = [Side::Top, Side::Bottom, Side::Left, Side::Right];
+    let sides = SIDES;
     let mut fits: Vec<SideFit> = Vec::new();
     for side in sides {
         let (pts, n) = edge_points(map, bx, side);
@@ -1038,16 +1322,19 @@ mod tests {
             pub gray: bool,
             pub dark_top: bool,
             pub dark_side: bool,
+            pub lost_side: bool,
             pub blank: Vec<usize>,
         }
 
         impl Strip {
             /// `35mm`, `120` or `single`, options `positive`, `bw`, `skew=D`, `darktop`,
-            /// `darkside`, `blank=I`, `pitch=CM`, `jitter` (uneven spacing).
+            /// `darkside`, `lostside`, `blank=I`, `pitch=CM`, `jitter` (uneven spacing).
             pub fn parse(spec: &str) -> (Strip, (f32, f32)) {
                 let mut p = spec.split(',');
                 let (size, film_w, pic, n, mut pitch) = match p.next().unwrap() {
                     "35mm" => ((3.222, 23.2), 3.5, (2.4, 3.6), 6, 3.8),
+                    "half" => ((3.222, 23.2), 3.5, (2.4, 1.8), 6, 1.9),
+                    "pano" => ((3.222, 23.2), 3.5, (2.4, 6.5), 3, 6.9),
                     "120" => ((6.344, 18.85), 6.15, (5.6, 5.6), 3, 6.0),
                     _ => ((6.344, 7.8), 6.15, (5.6, 6.8), 1, 7.0),
                 };
@@ -1082,6 +1369,7 @@ mod tests {
                     gray: false,
                     dark_top: false,
                     dark_side: false,
+                    lost_side: false,
                     blank: Vec::new(),
                 };
                 for o in opts {
@@ -1094,6 +1382,7 @@ mod tests {
                         _ if o == "bw" => s.gray = true,
                         _ if o == "darktop" => s.dark_top = true,
                         _ if o == "darkside" => s.dark_side = true,
+                        _ if o == "lostside" => s.lost_side = true,
                         _ => panic!("{o}"),
                     }
                 }
@@ -1185,6 +1474,9 @@ mod tests {
                 }
                 // The right side of the picture as dark, behind a ragged boundary (a shoreline).
                 let shore = 0.6 + 0.06 * (std::f32::consts::TAU * fv * 4.0).sin();
+                if self.lost_side && fu > shore {
+                    t = base[ch];
+                }
                 if self.dark_side && fu > shore {
                     t = if self.positive {
                         0.0025
@@ -1273,25 +1565,69 @@ mod tests {
         assert!(d.frames.iter().all(|f| f.confidence < 0.6));
     }
 
-    /// Without the holder's size every picture comes out short by the dark band: a known
-    /// limit, kept here so a change in behavior shows.
+    /// Without the holder's size, the pictures' spacing names the format, and the band's faint
+    /// edge the side to grow.
     #[test]
-    fn dark_picture_edges_without_a_size_are_cut_short() {
-        let (d, truth, _) = run("35mm,darktop", 300.0, false);
-        let f = d.pictures().next().unwrap();
-        assert!(f.size.1 < truth[0].1.1 * 0.8);
+    fn dark_picture_edges_without_a_size() {
+        check("35mm,darktop", 300.0, false, 0.01, 0.1);
+        check("35mm,darktop,skew=0.8", 300.0, false, 0.01, 0.1);
+        check("120,darktop", 150.0, false, 0.01, 0.1);
+        let (d, _, _) = run("35mm,darktop", 300.0, false);
+        assert!(d.frames.iter().all(|f| f.confidence < 0.6));
     }
 
     /// A picture whose side runs into picture as clear as the base, behind a ragged boundary,
-    /// comes out short of that side with no edge found there: not confident.
+    /// still ends at the faint step to the rebate.
     #[test]
-    fn a_side_with_no_edge_is_not_confident() {
-        let (d, truth, _) = run("single,darkside", 150.0, false);
+    fn a_side_as_clear_as_the_base_is_found() {
+        for spec in [
+            "single,darkside",
+            "single,darkside,skew=1.5",
+            "single,darkside,bw",
+        ] {
+            check(spec, 150.0, false, 0.01, 0.15);
+        }
+        check("35mm,darkside", 300.0, false, 0.01, 0.15);
+        let (d, _, _) = run("single,darkside", 150.0, false);
+        let f = d.pictures().next().unwrap();
+        assert!(f.confidence < 0.8, "{f:?}");
+        let (d, _, _) = run("single", 150.0, false);
+        assert!(d.pictures().next().unwrap().confidence > 0.8);
+    }
+
+    /// With no step at all at the side (picture exactly as clear as the base), the holder's
+    /// size gives it, and without a size the frame stays short and not confident.
+    #[test]
+    fn a_side_with_no_step_needs_a_size() {
+        let (d, truth, _) = run("single,lostside", 150.0, false);
         let f = d.pictures().next().unwrap();
         assert!(f.size.0 < truth[0].1.0 * 0.8, "{f:?}");
         assert!(f.confidence < 0.5, "{f:?}");
-        let (d, _, _) = run("single", 150.0, false);
-        assert!(d.pictures().next().unwrap().confidence > 0.8);
+        check("single,lostside", 150.0, true, 0.01, 0.1);
+        let (d, _, _) = run("single,lostside", 150.0, true);
+        assert!(d.pictures().next().unwrap().confidence < 0.5);
+    }
+
+    /// Half frames in a holder named for full 35 mm frames are not joined in pairs, and long
+    /// panoramic pictures are not cut in two.
+    #[test]
+    fn the_strip_overrules_the_wrong_holder_size() {
+        for spec in ["half", "pano"] {
+            let (s, size) = strip(spec);
+            let img = render(size, 300.0, |x, y, c| s.at(x, y, c));
+            let d = detect(
+                &img,
+                &DetectOptions {
+                    size_cm: size,
+                    positive: Some(false),
+                    nominal_cm: Some((2.4, 3.6)),
+                },
+            );
+            assert_eq!(d.pictures().count(), s.frames.len(), "{spec}: {d:#?}");
+            for f in d.pictures() {
+                assert!((f.size.1 - s.frames[0][3]).abs() < 0.03, "{spec}: {f:?}");
+            }
+        }
     }
 
     /// Picture detail beside part of an edge (a quarter of the points, all at one end) does not
