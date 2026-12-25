@@ -692,12 +692,10 @@ pub const FLAT_HEADROOM: f32 = 0.04 / 0.92;
 /// Share of samples a flat positive may clip at 0 or full scale (0.01 %).
 pub const FLAT_CLIP_SHARE: f64 = 1e-4;
 
-/// [`NegativeParams::flat_unclipped`]'s result.
+/// What [`NegativeParams::flat_unclipped`] or [`crate::slide::SlideParams::flat_unclipped`] did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlatFit {
-    /// Flat output, the density ranges widened about their middles by `widened`.
-    pub params: NegativeParams,
-    /// 1 when the ranges were kept.
+    /// How much wider the ranges are; 1 when they were kept.
     pub widened: f32,
     /// Share of samples that would clip with the ranges as they were.
     pub clipped_before: f64,
@@ -718,7 +716,7 @@ impl NegativeParams {
     /// linear data): the density ranges are widened about their middles, the same for each
     /// channel so neutrals stay neutral, until no more than [`FLAT_CLIP_SHARE`] of samples
     /// would clip at either end.
-    pub fn flat_unclipped(&self, linear: &Image) -> FlatFit {
+    pub fn flat_unclipped(&self, linear: &Image) -> (NegativeParams, FlatFit) {
         let mut p = NegativeParams {
             output: NegOutput::Flat,
             ..self.clone()
@@ -777,19 +775,22 @@ impl NegativeParams {
         let first = hist.iter().position(|&n| n > 0).unwrap_or(0);
         let last = hist.iter().rposition(|&n| n > 0).unwrap_or(0);
         let out = |i: usize| p.curve(0.5 + (value(i) - 0.5) / k);
-        FlatFit {
+        let fit = FlatFit {
             widened: k,
             clipped_before,
             clipped: clipped(k),
             min: out(first),
             max: out(last),
-            params: p,
-        }
+        };
+        (p, fit)
     }
 }
 
 /// The first bin, walking `bins` in order, past which more than `allowed` samples were seen.
-fn tail_bin<'a>(bins: impl Iterator<Item = (usize, &'a u64)>, allowed: u64) -> Option<usize> {
+pub(crate) fn tail_bin<'a>(
+    bins: impl Iterator<Item = (usize, &'a u64)>,
+    allowed: u64,
+) -> Option<usize> {
     let mut seen = 0;
     for (i, n) in bins {
         seen += n;
@@ -1118,10 +1119,10 @@ mod tests {
     fn flat_unclipped_widens_only_as_far_as_needed() {
         let neg = negative();
         let fit = NegativeParams::analyze(&neg, None, NegOutput::Flat, 0.1);
-        let once = fit.flat_unclipped(&neg).params;
-        let kept = once.flat_unclipped(&neg);
+        let (once, _) = fit.flat_unclipped(&neg);
+        let (same, kept) = once.flat_unclipped(&neg);
         assert_eq!(kept.widened, 1.0);
-        assert_eq!(kept.params, once);
+        assert_eq!(same, once);
         assert_eq!(kept.clipped, 0.0);
         // Ranges a third as wide as the film's: most of the scan falls outside them.
         let mut tight = fit.clone();
@@ -1132,20 +1133,20 @@ mod tests {
             tight.d_max[c] = mid + half;
         }
         tight.crosstalk = 0.5;
-        let f = tight.flat_unclipped(&neg);
+        let (p, f) = tight.flat_unclipped(&neg);
         assert!(f.clipped_before > 0.3, "{}", f.clipped_before);
         assert!(f.widened > 2.0, "{}", f.widened);
         assert!(f.clipped <= FLAT_CLIP_SHARE, "{}", f.clipped);
         assert!(f.min >= 0.0 && f.max <= 1.0 && f.min < 0.1 && f.max > 0.9);
         let ratio: Vec<f32> = (0..3)
-            .map(|c| (f.params.d_max[c] - f.params.d_min[c]) / (tight.d_max[c] - tight.d_min[c]))
+            .map(|c| (p.d_max[c] - p.d_min[c]) / (tight.d_max[c] - tight.d_min[c]))
             .collect();
         assert!(
             ratio.iter().all(|r| (r - f.widened).abs() < 1e-3),
             "{ratio:?}"
         );
         // The render clips no more than that.
-        let out = Modern::new(f.params, None).render(&neg);
+        let out = Modern::new(p, None).render(&neg);
         let clipped = out.data.iter().filter(|&&v| v == 0 || v == 16383).count();
         assert!(clipped as f64 <= out.data.len() as f64 * FLAT_CLIP_SHARE);
     }
