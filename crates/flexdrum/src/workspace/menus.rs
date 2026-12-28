@@ -11,7 +11,7 @@ use gpui_kit::component::GlobalState;
 use super::library::Move;
 use super::reset::Reset;
 use super::{Sheet, Workspace, shortcuts};
-use crate::session::{Command, Source};
+use crate::session::Command;
 
 /// Declares the app's actions once: each line is `"Menu" Name label;`, in menu order, where the
 /// menu is its id in [`GROUPS`](shortcuts::GROUPS) (never shown; see [`menu_title`]) and the
@@ -403,7 +403,9 @@ impl Workspace {
                 menu_item(ResolutionUp),
                 menu_item(ResolutionDown),
                 MenuItem::separator(),
-                menu_item(ToggleAutoDetect).checked(s.auto_detect_holder),
+                menu_item(ToggleAutoDetect)
+                    .checked(self.detects_holder())
+                    .disabled(!self.model().reads_holder_code()),
                 MenuItem::separator(),
                 menu_item(NewHolder),
                 dialog_item(ImportHolders),
@@ -661,9 +663,7 @@ impl Workspace {
         let d = on!(d, NudgeUpBig, |this, window, cx| this.nudge(0.0, -10.0, cx));
         let d = on!(d, NudgeDownBig, |this, window, cx| this
             .nudge(0.0, 10.0, cx));
-        let d = on!(d, UseSimulator, |this, window, cx| this
-            .session
-            .send(Command::Connect(Source::Simulator)));
+        let d = on!(d, UseSimulator, |this, window, cx| this.connect_simulator());
         let d = on!(d, FindScanners, |this, window, cx| this.find_scanners(cx));
         let d = on!(d, Disconnect, |this, window, cx| this
             .session

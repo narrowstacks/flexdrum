@@ -8,7 +8,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use flexdrum_imaging::image::Image;
+use flextight::firmware::Kit;
 use flextight::frames::FRAMES_848;
+use flextight::model::Model;
 use flextight::scanner::ScanRequest;
 use flextight::sim::SimSpeed;
 
@@ -216,7 +218,7 @@ fn connect(session: &Session, events: &async_channel::Receiver<Event>, source: S
 /// What a local simulator delivers for the same work, to compare with.
 fn local(work: impl FnOnce(&Session)) -> Vec<Image> {
     let (session, events) = Session::start_with(SimSpeed::new(0.0));
-    connect(&session, &events, Source::Simulator);
+    connect(&session, &events, Source::Simulator(Model::F848));
     work(&session);
     until_idle(&events).1
 }
@@ -271,7 +273,11 @@ fn focus_check_and_autofocus_scans_work_over_the_network_as_locally() {
     let (session, events) = Session::start_with(SimSpeed::new(0.0));
     connect(&session, &events, remote(host.addr(), SECRET));
     let (local_session, local_events) = Session::start_with(SimSpeed::new(0.0));
-    connect(&local_session, &local_events, Source::Simulator);
+    connect(
+        &local_session,
+        &local_events,
+        Source::Simulator(Model::F848),
+    );
 
     // Check focus: the same sweep comes back from the host as from a local scanner.
     let req = focus_job(1).request;
@@ -338,7 +344,11 @@ fn a_detail_scans_over_the_network_as_locally() {
     let (session, events) = Session::start_with(SimSpeed::new(0.0));
     connect(&session, &events, remote(host.addr(), SECRET));
     let (local_session, local_events) = Session::start_with(SimSpeed::new(0.0));
-    connect(&local_session, &local_events, Source::Simulator);
+    connect(
+        &local_session,
+        &local_events,
+        Source::Simulator(Model::F848),
+    );
 
     let mut req = job(1).request;
     (req.crop_left, req.crop_top, req.crop_width, req.crop_height) = (2.0, 2.0, 0.3, 0.2);
@@ -769,7 +779,11 @@ fn a_scanner_lost_on_the_host_hands_its_partial_rows_to_the_app() {
 
     // The same rows a local scanner lost at the same point hands over, byte for byte.
     let (local_session, local_events) = Session::start_with(SimSpeed::new(0.0));
-    connect(&local_session, &local_events, Source::Simulator);
+    connect(
+        &local_session,
+        &local_events,
+        Source::Simulator(Model::F848),
+    );
     local_session.sim_faults().unplug_after(2);
     local_session.send(Command::Scan(vec![job(1), job(2)]));
     let (local_got, local_partials) = until_idle(&local_events);
@@ -1255,8 +1269,8 @@ fn app_firmware(name: &str) -> (String, Vec<(flextight::firmware::import::Role, 
     let src = scratch(&format!("{name}-src"));
     let root = scratch(&format!("{name}-app"));
     import::write_synthetic_848(&src, 185).unwrap();
-    import::import(&src, &root, &mut |_: &str| {}).unwrap();
-    let inst = import::installed(&root).unwrap().unwrap();
+    import::import(&src, &root, &[Model::F848], &mut |_: &str| {}).unwrap();
+    let inst = import::installed(&root, Kit::P3).unwrap().unwrap();
     let files = import::installed_files(&inst).unwrap();
     let _ = std::fs::remove_dir_all(&src);
     let _ = std::fs::remove_dir_all(&root);
@@ -1282,7 +1296,7 @@ fn an_app_sends_its_firmware_to_a_host_that_has_none() {
     assert_eq!(m.source, source);
     assert_eq!(m.status(), "Checked (not a known release)");
     // Stored on the host as a local import is.
-    let stored = flextight::firmware::import::installed(&root)
+    let stored = flextight::firmware::import::installed(&root, Kit::P3)
         .unwrap()
         .unwrap();
     assert_eq!(stored.manifest, m);
@@ -1293,6 +1307,25 @@ fn an_app_sends_its_firmware_to_a_host_that_has_none() {
     let refused = host_firmware(&events);
     assert!(refused.error.unwrap().contains("P3Main.bit"));
     assert_eq!(refused.installed, Some(m));
+    session.send(Command::Disconnect);
+    drop(host);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_host_keeps_the_firmware_of_each_scanner_family() {
+    use flextight::firmware::import;
+    let root = scratch("fw-kits");
+    let host = firmware_host(&root, true);
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    session.send(Command::Connect(remote(host.addr(), SECRET)));
+    assert!(!host_firmware(&events).ready(Kit::Photo));
+    let role = Kit::Photo.roles()[0];
+    let files = [(role, import::synthetic_microcode(Kit::Photo))];
+    assert!(session.send_firmware("Mac", &files));
+    let after = host_firmware(&events);
+    assert_eq!(after.error, None);
+    assert!(after.ready(Kit::Photo) && !after.ready(Kit::P3));
     session.send(Command::Disconnect);
     drop(host);
     let _ = std::fs::remove_dir_all(&root);
@@ -1311,7 +1344,7 @@ fn a_host_can_refuse_firmware_from_apps() {
     assert_eq!(after.installed, None);
     assert!(after.error.unwrap().contains("does not take firmware"));
     assert!(
-        flextight::firmware::import::installed(&root)
+        flextight::firmware::import::installed(&root, Kit::P3)
             .unwrap()
             .is_none()
     );

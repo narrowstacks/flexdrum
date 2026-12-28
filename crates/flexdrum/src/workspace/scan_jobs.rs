@@ -1,8 +1,8 @@
 //! Scanning: the target preview, resolution, planned jobs, starting and canceling scans and
 //! the queue.
 
-use flextight::model::Model;
-use flextight::optics::{self, Calibration};
+use flextight::firmware::Kit;
+use flextight::optics;
 use gpui_kit::*;
 
 use super::job_plan::BatchDefaults;
@@ -44,7 +44,7 @@ impl Workspace {
     /// dpi of the selected frame's whole field at take 1: what Native scans at without zoom.
     pub(super) fn native_dpi(&self) -> f32 {
         optics::take_one_dpi(optics::clamp_field_width(
-            Model::F848,
+            self.model(),
             self.frame.width_mode1,
         ))
     }
@@ -69,7 +69,12 @@ impl Workspace {
     /// hidden.
     pub(super) fn keep_resolution_offered(&mut self) {
         let native = self.native_dpi();
-        let r = batch::offered_resolution(self.resolution, native, self.zoom);
+        let r = batch::offered_resolution(
+            self.resolution,
+            native,
+            self.zooms(),
+            self.model().max_dpi(),
+        );
         if r == self.resolution {
             return;
         }
@@ -92,14 +97,14 @@ impl Workspace {
             Some(crate::t!("scan-unavailable-no-scanner"))
         } else if self.busy {
             Some(crate::t!("scan-unavailable-busy"))
-        } else if !(self.simulated || self.fw.usable(self.session.is_remote())) {
+        } else if !(self.firmware_usable()) {
             // A scanner host keeps its own firmware: say what gets it there.
             let host_refuses = self.fw.host.as_ref().is_some_and(|h| !h.accepts);
             Some(if !self.session.is_remote() {
                 crate::t!("scan-unavailable-firmware")
             } else if host_refuses {
                 crate::t!("scan-unavailable-host-firmware-refused")
-            } else if self.fw.ready() {
+            } else if self.fw.set(Kit::of(self.model())).is_some() {
                 crate::t!("scan-unavailable-host-firmware-send")
             } else {
                 crate::t!("scan-unavailable-host-firmware")
@@ -112,9 +117,7 @@ impl Workspace {
     }
 
     pub(super) fn can_scan(&self) -> bool {
-        self.connected.is_some()
-            && !self.busy
-            && (self.simulated || self.fw.usable(self.session.is_remote()))
+        self.connected.is_some() && !self.busy && (self.firmware_usable())
     }
 
     /// The crops a scan would make: the target preview's, or its whole frame (turned as the
@@ -153,10 +156,10 @@ impl Workspace {
             size,
             &crops,
             &opts,
-            &Calibration::DEFAULT,
+            &self.calibration(),
             |_, _, _| String::new(),
         );
-        if self.settings.autofocus {
+        if self.autofocuses() {
             let preview = self
                 .target_preview()
                 .map(|i| (self.docs[i].view(), self.docs[i].size_cm()));
@@ -175,7 +178,7 @@ impl Workspace {
 
     pub(super) fn start_preview(&mut self, cx: &mut Context<Self>) {
         self.busy = true;
-        self.preview_frame(self.settings.auto_detect_holder, cx);
+        self.preview_frame(self.detects_holder(), cx);
     }
 
     /// Previews the chosen frame; with `detect`, the scanner's holder decides instead.

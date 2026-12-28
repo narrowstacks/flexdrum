@@ -3,6 +3,7 @@
 //! picks the OS backend.
 
 use std::collections::{HashSet, VecDeque};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -11,8 +12,10 @@ use std::time::{Duration, Instant};
 use flexdrum_imaging::image::Image;
 use flextight::calib_cache::CalPolicy;
 use flextight::discovery::{Candidate, ScsiSource, SimSource};
+use flextight::firmware::{Kit, import};
 use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
+use flextight::model::Model;
 use flextight::scanner::{Acquired, Observer, ScanFailure, ScanInfo, ScanRequest, Scanner};
 use flextight::sim::{SimConfig, SimFaults, SimImage, SimSpeed};
 
@@ -290,7 +293,7 @@ impl Session {
                 }
                 Some(Command::Connect(source))
             }
-            c @ Command::SetStateBackups(_) => Some(c),
+            c @ (Command::SetStateBackups(_) | Command::SetFirmwareRoot(_)) => Some(c),
             c => {
                 let Some(link) = remote.as_ref() else {
                     return Some(c);
@@ -439,9 +442,24 @@ fn sim_env() -> &'static SimConfig {
     CONFIG.get_or_init(|| SimConfig::from_env(SimSpeed::REALISTIC, Some(load_sim_image)))
 }
 
-fn open(source: &Source, speed: &SimSpeed, faults: &SimFaults) -> flextight::Result<Scanner> {
-    match source {
-        Source::Simulator => SimSource::new(SimConfig {
+/// The model `FLEXDRUM_SIM_MODEL` names, else the 848: the simulator of a scanner host, and of an
+/// app started for a test.
+pub fn sim_model() -> Model {
+    sim_env().model
+}
+
+/// Opens `source`. A scanner that takes its firmware at power-on gets the one stored in
+/// `firmware` first; `obs` hears how far that is.
+fn open(
+    source: &Source,
+    speed: &SimSpeed,
+    faults: &SimFaults,
+    firmware: Option<&Path>,
+    obs: &mut dyn Observer,
+) -> flextight::Result<Scanner> {
+    let mut s = match source {
+        Source::Simulator(model) => SimSource::new(SimConfig {
+            model: *model,
             speed: speed.clone(),
             faults: faults.clone(),
             ..sim_env().clone()
@@ -453,7 +471,31 @@ fn open(source: &Source, speed: &SimSpeed, faults: &SimFaults) -> flextight::Res
         Source::Remote(host) => Err(flextight::Error::Protocol(format!(
             "{host:?} is not a local scanner"
         ))),
+    }?;
+    if s.needs_code() {
+        let code = power_on_code(s.model, matches!(source, Source::Simulator(_)), firmware)?;
+        s.load_code(&code, obs)?;
     }
+    Ok(s)
+}
+
+/// The firmware `model` takes at power-on: the imported file. A simulator runs none, so it gets a
+/// made-up one and works without an import.
+fn power_on_code(
+    model: Model,
+    simulated: bool,
+    firmware: Option<&Path>,
+) -> flextight::Result<Vec<u8>> {
+    if simulated {
+        return Ok(import::synthetic_microcode(Kit::of(model)));
+    }
+    let root = firmware.ok_or_else(|| {
+        flextight::Error::Firmware(format!(
+            "the {} needs its firmware at each start; import it from FlexColor first",
+            model.name()
+        ))
+    })?;
+    import::load_microcode(root, model)
 }
 
 /// The handles the scanner thread shares with [`Session`].
@@ -636,6 +678,8 @@ struct Worker {
     policy: CalPolicy,
     /// Where scanner state backups go ([`Command::SetStateBackups`]).
     state_backups: Option<std::path::PathBuf>,
+    /// Where the imported scanner firmware is ([`Command::SetFirmwareRoot`]).
+    firmware: Option<std::path::PathBuf>,
 }
 
 impl Worker {
@@ -650,6 +694,7 @@ impl Worker {
             why: None,
             policy: CalPolicy::default(),
             state_backups: None,
+            firmware: None,
         }
     }
 
@@ -696,6 +741,7 @@ impl Worker {
                 }
             }
             Command::SetStateBackups(dir) => self.state_backups = dir,
+            Command::SetFirmwareRoot(dir) => self.firmware = dir,
             Command::ReadUsage => self.read_usage(),
             Command::Disconnect => {
                 self.scanner = None;
@@ -779,7 +825,7 @@ impl Worker {
             name: name.to_owned(),
             serial: serial.to_owned(),
             firmware: s.inquiry.revision(),
-            simulated: matches!(source, Source::Simulator),
+            simulated: matches!(source, Source::Simulator(_)),
             reconnected,
         });
         self.scanner = Some(s);
@@ -788,10 +834,20 @@ impl Worker {
         self.watch = None;
     }
 
+    fn open(&self, source: &Source) -> flextight::Result<Scanner> {
+        open(
+            source,
+            &self.sim_speed,
+            &self.sim_faults,
+            self.firmware.as_deref(),
+            &mut self.links.progress(0.0, 1.0),
+        )
+    }
+
     fn connect(&mut self, source: Source) {
         // The simulator has no state of its own worth keeping.
-        let real = !matches!(source, Source::Simulator);
-        match open(&source, &self.sim_speed, &self.sim_faults) {
+        let real = !matches!(source, Source::Simulator(_));
+        match self.open(&source) {
             Ok(s) => {
                 self.attach(s, source, false);
                 self.read_usage();
@@ -831,7 +887,7 @@ impl Worker {
             return;
         };
         let target = find_again(&lost, &self.sim_faults).unwrap_or(lost);
-        match open(&target, &self.sim_speed, &self.sim_faults) {
+        match self.open(&target) {
             Ok(s) => self.attach(s, target, true),
             Err(e) => {
                 self.why = Some(Lost::Step {
@@ -855,7 +911,7 @@ impl Worker {
         let Some(found) = w.poll_once(&self.sim_faults) else {
             return;
         };
-        match open(&found, &self.sim_speed, &self.sim_faults) {
+        match self.open(&found) {
             Ok(s) => self.attach(s, found, true),
             // Still starting up (a scanner can drop off the bus once after power on); the next
             // polls try again.
@@ -969,7 +1025,7 @@ impl Worker {
                 Ok(d) => d,
                 Err(e) => return self.fail(Step::HolderRead, e),
             };
-            let found = holders::resolve(&detection, &custom);
+            let found = holders::resolve_for(s.model, &detection, &custom);
             self.links.send(Event::HolderDetected {
                 detection,
                 frame: found,
@@ -1142,7 +1198,7 @@ impl Watch {
 
     fn poll(&self) -> Duration {
         match self.source {
-            Source::Simulator => SIM_POLL,
+            Source::Simulator(_) => SIM_POLL,
             Source::Device(_) | Source::Remote(_) => DEVICE_POLL,
         }
     }
@@ -1159,7 +1215,7 @@ impl Watch {
         }
         self.back += 1;
         let needed = match self.source {
-            Source::Simulator => 1,
+            Source::Simulator(_) => 1,
             Source::Device(_) | Source::Remote(_) => DEVICE_POLLS,
         };
         (self.back >= needed).then_some(found)
@@ -1169,7 +1225,7 @@ impl Watch {
 /// The lost scanner, if it is there now. Probing a real scanner sends only INQUIRY.
 fn find_again(lost: &Source, faults: &SimFaults) -> Option<Source> {
     match lost {
-        Source::Simulator => (!faults.unplugged()).then_some(Source::Simulator),
+        Source::Simulator(model) => (!faults.unplugged()).then_some(Source::Simulator(*model)),
         Source::Device(c) => {
             let found = flextight::discover(&[&ScsiSource]);
             same_scanner(c, &found.candidates).map(Source::Device)
@@ -1295,6 +1351,31 @@ mod tests {
     }
 
     #[test]
+    fn firmware_for_power_on_comes_from_the_import() {
+        let root = std::env::temp_dir().join(format!("flexdrum-code-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // A simulator needs no import.
+        let made_up = import::synthetic_microcode(Kit::Photo);
+        assert_eq!(power_on_code(Model::Photo, true, None).unwrap(), made_up);
+        // A real scanner does, and the error says so.
+        for firmware in [None, Some(root.as_path())] {
+            let e = power_on_code(Model::Photo, false, firmware).unwrap_err();
+            let e = e.to_string();
+            assert!(
+                e.contains("Flextight Photo") && e.contains("import it from FlexColor"),
+                "{e}"
+            );
+        }
+        let set = import::receive("Mac", vec![(Kit::Photo.roles()[0], made_up.clone())]).unwrap();
+        import::store(&set, &root).unwrap();
+        assert_eq!(
+            power_on_code(Model::Photo, false, Some(&root)).unwrap(),
+            made_up
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn reorder_puts_named_jobs_first_in_order_and_keeps_the_rest() {
         let (session, _events) = Session::start_with(SimSpeed::new(0.0));
         session.pending.lock().unwrap().extend((1..=5).map(job));
@@ -1338,7 +1419,7 @@ mod tests {
     #[test]
     fn live_rows_arrive_in_order_once_and_throttled() {
         let (session, events) = Session::start_with(SimSpeed::new(20.0));
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         session.send(Command::Scan(vec![job(1)]));
         let mut next = 0u32;
         let mut total = 0;
@@ -1379,7 +1460,7 @@ mod tests {
     fn hold_stops_the_scan_after_a_band_until_released() {
         let (session, events) = Session::start_with(SimSpeed::default());
         session.hold().arm();
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         session.send(Command::Scan(vec![job(1)]));
         let (mut rows, total) = loop {
             match recv(&events) {
@@ -1413,7 +1494,7 @@ mod tests {
     #[test]
     fn skipped_job_reports_removed_and_progress_never_decreases() {
         let (session, events) = Session::start_with(SimSpeed::default());
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         session.skip(2);
         session.send(Command::Scan(vec![job(1), job(2), job(3)]));
         let mut last = 0.0f32;
@@ -1450,7 +1531,7 @@ mod tests {
             calibrate_every_scan: true,
             ..CalPolicy::default()
         }));
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         session.send(Command::Scan(vec![job(1), job(2)]));
         let mut reused = Vec::new();
         loop {
@@ -1467,7 +1548,7 @@ mod tests {
     #[test]
     fn default_policy_reuses_calibration_on_the_second_scan() {
         let (session, events) = Session::start_with(SimSpeed::default());
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         session.send(Command::Scan(vec![job(1), job(2)]));
         let mut reused = Vec::new();
         loop {
@@ -1632,7 +1713,7 @@ mod tests {
         );
         // The thread still answers: no scanner, and connecting fails while unplugged.
         session.send(Command::Scan(vec![job(4)]));
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         session.send(Command::Disconnect);
         let next = || match recv(&events) {
             Event::Error { during, error } => error.describe(during),
@@ -1648,7 +1729,7 @@ mod tests {
         assert_eq!(next(), "disconnected");
         // Plugged back in: a fresh connection scans the queued job.
         session.sim_faults().replug();
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         session.send(Command::Scan(Vec::new()));
         assert_eq!(
             until_idle(&events),
@@ -1659,7 +1740,7 @@ mod tests {
     #[test]
     fn unplug_at_realistic_speed_is_reported_well_within_15_s() {
         let (session, events) = Session::start_with(SimSpeed::new(SimSpeed::REALISTIC));
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         session.send(Command::Scan(vec![job(1)]));
         loop {
             match recv(&events) {
@@ -1715,7 +1796,7 @@ mod tests {
 
         // Lost before the first row: nothing to keep.
         session.sim_faults().replug();
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         while !matches!(recv(&events), Event::Usage(_)) {}
         session.sim_faults().unplug_after(0);
         session.send(Command::Scan(vec![job(2)]));
@@ -1728,7 +1809,7 @@ mod tests {
 
         // A scanner error that leaves the connection up keeps nothing either.
         session.sim_faults().replug();
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         while !matches!(recv(&events), Event::Usage(_)) {}
         session.sim_faults().sense(Some(0x28), &[0x0931]);
         session.send(Command::Scan(vec![job(3)]));
@@ -1756,7 +1837,7 @@ mod tests {
     fn a_canceled_preview_ends_idle_and_the_next_one_works() {
         let (session, events) = Session::start_with(SimSpeed::default());
         let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         session.hold().arm();
         session.send(Command::Preview {
             frame,
@@ -1782,7 +1863,7 @@ mod tests {
     /// Connects the simulator and waits until the connect sequence is over (`Connected`, then the
     /// usage log read), so faults armed next are not consumed or tripped by it.
     fn connect_and_settle(session: &Session, events: &async_channel::Receiver<Event>) {
-        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Connect(Source::Simulator(Model::F848)));
         while !matches!(recv(events), Event::Connected { .. }) {}
         while !matches!(recv(events), Event::Usage(_)) {}
     }
@@ -1990,7 +2071,7 @@ mod tests {
             ),
             "scanning without a connection says so"
         );
-        w.handle(Command::Connect(Source::Simulator));
+        w.handle(Command::Connect(Source::Simulator(Model::F848)));
         assert!(matches!(recv(&events), Event::Connected { .. }));
         assert!(matches!(recv(&events), Event::Usage(Ok(_))));
         w.links.failing.lock().unwrap().insert(1);

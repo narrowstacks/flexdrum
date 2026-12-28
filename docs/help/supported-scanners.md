@@ -19,11 +19,22 @@ Previews, final scans, holder reading, autofocus and the detail view work on thi
 
 ## Not tested
 
-- The Flextight 343, 646, 949, X1 and X5. Flexdrum knows these models, but nobody tested them. Some of these models possibly need different firmware files.
+- The Flextight 343, 646, 949, 2848, X1 and X5.
+- The Flextight Photo, Precision, Precision II, Precision III, Progression and Progression III.
 - FireWire on macOS 26 and later. Apple removed its FireWire drivers in macOS 26. Flexdrum has its own path for these versions, but it did not run on a scanner yet.
+
+Flexdrum has a simulator for each of these models. Nobody used Flexdrum with the real scanners yet. On all of these models, Flexdrum scans film only: it does not use the flatbed or the slide feeder.
+
+Flexdrum cannot scan with the Flextight RF yet.
 
 If you have one of these scanners, you can help. Tell us what works on the [issue tracker](https://github.com/narrowstacks/flexdrum/issues).
 
+Tell Flexdrum which scanners you plan to use in **Settings > Connect**. The note below each scanner there tells you if the scanner works:
+
+- **Tested**: The scanner scans with Flexdrum.
+- **Not tested on a real scanner yet**: Flexdrum has the commands for the scanner, but nobody tested them.
+- **Flexdrum cannot scan with it yet**: You can select the scanner and import its firmware, but you cannot scan.
+
 ## No scanner
 
-The simulator acts as a Flextight 848. Select **Scanner > Use Simulator** to try Flexdrum without a scanner.
+The simulator acts as a Flextight 848, or as another scanner that you selected and that Flexdrum can scan with. Select **Scanner > Use Simulator** to try Flexdrum without a scanner.

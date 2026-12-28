@@ -95,6 +95,7 @@ impl Workspace {
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let model = self.model();
         let (head, open) = self.header("Scan", IconName::ScanLine, None, cx);
         panel = panel.child(head);
         if open {
@@ -104,37 +105,44 @@ impl Workspace {
                 .when(self.scan_settings_known(), |d| {
                     d.child(self.scan_readout(cx))
                 })
-                .child(
-                    div().pt_1p5().child(tid(
-                        "zoom",
-                        checkbox("zoom")
-                            .label(crate::t!("scan-zoom-lens"))
-                            .checked(self.zoom)
-                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                this.set_zoom(*checked, cx)
-                            })),
-                    )),
-                )
-                .child(
-                    div().pt_1().child(tid(
-                        "autofocus",
-                        checkbox("autofocus")
-                            .label(crate::t!("scan-autofocus"))
-                            .checked(self.settings.autofocus)
-                            .tooltip(crate::t!("scan-autofocus-tooltip"))
-                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.autofocus = *checked;
-                                this.save_settings(cx)
-                            })),
-                    )),
-                );
+                // Some models cannot zoom to a crop, and some have no autofocus.
+                .when(model.zooms_to_crop(), |d| {
+                    d.child(
+                        div().pt_1p5().child(tid(
+                            "zoom",
+                            checkbox("zoom")
+                                .label(crate::t!("scan-zoom-lens"))
+                                .checked(self.zoom)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.set_zoom(*checked, cx)
+                                })),
+                        )),
+                    )
+                })
+                .when(model.has_autofocus(), |d| {
+                    d.child(
+                        div().pt_1().child(tid(
+                            "autofocus",
+                            checkbox("autofocus")
+                                .label(crate::t!("scan-autofocus"))
+                                .checked(self.settings.autofocus)
+                                .tooltip(crate::t!("scan-autofocus-tooltip"))
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.settings.autofocus = *checked;
+                                    this.save_settings(cx)
+                                })),
+                        )),
+                    )
+                });
             // Framed buttons, so they read as actions and not as labels (issue 713).
             panel = panel.child(
                 div()
                     .pt_1p5()
                     .h_flex()
                     .gap_1()
-                    .child(self.check_focus_button(cx))
+                    .when(model.has_autofocus(), |d| {
+                        d.child(self.check_focus_button(cx))
+                    })
                     .child(self.scan_detail_button(cx)),
             );
             panel = panel.child(
@@ -357,7 +365,8 @@ impl Workspace {
     fn resolution_dropdown(&self, warn: bool, cx: &mut Context<Self>) -> AnyElement {
         let native = self.native_dpi();
         let current = self.resolution;
-        let (fixed, percent) = batch::resolution_menu(native, self.zoom, current);
+        let (fixed, percent) =
+            batch::resolution_menu(native, self.zooms(), self.model().max_dpi(), current);
         let label = match current {
             Resolution::Native => crate::t!("resolution-native", dpi = native.round()),
             Resolution::Dpi(d) => crate::t!("resolution-dpi", dpi = d.round()),
@@ -448,10 +457,12 @@ impl Workspace {
         let out = self.output_format();
         let jobs = self.scan_jobs();
         let total = self.batch_estimate(&jobs, out);
+        let model = self.model();
         let mut hint = match (&self.resolution_note, self.zoom) {
             (Some(n), _) => Some((n.clone(), true)),
-            (None, false) => Some((t!("readout-zoom-off", dpi = batch::MAX_DPI.round()), false)),
-            (None, true) => Some((t!("readout-zoom-on", dpi = batch::MAX_DPI.round()), false)),
+            (None, _) if !model.zooms_to_crop() => None,
+            (None, false) => Some((t!("readout-zoom-off", dpi = model.max_dpi().round()), false)),
+            (None, true) => Some((t!("readout-zoom-on", dpi = model.max_dpi().round()), false)),
         };
         if total.jobs == 0 {
             return Readout {
@@ -542,7 +553,7 @@ impl Workspace {
                 .target_preview()
                 .is_some_and(|i| !self.docs[i].crops().is_empty());
             hint = Some((
-                if self.zoom && !has_crops {
+                if self.zooms() && !has_crops {
                     t!("readout-draw-crop", dpi = lo.round())
                 } else {
                     t!("readout-crop-too-wide", asked = d.round(), dpi = lo.round())

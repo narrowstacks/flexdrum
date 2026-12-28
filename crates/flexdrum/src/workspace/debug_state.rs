@@ -390,7 +390,12 @@ impl Workspace {
         out += &self.negative_state();
         out += &self.tone_state();
         out += &self.color_state();
-        out += &self.fw.debug_line();
+        out += &self.fw.debug_line(&self.settings.scanner_models());
+        out += &format!(
+            "scanners: {:?} model={}\n",
+            self.settings.scanners,
+            self.model().key()
+        );
         out += &format!(
             "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={} rate={:?} interval_ms={}\nsim: simulated={} speed={}\n",
             self.live

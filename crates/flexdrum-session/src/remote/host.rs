@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use flextight::ScsiSource;
-use flextight::firmware::import;
+use flextight::firmware::{Kit, import};
 use flextight::sim::SimSpeed;
 
 use super::compat::{self, HostInfo, Install};
@@ -149,6 +149,7 @@ impl Host {
         let addr = listener.local_addr()?;
         config.hold.spill.remove_stale();
         let (session, events) = Session::start_with(config.sim_speed.clone());
+        session.send(Command::SetFirmwareRoot(config.firmware.clone()));
         let pairing = config
             .pairing
             .clone()
@@ -612,7 +613,9 @@ impl Inner {
         let s = &self.session;
         match r {
             ToHost::Connect => match self.config.source {
-                HostSource::Simulator => s.send(Command::Connect(Source::Simulator)),
+                HostSource::Simulator => s.send(Command::Connect(Source::Simulator(
+                    crate::session::sim_model(),
+                ))),
                 HostSource::Scanner => {
                     match flextight::discover(&[&ScsiSource])
                         .candidates
@@ -658,12 +661,23 @@ impl Inner {
     /// stored set has no error of its own. None when the host keeps no firmware.
     fn firmware_report(&self, error: Option<String>) -> Option<HostFirmware> {
         let root = self.config.firmware.as_ref()?;
-        let (installed, damaged) = match import::installed(root) {
-            Ok(i) => (i.map(|i| i.manifest), None),
-            Err(e) => (None, Some(e.to_string())),
+        let mut damaged = None;
+        let mut set = |kit| match import::installed(root, kit) {
+            Ok(i) => i.map(|i| i.manifest),
+            Err(e) => {
+                damaged.get_or_insert(e.to_string());
+                None
+            }
         };
+        let installed = set(Kit::P3);
+        let kits = Kit::ALL
+            .into_iter()
+            .filter(|k| *k != Kit::P3)
+            .filter_map(&mut set)
+            .collect();
         Some(HostFirmware {
             installed,
+            kits,
             error: damaged.or(error),
             accepts: self.config.accept_firmware,
         })
@@ -689,7 +703,8 @@ impl Inner {
         let files = wire::firmware_files(parts, payload)?;
         let checked = import::receive(source, files).map_err(|e| e.to_string())?;
         if !checked.manifest.verified()
-            && let Ok(Some(old)) = import::installed(root)
+            && let Some(kit) = checked.manifest.kit()
+            && let Ok(Some(old)) = import::installed(root, kit)
             && old.manifest.verified()
         {
             return Err(

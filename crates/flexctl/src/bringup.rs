@@ -17,8 +17,7 @@ use flexdrum_imaging::image::Image;
 use flexdrum_imaging::workflow;
 use flexdrum_library::ConfigDir;
 use flextight::bringup::{self, FirmwareFiles, Operator, Options, PreviewSink, Scripted, Setup};
-use flextight::firmware::FirmwareSet;
-use flextight::firmware::import;
+use flextight::firmware::{FirmwareSet, Kit, import};
 use flextight::scanner::Acquired;
 use flextight::state;
 use flextight::trace::Recorder;
@@ -296,7 +295,7 @@ fn run_session(args: RunArgs) -> Result<ExitCode> {
 fn firmware_files(dir: Option<&Path>) -> Result<Option<FirmwareFiles>> {
     let dir = match dir {
         Some(d) => d.to_path_buf(),
-        None => match import::installed(&ConfigDir::resolve().firmware_root()) {
+        None => match import::installed(&ConfigDir::resolve().firmware_root(), Kit::P3) {
             Ok(Some(inst)) => inst.dir,
             _ => {
                 println!("No firmware files to compare with (see `flexctl firmware import`).");

@@ -377,13 +377,15 @@ and falls off on both sides.
 ### firmware
 
 ```sh
-flexctl firmware import SOURCE [--root DIR] [--check]
+flexctl firmware import SOURCE [--model MODEL]... [--root DIR] [--check]
 flexctl firmware show [--root DIR]
 ```
 
-`import` copies the 848 firmware out of a FlexColor download (Mac or Windows, a `.zip`, an
-`.exe`, an installed `FlexColor.app` or program folder) after checking it. `--check` finds and
-verifies the files and writes nothing. `show` prints the imported set and its folder, or where
+`import` copies the scanner firmware out of a FlexColor download (Mac or Windows, a `.zip`, an
+`.exe`, an installed `FlexColor.app` or program folder) after checking it. `--model` names the
+scanner to import for (`848`, the default, or `x1`, `949`, `photo` and so on); repeat it for more
+than one. Scanners that use the same files share one set. `--check` finds and
+verifies the files and writes nothing. `show` prints the imported sets and their folders, or where
 to download FlexColor when there is none. `--root` overrides the firmware folder
 (default: `Firmware` in the config folder). Both print status, source, and for each file its
 name, version, size and SHA-256. Neither needs a scanner. Flexdrum does not ship firmware.
