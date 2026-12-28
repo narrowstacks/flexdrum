@@ -426,7 +426,7 @@ Adjustments applied after the formulas (normal scans, `param_4 == 0`), all **con
   dpi > 5500).
 
 ### 5.5 Raw line counts
-`NumberOfRawScanLines` 0x393134 = `ScanPixHeight / ResizeFactor` (no model-specific factor for the 848).
+`NumberOfRawScanLines` 0x393134 = `ScanPixHeight / ResizeFactor` (no model-specific factor for the 848; the 646 multiplies by 2 and the X1 by 5/3, see [`supporting-other-models.md`](supporting-other-models.md)).
 `ScanLinesToMake` 0x39348a = output lines (`this+0x2c`), or input lines in raw mode. (**confirmed**)
 
 ---
