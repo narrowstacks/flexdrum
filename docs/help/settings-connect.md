@@ -18,7 +18,7 @@ Go to **Settings > Connect**.
 
 ## Your scanners
 
-- **Models**: Flexdrum imports the firmware for the scanners that you select here. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, Flexdrum adds it to the list. One scanner always stays selected. The note below each name tells you if Flexdrum can scan with it.
+- **Models**: Flexdrum imports the firmware for the scanners that you select here. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, Flexdrum adds it to the list. One scanner always stays selected. The note below each name tells you if Flexdrum can scan with it.
 
 ## Scanner firmware
 

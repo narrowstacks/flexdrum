@@ -22,7 +22,7 @@ If you find a problem, click **Open GitHub Issues** and [report it](https://gith
 ## The steps
 
 1. **Where is your Flextight?** Select **On This Computer** for a FireWire scanner on this computer. Select **On Another Computer** for a [network scanner](help:network-host). Select **No Scanner Now** to open files only.
-2. **Which Flextight do you have?** Select each scanner that you plan to use. The note below each name tells you if we tested the scanner. See [supported scanners](help:supported-scanners).
+2. **Which Flextight do you have?** Select each scanner that you plan to use. If a scanner is connected to this computer and turned on, Flexdrum selects it for you. The note below each name tells you if we tested the scanner. See [supported scanners](help:supported-scanners).
 3. **Add the scanner firmware.** Select the FlexColor download. Flexdrum imports the files for the scanners that you selected. See [scanner firmware](help:firmware).
 4. **Connect.** Turn on the scanner and click **Connect**. For a network scanner, select the scanner host and type its pairing code.
 5. **Where do your scans go?** Select the folder for scans and exports, then click **Use This Folder**.

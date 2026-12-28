@@ -83,6 +83,8 @@
 //!   host-start SECRET pair=CODE  the same, in pairing mode with CODE (8 digits)
 //!   host-start SECRET firmware  the same, keeping scanner firmware (none at first) that the app
 //!                          can send it
+//!   plug-in [MODEL...]            as if the system found these scanners (`Model::key`s) and no
+//!                                 others; `MODEL:loader` one that still waits for its firmware
 //!   net-found NAME ADDRESS [pair]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
 //!                          the one `host-start` started), in pairing mode with `pair`;
 //!                          Settings must have been opened once
@@ -1585,6 +1587,27 @@ impl Harness {
                 });
                 self.host = Some(host);
                 self.pump(50);
+            }
+            "plug-in" => {
+                let scanners = rest
+                    .split_whitespace()
+                    .map(|w| {
+                        let (key, loader) = match w.strip_suffix(":loader") {
+                            Some(key) => (key, true),
+                            None => (w, false),
+                        };
+                        flextight::model::Model::from_key(key)
+                            .map(|m| (m, loader))
+                            .ok_or(format!("plug-in: no scanner {key:?}"))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.plug_in_scanners(&scanners, cx))
+                });
+                // The simulated clock stands still: the time of one search passes here.
+                self.cx.advance_clock(Duration::from_secs(3));
+                self.pump(200);
             }
             "net-found" => {
                 let mut parts = rest.split_whitespace();

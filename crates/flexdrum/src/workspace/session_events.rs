@@ -8,7 +8,6 @@ use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::setups;
 use flexdrum_imaging::workflow;
-use flextight::discovery::{Discovery, ScsiSource};
 use flextight::holders::Detection;
 use gpui_kit::*;
 
@@ -24,40 +23,6 @@ use crate::t;
 use flexdrum_session::Lost;
 
 impl Workspace {
-    pub(super) fn set_devices(&mut self, found: Discovery, cx: &mut Context<Self>) {
-        for e in &found.errors {
-            log::warn!("finding scanners: {e}");
-        }
-        if self.connected.is_none() {
-            self.status = match (found.candidates.len(), found.errors.first()) {
-                (0, None) => t!("scanner-none"),
-                (0, Some(e)) => t!("scanner-none-error", error = e.to_string()),
-                (n, _) => t!("scanner-found", count = n),
-            };
-        }
-        self.devices = found.candidates;
-        self.setup_found();
-        cx.notify();
-    }
-
-    pub(super) fn find_scanners(&mut self, cx: &mut Context<Self>) {
-        self.status = t!("scanner-looking");
-        Self::discover_devices(cx);
-        cx.notify();
-    }
-
-    /// Looks for scanners in the background: probing SCSI targets can take a moment.
-    pub(super) fn discover_devices(cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let found = cx
-                .background_executor()
-                .spawn(async { flextight::discover(&[&ScsiSource]) })
-                .await;
-            let _ = this.update(cx, |w, cx| w.set_devices(found, cx));
-        })
-        .detach();
-    }
-
     // ---- scanner events -------------------------------------------------------------------
 
     pub(super) fn on_event(&mut self, ev: Event, cx: &mut Context<Self>) {
@@ -78,6 +43,8 @@ impl Workspace {
                 reconnected,
             } => {
                 self.simulated = simulated;
+                self.search.connecting = false;
+                self.search.remote = self.session.is_remote();
                 self.stats_connected(&name, &serial, &firmware, simulated, now);
                 self.firmware_revision = firmware;
                 if simulated {
@@ -134,6 +101,7 @@ impl Workspace {
                     })
                     .or(reason);
                 self.stats_disconnected(reason.as_deref(), now);
+                self.search.connecting = false;
                 self.last_scanner = self.connected.take().or(self.last_scanner.take());
                 self.detected = None;
                 self.detected_holder = None;
@@ -152,7 +120,7 @@ impl Workspace {
                 self.refresh_menus(cx);
                 // A connected scanner cannot be probed; look again now that it is free.
                 if !self.simulated {
-                    Self::discover_devices(cx);
+                    self.discover_devices(cx);
                 }
             }
             Event::Usage(u) => self.stats.usage = Some(u),
@@ -408,6 +376,7 @@ impl Workspace {
             Event::Error { during, error } => {
                 let e = crate::labels::step_error(during, &error);
                 self.stats_error(during, &error, &e, now);
+                self.search.connecting = false;
                 self.scan_after_preview = None;
                 self.live = None;
                 self.busy = false;

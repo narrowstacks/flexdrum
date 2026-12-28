@@ -91,6 +91,7 @@ mod scan_crop;
 mod scan_jobs;
 mod scan_progress;
 mod scanner_models;
+mod scanner_search;
 mod selective_color;
 mod session_events;
 mod settings_links;
@@ -657,6 +658,8 @@ pub struct Workspace {
     panels_status: Option<String>,
     updates: updates::UpdateState,
     devices: Vec<flextight::Candidate>,
+    /// Finding plugged-in scanners and selecting them (`scanner_search.rs`).
+    search: scanner_search::ScannerSearch,
     frame: Frame,
     profiles: Entity<Profiles>,
     settings: AppSettings,
@@ -993,7 +996,6 @@ impl Workspace {
                 }
             }
         });
-        Self::discover_devices(cx);
         let (film, engine) = (settings.default_film, settings.default_engine);
         let collapsed = settings.collapsed.iter().cloned().collect();
         let library = library::LibraryUi::open(settings.cache_bytes());
@@ -1025,6 +1027,7 @@ impl Workspace {
             panels_status: None,
             updates: Default::default(),
             devices: Vec::new(),
+            search: Default::default(),
             frame: scanner_models::first_frame(flextight::model::Model::F848),
             profiles,
             settings,
@@ -1151,6 +1154,7 @@ impl Workspace {
         ws.set_notify_listener(Self::listen_notifications(cx));
         ws.view_color_key = ws.view_color().key();
         ws.first_run_firmware();
+        ws.discover_devices(cx);
         ws.library_startup(cx);
         ws.stats_startup(cx);
         Self::install_quit_guard(window, cx);

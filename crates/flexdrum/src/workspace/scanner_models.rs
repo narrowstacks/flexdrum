@@ -118,12 +118,14 @@ impl AppSettings {
         named(&self.scanners)
     }
 
-    fn set_scanner_models(&mut self, models: &[Model]) {
+    pub(super) fn set_scanner_models(&mut self, models: &[Model]) {
         self.scanners = models.iter().map(|m| m.key().to_string()).collect();
+        // A guess that the person took out is none.
+        self.scanners_guessed.retain(|k| self.scanners.contains(k));
     }
 
     /// Adds a scanner in use to the chosen ones; whether it was not there.
-    fn add_scanner(&mut self, model: Model) -> bool {
+    pub(super) fn add_scanner(&mut self, model: Model) -> bool {
         let mut models = self.named_scanners();
         if models.contains(&model) {
             return false;
@@ -170,13 +172,6 @@ impl Workspace {
     pub(super) fn set_frame_model(&mut self, model: Model) {
         self.frame = frame_in(standard_frames(model), first_frame(model), self.frame);
         self.keep_resolution_offered();
-    }
-
-    /// A real scanner is in use: it belongs to the chosen ones.
-    pub(super) fn use_scanner(&mut self, model: Model, cx: &mut Context<Self>) {
-        if self.settings.add_scanner(model) {
-            self.save_settings(cx);
-        }
     }
 
     /// The simulators to offer. `FLEXDRUM_SIM_MODEL` selects one for a test.
@@ -299,6 +294,7 @@ impl Workspace {
         let id = SharedString::from(format!("scanner-model-{}", model.key()));
         let on = chosen.contains(&model);
         let (note, caution) = support_note(model.support());
+        let found = self.is_plugged_in(model);
         let next = toggled(chosen, model);
         let on_card = next.clone();
         tid(
@@ -328,10 +324,19 @@ impl Workspace {
                 .child(
                     div()
                         .pl(px(24.))
+                        .h_flex()
+                        .flex_wrap()
+                        .gap_x_2()
                         .text_role(TextRole::Caption, cx)
                         .text_color(p.muted)
                         .when(caution && on, |d| d.text_color(p.warn))
-                        .child(note),
+                        .child(note)
+                        .when(found, |d| {
+                            d.child(tid(
+                                format!("scanner-found-{}", model.key()),
+                                div().text_color(p.fg).child(t!("scanner-models-found")),
+                            ))
+                        }),
                 ),
         )
         .into_any_element()

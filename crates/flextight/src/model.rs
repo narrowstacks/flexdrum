@@ -251,6 +251,8 @@ impl Model {
         Model::ALL
             .into_iter()
             .flat_map(|m| [(m, m.product()), (m, m.name())])
+            // An older name of the 343, as in `from_inquiry`.
+            .chain([(Model::F343, "Flextight 346")])
             .filter(|(_, n)| name.contains(n))
             .max_by_key(|(_, n)| n.len())
             .map(|(m, _)| m)

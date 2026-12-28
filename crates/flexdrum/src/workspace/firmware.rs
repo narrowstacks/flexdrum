@@ -18,7 +18,7 @@ use super::prefs::config_dir;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
-use crate::session::{Command, HostFirmware, Source};
+use crate::session::HostFirmware;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
@@ -196,9 +196,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // It is the person's scanner from here on, so an import copies its firmware too.
-        self.use_scanner(scanner.model, cx);
+        self.select_connecting(&scanner, cx);
         if self.fw.usable(false, scanner.model) {
-            self.session.send(Command::Connect(Source::Device(scanner)));
+            self.connect_when_free(scanner, cx);
         } else {
             self.status = t!("status-firmware-needed");
             self.open_sheet(Sheet::Firmware, window, cx);
