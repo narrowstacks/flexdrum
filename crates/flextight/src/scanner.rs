@@ -1,7 +1,8 @@
-//! A connected 848: discovery checks, firmware, calibration data and the scan sequence
+//! A connected scanner: discovery checks, firmware, calibration data and the scan sequence
 //! (docs/re/scanner-lifecycle.md §2, docs/re/scan-flow.md §1).
 //!
-//! UNVERIFIED ON HARDWARE. Every step follows FlexColor 4.8.13's protocol-2 path. Nothing in this
+//! UNVERIFIED ON HARDWARE. Every step follows FlexColor 4.8.13's protocol-2 path; the older
+//! scanners branch off to `protocol1`. Nothing in this
 //! module writes scanner flash or mode pages; firmware downloads only happen when called explicitly.
 
 use std::time::Duration;
@@ -32,9 +33,9 @@ pub const SCSI_TARGET: &str = "flextight::scsi";
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the scanner may stay busy after STOP before the scan counts as failed.
-const STOP_WAIT: Duration = Duration::from_secs(30);
+pub(crate) const STOP_WAIT: Duration = Duration::from_secs(30);
 /// How long the scanner may stay busy after a scan mode change: a cold lamp warming up.
-const LAMP_WARM_UP: Duration = Duration::from_secs(90);
+pub(crate) const LAMP_WARM_UP: Duration = Duration::from_secs(90);
 
 /// Progress and cancellation hooks for long operations.
 pub trait Observer {
@@ -246,7 +247,7 @@ pub struct Scanner {
     black_offset: BlackOffsetTimer,
     clock: Box<dyn Clock>,
     scanner_name: String,
-    serial: String,
+    pub(crate) serial: String,
     /// The Mainboard page's buffer-lines counter did not behave as lines scanned since SCAN, so
     /// image READs no longer wait on it (for the rest of this connection).
     pub(crate) line_counter_ignored: bool,
@@ -258,28 +259,16 @@ pub struct Scanner {
 }
 
 impl Scanner {
-    /// Identifies the device. Only the 848 is accepted until other models are verified.
+    /// Identifies the device. A model the driver cannot scan with yet is refused. A protocol 1
+    /// scanner may need its firmware first: [`Scanner::needs_code`].
     pub fn open(mut dev: Box<dyn ScsiDevice>) -> Result<Scanner> {
         let c = cdb::inquiry();
         let mut buf = vec![0u8; 0x60];
         dev.execute(&c.bytes, DataPhase::In(&mut buf), TIMEOUT)?;
         let inquiry = Inquiry { raw: buf };
-        let model = Model::from_inquiry(&inquiry).ok_or_else(|| {
-            Error::Unsupported(format!(
-                "{} {} {}",
-                inquiry.vendor(),
-                inquiry.product(),
-                inquiry.revision()
-            ))
-        })?;
-        if !model.is_supported() {
-            return Err(Error::Unsupported(format!(
-                "{} is not supported yet",
-                model.name()
-            )));
-        }
+        let model = recognize(&inquiry)?;
         info!("connected {} firmware {}", model.name(), inquiry.revision());
-        let scanner_name = format!("{} {}", inquiry.vendor(), inquiry.product());
+        let scanner_name = reported_name(&inquiry);
         let mut s = Scanner {
             dev,
             inquiry,
@@ -297,8 +286,25 @@ impl Scanner {
             pending_warnings: Vec::new(),
         };
         // The serial is optional metadata: a scanner that will not report it still scans.
-        s.serial = s.conf().map(|c| c.scanner_id).unwrap_or_default();
+        match model.protocol() {
+            Protocol::Two => s.serial = s.conf().map(|c| c.scanner_id).unwrap_or_default(),
+            // It comes with the calibration, once the firmware runs.
+            Protocol::One if s.needs_code() => {}
+            Protocol::One => {
+                if let Err(e) = s.load_calibration() {
+                    warn!("could not read the scanner's flash: {e}");
+                }
+            }
+        }
         Ok(s)
+    }
+
+    /// Takes a new INQUIRY as what the scanner is now: its firmware has just started.
+    pub(crate) fn identify(&mut self, inquiry: Inquiry) -> Result<()> {
+        self.model = recognize(&inquiry)?;
+        self.scanner_name = reported_name(&inquiry);
+        self.inquiry = inquiry;
+        Ok(())
     }
 
     /// Replaces the time source for the black-offset timer and calibration idle limit (tests).
@@ -362,7 +368,13 @@ impl Scanner {
         }
     }
 
-    fn exec(&mut self, c: &Cdb, out: Option<&[u8]>, timeout: Duration) -> Result<Vec<u8>> {
+    pub(crate) fn exec(
+        &mut self,
+        c: &Cdb,
+        out: Option<&[u8]>,
+        timeout: Duration,
+    ) -> Result<Vec<u8>> {
+        crate::protocol1::check_command(self.model, c)?;
         let r = self.exec_untraced(c, out, timeout);
         // The app's SCSI command trace (Settings > Developer). Short replies (status, small mode
         // pages) are shown; never image lines, what is sent (calibration, firmware) or the longer
@@ -418,7 +430,7 @@ impl Scanner {
 
     /// Runs `f` with the scanner's clock lent out, so a retry loop can sleep on it while `f`
     /// sends commands.
-    fn with_clock<T>(&mut self, f: impl FnOnce(&mut Scanner, &dyn Clock) -> T) -> T {
+    pub(crate) fn with_clock<T>(&mut self, f: impl FnOnce(&mut Scanner, &dyn Clock) -> T) -> T {
         let clock = std::mem::replace(&mut self.clock, Box::new(SystemClock::new()));
         let r = f(self, &*clock);
         self.clock = clock;
@@ -427,7 +439,7 @@ impl Scanner {
 
     /// [`Scanner::exec`] for a read-only command ([`retry::resend_safe`]), resent while the
     /// scanner answers BUSY (or, for READ, "line not ready"), up to `deadline`.
-    fn exec_busy(
+    pub(crate) fn exec_busy(
         &mut self,
         c: &Cdb,
         obs: &dyn Observer,
@@ -581,16 +593,7 @@ impl Scanner {
     /// The scanner runs only its boot loader and cannot scan until [`Scanner::load_code`]: a
     /// protocol 1 scanner after power-on. Never true for protocol 2, which keeps its firmware.
     pub fn needs_code(&self) -> bool {
-        self.model.protocol() == Protocol::One && self.inquiry.raw.get(32) == Some(&b'L')
-    }
-
-    /// Sends a protocol 1 scanner the firmware file of its [`firmware::Kit`] and starts it, in
-    /// the scanner's memory only. The model can change: the boot loader knows only the family.
-    pub fn load_code(&mut self, _code: &[u8], _obs: &mut dyn Observer) -> Result<()> {
-        Err(Error::Unsupported(format!(
-            "loading firmware into the {} is not supported yet",
-            self.model.name()
-        )))
+        self.model.protocol() == Protocol::One && self.inquiry.runs_boot_loader()
     }
 
     /// Compares the scanner against the firmware files (`CheckFirmware` 0x3ac6f0, `CheckFPGA` 0x3a8232).
@@ -685,6 +688,11 @@ impl Scanner {
     /// Per-unit optical calibration from the Focus and CCD pages (`ReadFlashData` 0x3ac550).
     /// Falls back to FlexColor's defaults (with a warning) but never writes them to the scanner.
     pub fn load_calibration(&mut self) -> Result<Calibration> {
+        if self.model.protocol() == Protocol::One {
+            let cal = self.load_calibration_one()?;
+            self.calibration = Some(cal);
+            return Ok(cal);
+        }
         // The defective CCD columns come from the same CCD page (`GetCCDImprint` reads the
         // user page, select 1).
         let read = |s: &mut Scanner, sel| -> Result<(Calibration, pages::CcdPage)> {
@@ -724,7 +732,9 @@ impl Scanner {
 
     /// Works out take, window and motor positions (`StartScanPrepare`/`StartScanSetup`/`SetCurrentPositions`).
     pub fn plan(&self, req: &ScanRequest) -> Result<ScanPlan> {
-        let cal = self.calibration.unwrap_or(Calibration::DEFAULT);
+        let cal = self
+            .calibration
+            .unwrap_or_else(|| Calibration::for_model(self.model));
         plan_scan(req, &cal)
     }
 
@@ -906,6 +916,10 @@ impl Scanner {
         started: &mut Option<ScanInfo>,
         mut on_line: impl FnMut(&[u16]) -> Result<()>,
     ) -> Result<ScanInfo> {
+        let one = self.model.protocol() == Protocol::One;
+        if one {
+            self.check_ready_one()?;
+        }
         if self.calibration.is_none() {
             self.load_calibration()?;
         }
@@ -915,7 +929,11 @@ impl Scanner {
         // From here the scanner changes state, so it is always stopped at the end, whether the
         // scan finished, failed or was canceled (FlexColor stops in `StartScanCalibrate` and
         // `StopScan` the same way).
-        let result = self.scan_started(req, obs, plan, started, &mut on_line);
+        let result = if one {
+            self.scan_started_one(req, obs, plan, started, &mut on_line)
+        } else {
+            self.scan_started(req, obs, plan, started, &mut on_line)
+        };
         let settled = self.settle(result.as_ref().err());
         let info = result?;
         settled?;
@@ -929,7 +947,11 @@ impl Scanner {
         if failed.is_some_and(Error::is_disconnect) {
             return Ok(());
         }
-        let r = self.exec(&cdb::stop(), None, TIMEOUT).and_then(|_| {
+        let stopped = match self.model.protocol() {
+            Protocol::One => self.stop_one(),
+            Protocol::Two => self.exec(&cdb::stop(), None, TIMEOUT).map(|_| ()),
+        };
+        let r = stopped.and_then(|()| {
             if matches!(failed, Some(Error::NotResponding(_))) {
                 Ok(())
             } else {
@@ -987,24 +1009,10 @@ impl Scanner {
         self.start_image_scan(&mut win, &plan, obs)?;
 
         let info = ScanInfo {
-            plan: plan.clone(),
             integration_time: integration,
             shutter,
-            frame: req.frame,
-            white_target: req.white_target,
-            scanner: self.scanner_name.clone(),
-            serial: self.serial.clone(),
-            firmware: self.inquiry.revision(),
-            crop_cm: CropCm {
-                left: req.crop_left,
-                top: req.crop_top,
-                width: req.crop_width,
-                height: req.crop_height,
-            },
-            calibration,
-            scan_time,
-            focus,
             warnings,
+            ..self.scan_info(req, &plan, scan_time, focus, calibration)
         };
         obs.started(&info);
         *started = Some(info.clone());
@@ -1039,6 +1047,37 @@ impl Scanner {
             },
         )?;
         Ok(info)
+    }
+
+    /// What there is to say about a scan of `req`; the exposure and warnings stay empty.
+    pub(crate) fn scan_info(
+        &self,
+        req: &ScanRequest,
+        plan: &ScanPlan,
+        scan_time: i64,
+        focus: FocusUse,
+        calibration: CalibrationUse,
+    ) -> ScanInfo {
+        ScanInfo {
+            plan: plan.clone(),
+            integration_time: 0,
+            shutter: 0,
+            frame: req.frame,
+            white_target: req.white_target,
+            scanner: self.scanner_name.clone(),
+            serial: self.serial.clone(),
+            firmware: self.inquiry.revision(),
+            crop_cm: CropCm {
+                left: req.crop_left,
+                top: req.crop_top,
+                width: req.crop_width,
+                height: req.crop_height,
+            },
+            calibration,
+            scan_time,
+            focus,
+            warnings: Vec::new(),
+        }
     }
 
     /// Sets the image window (the calibration window `win` narrowed to the crop) and starts the
@@ -1164,6 +1203,12 @@ impl Scanner {
         start: Option<i32>,
         obs: &mut dyn Observer,
     ) -> Result<focus::Sweep> {
+        if !self.model.has_autofocus() {
+            return Err(Error::InvalidRequest(format!(
+                "the {} has no autofocus",
+                self.model.name()
+            )));
+        }
         if req.preview || req.frame.reflective {
             return Err(Error::InvalidRequest(
                 "focus is checked for film scans, not previews or prints".into(),
@@ -1420,6 +1465,12 @@ impl Scanner {
         &mut self,
         obs: &dyn Observer,
     ) -> Result<(Detection, Vec<HolderRead>)> {
+        if !self.model.reads_holder_code() {
+            return Err(Error::InvalidRequest(format!(
+                "the {} cannot read which holder is in it; name the frame",
+                self.model.name()
+            )));
+        }
         // Reading pulls the holder into the drum, and only STOP sends it back: without it a
         // read that no scan follows (no frame for the code, a batch's holder check that stops
         // the batch, the bring-up kit) leaves the holder stuck in the scanner (848, 2026-12-18).
@@ -1657,7 +1708,35 @@ fn line_us(integration: u32, take: u8) -> u32 {
     }
 }
 
-fn unix_now() -> i64 {
+/// The model an INQUIRY names, if the driver can scan with it.
+fn recognize(inquiry: &Inquiry) -> Result<Model> {
+    let model = Model::from_inquiry(inquiry).ok_or_else(|| {
+        Error::Unsupported(format!(
+            "{} {} {} is not a Flextight that Flexdrum knows",
+            inquiry.vendor(),
+            inquiry.product(),
+            inquiry.revision()
+        ))
+    })?;
+    if !model.is_supported() {
+        return Err(Error::Unsupported(format!(
+            "{} is not supported yet",
+            model.name()
+        )));
+    }
+    // The boot loader does not tell the sensor.
+    if model.protocol() == Protocol::One && !inquiry.runs_boot_loader() {
+        crate::protocol1::check_sensor(model, inquiry)?;
+    }
+    Ok(model)
+}
+
+/// Vendor and product as the scanner reports them.
+fn reported_name(inquiry: &Inquiry) -> String {
+    format!("{} {}", inquiry.vendor(), inquiry.product())
+}
+
+pub(crate) fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
@@ -1683,6 +1762,8 @@ pub fn scan_buffer(width: u32, lines: u32) -> Result<Vec<u16>> {
 
 /// Scan geometry, separated from I/O for testing.
 pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
+    let model = cal.model;
+    let ccd = model.ccd();
     let frame = &req.frame;
     let frame_w = frame.width_mode1;
     if frame_w <= 0.0 {
@@ -1693,13 +1774,14 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
         )));
     }
     let field_w = match req.field_cm {
+        _ if !model.zooms_to_crop() => frame_w,
         Some(f) if !req.preview => optics::clamp_field_width(cal.model, f.min(frame_w)),
         _ if req.zoom_to_crop && !req.preview => {
             optics::clamp_field_width(cal.model, req.crop_width.min(frame_w))
         }
         _ => frame_w,
     };
-    let dpi1 = optics::take_one_dpi(field_w);
+    let dpi1 = (ccd.pixels as f32 * 2.54 / field_w).round();
     let take = if req.preview {
         4
     } else {
@@ -1707,9 +1789,9 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     };
     let dpi = dpi1 / f32::from(take);
     let px_per_cm = dpi / 2.54;
-    let full = f848::CCD_PIXELS / u32::from(take);
+    let full = ccd.pixels / u32::from(take);
     // The zoomed field stays centered on the optical axis (`MoveCropForTrueResolution` 0x399978).
-    let center = cal.x_center as f32 / f848::CCD_PIXELS as f32;
+    let center = cal.x_center as f32 / ccd.pixels as f32;
     let field_left = (frame_w - field_w) * center;
     let (left, top, w, h) = if req.preview {
         (0.0, 0.0, frame_w, frame.height)
@@ -1731,6 +1813,13 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     // Frame Y offset: aux[1] holds the first aperture's offset (inferred, verify on hardware).
     let y = ((frame.aux[1] + top) * px_per_cm).round() as u32;
     let k = cal.constants();
+    // The lens model sees the magnification, so a coarser sensor counts as more dpi.
+    let lens_dpi = dpi1 * (ccd.pitch_cm / f848::PIXEL_PITCH_CM);
+    // The 24x36 frames sit closer on the older scanners (`SetCurrentPositions` 70285620).
+    let closer = match model.protocol() {
+        Protocol::One if matches!(frame.id, 0 | 9 | 10) => 1000,
+        _ => 0,
+    };
     Ok(ScanPlan {
         field_width_cm: field_w,
         take_one_dpi: dpi1,
@@ -1740,9 +1829,13 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
         y,
         width,
         lines,
-        ccd_pos: k.ccd_pos(dpi1),
-        optic_pos: k.optic_pos(dpi1),
-        drum_pos: cal.drum_start,
+        ccd_pos: k.ccd_pos(lens_dpi).saturating_sub(closer),
+        optic_pos: k.optic_pos(lens_dpi).saturating_sub(closer),
+        drum_pos: if frame.category == 1 {
+            cal.drum_start_long
+        } else {
+            cal.drum_start
+        },
     })
 }
 

@@ -83,8 +83,8 @@ pub struct DeviceInfo {
     /// The model this driver recognized, e.g. "Flextight 848".
     pub model: String,
     pub is_sim: bool,
-    /// The driver can scan with this model (only the 848 so far); opening another fails with
-    /// [`Error::Unsupported`].
+    /// The driver can scan with this model, on hardware (the 848) or so far in its simulator
+    /// only; opening another fails with [`Error::Unsupported`].
     pub supported: bool,
     kind: Model,
 }
@@ -119,8 +119,9 @@ pub fn list_devices(include_sim: bool) -> Result<Vec<DeviceInfo>> {
 
 fn find(include_sim: bool) -> Result<Vec<Candidate>> {
     // Listing needs only the simulator's name, not its environment.
-    let sims: Vec<SimSource> = Model::ALL
-        .into_iter()
+    // The 848's comes first: it was the only one, and callers take the first.
+    let sims: Vec<SimSource> = std::iter::once(Model::F848)
+        .chain(Model::ALL.into_iter().filter(|m| *m != Model::F848))
         .filter(|m| include_sim && m.is_supported())
         .map(SimSource::of_model)
         .collect();
@@ -280,11 +281,18 @@ impl Capabilities {
             .fold((0.0f32, 0.0f32), |(w, h), f| {
                 (w.max(f.width_mm), h.max(f.height_mm))
             });
+        // Without zoom, no scan is finer than the best frame's.
+        let max_zoom_dpi = if model.zooms_to_crop() {
+            model.max_dpi()
+        } else {
+            let dpis = frames.iter().flat_map(|f| &f.dpis);
+            dpis.copied().fold(0.0, f32::max)
+        };
         Some(Capabilities {
             model: model.name().to_owned(),
             frames,
             max_area_mm,
-            max_zoom_dpi: model.max_dpi(),
+            max_zoom_dpi,
             films: Film::ALL.to_vec(),
             prescan: true,
         })
@@ -673,6 +681,24 @@ impl Session {
     /// answer.
     pub fn capabilities(&self) -> Capabilities {
         Capabilities::of(self.scanner.model).expect("sessions open supported models only")
+    }
+
+    /// The scanner was just turned on and cannot scan until [`Session::load_microcode`]. Only a
+    /// Photo, Precision or Progression, which keep no firmware when they are off.
+    pub fn needs_microcode(&self) -> bool {
+        self.scanner.needs_code()
+    }
+
+    /// Sends such a scanner its firmware file from FlexColor (`microcod.dtp`, `MICROCOD.3XX` or
+    /// `Microcod.a3`, which this project cannot ship) into its memory, and starts it. Does
+    /// nothing when the firmware runs already.
+    pub fn load_microcode(&mut self, code: &[u8], obs: &mut dyn Observer) -> Result<()> {
+        self.scanner.load_code(code, obs)?;
+        // Until now only the family was known.
+        self.device.product = self.scanner.inquiry.product();
+        self.device.kind = self.scanner.model;
+        self.device.model = self.scanner.model.name().to_owned();
+        Ok(())
     }
 
     /// Compares the scanner's FPGAs and OS code against the firmware files in `dir` (FlexColor's

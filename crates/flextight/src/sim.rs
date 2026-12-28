@@ -1,5 +1,6 @@
-//! A simulated Flextight 848 speaking the protocol-2 command set. It exists to exercise the
-//! driver and the app without hardware; its behavior mirrors what the driver expects, so it
+//! Simulated scanners: the 848 with the protocol-2 command set here, the older SCSI scanners in
+//! [`SimProtocol1`]. They exist to exercise the
+//! driver and the app without hardware; their behavior mirrors what the driver expects, so they
 //! cannot prove the driver matches a real scanner.
 
 use std::collections::VecDeque;
@@ -10,10 +11,14 @@ use std::time::{Duration, Instant};
 use flextight_transport::{DataPhase, Result, ScsiDevice, Sense, TransportError};
 
 use crate::cdb::Window;
-use crate::model::{Model, f848};
+use crate::model::{Model, Protocol, f848};
 use crate::pages;
 use crate::scanner::COUNTER_OVERRUN;
 use crate::usage::{self, ServiceRecord, UsageLog};
+
+mod protocol1;
+
+pub use protocol1::SimProtocol1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -153,6 +158,50 @@ impl PlacedImage {
         let top = self.image.at(xi, yi, c) * (1.0 - tx) + self.image.at(x1, yi, c) * tx;
         let bottom = self.image.at(xi, y1, c) * (1.0 - tx) + self.image.at(x1, y1, c) * tx;
         Some(((top * (1.0 - ty) + bottom * ty) / 16383.0).clamp(0.0, 1.0))
+    }
+}
+
+/// What a simulated scanner sees: the film model, or what replaces it.
+#[derive(Clone, Debug)]
+struct FilmModel {
+    film: Film,
+    /// Real image on the film in place of the film model inside its area.
+    image: Option<PlacedImage>,
+    /// Synthetic strip in place of the film model everywhere.
+    strip: Option<SimStrip>,
+}
+
+impl FilmModel {
+    fn new(film: Film) -> FilmModel {
+        FilmModel {
+            film,
+            image: None,
+            strip: None,
+        }
+    }
+
+    /// Where an image goes: the 60x60 frame.
+    fn image_area() -> FilmRect {
+        let f = crate::frames::FRAMES_848
+            .iter()
+            .find(|f| f.name == "60x60")
+            .expect("60x60 frame");
+        FilmRect {
+            left: 0.0,
+            top: 0.0,
+            width: f.width_mode1,
+            height: f.height,
+        }
+    }
+
+    /// Transmission at a point (cm) for channel `c`, 0..1.
+    fn at(&self, x_cm: f32, y_cm: f32, c: usize) -> f32 {
+        match (&self.strip, &self.image) {
+            (Some(s), _) => s.transmission(x_cm, y_cm, c),
+            // Around a real image the film is plain base, like a rebate.
+            (None, Some(i)) => i.transmission(x_cm, y_cm, c).unwrap_or(i.base[c]),
+            (None, None) => (self.film)(x_cm, y_cm, c),
+        }
     }
 }
 
@@ -577,6 +626,24 @@ impl SimSpeed {
     }
 }
 
+/// Sleeps until the modeled scanner would have finished `cost`, counting the time already spent
+/// producing the data since `start`. `busy_until` is when it finishes its current work.
+fn pace(speed: &SimSpeed, busy_until: &mut Option<Instant>, start: Instant, cost: Duration) {
+    speed.add(cost);
+    let wall = speed.wall(cost);
+    if wall.is_zero() {
+        *busy_until = None;
+        return;
+    }
+    let from = busy_until.map_or(start, |b| b.max(start));
+    let until = from + wall;
+    *busy_until = Some(until);
+    let now = Instant::now();
+    if until > now {
+        std::thread::sleep(until - now);
+    }
+}
+
 /// "instant"/"0" = 0, otherwise a positive multiplier with an optional trailing "x".
 pub fn parse_speed(v: &str) -> Option<f32> {
     let v = v.trim().to_ascii_lowercase();
@@ -898,6 +965,9 @@ pub struct SimConfig {
     /// [`Sim848::focus_error`]).
     pub focus_error: i32,
     pub faults: SimFaults,
+    /// A protocol 1 scanner starts as it is just after power-on, without its firmware.
+    /// `FLEXDRUM_SIM_COLD=1` in [`SimConfig::from_env`].
+    pub cold_start: bool,
 }
 
 impl Default for SimConfig {
@@ -911,6 +981,7 @@ impl Default for SimConfig {
             focus_tilt_mm: 0.0,
             focus_error: 0,
             faults: SimFaults::default(),
+            cold_start: false,
         }
     }
 }
@@ -922,6 +993,7 @@ pub type ImageLoader = fn(&std::path::Path) -> std::result::Result<SimImage, Str
 impl SimConfig {
     /// The simulator as the environment sets it up, the one reader of its variables:
     /// - `FLEXDRUM_SIM_MODEL=photo` picks the scanner ([`Model::key`]).
+    /// - `FLEXDRUM_SIM_COLD=1` starts an older scanner without its firmware, as after power-on.
     /// - `FLEXDRUM_SIM_STRIP=35mm,skew=1.5` scans a synthetic strip in its own holder
     ///   ([`SimStrip::parse`]).
     /// - `FLEXDRUM_SIM_HOLDER=7707` (hex code) or `none` picks the inserted holder.
@@ -937,6 +1009,7 @@ impl SimConfig {
     pub fn from_env(default_speed: f32, load_image: Option<ImageLoader>) -> SimConfig {
         let mut c = SimConfig {
             speed: SimSpeed::from_env(default_speed),
+            cold_start: std::env::var("FLEXDRUM_SIM_COLD").is_ok_and(|v| v == "1"),
             ..SimConfig::default()
         };
         if let Ok(v) = std::env::var("FLEXDRUM_SIM_MODEL") {
@@ -990,6 +1063,7 @@ impl SimConfig {
     pub fn device(&self) -> crate::Result<Box<dyn ScsiDevice>> {
         match self.model {
             Model::F848 => Ok(Box::new(self.build())),
+            m if m.protocol() == Protocol::One => Ok(Box::new(SimProtocol1::from_config(self))),
             m => Err(crate::Error::Unsupported(format!(
                 "there is no simulated {} yet",
                 m.name()
@@ -997,15 +1071,20 @@ impl SimConfig {
         }
     }
 
+    /// What is on the film.
+    fn film(&self) -> FilmModel {
+        let mut film = FilmModel::new(test_chart);
+        if let Some(image) = &self.image {
+            film.image = Some(PlacedImage::fit(image.clone(), FilmModel::image_area()));
+        }
+        film.strip = self.strip.clone();
+        film
+    }
+
     /// A simulated 848 in this state, whatever the model says.
     pub fn build(&self) -> Sim848 {
         let mut sim = Sim848::new(test_chart);
-        if let Some(image) = &self.image {
-            sim = sim.with_image(image.clone());
-        }
-        if let Some(strip) = &self.strip {
-            sim = sim.with_strip(strip.clone());
-        }
+        sim.film = self.film();
         sim.holder = self.holder;
         sim.speed = self.speed.clone();
         sim.focus_tilt = self.focus_tilt_mm / 10.0;
@@ -1095,11 +1174,7 @@ fn blur_line(
 }
 
 pub struct Sim848 {
-    film: Film,
-    /// Real image on the film in place of the film model inside its area.
-    image: Option<PlacedImage>,
-    /// Synthetic strip in place of the film model everywhere.
-    strip: Option<SimStrip>,
+    film: FilmModel,
     window: Window,
     mode: Mode,
     line: u32,
@@ -1183,9 +1258,7 @@ impl Sim848 {
 
     pub fn new(film: Film) -> Sim848 {
         Sim848 {
-            film,
-            image: None,
-            strip: None,
+            film: FilmModel::new(film),
             window: Window::default(),
             mode: Mode::Idle,
             line: 0,
@@ -1212,29 +1285,19 @@ impl Sim848 {
     /// Puts `image` on the film, fitted and centered in the 60x60 frame; the film model shows
     /// around it. Scans see it at the film position the scan plan addresses.
     pub fn with_image(self, image: SimImage) -> Sim848 {
-        let f = crate::frames::FRAMES_848
-            .iter()
-            .find(|f| f.name == "60x60")
-            .expect("60x60 frame");
-        let area = FilmRect {
-            left: 0.0,
-            top: 0.0,
-            width: f.width_mode1,
-            height: f.height,
-        };
-        self.with_image_in(image, area)
+        self.with_image_in(image, FilmModel::image_area())
     }
 
     /// Like [`Sim848::with_image`] with an explicit frame area.
     pub fn with_image_in(mut self, image: SimImage, area: FilmRect) -> Sim848 {
-        self.image = Some(PlacedImage::fit(image, area));
+        self.film.image = Some(PlacedImage::fit(image, area));
         self
     }
 
     /// Scans `strip` in place of the film model (see [`SimStrip::parse`] for the holder it
     /// needs).
     pub fn with_strip(mut self, strip: SimStrip) -> Sim848 {
-        self.strip = Some(strip);
+        self.film.strip = Some(strip);
         self
     }
 
@@ -1264,22 +1327,9 @@ impl Sim848 {
         }
     }
 
-    /// Sleeps until the modeled scanner would have finished `cost`, counting the time already
-    /// spent producing the data since `start`.
+    /// [`pace`] for this scanner.
     fn pace(&mut self, start: Instant, cost: Duration) {
-        self.speed.add(cost);
-        let wall = self.speed.wall(cost);
-        if wall.is_zero() {
-            self.busy_until = None;
-            return;
-        }
-        let from = self.busy_until.map_or(start, |b| b.max(start));
-        let until = from + wall;
-        self.busy_until = Some(until);
-        let now = Instant::now();
-        if until > now {
-            std::thread::sleep(until - now);
-        }
+        pace(&self.speed, &mut self.busy_until, start, cost);
     }
 
     fn page(&self, page: u8) -> Vec<u8> {
@@ -1369,12 +1419,7 @@ impl Sim848 {
 
     /// Transmission of the film at a point, before focus.
     fn film_at(&self, x_cm: f32, y_cm: f32, c: usize) -> f32 {
-        match (&self.strip, &self.image) {
-            (Some(s), _) => s.transmission(x_cm, y_cm, c),
-            // Around a real image the film is plain base, like a rebate.
-            (None, Some(i)) => i.transmission(x_cm, y_cm, c).unwrap_or(i.base[c]),
-            (None, None) => (self.film)(x_cm, y_cm, c),
-        }
+        self.film.at(x_cm, y_cm, c)
     }
 
     /// Film transmission of channel `c` along `n` pixels of a CCD line from pixel `x0`, at

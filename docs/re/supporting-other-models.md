@@ -109,9 +109,16 @@ has no INF entry and no default positions. Do not plan for it until somebody has
 
 ## 6. What Flexdrum lacks
 
-For every model: `Model::is_supported` accepts only the 848, and its limits, frames, holders and
-optics are fixed 848 values. `plan_scan`, `optics.rs`, `holders.rs` and `profiles.rs` in
-`crates/flextight` take no model. A per-model property table that these read is the first step.
+`Model` in `crates/flextight` holds the per-model table, and `Model::support` says how far each model
+is: tested on hardware (the 848 only), run in its simulator only, or planned.
+
+The protocol 1 scanners scan film in their simulators (`protocol1.rs`, `sim/protocol1.rs`). Left out:
+
+- prints, and the Progression's flatbed: they need a white calibration that FlexColor stores
+- the slide mount and the focus correction per image
+- the table of bad CCD columns in flash (`Faul Pixs`), whose format is not decoded
+- a Photo with a type 0 CCD, which the driver refuses. The Photo's own frames have no width for it,
+  so there is probably none (**I**)
 
 | Model | Then add |
 |---|---|
@@ -121,19 +128,17 @@ optics are fixed 848 values. `plan_scan`, `optics.rs`, `holders.rs` and `profile
 | RF | as the 949, plus gearing, roll feeder, drum homes |
 | 343 | no focus points, mirror, integration range, own holders |
 | 2848 | 8 focus points, flatbed scan path, lamp 8, download wait |
-| Photo | a protocol 1 driver: identification, RAM download, window, line reader, calibration from the first lines, mirror, own holders. No focus or optics |
-| Precision, Progression | the Photo's driver, plus CCD and optic positions from flash, zoom resolutions, flatbed for the Progression |
 
 With 4 focus points required, a 343 or 2848 would today fall back to the 848's default optics with
 only a warning. `is_supported` is what stops that, so do not relax it for a model on its own.
 
 ### Suggested order
 
-1. **Photo.** There is a tester, and fixed optics make it the simplest protocol 1 scanner.
+1. **Photo**, then the **Precision family** and **Progression** film: done, in simulators only. The
+   Photo has a tester.
 2. **646 and X1.** Nearest to the 848; the line factor is the one real difference in a scan.
 3. **949 and X5.** The same path with other exposure values and FPGA files.
-4. **Precision family**, on top of the Photo's driver.
-5. **343, Progression, 2848, RF.** Each needs its own path (fixed optics, flatbed or rolls).
+4. **343, 2848, RF, Progression flatbed.** Each needs its own path (fixed optics, flatbed or rolls).
 
 ## 7. What would help
 

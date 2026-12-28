@@ -5,6 +5,7 @@
 use std::fmt;
 
 use flextight::firmware::FirmwareSet;
+use flextight::model::Protocol;
 use flextight::optics::Calibration;
 use flextight::scanner::Scanner;
 use flextight::usage::{Date, Maintenance, ServiceState, Usage};
@@ -60,7 +61,11 @@ impl ScannerReport {
         firmware: Option<&FirmwareSet>,
         today: Date,
     ) -> flextight::Result<ScannerReport> {
-        let serial = s.conf().map(|c| c.scanner_id).map_err(|e| e.to_string());
+        let serial = match s.model.protocol() {
+            Protocol::Two => s.conf().map(|c| c.scanner_id).map_err(|e| e.to_string()),
+            // It came with the calibration when the connection was opened.
+            Protocol::One => Ok(s.identity().1.to_owned()),
+        };
         let fpgas = s.ext_conf().ok().map(|x| (x.main_fpga_id, x.ccd_fpga_id));
         let firmware_files = match firmware {
             Some(set) => {
@@ -78,7 +83,7 @@ impl ScannerReport {
             }
             None => None,
         };
-        let optics = if s.load_calibration()? != Calibration::DEFAULT {
+        let optics = if s.load_calibration()? != Calibration::for_model(s.model) {
             Optics::Factory
         } else {
             Optics::Defaults

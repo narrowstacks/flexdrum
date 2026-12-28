@@ -5,6 +5,8 @@
 
 use crate::model::Model;
 
+mod protocol1;
+
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct Frame {
     pub id: i32,
@@ -470,6 +472,12 @@ pub const FRAMES_848: &[Frame] = &[
 pub fn for_model(model: Model) -> &'static [Frame] {
     match model {
         Model::F848 => FRAMES_848,
+        Model::Photo => protocol1::PHOTO,
+        Model::Precision
+        | Model::Precision2
+        | Model::Precision3
+        | Model::Progression
+        | Model::Progression3 => protocol1::zooming(model),
         _ => &[],
     }
 }
@@ -507,7 +515,7 @@ pub fn format_group(f: &Frame) -> &'static str {
         "Reflective"
     } else if f.category == 2 {
         "Slides"
-    } else if f.id == 13 {
+    } else if matches!(f.id, 13 | 16) {
         "Other"
     } else if f.name.starts_with("24x") || f.name.starts_with("36x") {
         "35 mm"

@@ -154,7 +154,7 @@ and other "precision 2" scanners, else 0x48. Byte 7 is the length minus 8.
 | 44 | 2 | reflective flag |
 | 46 | 2 | mode: bit 1 = the fields from 48 are valid; bit 0 = do not move the drum (**I**) |
 | 48 | 1 | light offset, 50 at most |
-| 4A / 4B | 1 / 1 | lamp-off / power-off time in minutes |
+| 4A / 4B | 1 / 1 | lamp-off / power-off time in minutes; 0 = never. The firmware starts with 15 and 0 |
 | 4C | 1 | forced light level, 0 = automatic |
 | 4D | 1 | 1 |
 | 52 | 2 | dark line count |
@@ -232,7 +232,8 @@ Host side (**C**):
 2. Read 180 dark lines. Skip the first 6 and the last 4 in the average. FlexColor pauses 30 ticks
    before the last 4.
 3. Wait 45 ticks. Read 50 white lines, and skip the first 6.
-4. Wait 45 ticks. Read 2 * gap + 1 lines to fill the colour-gap buffer.
+4. Wait 45 ticks. Read 2 * gap + 1 lines to fill the colour-gap buffer. The firmware adds
+   2 * gap + 4 lines to the window's lines itself, so they are there.
 5. Read the image, one line per READ. Send INQUIRY every 30 lines to see how full the scanner's
    buffer is (0x380000 bytes).
 

@@ -42,6 +42,34 @@ impl Kit {
 /// Length of a protocol 1 firmware file ([`Kit::Photo`] and the like).
 pub const MICROCODE_LEN: usize = 0x10000;
 
+/// Whether `code` is the protocol 1 firmware file of `kit`: its length, and the identity it
+/// reports from offset 0x2D (vendor, product, revision). The three files have the same length,
+/// and a scanner runs whatever it is sent.
+pub fn check_microcode(kit: Kit, code: &[u8]) -> Result<()> {
+    let family = match kit {
+        Kit::Photo => b"M4",
+        Kit::Precision => b"M3",
+        Kit::Progression => b"M5",
+        Kit::P3 | Kit::P949 => {
+            return Err(Error::Firmware(
+                "this scanner does not load its firmware from one file".into(),
+            ));
+        }
+    };
+    if code.len() != MICROCODE_LEN || code[0x2D..0x35] != *b"Imacon  " {
+        return Err(Error::Firmware(
+            "the file is not firmware for an older Flextight".into(),
+        ));
+    }
+    if code[0x45..0x47] != *family {
+        return Err(Error::Firmware(format!(
+            "the file is for another scanner ({})",
+            String::from_utf8_lossy(&code[0x35..0x49])
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug)]
 pub struct FirmwareSet {
     /// `OSCode.BIN`, 128 KiB of scanner OS code.

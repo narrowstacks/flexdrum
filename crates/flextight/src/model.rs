@@ -26,6 +26,10 @@ impl Inquiry {
     pub fn revision(&self) -> String {
         self.field(32..36)
     }
+    /// A protocol 1 scanner that waits for its firmware.
+    pub fn runs_boot_loader(&self) -> bool {
+        self.raw.get(32) == Some(&b'L')
+    }
     /// Firmware version: `R185` gives 185 (`CheckFirmware` 0x3ac6f0).
     pub fn firmware_version(&self) -> Option<u16> {
         let r = self.raw.get(32..36)?;
@@ -64,6 +68,40 @@ pub enum Protocol {
     One,
     /// The 848 and later: mode pages, focus, motor and lamp commands.
     Two,
+}
+
+/// A model's line sensor (`SetCCDInfo`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ccd {
+    /// Active pixels.
+    pub pixels: u32,
+    /// Pixel pitch in cm.
+    pub pitch_cm: f32,
+    /// Binning factors ("takes"), lowest first.
+    pub takes: &'static [u8],
+    /// Dark reference pixels before the active ones, and the gap in lines between the R, G and B
+    /// rows, both at take 1.
+    pub reference: u32,
+    pub gap: u32,
+}
+
+impl Ccd {
+    /// 9 um, in every model but the first Precision.
+    const TYPE_1: Ccd = Ccd {
+        pixels: f848::CCD_PIXELS,
+        pitch_cm: f848::PIXEL_PITCH_CM,
+        takes: &f848::TAKES,
+        reference: 24,
+        gap: 12,
+    };
+    /// 12 um (docs/re/protocol-1-scanners.md section 6).
+    const TYPE_0: Ccd = Ccd {
+        pixels: 5984,
+        pitch_cm: 0.0012,
+        takes: &[1, 2, 4, 8],
+        reference: 16,
+        gap: 8,
+    };
 }
 
 /// How far the driver supports a model.
@@ -183,7 +221,7 @@ impl Model {
     fn protocol_one(inq: &Inquiry) -> Option<Model> {
         let byte = |i: usize| inq.raw.get(i).copied().unwrap_or(0);
         let product = inq.product();
-        if byte(32) == b'L' {
+        if inq.runs_boot_loader() {
             return match byte(59) {
                 0 | b' ' if byte(33) >= b'3' => Some(Model::Precision),
                 1 => Some(Model::Photo),
@@ -251,10 +289,26 @@ impl Model {
 
     /// Binning factors ("takes") the CCD offers, lowest first.
     pub fn takes(self) -> &'static [u8] {
-        match self.protocol() {
-            Protocol::One => &[1, 2, 3, 4, 6, 12],
-            Protocol::Two => &f848::TAKES,
+        self.ccd().takes
+    }
+
+    /// The sensor. INQUIRY tells a protocol 1 scanner's type, and it is part of what makes a
+    /// Precision a Precision II.
+    pub fn ccd(self) -> &'static Ccd {
+        match (self.protocol(), self) {
+            (_, Model::Precision) => &Ccd::TYPE_0,
+            (Protocol::One, _) => &Ccd {
+                takes: &[1, 2, 3, 4, 6, 12],
+                ..Ccd::TYPE_1
+            },
+            (Protocol::Two, _) => &Ccd::TYPE_1,
         }
+    }
+
+    /// The optics can zoom to a crop, for more than the frame's own resolution. FlexColor does
+    /// this on protocol 2 only.
+    pub fn zooms_to_crop(self) -> bool {
+        self.protocol() == Protocol::Two && !self.fixed_optics()
     }
 
     /// The holder carries a code the scanner can read, so its frame can be found.
@@ -270,6 +324,7 @@ impl Model {
     pub fn support(self) -> Support {
         match self {
             Model::F848 => Support::Tested,
+            m if m.protocol() == Protocol::One => Support::Untested,
             _ => Support::Planned,
         }
     }

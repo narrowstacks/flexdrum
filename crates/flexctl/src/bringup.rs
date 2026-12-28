@@ -127,7 +127,11 @@ impl BringupCmd {
 /// Flextight (or the one `--device` names).
 fn open_raw(dev: &DeviceArgs) -> Result<(Box<dyn ScsiDevice>, String)> {
     if dev.sim {
-        return Ok((Box::new(sim_source().config.build()), "sim".into()));
+        let config = sim_source(dev).config;
+        return Ok((
+            config.device()?,
+            flextight::discovery::SimSource::id(config.model),
+        ));
     }
     let mut errors = Vec::new();
     for info in transport::enumerate()? {
@@ -454,6 +458,8 @@ mod tests {
         let mut cmd = BringupCmd::Run(RunArgs {
             dev: DeviceArgs {
                 sim: true,
+                sim_model: None,
+                microcode: None,
                 device: None,
             },
             out: Some(dir.clone()),

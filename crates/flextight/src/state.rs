@@ -180,7 +180,7 @@ pub fn capture(scanner: &mut Scanner, reads: &[(u8, Select)], taken: i64) -> Sna
             "points": c.points,
             "x_center": c.x_center,
             "drum_start": c.drum_start,
-            "factory": c != crate::optics::Calibration::DEFAULT,
+            "factory": c != crate::optics::Calibration::for_model(c.model),
         })
     });
     let (name, serial) = scanner.identity();

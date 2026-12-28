@@ -31,6 +31,8 @@ pub struct LineAssembler {
     gains: Gains,
     /// Bad CCD columns per channel (window columns, sorted), repaired at every take.
     bad_columns: [Vec<usize>; 3],
+    /// What the calibrated dark level is multiplied with now ([`LineAssembler::set_dark_factor`]).
+    dark_factor: f32,
 }
 
 impl LineAssembler {
@@ -46,7 +48,14 @@ impl LineAssembler {
             width: width as usize,
             gains,
             bad_columns: Default::default(),
+            dark_factor: 1.0,
         }
+    }
+
+    /// The dark level of the lines pushed from now on, as a multiple of the calibrated one: it
+    /// moves with the sensor's temperature (`TempCompDarkFactor`, FlexColor 4.0.3 70283360).
+    pub fn set_dark_factor(&mut self, factor: f32) {
+        self.dark_factor = factor;
     }
 
     /// Window columns to repair per channel, as [`window_bad_columns`] gives them.
@@ -75,6 +84,11 @@ impl LineAssembler {
                 .get(self.cal_offset - self.special_samples + j)
                 .copied()
                 .unwrap_or(0);
+            let d = if self.dark_factor == 1.0 {
+                d
+            } else {
+                (d as f32 * self.dark_factor).round() as i32
+            };
             *v = (i32::from(*v) - d).max(0) as u16;
         }
         self.ring[slot] = line;
