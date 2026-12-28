@@ -57,8 +57,9 @@ unverified (see [hardware bring-up](roadmap/hardware-bring-up-848.md)).
 
 A Photo, Precision or Progression forgets its firmware when it is turned off. `--microcode FILE`
 names the firmware file from the `Firmware` folder of your own FlexColor (`microcod.dtp` for the
-Photo, `MICROCOD.3XX` for the Precisions, `Microcod.a3` for the Progressions). The command sends it
-when the scanner needs it, into the scanner's memory only:
+Photo, `MICROCOD.3XX` for the Precisions, `Microcod.a3` for the Progressions). It takes only a file that
+FlexColor 4.0.3 or 4.8 ships, and refuses a damaged one. The command sends it when the scanner needs
+it, into the scanner's memory only:
 
 ```sh
 flexctl scan --microcode Firmware/microcod.dtp --frame 60x60 --dpi 800 -o photo.fff

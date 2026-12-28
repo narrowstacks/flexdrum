@@ -6,7 +6,7 @@ use super::*;
 use crate::calib_cache::Clock;
 use crate::frames;
 use crate::scanner::{Acquired, plan_scan};
-use crate::sim::{SimConfig, SimProtocol1, test_chart};
+use crate::sim::{Moves, SimConfig, SimProtocol1, test_chart};
 
 const MODELS: [Model; 6] = [
     Model::Photo,
@@ -51,10 +51,12 @@ impl ScsiDevice for Recorded {
     }
 }
 
-fn open(sim: SimProtocol1) -> (Scanner, Sent) {
+fn open(mut sim: SimProtocol1) -> (Scanner, Sent) {
     let sent = Sent::default();
+    let clock = FakeClock::default();
+    sim.clock = Box::new(clock.clone());
     let mut s = Scanner::open(Box::new(Recorded(sim, sent.clone()))).unwrap();
-    s.set_clock(Box::new(FakeClock::default()));
+    s.set_clock(Box::new(clock));
     (s, sent)
 }
 
@@ -78,7 +80,7 @@ fn check_chart(a: &Acquired, what: &str) {
         for x in (0..p.width).step_by(5) {
             for c in 0..3 {
                 let film = test_chart((p.x + x) as f32 * cm, (p.y + y) as f32 * cm, c);
-                let want = (17406.0 * film + 35.0).min(16383.0);
+                let want = (a.info.white_target * film + 35.0).min(16383.0);
                 let got = f32::from(a.data[((y * p.width + x) * 3) as usize + c]);
                 n += 1;
                 off += u32::from((got - want).abs() > 120.0);
@@ -288,10 +290,180 @@ fn a_rising_dark_level_is_followed_at_full_resolution() {
         let row = &a.data[a.data.len() - 300..];
         row.iter().copied().map(f32::from).sum::<f32>() / 300.0
     };
-    // 60 % more dark at the end is 84 on the output scale. The mean of 200 lines, against that of
-    // the first 200, lags about 200 lines behind: 8 of them stay.
+    // About 68 % more dark at the end is 95 on the output scale. The mean of 200 lines, against
+    // that of the first 200, lags about 100 lines behind, as the dark average does: little stays.
     let shift = (dark_at_end(0.3) - dark_at_end(0.0)).abs();
-    assert!(shift < 84.0 / 5.0, "shift {shift}");
+    assert!(shift < 95.0 / 6.0, "shift {shift}");
+}
+
+#[test]
+fn lines_are_read_only_after_the_scanner_has_moved_on() {
+    let ms = Duration::from_millis;
+    for moves in [
+        Moves::default(),
+        // Slow to notice, slow to move, slow to light up.
+        Moves {
+            notice: ms(450),
+            done: ms(9000),
+            settle: ms(700),
+        },
+        // Done before anybody asks.
+        Moves {
+            notice: ms(1),
+            done: ms(2),
+            settle: ms(1200),
+        },
+    ] {
+        for model in MODELS {
+            let mut sim = SimProtocol1::new(model);
+            sim.moves = moves;
+            let (mut s, _) = open(sim);
+            let a = s.acquire(&small_scan(model, "60x60", 4), &mut ()).unwrap();
+            check_chart(&a, &format!("{model:?} {moves:?}"));
+        }
+    }
+}
+
+#[test]
+fn a_dark_level_that_rose_before_the_image_is_followed_from_its_first_lines() {
+    let mut drift = DarkDrift::new(Model::Photo, 1).unwrap();
+    let line = |level: u16| vec![level; 60];
+    // The calibration's 220 lines, then an image that is a tenth darker.
+    let last = |d: &mut DarkDrift, n, level| (0..n).map(|_| d.push(&line(level))).last().unwrap();
+    assert_eq!(last(&mut drift, 220, 100), 1.0);
+    assert_eq!(last(&mut drift, 79, 110), 1.0);
+    assert!((last(&mut drift, 1, 110) - 1.04).abs() < 1e-5);
+    assert!((last(&mut drift, 120, 110) - 1.1).abs() < 1e-5);
+}
+
+#[test]
+fn only_a_file_from_flexcolor_runs_in_a_real_scanner() {
+    let mut sim = SimProtocol1::cold(Model::Photo);
+    sim.poses_as_real = true;
+    let (mut s, sent) = open(sim);
+    // It looks right, but it is not what FlexColor ships.
+    let e = s.load_code(&code(b"M414"), &mut ()).unwrap_err();
+    assert!(e.to_string().contains("damaged"), "{e}");
+    assert!(s.needs_code());
+    assert_eq!(sent.lock().unwrap().len(), 1, "only INQUIRY");
+
+    // FlexColor's own files, where somebody has them (they are not ours to share).
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vendor/win403/Program_Executable_Files/Firmware");
+    for (model, name) in [
+        (Model::Photo, "microcod.dtp"),
+        (Model::Precision, "MICROCOD.3XX"),
+        (Model::Progression, "Microcod.a3"),
+    ] {
+        let Ok(mut file) = std::fs::read(dir.join(name)) else {
+            eprintln!("skipping {name}: not present");
+            continue;
+        };
+        let mut sim = SimProtocol1::cold(model);
+        sim.poses_as_real = true;
+        let (mut s, _) = open(sim);
+        file[0x8000] ^= 1;
+        assert!(s.load_code(&file, &mut ()).is_err());
+        file[0x8000] ^= 1;
+        s.load_code(&file, &mut ()).unwrap();
+        assert!(!s.needs_code());
+    }
+}
+
+#[test]
+fn a_write_buffer_can_only_fill_or_start_the_firmwares_memory() {
+    let check = |payload: Option<&[u8]>| {
+        let (cdb, _) = write_buffer(Write::Run, 0, 0);
+        check_command(Model::Photo, &cdb, payload)
+    };
+    assert!(check(Some(&[0, 0x30, 0x01, 0, 0x0E])).is_ok());
+    assert!(check(Some(&[1, 0x3F, 0, 0, 0])).is_ok());
+    for bad in [
+        &[0x02, 0x30, 0, 0, 0][..],
+        &[0x20, 0x30, 0, 0, 0],
+        &[0x30, 0x30, 0, 0, 0],
+        &[0x50, 0x30, 0, 0, 0],
+        &[1, 0xE0, 0, 0, 0],
+        &[1, 0xD8, 0, 0, 0],
+        &[1, 0x30],
+    ] {
+        assert!(check(Some(bad)).is_err(), "{bad:02x?}");
+    }
+    assert!(check(None).is_err());
+}
+
+#[test]
+fn the_scanners_button_cancels_the_scan() {
+    for after in [50, 200, 260] {
+        let mut sim = SimProtocol1::new(Model::Photo);
+        sim.button_after = Some(after);
+        let (mut s, _) = open(sim);
+        let r = s.acquire(&small_scan(Model::Photo, "60x60", 4), &mut ());
+        assert!(matches!(r, Err(Error::Canceled)), "after {after}");
+    }
+}
+
+#[test]
+fn only_the_scanners_own_frames_are_planned() {
+    let plan = |model, req: &ScanRequest| plan_scan(req, &Calibration::for_model(model));
+    for model in MODELS {
+        for f in frames::for_model(model) {
+            let r = plan(model, &ScanRequest::whole_frame(*f));
+            assert!(r.is_ok(), "{model:?} {}: {r:?}", f.name);
+        }
+        let reflective = frames::for_model(Model::F848).iter().find(|f| f.reflective);
+        assert!(plan(model, &ScanRequest::whole_frame(*reflective.unwrap())).is_err());
+    }
+    // The 848's 24x36 is narrower than all the Photo sees.
+    let of_848 = frames::by_name(Model::F848, "24x36").unwrap();
+    assert!(plan(Model::Photo, &ScanRequest::whole_frame(of_848)).is_err());
+    // Past the end of the holder, on a frame of its own and on a custom one.
+    let mut req = small_scan(Model::Photo, "60x60", 4);
+    req.crop_top = 17.0;
+    assert!(plan(Model::Photo, &req).is_err());
+    let own = frames::by_name(Model::Photo, "60x60").unwrap();
+    let custom = |height| Frame {
+        id: -5,
+        height,
+        ..own
+    };
+    assert!(plan(Model::Photo, &ScanRequest::whole_frame(custom(12.0))).is_ok());
+    assert!(plan(Model::Photo, &ScanRequest::whole_frame(custom(20.0))).is_err());
+    assert!(plan(Model::Progression, &ScanRequest::whole_frame(custom(19.6))).is_err());
+}
+
+#[test]
+fn film_base_maps_to_flexcolors_level_for_the_model() {
+    for (model, want) in [(Model::Photo, 17406.0), (Model::Progression, 16383.0)] {
+        let (mut s, _) = open(SimProtocol1::new(model));
+        let mut req = small_scan(model, "60x60", 4);
+        let a = s.acquire(&req, &mut ()).unwrap();
+        assert_eq!(a.info.white_target, want);
+        // A level somebody chose stays.
+        req.white_target = 14000.0;
+        assert_eq!(s.acquire(&req, &mut ()).unwrap().info.white_target, 14000.0);
+    }
+}
+
+#[test]
+fn a_scanners_own_lens_positions_are_kept() {
+    let points = |edit: &dyn Fn(&mut [[u32; 3]; 20])| {
+        let default = Calibration::for_model(Model::Precision);
+        let mut slots = [[0; 3]; 20];
+        for (i, slot) in [3, 16, 7, 18].into_iter().enumerate() {
+            let (c, o) = default.points[i];
+            slots[slot] = [c, o, Calibration::flash_dpi(Model::Precision)[i]];
+        }
+        edit(&mut slots);
+        let serial = String::new();
+        Flash { serial, slots }.calibration(Model::Precision).points
+    };
+    let default = points(&|_| ());
+    // 20000 steps off is little of the carriage's travel, and more than this entry's own value.
+    assert_eq!(points(&|s| s[18][0] += 20000)[3], (33950, 167800));
+    // Made for another dpi, or nowhere near.
+    assert_eq!(points(&|s| s[18][2] = 90000), default);
+    assert_eq!(points(&|s| s[18][0] = 400_000), default);
 }
 
 #[test]

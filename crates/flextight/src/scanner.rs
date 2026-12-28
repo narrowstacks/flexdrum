@@ -84,7 +84,8 @@ pub struct ScanRequest {
     pub zoom_to_crop: bool,
     /// Low-resolution preview over the whole frame (take 4, no autofocus).
     pub preview: bool,
-    /// Value open film base maps to on the 0..16383 scale. FlexColor: 17406 (clips highlights).
+    /// Value open film base maps to on the 0..16383 scale. FlexColor: 17406 (clips
+    /// highlights), which a scanner with a flatbed scans as 16383 ([`Model::white_target`]).
     pub white_target: f32,
     /// Sweep the focus before a final transmissive scan ([`crate::focus`]). Unverified on
     /// hardware, so off unless asked for.
@@ -374,7 +375,7 @@ impl Scanner {
         out: Option<&[u8]>,
         timeout: Duration,
     ) -> Result<Vec<u8>> {
-        crate::protocol1::check_command(self.model, c)?;
+        crate::protocol1::check_command(self.model, c, out)?;
         let r = self.exec_untraced(c, out, timeout);
         // The app's SCSI command trace (Settings > Developer). Short replies (status, small mode
         // pages) are shown; never image lines, what is sent (calibration, firmware) or the longer
@@ -916,6 +917,10 @@ impl Scanner {
         started: &mut Option<ScanInfo>,
         mut on_line: impl FnMut(&[u16]) -> Result<()>,
     ) -> Result<ScanInfo> {
+        let req = &ScanRequest {
+            white_target: self.model.white_target(req.white_target),
+            ..req.clone()
+        };
         let one = self.model.protocol() == Protocol::One;
         if one {
             self.check_ready_one()?;
@@ -1798,6 +1803,9 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     } else {
         (req.crop_left, req.crop_top, req.crop_width, req.crop_height)
     };
+    if model.protocol() == Protocol::One {
+        crate::protocol1::check_frame(model, frame, top + h)?;
+    }
     let x_cm = left - field_left;
     if x_cm < -0.01 || x_cm + w > field_w + 0.01 {
         return Err(Error::Unsupported(format!(

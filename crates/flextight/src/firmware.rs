@@ -70,6 +70,35 @@ pub fn check_microcode(kit: Kit, code: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// SHA-256 of the protocol 1 files, the same in FlexColor 4.0.3 and 4.8.
+const MICROCODE_SHA256: [(Kit, &str); 3] = [
+    (
+        Kit::Photo,
+        "b6a9570a6f51bfce3b51091857f49b81e7e7fd0e9c6e2255544508ae0590a4ac",
+    ),
+    (
+        Kit::Precision,
+        "d8d7188574c52b255cf7940bef7cc9192f744693aabc1f735758b7fecdec65f3",
+    ),
+    (
+        Kit::Progression,
+        "3e051f561d2496367df2ce8c5eadf2fa53a9f9f1fec84e57186b81fab6b53140",
+    ),
+];
+
+/// Whether `code` is byte for byte a file FlexColor ships for `kit`. Only such a file may run in
+/// a real scanner: the code drives its motors and can write its flash.
+pub fn check_known_microcode(kit: Kit, code: &[u8]) -> Result<()> {
+    let sha = import::sha256_hex(code);
+    if MICROCODE_SHA256.contains(&(kit, sha.as_str())) {
+        return Ok(());
+    }
+    Err(Error::Firmware(format!(
+        "the firmware file is damaged, or from a FlexColor version that Flexdrum does not know \
+         (SHA-256 {sha}); nothing was sent to the scanner"
+    )))
+}
+
 #[derive(Clone, Debug)]
 pub struct FirmwareSet {
     /// `OSCode.BIN`, 128 KiB of scanner OS code.

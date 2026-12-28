@@ -20,6 +20,7 @@ use crate::calibration::{dark_average, white_average};
 use crate::cdb::{self, Cdb, Dir};
 use crate::firmware::{self, Kit};
 use crate::focus::FocusUse;
+use crate::frames::{self, Frame};
 use crate::lines::LineAssembler;
 use crate::model::{Inquiry, Model, Protocol, f848};
 use crate::optics::Calibration;
@@ -35,6 +36,8 @@ const COMMANDS: [u8; 10] = [0x00, 0x03, 0x08, 0x12, 0x24, 0x25, 0x28, 0x3B, 0x3C
 
 pub(crate) const DARK_LINES: u16 = 180;
 pub(crate) const WHITE_LINES: u16 = 50;
+/// The dark lines that count: the first 6 and the last 4 do not.
+const DARK_USED: Range<usize> = 6..DARK_LINES as usize - 4;
 /// Lamp off after this many minutes, the firmware's own default.
 const LAMP_OFF_MIN: u8 = 15;
 /// The window's drum position is this far before the calibrated one.
@@ -56,13 +59,88 @@ pub(crate) const CODE_ENTRY: (u16, u16) = (0x3001, 0x000E);
 pub(crate) const FLASH_COPIES: [u16; 2] = [0xE000, 0xD800];
 pub(crate) const FLASH_LEN: usize = 0x400;
 
-/// Refuses a command that a protocol 1 scanner does not know, before it is sent.
-pub(crate) fn check_command(model: Model, c: &Cdb) -> Result<()> {
-    if model.protocol() == Protocol::One && !COMMANDS.contains(&c.bytes[0]) {
+/// The last bytes of a simulator's INQUIRY data ([`Inquiry::is_simulated`]).
+pub(crate) const SIMULATED: &[u8] = b"FLEXDRUM";
+
+/// One FlexColor tick (`WaitTicks` 702837a0).
+const TICK: Duration = Duration::from_millis(17);
+/// FlexColor's pauses while the scanner moves on: after the dark lines, before the white lines
+/// and after them (`DarkCalibration` 70276b90, `StartScanCalibrate` 702827f0).
+const DARK_PAUSE: Duration = TICK.saturating_mul(30);
+const LIGHT_PAUSE: Duration = TICK.saturating_mul(45);
+
+/// How far down the film a scan of `model` may reach, in cm (`GetMaxHeight` 701f5c20, table
+/// 7043d5b0). The Photo's long holder is category 1.
+pub(crate) fn reach_cm(model: Model, category: i32) -> f32 {
+    match model {
+        Model::Photo if category == 1 => 18.6,
+        Model::Photo => 17.2,
+        Model::Progression | Model::Progression3 => 19.5,
+        _ => 28.0,
+    }
+}
+
+/// Refuses, before it is sent, a command that a protocol 1 scanner does not know, and a WRITE
+/// BUFFER that does more than fill or start the firmware's memory.
+pub(crate) fn check_command(model: Model, c: &Cdb, out: Option<&[u8]>) -> Result<()> {
+    if model.protocol() != Protocol::One {
+        return Ok(());
+    }
+    let known = match c.bytes[0] {
+        0x3B => {
+            let head = out.and_then(|d| d.first_chunk::<5>());
+            head.is_some_and(|h| {
+                let segment = u16::from_be_bytes([h[1], h[2]]);
+                h[0] <= 1 && (CODE_SEGMENT..CODE_SEGMENT + 0x1000).contains(&segment)
+            })
+        }
+        op => COMMANDS.contains(&op),
+    };
+    if !known {
         return Err(Error::Unsupported(format!(
             "the {} has no command {:02x}",
             model.name(),
             c.bytes[0]
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses a frame that is not `model`'s own, or a scan that ends `bottom` cm down it, past what
+/// FlexColor lets the drum do.
+pub(crate) fn check_frame(model: Model, frame: &Frame, bottom: f32) -> Result<()> {
+    let same = |f: &Frame| {
+        (f.id, f.category, f.width_mode1, f.height, f.aux[1])
+            == (
+                frame.id,
+                frame.category,
+                frame.width_mode1,
+                frame.height,
+                frame.aux[1],
+            )
+    };
+    let own = frames::for_model(model);
+    let fits = if frames::by_id(frame.id).is_some() {
+        own.iter().any(same)
+    } else {
+        // A custom holder: any film size, but fixed optics see one width only.
+        !frame.reflective
+            && frame.category == 0
+            && (!model.fixed_optics() || own.iter().all(|f| f.width_mode1 == frame.width_mode1))
+    };
+    if !fits {
+        return Err(Error::Unsupported(format!(
+            "the {} does not have the frame {}",
+            model.name(),
+            frame.name
+        )));
+    }
+    let reach = reach_cm(model, frame.category);
+    if frame.aux[1] + bottom > reach + 0.01 {
+        return Err(Error::InvalidRequest(format!(
+            "the scan ends {:.1} cm down the holder, and the {} reaches {reach} cm",
+            frame.aux[1] + bottom,
+            model.name()
         )));
     }
     Ok(())
@@ -257,7 +335,8 @@ impl Layout {
 
 /// Follows the dark level through a scan with the reference pixels (`CollectDarkAverage`
 /// 70276620, `TempCompDarkFactor` 70283360): the mean of the last 200 lines against that of the
-/// first 200, from line 300 on. Takes 1 and 2 only, whose lines include those pixels.
+/// first 200, from line 300 on, counted from the calibration's lines, so that a change before the
+/// image counts too. Takes 1 and 2 only, whose lines include those pixels.
 struct DarkDrift {
     reference: Range<usize>,
     sums: VecDeque<u32>,
@@ -362,11 +441,33 @@ impl Flash {
         if model == Model::Photo {
             cal.points = default.points;
             cal.drum_start_long = drum(0, default.drum_start_long);
-        } else if !cal.plausible() {
+        } else if !self.lens_plausible(&default) {
             warn!("the scanner's lens positions look wrong: {:?}", cal.points);
             cal.points = default.points;
         }
         cal
+    }
+
+    /// `ValidatePositions` (702835c0): each lens entry was made within 10 % of the dpi it should
+    /// be for. The positions themselves differ from one scanner to the next, and FlexColor takes
+    /// them as they are; here they also have to be within a tenth of the carriage's travel of
+    /// the default, because the scanner drives its motors to them.
+    fn lens_plausible(&self, default: &Calibration) -> bool {
+        let near = |v: u32, d: u32, off: u32| v.abs_diff(d) <= off;
+        let travel = default
+            .points
+            .iter()
+            .fold((0, 0), |t, p| (t.0.max(p.0), t.1.max(p.1)));
+        [3, 16, 7, 18]
+            .into_iter()
+            .zip(default.points)
+            .zip(Calibration::flash_dpi(default.model))
+            .all(|((slot, (ccd, optic)), dpi)| {
+                let [c, o, d] = self.slots[slot];
+                near(d, dpi, dpi / 10)
+                    && near(c, ccd, travel.0 / 10)
+                    && near(o, optic, travel.1 / 10)
+            })
     }
 }
 
@@ -407,6 +508,9 @@ impl Scanner {
             return Ok(());
         }
         firmware::check_microcode(Kit::of(self.model), code)?;
+        if !self.inquiry.is_simulated() {
+            firmware::check_known_microcode(Kit::of(self.model), code)?;
+        }
         info!("loading firmware into the {}", self.model.name());
         let total = code.len().div_ceil(firmware::CHUNK);
         for (i, chunk) in code.chunks(firmware::CHUNK).enumerate() {
@@ -500,7 +604,15 @@ impl Scanner {
                 return Err(Error::Canceled);
             }
             let limit = if i == 0 { LAMP_WARM_UP } else { LINE_WAIT };
-            let data = self.exec_busy(&cdb, obs, limit, "reading lines")?;
+            let data = match self.exec_busy(&cdb, obs, limit, "reading lines") {
+                // The firmware refuses a READ only after its button was pressed, which ends the
+                // scan (dtp 17d2, 1d55).
+                Err(Error::Scanner { .. }) => {
+                    info!("the scan was canceled at the scanner");
+                    return Err(Error::Canceled);
+                }
+                r => r?,
+            };
             if data.len() != samples * 2 {
                 return Err(Error::Protocol(format!(
                     "a line of {} bytes instead of {}",
@@ -513,6 +625,14 @@ impl Scanner {
             sink(words.iter().map(|b| u16::from_le_bytes(*b)).collect())?;
         }
         Ok(())
+    }
+
+    /// Waits while the scanner moves on after the last line of a kind. Its READ hands out old
+    /// lines until the move is done, and only the status tells. The `pause` comes first, because
+    /// the scanner takes a moment to notice that the last line was read.
+    fn next_lines_one(&mut self, pause: Duration, obs: &dyn Observer) -> Result<()> {
+        self.with_clock(|_, clock| clock.sleep(pause));
+        self.wait_ready(obs, LAMP_WARM_UP)
     }
 
     /// The scan from SET WINDOW to the last line. [`Scanner::settle`] stops the scanner after it.
@@ -531,8 +651,15 @@ impl Scanner {
         self.exec(&set_window(), Some(&layout.window.encode()), TIMEOUT)?;
         self.wait_ready(obs, LAMP_WARM_UP)?;
 
+        let mut drift = DarkDrift::new(self.model, plan.take);
         let mut lines = Vec::new();
         self.read_lines_one(DARK_LINES.into(), samples, obs, |l| {
+            // The lines that count for the dark average.
+            if let Some(d) = &mut drift
+                && DARK_USED.contains(&lines.len())
+            {
+                d.push(&l);
+            }
             lines.push(l);
             Ok(())
         })?;
@@ -545,11 +672,18 @@ impl Scanner {
                  read, or the scanner has a fault"
             )));
         }
+        self.next_lines_one(DARK_PAUSE, obs)?;
+        // Ready can come a little before the light is steady.
+        self.next_lines_one(LIGHT_PAUSE, obs)?;
         lines.clear();
         self.read_lines_one(WHITE_LINES.into(), samples, obs, |l| {
+            if let Some(d) = &mut drift {
+                d.push(&l);
+            }
             lines.push(l);
             Ok(())
         })?;
+        self.next_lines_one(LIGHT_PAUSE, obs)?;
         let peak = lines.last().map_or(0, |l| central_peak(l));
         if peak < WHITE_BROKEN_MAX {
             return Err(Error::Protocol(format!(
@@ -576,7 +710,6 @@ impl Scanner {
 
         let gap = u32::from(layout.window.gap);
         let mut asm = LineAssembler::new(gap, plan.width, 0, layout.lead, gains);
-        let mut drift = DarkDrift::new(self.model, plan.take);
         let mirror = mirrored(self.model);
         self.read_lines_one(plan.lines + 2 * gap, samples, obs, |raw| {
             if let Some(d) = &mut drift {

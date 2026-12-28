@@ -18,7 +18,7 @@ use crate::usage::{self, ServiceRecord, UsageLog};
 
 mod protocol1;
 
-pub use protocol1::SimProtocol1;
+pub use protocol1::{Moves, SimProtocol1};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {

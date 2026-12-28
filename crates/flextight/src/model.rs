@@ -30,6 +30,11 @@ impl Inquiry {
     pub fn runs_boot_loader(&self) -> bool {
         self.raw.get(32) == Some(&b'L')
     }
+    /// One of this crate's simulators ([`crate::sim`]) that runs no firmware: it says so where a
+    /// real scanner has zeros.
+    pub(crate) fn is_simulated(&self) -> bool {
+        self.raw.ends_with(crate::protocol1::SIMULATED)
+    }
     /// Firmware version: `R185` gives 185 (`CheckFirmware` 0x3ac6f0).
     pub fn firmware_version(&self) -> Option<u16> {
         let r = self.raw.get(32..36)?;
@@ -319,6 +324,20 @@ impl Model {
     /// Autofocus is available.
     pub fn has_autofocus(self) -> bool {
         self.protocol() == Protocol::Two && self != Model::F343
+    }
+
+    /// What open film base maps to in a scan that asks for `asked`: [`f848::WHITE_TARGET`]
+    /// stands for FlexColor's own level, which is full scale on the scanners with a flatbed
+    /// (`WhiteCalibration`, 4.0.3 70283940).
+    pub fn white_target(self, asked: f32) -> f32 {
+        match self {
+            Model::Progression | Model::Progression3 | Model::F2848
+                if asked == f848::WHITE_TARGET =>
+            {
+                16383.0
+            }
+            _ => asked,
+        }
     }
 
     pub fn support(self) -> Support {

@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 
 use super::{FRAMES_848, Frame};
 use crate::model::Model;
+use crate::protocol1::reach_cm;
 
 /// The Photo's optics are fixed: every frame is this wide, 35 mm film too.
 const PHOTO_WIDTH_CM: f32 = 6.344;
@@ -58,8 +59,8 @@ pub(super) fn zooming(model: Model) -> &'static [Frame] {
         FRAMES_848
             .iter()
             .filter(|f| !f.reflective && f.category == 0 && width(f) > 0.0)
-            // The Progression has no holder for six 35 mm frames.
-            .filter(|f| set != 2 || f.id != 36)
+            // The Progression has no holder for six 35 mm frames, and its drum turns less far.
+            .filter(|f| f.height <= reach_cm(model, f.category))
             .map(|f| Frame {
                 width_mode1: width(f),
                 ..*f

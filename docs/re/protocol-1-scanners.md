@@ -220,8 +220,8 @@ From the frame table (704de360, mask 0x20). Every frame is 6.344 cm wide, also f
 | Standard | 0 | 18.4 |
 
 Three more entries cover the whole of a combined holder: 24x36 / 36x24 (8.5 cm), 60x60 / 60x45
-(11.4) and 60x70 / 60x45 (13.0). The longest scan is 17.2 cm for category 0 and 18.6 cm for
-category 1. Openings start at 0.2, 3.9, 7.7 and 11.5 cm in the 24x36x4 holder, and at 0.2, 6.2 and
+(11.4) and 60x70 / 60x45 (13.0). The longest scan (7043d5b0) is 17.2 cm for category 0 and
+18.6 cm for category 1; on the Precision family it is 28 cm, on the Progression 19.5 cm. Openings start at 0.2, 3.9, 7.7 and 11.5 cm in the 24x36x4 holder, and at 0.2, 6.2 and
 12.1 cm in the 60x180 one.
 
 ## 7. A Photo scan, step by step
@@ -229,13 +229,23 @@ category 1. Openings start at 0.2, 3.9, 7.7 and 11.5 cm in the 24x36x4 holder, a
 Host side (**C**):
 
 1. SET WINDOW, then poll `DF` until ready.
-2. Read 180 dark lines. Skip the first 6 and the last 4 in the average. FlexColor pauses 30 ticks
-   before the last 4.
+2. Read 180 dark lines. Skip the first 6 and the last 4 in the average. Then pause 30 ticks
+   (FlexColor reads ten lines ahead, so its pause before line 176 comes after the last READ) and
+   poll `DF` until ready.
 3. Wait 45 ticks. Read 50 white lines, and skip the first 6.
-4. Wait 45 ticks. Read 2 * gap + 1 lines to fill the colour-gap buffer. The firmware adds
+4. Wait 45 ticks, then poll `DF` until ready. Read 2 * gap + 1 lines to fill the colour-gap buffer. The firmware adds
    2 * gap + 4 lines to the window's lines itself, so they are there.
 5. Read the image, one line per READ. Send INQUIRY every 30 lines to see how full the scanner's
    buffer is (0x380000 bytes).
+
+The polls matter. After the last dark and the last white line the firmware sets a busy flag (dtp
+3069, 330d), moves, and only then empties its line buffer and clears the flag (1a9e). READ does not
+look at the flag, so without the polls it hands out old lines as white or image lines. After the
+dark lines the flag can clear before the lamp is set, which the 45 ticks cover. **C** How long the
+moves take is not known.
+
+Pressing the button during a scan ends it: the drum goes home and every READ gets CHECK CONDITION
+until the next window (1d55, 17d2). **C**
 
 Scanner side: INQUIRY byte 53 shows the state. The numbers are **C**. The names come from strings
 in the Progression image, and which name goes with which number is **I**.
@@ -286,6 +296,9 @@ unless noted):
   the host. Without it FlexColor's scan fails with code 5.
 - **Progression flatbed.** INQUIRY byte 80 bit 2 = flatbed closed, bit 4 = foil mounted. Without
   the foil, 17066 is added to both positions.
+- **White target** 16383 on the Progression, 17406 on the others (70283940).
+- **Lens check.** `ValidatePositions` (702835c0) compares each entry's dpi with the default, within
+  10 %, and takes the positions as they are.
 - `Microcod.a3` also reads window bytes 52 and 55; the use of 55 is not known.
 - No protocol 1 model has a feeder, holder codes or autofocus.
 

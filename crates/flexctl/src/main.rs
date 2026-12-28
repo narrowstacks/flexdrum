@@ -673,6 +673,8 @@ fn start_firmware(scanner: &mut Scanner, dev: &DeviceArgs) -> Result<()> {
     };
     let code = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     eprintln!("sending the firmware");
+    // The driver checks this for a real scanner only; a file is no better with `--sim`.
+    flextight::firmware::check_known_microcode(flextight::firmware::Kit::of(scanner.model), &code)?;
     Ok(scanner.load_code(&code, &mut ())?)
 }
 

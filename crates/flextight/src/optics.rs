@@ -130,6 +130,16 @@ impl Calibration {
         }
     }
 
+    /// The dpi x 100 the scanner's flash gives with each of the default `points`, for the models
+    /// that keep them there (`gDefaultMotorPos`, FlexColor 4.0.3 704dfef8).
+    pub(crate) fn flash_dpi(model: Model) -> [u32; 4] {
+        match model {
+            Model::Precision => [480000, 240000, 120000, 68700],
+            Model::Progression | Model::Progression3 => [576000, 280000, 180000, 144000],
+            _ => [576000, 280000, 144000, 96000],
+        }
+    }
+
     /// Builds from the Focus page (4 entries, written in slot order 3, 16, 7, 18).
     pub fn from_focus_page(points: &[FocusPoint], x_center: u16) -> Option<Calibration> {
         if points.len() != 4 {

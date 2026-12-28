@@ -8,13 +8,38 @@ use std::time::{Duration, Instant};
 use flextight_transport::{DataPhase, Result, ScsiDevice, Sense, TransportError};
 
 use super::{FilmModel, Injected, SimConfig, SimFaults, SimSpeed, pace, test_chart, timing};
+use crate::calib_cache::{Clock, SystemClock};
 use crate::firmware::{self, Kit, MICROCODE_LEN};
 use crate::model::{Model, f848};
 use crate::optics::Calibration;
-use crate::protocol1::{CODE_ENTRY, CODE_SEGMENT, FLASH_COPIES, FLASH_LEN, Window, mirrored};
+use crate::protocol1::{
+    CODE_ENTRY, CODE_SEGMENT, FLASH_COPIES, FLASH_LEN, SIMULATED, Window, mirrored,
+};
 
 /// Lines the firmware scans past the window's and the color gap's.
 const EXTRA_LINES: u32 = 4;
+
+/// How the scanner moves on after the last dark line and the last white line (dtp 3051 to 34e1).
+#[derive(Clone, Copy, Debug)]
+pub struct Moves {
+    /// Until the status says busy: the firmware has to notice that the line was read.
+    pub notice: Duration,
+    /// Until the move is done, counted from the last line. A READ gets an old line until then.
+    pub done: Duration,
+    /// The light is still weak this long after the move to the white position.
+    pub settle: Duration,
+}
+
+impl Default for Moves {
+    /// Guesses: nobody has timed a real one.
+    fn default() -> Moves {
+        Moves {
+            notice: Duration::from_millis(50),
+            done: Duration::from_millis(300),
+            settle: Duration::from_millis(100),
+        }
+    }
+}
 
 pub struct SimProtocol1 {
     model: Model,
@@ -29,7 +54,16 @@ pub struct SimProtocol1 {
     line: u32,
     dark_level: u16,
     white_level: u16,
-    /// How much the dark level grows over 1000 image lines, as a share of itself.
+    /// How the scanner moves between the kinds of lines, and when the last such move began.
+    pub moves: Moves,
+    moved: Option<Duration>,
+    /// The time the moves go by.
+    pub clock: Box<dyn Clock>,
+    /// Somebody presses the scanner's button after this many lines.
+    pub button_after: Option<u32>,
+    /// Looks like a real scanner to the driver.
+    pub poses_as_real: bool,
+    /// How much the dark level grows over 1000 lines, as a share of itself.
     pub dark_drift: f32,
     /// The white lines see no light.
     pub lamp_broken: bool,
@@ -58,6 +92,11 @@ impl SimProtocol1 {
             line: 0,
             dark_level: 120,
             white_level: 15000,
+            moves: Moves::default(),
+            moved: None,
+            clock: Box::new(SystemClock::new()),
+            button_after: None,
+            poses_as_real: false,
             dark_drift: 0.0,
             lamp_broken: false,
             flash: [record.clone(), record],
@@ -106,6 +145,9 @@ impl SimProtocol1 {
             "SCSI Loader"
         };
         b[16..16 + product.len()].copy_from_slice(product.as_bytes());
+        if !self.poses_as_real {
+            b[96 - SIMULATED.len()..].copy_from_slice(SIMULATED);
+        }
         b
     }
 
@@ -140,6 +182,12 @@ impl SimProtocol1 {
         Ok(d.len())
     }
 
+    /// Time since the last move began, while it is not over yet.
+    fn moving(&self) -> Option<Duration> {
+        let since = self.clock.now().saturating_sub(self.moved?);
+        (since < self.moves.done).then_some(since)
+    }
+
     /// The next line of the scan into `out`, or None when there is none to read yet, or any more.
     fn read_line(&mut self, w: Window, out: &mut [u8]) -> Result<Option<usize>> {
         let ccd = self.model.ccd();
@@ -150,22 +198,37 @@ impl SimProtocol1 {
         if !out.len().is_multiple_of(6) || w.x + pixels > reference + full {
             return Err(refused());
         }
-        let line = self.line;
+        if self.button_after.is_some_and(|n| self.line >= n) {
+            return Err(refused());
+        }
+        // Until a move is done, the last line comes again.
+        let old = self.moving().is_some();
+        let line = self.line - u32::from(old);
         let gap = u32::from(w.gap);
         if line >= dark + white + w.lines + 2 * gap + EXTRA_LINES {
             return Ok(None);
         }
-        self.line += 1;
+        let weak = line >= dark
+            && line < dark + white
+            && self.moved.is_some_and(|t| {
+                self.clock.now().saturating_sub(t) < self.moves.done + self.moves.settle
+            });
+        if !old {
+            self.line += 1;
+            if self.line == dark || self.line == dark + white {
+                self.moved = Some(self.clock.now());
+            }
+        }
         let image = line.checked_sub(dark + white);
         let dpi = w.resolution as f32 / 10000.0;
-        let drift = 1.0 + self.dark_drift * image.unwrap_or(0) as f32 / 1000.0;
+        let drift = 1.0 + self.dark_drift * line as f32 / 1000.0;
         let dark_level = f32::from(self.dark_level) * drift;
         let lit = line >= dark && !(self.lamp_broken && image.is_none());
         for (i, sample) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let (px, c) = (w.x + i as u32 / 3, i % 3);
             let v = match px.checked_sub(reference) {
                 Some(px) if lit => {
-                    let light = image.map_or(1.0, |n| {
+                    let light = image.map_or(if weak { 0.3 } else { 1.0 }, |n| {
                         // The B row sees film line n, G line n - gap, R line n - 2 gap.
                         let y = (w.y + n) as f32 - (2 - c as u32) as f32 * gap as f32;
                         let x = if mirrored(self.model) {
@@ -195,10 +258,14 @@ impl SimProtocol1 {
             // The boot loader knows no more.
             _ if !self.running => Err(refused()),
             (0x00, _) => Ok(0),
-            (0xDF, DataPhase::In(buf)) => Ok(fill(buf, &[0, 0])),
+            (0xDF, DataPhase::In(buf)) => {
+                let busy = self.moving().is_some_and(|t| t >= self.moves.notice);
+                Ok(fill(buf, &[u8::from(busy) * 8, 0]))
+            }
             (0x24, DataPhase::Out(d)) => {
                 let w = Window::decode(d).ok_or_else(refused)?;
                 self.line = 0;
+                self.moved = None;
                 self.window = if w.lines == 0 {
                     None
                 } else if self.model.ccd().takes.contains(&w.take) && w.width > 0 {
@@ -302,6 +369,12 @@ fn flash_record(model: Model) -> Vec<u8> {
     slots[15][2] = cal.x_center;
     for (slot, (ccd, optic)) in [3, 16, 7, 18].into_iter().zip(cal.points) {
         slots[slot] = [ccd, optic, 0];
+    }
+    for (slot, dpi) in [3, 16, 7, 18]
+        .into_iter()
+        .zip(Calibration::flash_dpi(model))
+    {
+        slots[slot][2] = dpi;
     }
     let mut b = vec![0; FLASH_LEN];
     b[0x2C..0x37].copy_from_slice(b"IMACON    \0");
