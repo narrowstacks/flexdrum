@@ -21,7 +21,7 @@ use crate::cdb::{self, Cdb, Dir};
 use crate::firmware::{self, Kit};
 use crate::focus::FocusUse;
 use crate::frames::{self, Frame};
-use crate::lines::LineAssembler;
+use crate::lines::{LineAssembler, mirror_pixels};
 use crate::model::{Inquiry, Model, Protocol, f848};
 use crate::optics::Calibration;
 use crate::retry::{self, RetryPolicy};
@@ -70,12 +70,12 @@ const DARK_PAUSE: Duration = TICK.saturating_mul(30);
 const LIGHT_PAUSE: Duration = TICK.saturating_mul(45);
 
 /// How far down the film a scan of `model` may reach, in cm (`GetMaxHeight` 701f5c20, table
-/// 7043d5b0). The Photo's long holder is category 1.
+/// 7043d5b0). The long holder of the Photo and the 343 is category 1.
 pub(crate) fn reach_cm(model: Model, category: i32) -> f32 {
     match model {
-        Model::Photo if category == 1 => 18.6,
-        Model::Photo => 17.2,
-        Model::Progression | Model::Progression3 => 19.5,
+        Model::Photo | Model::F343 if category == 1 => 18.6,
+        Model::Photo | Model::F343 => 17.2,
+        Model::Progression | Model::Progression3 | Model::F2848 => 19.5,
         _ => 28.0,
     }
 }
@@ -144,11 +144,6 @@ pub(crate) fn check_frame(model: Model, frame: &Frame, bottom: f32) -> Result<()
         )));
     }
     Ok(())
-}
-
-/// The Photo sees the film from the other side.
-pub(crate) fn mirrored(model: Model) -> bool {
-    model == Model::Photo
 }
 
 /// READ of one line. Byte 4 names the host system (0x51, as FlexColor on a Mac): with it the
@@ -301,11 +296,7 @@ impl Layout {
     fn new(model: Model, plan: &ScanPlan) -> Layout {
         let ccd = model.ccd();
         let take = u32::from(plan.take);
-        let x = if mirrored(model) {
-            (ccd.pixels / take).saturating_sub(plan.x + plan.width)
-        } else {
-            plan.x
-        } + ccd.reference / take;
+        let x = plan.sensor_x(model) + ccd.reference / take;
         // At takes 1 and 2 lines are read from the sensor's start, for the reference pixels.
         let follows_dark = plan.take < 3;
         Layout {
@@ -726,7 +717,7 @@ impl Scanner {
 
         let gap = u32::from(layout.window.gap);
         let mut asm = LineAssembler::new(gap, plan.width, 0, layout.lead, gains);
-        let mirror = mirrored(self.model);
+        let mirror = self.model.mirrored();
         self.read_lines_one(plan.lines + 2 * gap, samples, obs, |raw| {
             if let Some(d) = &mut drift {
                 asm.set_dark_factor(d.push(&raw));
@@ -748,10 +739,6 @@ fn set_window() -> Cdb {
         bytes: vec![0x24, 0, 0, 0, 0, 0, 0, 0, Window::LEN as u8, 0],
         dir: Dir::Out(Window::LEN),
     }
-}
-
-fn mirror_pixels(line: &mut [u16]) {
-    line.as_chunks_mut::<3>().0.reverse();
 }
 
 #[cfg(test)]

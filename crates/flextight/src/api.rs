@@ -223,7 +223,7 @@ impl FrameInfo {
         let cal = Calibration::for_model(model);
         let native = plan_scan(&ScanRequest::whole_frame(*f), &cal).ok()?;
         let dpis = model
-            .takes()
+            .takes_at(native.take_one_dpi, f.reflective)
             .iter()
             .filter_map(|&t| {
                 let mut req = ScanRequest::whole_frame(*f);
@@ -731,7 +731,8 @@ impl Session {
     fn read_holder(&mut self, obs: &mut dyn Observer) -> Result<(Detection, Option<Frame>)> {
         obs.progress(0.0, phase::READING_HOLDER);
         let detection = self.scanner.detect_holder(obs)?;
-        Ok((detection, holders::resolve(&detection, &[])))
+        let frame = holders::resolve_for(self.scanner.model, &detection, &[]);
+        Ok((detection, frame))
     }
 
     /// Scans `spec`, reporting [`phase`]s to `obs` and stopping with [`Error::Canceled`] when
@@ -867,15 +868,23 @@ mod tests {
         assert!(six.dpis.windows(2).all(|w| w[0] > w[1]));
         let (w, h) = caps.max_area_mm;
         assert!((w - 211.45).abs() < 0.01 && h == 250.0, "{w} x {h}");
-        assert!(Capabilities::of(Model::X5).is_none());
+        assert!(Capabilities::of(Model::RF).is_none());
+        // A 949 has fewer takes for a frame as wide as 4x5 (2040 dpi).
+        let caps = Capabilities::of(Model::F949).unwrap();
+        let wide = caps.frames.iter().find(|f| f.name == "4\"x5\"").unwrap();
+        assert_eq!(wide.dpis, [2040.0, 1020.0]);
     }
 
     #[test]
     fn a_scanner_name_gives_its_models_capabilities() {
         let caps = Capabilities::for_scanner("Imacon Flextight 848").unwrap();
         assert_eq!(caps, Capabilities::of(Model::F848).unwrap());
-        assert!(Capabilities::for_scanner("Hasselblad Flextight 2848").is_none());
-        assert!(Capabilities::for_scanner("Imacon Flextight X5").is_none());
+        let x5 = Capabilities::for_scanner("Imacon Flextight X5").unwrap();
+        assert_eq!(
+            (x5.model.as_str(), x5.max_zoom_dpi),
+            ("Flextight X5", 8000.0)
+        );
+        assert!(Capabilities::for_scanner("Imacon Flextight RF").is_none());
         assert!(Capabilities::for_scanner("Epson V850").is_none());
     }
 

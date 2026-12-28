@@ -121,6 +121,61 @@ impl LineAssembler {
     }
 }
 
+/// Turns an RGB line around, for a sensor that sees the film from the other side.
+pub fn mirror_pixels(line: &mut [u16]) {
+    line.as_chunks_mut::<3>().0.reverse();
+}
+
+/// Averages `factor` input lines into each output line, weighing a line that spans two outputs by
+/// its share of each: the way back from a scan with a [`crate::traits::ScanTraits::line_factor`].
+/// FlexColor resizes here too (`CResize`), with a filter that was not decoded.
+pub struct LineResizer {
+    factor: f64,
+    /// Input lines taken, and output lines given.
+    taken: u32,
+    given: u32,
+    sum: Vec<f64>,
+}
+
+impl LineResizer {
+    /// None for a factor of 1: the lines pass through as they are.
+    pub fn new(factor: f64) -> Option<LineResizer> {
+        (factor > 1.0).then(|| LineResizer {
+            factor,
+            taken: 0,
+            given: 0,
+            sum: Vec::new(),
+        })
+    }
+
+    /// Takes a line; returns an output line when it completes one.
+    pub fn push(&mut self, line: &[u16]) -> Option<Vec<u16>> {
+        self.sum.resize(line.len(), 0.0);
+        let start = f64::from(self.taken);
+        let end = f64::from(self.given + 1) * self.factor;
+        self.taken += 1;
+        // The part of this line inside the current output line. The slack is for 5/3, where
+        // three outputs end on a whole line.
+        let inside = (end - start).min(1.0);
+        for (s, &v) in self.sum.iter_mut().zip(line) {
+            *s += inside * f64::from(v);
+        }
+        if start + 1.0 < end - 1e-6 {
+            return None;
+        }
+        self.given += 1;
+        let out = self
+            .sum
+            .iter()
+            .map(|s| (s / self.factor).round() as u16)
+            .collect();
+        for (s, &v) in self.sum.iter_mut().zip(line) {
+            *s = (1.0 - inside) * f64::from(v);
+        }
+        Some(out)
+    }
+}
+
 /// Window columns that hold a defective CCD pixel, per channel, for a window of `width` columns
 /// starting at take-binned pixel `x0`.
 ///
@@ -170,6 +225,29 @@ fn repair_columns(out: &mut [u16], width: usize, bad: &[Vec<usize>; 3]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_resizer_averages_its_factor_of_lines() {
+        assert!(LineResizer::new(1.0).is_none());
+        let run = |factor, input: &[u16]| {
+            let mut r = LineResizer::new(factor).unwrap();
+            input
+                .iter()
+                .filter_map(|&v| r.push(&[v]).map(|l| l[0]))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(run(2.0, &[10, 20, 30, 50, 7]), [15, 40]);
+        // 5/3: line 1 is split 2:1 and line 3 1:2, so three outputs take five lines.
+        assert_eq!(run(5.0 / 3.0, &[100, 100, 100, 100, 100, 100]), [100; 3]);
+        assert_eq!(run(5.0 / 3.0, &[0, 30, 60, 90, 120]), [12, 60, 108]);
+    }
+
+    #[test]
+    fn a_mirrored_line_is_turned_around_pixel_by_pixel() {
+        let mut line = [1, 2, 3, 4, 5, 6];
+        mirror_pixels(&mut line);
+        assert_eq!(line, [4, 5, 6, 1, 2, 3]);
+    }
 
     #[test]
     fn realigns_trilinear_rows() {

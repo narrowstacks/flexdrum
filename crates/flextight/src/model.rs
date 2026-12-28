@@ -316,6 +316,11 @@ impl Model {
         self.protocol() == Protocol::Two && !self.fixed_optics()
     }
 
+    /// The CCD line runs from the right edge of the film (`Mirror` 0x390fb6).
+    pub fn mirrored(self) -> bool {
+        matches!(self, Model::Photo | Model::F343)
+    }
+
     /// The holder carries a code the scanner can read, so its frame can be found.
     pub fn reads_holder_code(self) -> bool {
         self.protocol() == Protocol::Two && !matches!(self, Model::F343 | Model::RF)
@@ -343,6 +348,10 @@ impl Model {
     pub fn support(self) -> Support {
         match self {
             Model::F848 => Support::Tested,
+            // The 2848 for film only, without its flatbed.
+            Model::F646 | Model::F343 | Model::F949 | Model::F2848 | Model::X1 | Model::X5 => {
+                Support::Untested
+            }
             m if m.protocol() == Protocol::One => Support::Untested,
             _ => Support::Planned,
         }
@@ -475,6 +484,7 @@ mod tests {
     #[test]
     fn keys_and_names_find_their_model() {
         for m in Model::ALL {
+            assert_eq!(m.support() == Support::Tested, m == Model::F848);
             assert_eq!(Model::from_key(m.key()), Some(m));
             assert_eq!(Model::from_name(m.name()), Some(m), "{}", m.name());
             let reported = format!("Imacon {}", m.product());

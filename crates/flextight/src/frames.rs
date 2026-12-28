@@ -1,4 +1,4 @@
-//! Standard Flextight holders/frames usable on the 848, extracted from FlexColor 4.8.13
+//! Standard Flextight holders/frames of the protocol 2 models, the 848's first, extracted from FlexColor 4.8.13
 //! `_kStdFrameTable` (i386 0x908620, 60-byte rows whose model mask has bit 0x10).
 //! Lengths are cm. The 848 (CCD type 1, scanner mode 1) uses `width_mode1` as the frame width
 //! (`CFrameManager::GetFrameWidth` 0x2deef4).
@@ -467,18 +467,64 @@ pub const FRAMES_848: &[Frame] = &[
     },
 ];
 
+/// Width of the 2848's own 24x36: its optics stop at 6800 dpi.
+const WIDTH_24X36_2848: f32 = 2.9852;
+
+/// Whether a protocol 2 scanner other than the 848 and the 343 has the 848's frame `f` (the
+/// model mask at +0x30). The slide feeder's frames (949, X5) are left out: the driver cannot
+/// run the feeder.
+fn shares(model: Model, f: &Frame) -> bool {
+    let high_res = f.width_mode1 < 2.6;
+    let slide = f.category == 2;
+    match (model, f.id) {
+        (Model::F646, _) => !high_res && !slide,
+        (Model::X1, _) => !high_res && !f.reflective,
+        // 120x170 is wider than their 9.95 cm.
+        (Model::F949 | Model::X5, 12) => false,
+        (Model::F949 | Model::X5, _) => true,
+        // No 24x36x6, and no free "Transmission" frame.
+        (Model::F2848, 36 | 13) => false,
+        (Model::F2848, _) => !high_res && !slide && !f.reflective,
+        _ => false,
+    }
+}
+
 /// The standard frames `model` can scan, in FlexColor's order. `width_mode1` is the width that
 /// model uses. Empty for a model whose frames are not known here yet.
 pub fn for_model(model: Model) -> &'static [Frame] {
+    use std::sync::LazyLock;
+    static SHARED: LazyLock<Vec<(Model, Vec<Frame>)>> = LazyLock::new(|| {
+        [Model::F646, Model::X1, Model::F949, Model::X5, Model::F2848]
+            .into_iter()
+            .map(|m| {
+                let mut frames: Vec<Frame> = FRAMES_848
+                    .iter()
+                    .filter(|f| shares(m, f))
+                    .copied()
+                    .collect();
+                if m == Model::F2848 {
+                    for f in frames.iter_mut().filter(|f| f.id == 0) {
+                        f.width_mode1 = WIDTH_24X36_2848;
+                    }
+                }
+                (m, frames)
+            })
+            .collect()
+    });
     match model {
         Model::F848 => FRAMES_848,
+        // The Photo's holders, on the same fixed optics.
+        Model::F343 => protocol1::HOLDERS_343,
         Model::Photo => protocol1::PHOTO,
         Model::Precision
         | Model::Precision2
         | Model::Precision3
         | Model::Progression
         | Model::Progression3 => protocol1::zooming(model),
-        _ => &[],
+        _ => SHARED
+            .iter()
+            .find(|(m, _)| *m == model)
+            .map_or(&[], |(_, f)| f),
     }
 }
 
@@ -523,5 +569,36 @@ pub fn format_group(f: &Frame) -> &'static str {
         "Large format"
     } else {
         "Medium format"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Counts and exceptions as FlexColor's frame table has them.
+    #[test]
+    fn each_model_has_its_own_frames() {
+        let has = |m: Model, id: i32| for_model(m).iter().any(|f| f.id == id);
+        for (model, without) in [
+            (Model::F646, &[32, 57, 58, 59, 60, 31, 61][..]),
+            (Model::X1, &[32, 57, 58, 59, 60, 5, 4]),
+            (Model::F949, &[12]),
+            (Model::X5, &[12]),
+            (Model::F2848, &[32, 57, 58, 59, 60, 31, 61, 5, 4, 36, 13]),
+        ] {
+            for f in FRAMES_848 {
+                assert_eq!(
+                    has(model, f.id),
+                    !without.contains(&f.id),
+                    "{model:?} {f:?}"
+                );
+            }
+        }
+        assert_eq!(for_model(Model::F343).len(), 15);
+        assert!(for_model(Model::RF).is_empty());
+        let small = by_name(Model::F2848, "24x36").unwrap();
+        assert_eq!(crate::optics::take_one_dpi(small.width_mode1), 6800.0);
+        assert_eq!(by_id(0).unwrap().width_mode1, 3.222);
     }
 }

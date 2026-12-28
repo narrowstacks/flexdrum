@@ -1,8 +1,9 @@
 //! A connected scanner: discovery checks, firmware, calibration data and the scan sequence
 //! (docs/re/scanner-lifecycle.md §2, docs/re/scan-flow.md §1).
 //!
-//! UNVERIFIED ON HARDWARE. Every step follows FlexColor 4.8.13's protocol-2 path; the older
-//! scanners branch off to `protocol1`. Nothing in this
+//! UNVERIFIED ON HARDWARE but for the 848. Every step follows FlexColor 4.8.13's protocol-2 path,
+//! with what the models do differently in [`crate::traits`]; the older scanners branch off to
+//! `protocol1`. Nothing in this
 //! module writes scanner flash or mode pages; firmware downloads only happen when called explicitly.
 
 use std::time::Duration;
@@ -19,8 +20,8 @@ use crate::firmware::{self, FirmwareSet, Target};
 use crate::focus::{self, FocusUse};
 use crate::frames::Frame;
 use crate::holders::{Detection, decode_strip};
-use crate::lines::{LineAssembler, decode_samples, window_bad_columns};
-use crate::model::{Inquiry, Model, Protocol, f848};
+use crate::lines::{LineAssembler, LineResizer, decode_samples, mirror_pixels, window_bad_columns};
+use crate::model::{Inquiry, Model, Protocol, Support, f848};
 use crate::optics::{self, Calibration};
 use crate::pages::{self, Select};
 use crate::retry::{self, RetryPolicy};
@@ -82,7 +83,8 @@ pub struct ScanRequest {
     /// Zoom the optics to the crop instead of the whole frame width (needs a crop near the
     /// optical center). FlexColor only does this in "true resolution" mode.
     pub zoom_to_crop: bool,
-    /// Low-resolution preview over the whole frame (take 4, no autofocus).
+    /// Low-resolution preview over the whole frame (the coarsest take, 4 where the model can use
+    /// it; no autofocus).
     pub preview: bool,
     /// Value open film base maps to on the 0..16383 scale. FlexColor: 17406 (clips
     /// highlights), which a scanner with a flatbed scans as 16383 ([`Model::white_target`]).
@@ -151,6 +153,18 @@ pub struct ScanPlan {
     pub ccd_pos: u32,
     pub optic_pos: u32,
     pub drum_pos: u32,
+}
+
+impl ScanPlan {
+    /// The first CCD pixel of the scan, at its take: `x`, or on a mirrored model counted from
+    /// the film's right edge (`GetXOffset` 0x38e37a).
+    pub(crate) fn sensor_x(&self, model: Model) -> u32 {
+        if model.mirrored() {
+            (model.ccd().pixels / u32::from(self.take)).saturating_sub(self.x + self.width)
+        } else {
+            self.x
+        }
+    }
 }
 
 /// Result of a scan: pixel geometry, the data needed to reproduce the correction, and where the
@@ -698,9 +712,18 @@ impl Scanner {
         // user page, select 1).
         let read = |s: &mut Scanner, sel| -> Result<(Calibration, pages::CcdPage)> {
             let ccd = pages::parse_ccd(&s.read_page(pages::CCD, sel)?)?;
-            let focus = pages::parse_focus(&s.read_page(pages::FOCUS, sel)?)?;
-            let cal = Calibration::from_focus_page(&focus, ccd.x_center).ok_or_else(|| {
-                Error::Protocol(format!("focus page has {} points, expected 4", focus.len()))
+            let want = s.model.scan_traits().focus_points;
+            let focus = if want == 0 {
+                Vec::new()
+            } else {
+                pages::parse_focus(&s.read_page(pages::FOCUS, sel)?)?
+            };
+            let cal = Calibration::from_focus_page(s.model, &focus, ccd.x_center);
+            let cal = cal.ok_or_else(|| {
+                Error::Protocol(format!(
+                    "focus page has {} points, expected {want}",
+                    focus.len()
+                ))
             })?;
             Ok((cal, ccd))
         };
@@ -724,19 +747,22 @@ impl Scanner {
             }
             Err(e) => {
                 warn!("could not read scanner calibration ({e}); using FlexColor defaults");
-                Calibration::DEFAULT
+                Calibration::for_model(self.model)
             }
         };
         self.calibration = Some(cal);
         Ok(cal)
     }
 
+    /// The scanner's own calibration once read, until then its model's defaults.
+    fn optics(&self) -> Calibration {
+        self.calibration
+            .unwrap_or_else(|| Calibration::for_model(self.model))
+    }
+
     /// Works out take, window and motor positions (`StartScanPrepare`/`StartScanSetup`/`SetCurrentPositions`).
     pub fn plan(&self, req: &ScanRequest) -> Result<ScanPlan> {
-        let cal = self
-            .calibration
-            .unwrap_or_else(|| Calibration::for_model(self.model));
-        plan_scan(req, &cal)
+        plan_scan(req, &self.optics())
     }
 
     fn set_window(&mut self, w: &Window) -> Result<()> {
@@ -759,7 +785,7 @@ impl Scanner {
 
     /// Electronic shutter as a percentage, 0 = off (`SetCCDShutterTime` 0x392350).
     fn set_shutter(&mut self, pct: u8, integration: u32, take: u8) -> Result<()> {
-        let f = [1.0f32, 1.2, 1.3, 1.5][usize::from(take.clamp(1, 4)) - 1];
+        let f = self.model.scan_traits().shutter_divisors[usize::from(take.clamp(1, 4)) - 1];
         let v = (f32::from(pct) * ((integration as f32 / f) - 11.0) / 64.0 / 100.0).max(0.0) as u16;
         let mut payload = Vec::with_capacity(12);
         for ch in [0x10u8, 0x20, 0x30] {
@@ -931,6 +957,7 @@ impl Scanner {
         let plan = self.plan(req)?;
         info!("scan plan {plan:?}");
         self.wait_ready(obs, Duration::from_secs(30))?;
+        self.check_slide_state()?;
         // From here the scanner changes state, so it is always stopped at the end, whether the
         // scan finished, failed or was canceled (FlexColor stops in `StartScanCalibrate` and
         // `StopScan` the same way).
@@ -944,6 +971,23 @@ impl Scanner {
         settled?;
         obs.progress(1.0, "Done");
         Ok(info)
+    }
+
+    /// Refuses a scan while the scanner is set up for slides, or for the 646 while it is not
+    /// ([`crate::traits::ScanTraits::slide_state`]; `StartScanPrepare` 0x3a6d5c, error 0xC).
+    fn check_slide_state(&mut self) -> Result<()> {
+        let Some(want) = self.model.scan_traits().slide_state else {
+            return Ok(());
+        };
+        let s = self.scanner_status()?;
+        let slides = s.slide_mode && !s.table_down && s.feeder_type == 0;
+        if slides == want {
+            return Ok(());
+        }
+        debug!("scanner status {s:?}");
+        Err(Error::InvalidRequest(
+            "the scanner is not set up for this scan; check the position of its slide table".into(),
+        ))
     }
 
     /// Sends STOP and waits for idle after a scan, unless the scanner is gone. After a timeout
@@ -980,35 +1024,26 @@ impl Scanner {
     ) -> Result<ScanInfo> {
         let take = plan.take;
         let special = f848::special_pixels(take);
-        let gap = f848::line_gap(take);
+        let raw = RawLines::of(self.model, req, &plan);
+        let sweep = req.autofocus && self.sweeps_focus(req);
 
         let Calibrated {
             mut win,
             cal,
             calibration,
+            focus,
             scan_time,
             mut warnings,
-        } = self.calibrated(req, &plan, obs)?;
+        } = self.calibrated(req, &plan, sweep, obs)?;
         warnings.splice(0..0, std::mem::take(&mut self.pending_warnings));
         let (integration, shutter) = (cal.integration, cal.shutter);
         let gains = Gains::new(cal.dark, &cal.white, req.white_target, f848::PEDESTAL);
 
-        // Autofocus after calibration, final transmissive scans only (`StartScanCorrection`).
-        let focus = if req.autofocus && !req.preview && !req.frame.reflective {
-            match self.focus_sweep(&plan, req, integration, None, obs)?.offset {
-                Some(by) => {
-                    info!("autofocus: moving both carriages {by} steps");
-                    win.ccd_pos = focus::shift(plan.ccd_pos, by);
-                    win.optic_pos = focus::shift(plan.optic_pos, by);
-                    FocusUse::Corrected(by)
-                }
-                None => {
-                    warn!("autofocus found no clear peak; keeping the planned focus");
-                    FocusUse::NoPeak
-                }
-            }
-        } else {
-            FocusUse::Off
+        // Autofocus after calibration (`StartScanCorrection`), unless it came before the white.
+        let focus = match focus {
+            Some(done) => done,
+            None if sweep => self.autofocus(&mut win, &plan, req, integration, obs)?,
+            None => FocusUse::Off,
         };
 
         self.start_image_scan(&mut win, &plan, obs)?;
@@ -1022,19 +1057,20 @@ impl Scanner {
         obs.started(&info);
         *started = Some(info.clone());
 
-        let mut asm = LineAssembler::new(gap, plan.width, plan.x, special, gains);
+        let mut asm = LineAssembler::new(raw.gap, plan.width, win.x, special, gains);
         asm.set_bad_columns(window_bad_columns(
             &self.bad_columns,
             take,
-            plan.x,
+            win.x,
             plan.width,
         ));
         let samples = ((plan.width + special) * 3) as usize;
         let total = plan.lines;
         let mut emitted = 0u32;
-        let raw_lines = plan.lines + 2 * gap + 1;
+        let mirror = self.model.mirrored();
+        let mut resize = LineResizer::new(raw.factor);
         self.read_raw(
-            raw_lines,
+            raw.lines + 2 * raw.gap + 1,
             samples,
             f848::MAX_LINES_PER_READ,
             0,
@@ -1042,9 +1078,16 @@ impl Scanner {
             Some(win.lines),
             obs,
             |_, raw| {
-                if let Some(line) = asm.push(&raw)
+                let line = asm.push(&raw).and_then(|l| match &mut resize {
+                    Some(r) => r.push(&l),
+                    None => Some(l),
+                });
+                if let Some(mut line) = line
                     && emitted < total
                 {
+                    if mirror {
+                        mirror_pixels(&mut line);
+                    }
                     on_line(&line)?;
                     emitted += 1;
                 }
@@ -1052,6 +1095,36 @@ impl Scanner {
             },
         )?;
         Ok(info)
+    }
+
+    /// Whether the focus can be swept for `req`: final film scans, on a model whose lens moves.
+    fn sweeps_focus(&self, req: &ScanRequest) -> bool {
+        self.model.has_autofocus() && !req.preview && !req.frame.reflective
+    }
+
+    /// Sweeps the focus and moves the carriages of `win` to the sharpest position.
+    fn autofocus(
+        &mut self,
+        win: &mut Window,
+        plan: &ScanPlan,
+        req: &ScanRequest,
+        integration: u32,
+        obs: &mut dyn Observer,
+    ) -> Result<FocusUse> {
+        Ok(
+            match self.focus_sweep(plan, req, integration, None, obs)?.offset {
+                Some(by) => {
+                    info!("autofocus: moving both carriages {by} steps");
+                    win.ccd_pos = focus::shift(plan.ccd_pos, by);
+                    win.optic_pos = focus::shift(plan.optic_pos, by);
+                    FocusUse::Corrected(by)
+                }
+                None => {
+                    warn!("autofocus found no clear peak; keeping the planned focus");
+                    FocusUse::NoPeak
+                }
+            },
+        )
     }
 
     /// What there is to say about a scan of `req`; the exposure and warnings stay empty.
@@ -1094,7 +1167,7 @@ impl Scanner {
         plan: &ScanPlan,
         obs: &dyn Observer,
     ) -> Result<()> {
-        win.x = plan.x;
+        win.x = plan.sensor_x(self.model);
         win.width = plan.width;
         self.set_window(win)?;
         self.wait_ready(obs, Duration::from_secs(30))?;
@@ -1104,16 +1177,19 @@ impl Scanner {
 
     /// The black offset when due, then dark and white over the full CCD width at the plan's
     /// take (`StartScanCalibrate`), or the cached ones (`ReuseBlackAndWhite`). Leaves the
-    /// window set for the calibration, its exposure filled in.
+    /// window set for the calibration, its exposure filled in. With `sweep` the scan wants
+    /// autofocus, which some models run in here, before the white ([`Calibrated::focus`]).
     fn calibrated(
         &mut self,
         req: &ScanRequest,
         plan: &ScanPlan,
+        sweep: bool,
         obs: &mut dyn Observer,
     ) -> Result<Calibrated> {
         let take = plan.take;
         let special = f848::special_pixels(take);
-        let gap = f848::line_gap(take);
+        let raw = RawLines::of(self.model, req, plan);
+        let traits = self.model.scan_traits();
 
         // Black offset (`UpdateBlackOffset`): the firmware recalibrates the ADC when the offsets
         // are unset, on the first scan and on FlexColor's back-off timer. That invalidates the
@@ -1132,11 +1208,11 @@ impl Scanner {
         let full = f848::CCD_PIXELS / u32::from(take);
         let cal_samples = ((full + special) * 3) as usize;
         let mut win = Window {
-            resolution: (plan.dpi * 10000.0) as u32,
+            resolution: raw.resolution,
             x: 0,
-            y: plan.y,
+            y: raw.y,
             width: full,
-            lines: plan.lines + 1 + 2 * gap + 1,
+            lines: raw.lines + 1 + 2 * raw.gap + 1,
             transmissive: !req.frame.reflective,
             take,
             integration: 0,
@@ -1146,11 +1222,17 @@ impl Scanner {
         };
         let key = CalKey {
             take,
-            resolution: win.resolution,
+            resolution: (plan.dpi * 10000.0) as u32,
             transmissive: win.transmissive,
             adaptive: 0,
         };
-        let cached = self.cal_cache.lookup(&key, now, &self.cal_policy).cloned();
+        let focus_first = sweep && plan.take_one_dpi < traits.focus_before_white_below;
+        let cached = if focus_first || plan.take_one_dpi < traits.no_reuse_below {
+            None
+        } else {
+            self.cal_cache.lookup(&key, now, &self.cal_policy).cloned()
+        };
+        let mut focus = None;
         let scan_time = unix_now();
         let reused = cached.is_some();
         let mut warnings = Vec::new();
@@ -1162,8 +1244,14 @@ impl Scanner {
                 c
             }
             None => {
-                let (mut c, dark_warning) =
-                    self.calibrate(&mut win, key, cal_samples, special, obs)?;
+                let (mut c, dark_warning) = self.calibrate(
+                    &mut win,
+                    key,
+                    cal_samples,
+                    plan,
+                    focus_first.then_some((req, &mut focus)),
+                    obs,
+                )?;
                 c.taken = now;
                 match dark_warning {
                     // Not cached: the next scan measures again rather than inherit a suspect dark.
@@ -1183,6 +1271,7 @@ impl Scanner {
             win,
             cal,
             calibration,
+            focus,
             scan_time,
             warnings,
         })
@@ -1224,7 +1313,8 @@ impl Scanner {
         }
         let plan = self.plan(req)?;
         self.wait_ready(obs, Duration::from_secs(30))?;
-        let result = self.calibrated(req, &plan, obs).and_then(|mut c| {
+        self.check_slide_state()?;
+        let result = self.calibrated(req, &plan, false, obs).and_then(|mut c| {
             let sweep = self.focus_sweep(&plan, req, c.cal.integration, start, obs);
             // The sweep parks the drum on the film line and STOP leaves the holder pulled in
             // there; a scan's ending returns it. Neither the image window alone nor drum home
@@ -1345,19 +1435,26 @@ impl Scanner {
 
     /// Exposure, white and dark reads over the full CCD width (`StartScanCalibrate`), and a
     /// warning when the dark stayed out of range after the retry ([`calibration::dark_verdict`]).
+    /// `focus_first` sweeps the focus between the exposure and the white, and gets the result.
     fn calibrate(
         &mut self,
         win: &mut Window,
         key: CalKey,
         cal_samples: usize,
-        special: u32,
+        plan: &ScanPlan,
+        focus_first: Option<(&ScanRequest, &mut Option<FocusUse>)>,
         obs: &mut dyn Observer,
     ) -> Result<(CalData, Option<String>)> {
         let take = key.take;
+        let special = f848::special_pixels(take);
         self.set_shutter(0, 0, take)?;
         self.set_window(win)?;
-        let (integration, shutter) = self.adjust_exposure(win, cal_samples, obs)?;
+        let (integration, shutter) =
+            self.adjust_exposure(win, cal_samples, plan.take_one_dpi, obs)?;
         win.integration = integration;
+        if let Some((req, done)) = focus_first {
+            *done = Some(self.autofocus(win, plan, req, integration, obs)?);
+        }
         self.set_window(win)?;
 
         self.scan_mode(1, 2, obs)?;
@@ -1491,13 +1588,9 @@ impl Scanner {
         if self.calibration.is_none() {
             self.load_calibration()?;
         }
-        let cal = self.calibration.unwrap_or(Calibration::DEFAULT);
+        let cal = self.optics();
         // Optics as for a full-width 6x6 field: the strip is centered across the CCD.
-        let six = crate::frames::FRAMES_848
-            .iter()
-            .find(|f| f.id == 1)
-            .copied()
-            .expect("60x60 frame");
+        let six = crate::frames::by_id(1).expect("60x60 frame");
         let mut req = ScanRequest::whole_frame(six);
         req.preview = true;
         let plan = self.plan(&req)?;
@@ -1611,16 +1704,16 @@ impl Scanner {
         &mut self,
         win: &mut Window,
         samples: usize,
+        take_one_dpi: f32,
         obs: &dyn Observer,
     ) -> Result<(u32, u8)> {
         let take = win.take;
+        let traits = self.model.scan_traits();
+        let (min, max) = traits.integration_at(take);
         match self.scan_mode(1, 3, obs) {
             Ok(()) => {
                 self.wait_ready(obs, Duration::from_secs(30))?;
-                let t = self
-                    .mainboard()?
-                    .integration_time
-                    .min(f848::MAX_AUTO_INTEGRATION / u32::from(take));
+                let t = self.mainboard()?.integration_time.clamp(min, max);
                 return Ok((t, 0));
             }
             Err(Error::Scanner {
@@ -1628,10 +1721,14 @@ impl Scanner {
             }) => info!("auto-exposure saturated, using CCD shutter"),
             Err(e) => return Err(e),
         }
-        let min_int = f848::INTEGRATION[usize::from(take) - 1].0;
+        let min_int = f848::INTEGRATION[usize::from(take) - 1].0.clamp(min, max);
         let mut shutter = 0u8;
         loop {
-            shutter += 5;
+            shutter += if shutter == 0 {
+                traits.first_shutter(take_one_dpi)
+            } else {
+                5
+            };
             if shutter > 69 {
                 return Err(Error::Scanner { code: 0x11 });
             }
@@ -1668,11 +1765,46 @@ struct Calibrated {
     win: Window,
     cal: CalData,
     calibration: CalibrationUse,
+    /// What autofocus did, when it ran before the white.
+    focus: Option<FocusUse>,
     /// Wall-clock time the scan started, seconds since the Unix epoch.
     scan_time: i64,
     /// For [`ScanInfo::warnings`].
     warnings: Vec<String>,
 }
+
+/// The raw lines a scan asks for: its plan's, times the model's line factor
+/// ([`crate::traits::ScanTraits::line_factor`]).
+struct RawLines {
+    factor: f64,
+    /// Window resolution in dpi x 10000 along the drum, first line and line count.
+    resolution: u32,
+    y: u32,
+    lines: u32,
+    /// Lines between the CCD's color rows (`SetLineGaps` 0x394b92).
+    gap: u32,
+}
+
+impl RawLines {
+    fn of(model: Model, req: &ScanRequest, plan: &ScanPlan) -> RawLines {
+        let factor = model
+            .scan_traits()
+            .line_factor_for(req.preview, req.frame.reflective);
+        let times = |v: u32| (f64::from(v) * factor) as u32;
+        RawLines {
+            factor,
+            resolution: times((plan.dpi * 10000.0) as u32),
+            y: times(plan.y),
+            // Up, so the last delivered line has all its raw lines.
+            lines: (f64::from(plan.lines) * factor).ceil() as u32,
+            gap: (f64::from(f848::line_gap(plan.take)) * factor).round() as u32,
+        }
+    }
+}
+
+/// Most lines FlexColor asks for in one scan (`StartScan`, error 0x15). Only checked where the
+/// line factor makes a scan of a long holder exceed it.
+const MAX_RAW_LINES: u32 = 0xFFDC;
 
 /// What the Mainboard page's buffer lines say about the next image READ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1778,6 +1910,7 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
             cal.model.name()
         )));
     }
+    let traits = cal.model.scan_traits();
     let field_w = match req.field_cm {
         _ if !model.zooms_to_crop() => frame_w,
         Some(f) if !req.preview => optics::clamp_field_width(cal.model, f.min(frame_w)),
@@ -1787,10 +1920,21 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
         _ => frame_w,
     };
     let dpi1 = (ccd.pixels as f32 * 2.54 / field_w).round();
+    // Never send carriages past the range FlexColor uses on a model nobody has tried this on.
+    if model.support() != Support::Tested
+        && !(model.min_dpi() - 0.5..=model.max_dpi() + 0.5).contains(&dpi1)
+    {
+        return Err(Error::Unsupported(format!(
+            "frame {} needs {dpi1:.0} dpi optics, which the {} does not have",
+            frame.name,
+            model.name()
+        )));
+    }
+    let takes = model.takes_at(dpi1, frame.reflective);
     let take = if req.preview {
-        4
+        takes.iter().copied().filter(|&t| t <= 4).max().unwrap_or(4)
     } else {
-        optics::choose_take(cal.model.takes(), dpi1, req.dpi.unwrap_or(dpi1), 1.0)
+        optics::choose_take(takes, dpi1, req.dpi.unwrap_or(dpi1), 1.0)
     };
     let dpi = dpi1 / f32::from(take);
     let px_per_cm = dpi / 2.54;
@@ -1803,7 +1947,8 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     } else {
         (req.crop_left, req.crop_top, req.crop_width, req.crop_height)
     };
-    if model.protocol() == Protocol::One {
+    // The 848 is the one scanner known to take whatever its frames ask for.
+    if model.support() != Support::Tested {
         crate::protocol1::check_frame(model, frame, top + h)?;
     }
     let x_cm = left - field_left;
@@ -1820,6 +1965,14 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let lines = ((h * px_per_cm).round() as u32).max(1);
     // Frame Y offset: aux[1] holds the first aperture's offset (inferred, verify on hardware).
     let y = ((frame.aux[1] + top) * px_per_cm).round() as u32;
+    let factor = traits.line_factor_for(req.preview, frame.reflective);
+    if factor > 1.0 && f64::from(lines) * factor > f64::from(MAX_RAW_LINES) {
+        return Err(Error::InvalidRequest(format!(
+            "this scan is too long for the {} at {dpi:.0} dpi; scan a shorter area or at a lower \
+             resolution",
+            model.name()
+        )));
+    }
     let k = cal.constants();
     // The lens model sees the magnification, so a coarser sensor counts as more dpi.
     let lens_dpi = dpi1 * (ccd.pitch_cm / f848::PIXEL_PITCH_CM);

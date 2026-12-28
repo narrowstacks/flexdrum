@@ -829,7 +829,7 @@ fn preview(
     stem: &str,
 ) -> Result<()> {
     let frame = detection
-        .and_then(|d| holders::resolve(d, &[]))
+        .and_then(|d| holders::resolve_for(scanner.model, d, &[]))
         .or_else(|| {
             crate::frames::FRAMES_848
                 .iter()

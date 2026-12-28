@@ -208,7 +208,7 @@ The app, `flexctl` and the Python package read the `FLEXDRUM_SIM_*` variables th
 |---|---|---|
 | `FLEXDRUM_SIM_IMAGE` | `scan --sim` | A 3F or TIFF file the simulator scans instead of its test chart. A warning and the chart are used if it cannot be read, and always from the Python package, which cannot read scan files. |
 | `FLEXDRUM_SIM_STRIP` | `scan --sim` | A synthetic strip in its own holder: `35mm`, `120` or `single`, then options: `positive`, `bw`, `bwpos`, `skew=DEGREES`, `blank=INDEX`, `pitch=CM`. Example: `35mm,positive,skew=1.5,blank=2`. `35mm-rebate` is four 35 mm frames in the 60x170 holder with the whole film width showing; add `dx=PART1-PART2` for a DX edge code and `dxframe=N` for the first picture's edge number (default 1). |
-| `FLEXDRUM_SIM_MODEL` | `scan --sim` | The simulated scanner, as `--sim-model`: `848` (the default), `photo`, `precision`, `precision2`, `precision3`, `progression`, `progression3`. |
+| `FLEXDRUM_SIM_MODEL` | `scan --sim` | The simulated scanner, as `--sim-model`: `848` (the default), `photo`, `precision`, `precision2`, `precision3`, `progression`, `progression3`, or another model's name such as `x5`. |
 | `FLEXDRUM_SIM_COLD` | `scan --sim` | `1` starts an older scanner as after power-on, without its firmware. |
 | `FLEXDRUM_SIM_HOLDER` | `scan --sim` | The inserted holder by hex code, or `none`. |
 | `FLEXDRUM_SIM_FOCUS_TILT` | `scan --sim` | Film tilt: blur in mm at the right edge of the field, for example `0.3`. |

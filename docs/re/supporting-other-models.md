@@ -120,25 +120,26 @@ The protocol 1 scanners scan film in their simulators (`protocol1.rs`, `sim/prot
 - a Photo with a type 0 CCD, which the driver refuses. The Photo's own frames have no width for it,
   so there is probably none (**I**)
 
-| Model | Then add |
-|---|---|
-| 646 | the line factor, drum home, slide check, frame list |
-| X1 | the line factor, focus before white, frame list |
-| 949, X5 | the 949 FPGA files in the firmware import, integration limit, shutter divisors, minimum dpi per take, focus before white, calibration reuse rule |
-| RF | as the 949, plus gearing, roll feeder, drum homes |
-| 343 | no focus points, mirror, integration range, own holders |
-| 2848 | 8 focus points, flatbed scan path, lamp 8, download wait |
+The 646, X1, 949, X5, 343 and 2848 scan in their simulators too. `traits.rs` holds what each does
+differently from the 848. Left out:
 
-With 4 focus points required, a 343 or 2848 would today fall back to the 848's default optics with
-only a warning. `is_supported` is what stops that, so do not relax it for a model on its own.
+| Model | Left out |
+|---|---|
+| RF | all of it: the roll feeder needs a transport path (advance, search for the start of the roll) that is not worked out |
+| 2848 | the flatbed |
+| 949, X5 | the slide feeder |
+| X1, X5 | the scan button |
+| 646, X1, 343 | the dark level's temperature compensation at takes 1 and 2 |
+
+The line factor of the 646 and X1 also scales the gap between the R, G and B rows (`SetLineGaps`, Mac
+394b92). FlexColor's resize filter is not decoded; the driver averages the lines.
 
 ### Suggested order
 
 1. **Photo**, then the **Precision family** and **Progression** film: done, in simulators only. The
    Photo has a tester.
-2. **646 and X1.** Nearest to the 848; the line factor is the one real difference in a scan.
-3. **949 and X5.** The same path with other exposure values and FPGA files.
-4. **343, 2848, RF, Progression flatbed.** Each needs its own path (fixed optics, flatbed or rolls).
+2. **646, X1, 949, X5, 343** and the **2848**'s film path: done, in simulators only.
+3. **RF, and the flatbeds of the 2848 and Progression.** Each needs its own path.
 
 ## 7. What would help
 
