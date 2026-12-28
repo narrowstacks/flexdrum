@@ -404,6 +404,19 @@ fn the_scanners_button_cancels_the_scan() {
 }
 
 #[test]
+fn a_scanner_that_restarts_in_a_scan_is_not_a_cancel() {
+    for after in [50, 200, 260] {
+        let mut sim = SimProtocol1::new(Model::Photo);
+        sim.restart_after = Some(after);
+        let (mut s, _) = open(sim);
+        let r = s.acquire(&small_scan(Model::Photo, "60x60", 4), &mut ());
+        let e = r.unwrap_err().to_string();
+        assert!(e.contains("restarted"), "after {after}: {e}");
+        assert!(s.needs_code());
+    }
+}
+
+#[test]
 fn only_the_scanners_own_frames_are_planned() {
     let plan = |model, req: &ScanRequest| plan_scan(req, &Calibration::for_model(model));
     for model in MODELS {

@@ -605,12 +605,7 @@ impl Scanner {
             }
             let limit = if i == 0 { LAMP_WARM_UP } else { LINE_WAIT };
             let data = match self.exec_busy(&cdb, obs, limit, "reading lines") {
-                // The firmware refuses a READ only after its button was pressed, which ends the
-                // scan (dtp 17d2, 1d55).
-                Err(Error::Scanner { .. }) => {
-                    info!("the scan was canceled at the scanner");
-                    return Err(Error::Canceled);
-                }
+                Err(Error::Scanner { code }) => return Err(self.read_refused(code)),
                 r => r?,
             };
             if data.len() != samples * 2 {
@@ -625,6 +620,27 @@ impl Scanner {
             sink(words.iter().map(|b| u16::from_le_bytes(*b)).collect())?;
         }
         Ok(())
+    }
+
+    /// Why a READ was refused with sense `code`. The running firmware does that only after the
+    /// scanner's button ended the scan (dtp 17d2, 1d55). A scanner that restarted has lost its
+    /// firmware, and its boot loader knows no READ.
+    fn read_refused(&mut self, code: u16) -> Error {
+        info!("a line was refused, sense {code:04x}");
+        match self.exec(&cdb::inquiry(), None, TIMEOUT) {
+            Ok(raw) => {
+                let inquiry = Inquiry { raw };
+                if !inquiry.runs_boot_loader() {
+                    return Error::Canceled;
+                }
+                self.inquiry = inquiry;
+                Error::Firmware(format!(
+                    "the {} restarted during the scan and lost its firmware",
+                    self.model.name()
+                ))
+            }
+            Err(e) => e,
+        }
     }
 
     /// Waits while the scanner moves on after the last line of a kind. Its READ hands out old

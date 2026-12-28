@@ -61,6 +61,8 @@ pub struct SimProtocol1 {
     pub clock: Box<dyn Clock>,
     /// Somebody presses the scanner's button after this many lines.
     pub button_after: Option<u32>,
+    /// The scanner loses power for a moment after this many lines.
+    pub restart_after: Option<u32>,
     /// Looks like a real scanner to the driver.
     pub poses_as_real: bool,
     /// How much the dark level grows over 1000 lines, as a share of itself.
@@ -96,6 +98,7 @@ impl SimProtocol1 {
             moved: None,
             clock: Box::new(SystemClock::new()),
             button_after: None,
+            restart_after: None,
             poses_as_real: false,
             dark_drift: 0.0,
             lamp_broken: false,
@@ -196,6 +199,11 @@ impl SimProtocol1 {
         let (reference, full) = (ccd.reference / take, ccd.pixels / take);
         let pixels = (out.len() / 6) as u32;
         if !out.len().is_multiple_of(6) || w.x + pixels > reference + full {
+            return Err(refused());
+        }
+        if self.restart_after.is_some_and(|n| self.line >= n) {
+            self.running = false;
+            self.window = None;
             return Err(refused());
         }
         if self.button_after.is_some_and(|n| self.line >= n) {

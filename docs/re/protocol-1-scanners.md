@@ -229,9 +229,9 @@ Three more entries cover the whole of a combined holder: 24x36 / 36x24 (8.5 cm),
 Host side (**C**):
 
 1. SET WINDOW, then poll `DF` until ready.
-2. Read 180 dark lines. Skip the first 6 and the last 4 in the average. Then pause 30 ticks
-   (FlexColor reads ten lines ahead, so its pause before line 176 comes after the last READ) and
-   poll `DF` until ready.
+2. Read 180 dark lines. Skip the first 6 and the last 4 in the average. Then poll
+   `DF` until ready. FlexColor pauses 30 ticks before it reads the last lines; Flexdrum pauses after
+   them, so that the scanner has noticed the last READ when the poll comes.
 3. Wait 45 ticks. Read 50 white lines, and skip the first 6.
 4. Wait 45 ticks, then poll `DF` until ready. Read 2 * gap + 1 lines to fill the colour-gap buffer. The firmware adds
    2 * gap + 4 lines to the window's lines itself, so they are there.
@@ -244,8 +244,9 @@ look at the flag, so without the polls it hands out old lines as white or image 
 dark lines the flag can clear before the lamp is set, which the 45 ticks cover. **C** How long the
 moves take is not known.
 
-Pressing the button during a scan ends it: the drum goes home and every READ gets CHECK CONDITION
-until the next window (1d55, 17d2). **C**
+An input on the scanner ends a scan: READ gets CHECK CONDITION until the drum is home (1d55, 17d2,
+29d8), then BUSY. **C** The input is its button. **I** (When the scanner is idle, it switches the
+lamp or the power.)
 
 Scanner side: INQUIRY byte 53 shows the state. The numbers are **C**. The names come from strings
 in the Progression image, and which name goes with which number is **I**.
