@@ -267,7 +267,7 @@ pub fn describe_holder(d: Detection) -> String {
 /// The name of the 848 frame a holder code means, if it is a known holder.
 pub fn holder_frame_name(code: u16) -> Option<&'static str> {
     flextight::holders::holder_frame(code)
-        .and_then(|id| flextight::frames::FRAMES_848.iter().find(|f| f.id == id))
+        .and_then(flextight::frames::by_id)
         .map(|f| f.name)
 }
 

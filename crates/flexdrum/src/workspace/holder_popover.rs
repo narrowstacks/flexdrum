@@ -2,6 +2,7 @@
 //! holders.
 
 use flextight::frames::{FORMAT_GROUPS, FRAMES_848, Frame, format_group};
+use flextight::model::Model;
 use flextight::optics;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -36,8 +37,10 @@ impl Workspace {
     ) -> Stateful<Div> {
         let p = palette(cx);
         // Shown to the nearest 10: custom widths land a few dpi off the standard frames.
-        let dpi =
-            (optics::take_one_dpi(optics::clamp_field_width(f.width_mode1)) / 10.0).round() * 10.0;
+        let dpi = (optics::take_one_dpi(optics::clamp_field_width(Model::F848, f.width_mode1))
+            / 10.0)
+            .round()
+            * 10.0;
         let selected = f.id == self.frame.id;
         div()
             .id(id)

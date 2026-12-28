@@ -1,7 +1,7 @@
 //! Resolution and motor-position math for the 848 (docs/re/scan-flow.md §5,
 //! docs/re/scanner-lifecycle.md §3.5).
 
-use crate::model::f848;
+use crate::model::{Model, f848};
 use crate::pages::FocusPoint;
 
 /// dpi at which the whole 7992-pixel line spans `width_cm` (`TakeOneDpi` 0x3995d6).
@@ -9,25 +9,25 @@ pub fn take_one_dpi(width_cm: f32) -> f32 {
     (f848::CCD_PIXELS as f32 * 2.54 / width_cm).round()
 }
 
-/// Narrowest field the optics can zoom to (8000 dpi): `MinimalWidth` = 2.537 cm.
-pub fn min_field_width_cm() -> f32 {
-    f848::CCD_PIXELS as f32 * 2.54 / (f848::MAX_DPI + 0.4)
+/// Narrowest field the optics can zoom to (`MinimalWidth`): 2.537 cm on the 848, 8000 dpi.
+pub fn min_field_width_cm(model: Model) -> f32 {
+    f848::CCD_PIXELS as f32 * 2.54 / (model.max_dpi() + 0.4)
 }
 
-/// Widest field (950 dpi): 21.38 cm.
-pub fn max_field_width_cm() -> f32 {
-    f848::CCD_PIXELS as f32 * 2.54 / (f848::MIN_DPI - 0.4)
+/// Widest field: 21.38 cm on the 848, 950 dpi.
+pub fn max_field_width_cm(model: Model) -> f32 {
+    f848::CCD_PIXELS as f32 * 2.54 / (model.min_dpi() - 0.4)
 }
 
-/// Field width clamped to what the zoom lens can do.
-pub fn clamp_field_width(width_cm: f32) -> f32 {
-    width_cm.clamp(min_field_width_cm(), max_field_width_cm())
+/// Field width clamped to what the lens can do.
+pub fn clamp_field_width(model: Model, width_cm: f32) -> f32 {
+    width_cm.clamp(min_field_width_cm(model), max_field_width_cm(model))
 }
 
 /// Coarsest take whose resolution still reaches `target_dpi / limit` (`FindTakeValue` 0x3940bc).
 /// `limit` is the allowed upsampling (1.0 = never upsample).
-pub fn choose_take(take_one_dpi: f32, target_dpi: f32, limit: f32) -> u8 {
-    f848::TAKES
+pub fn choose_take(takes: &[u8], take_one_dpi: f32, target_dpi: f32, limit: f32) -> u8 {
+    takes
         .iter()
         .rev()
         .copied()
@@ -39,9 +39,11 @@ pub fn choose_take(take_one_dpi: f32, target_dpi: f32, limit: f32) -> u8 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OpticalConstants(pub [f32; 4]);
 
-/// Factory calibration points, in FlexColor's slot order {3, 16, 7, 18}.
+/// A scanner's optics: its model, and its factory calibration points in FlexColor's slot order
+/// {3, 16, 7, 18}. Everything that plans a scan takes one, so the plan is the model's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Calibration {
+    pub model: Model,
     /// (ccd, optic) for slots 3, 16, 7, 18.
     pub points: [(u32, u32); 4],
     /// Optical center pixel at take 1 (CCD page X center, slot 15).
@@ -53,6 +55,7 @@ pub struct Calibration {
 impl Calibration {
     /// FlexColor's fallback table (`gDefaultMotorPos` rows for the 848). Real units differ.
     pub const DEFAULT: Calibration = Calibration {
+        model: Model::F848,
         points: [
             (289000, 980000),
             (458000, 816000),
@@ -62,6 +65,14 @@ impl Calibration {
         x_center: 4000,
         drum_start: 15500,
     };
+
+    /// What a `model` is planned with until its own calibration is read.
+    pub fn for_model(model: Model) -> Calibration {
+        Calibration {
+            model,
+            ..Calibration::DEFAULT
+        }
+    }
 
     /// Builds from the Focus page (4 entries, written in slot order 3, 16, 7, 18).
     pub fn from_focus_page(points: &[FocusPoint], x_center: u16) -> Option<Calibration> {
@@ -168,15 +179,15 @@ mod tests {
         assert_eq!(take_one_dpi(3.222), 6300.0);
         assert_eq!(take_one_dpi(6.344), 3200.0);
         assert!((take_one_dpi(2.5374) - 8000.0).abs() <= 1.0);
-        assert!((min_field_width_cm() - 2.537).abs() < 0.001);
+        assert!((min_field_width_cm(Model::F848) - 2.537).abs() < 0.001);
     }
 
     #[test]
     fn take_selection_never_upsamples_at_limit_one() {
-        assert_eq!(choose_take(6300.0, 6300.0, 1.0), 1);
-        assert_eq!(choose_take(6300.0, 3150.0, 1.0), 2);
-        assert_eq!(choose_take(6300.0, 1500.0, 1.0), 4);
-        assert_eq!(choose_take(6300.0, 2000.0, 1.0), 3);
+        assert_eq!(choose_take(&f848::TAKES, 6300.0, 6300.0, 1.0), 1);
+        assert_eq!(choose_take(&f848::TAKES, 6300.0, 3150.0, 1.0), 2);
+        assert_eq!(choose_take(&f848::TAKES, 6300.0, 1500.0, 1.0), 4);
+        assert_eq!(choose_take(&f848::TAKES, 6300.0, 2000.0, 1.0), 3);
     }
 
     #[test]

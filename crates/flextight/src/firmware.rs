@@ -6,9 +6,41 @@
 
 use std::path::Path;
 
+use crate::model::Model;
 use crate::{Error, Result};
 
 pub mod import;
+
+/// The firmware files a family of scanners uses, from a FlexColor installation (every version
+/// from 4.0.3 to 4.8.13 has them all).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kit {
+    /// 848, 646, 343, 2848 and X1: OS code, `P3Main.bit`, `P3CCD.bit`.
+    P3,
+    /// 949, RF and X5: the same OS code, `949Main.bit`, `949CCD.bit`.
+    P949,
+    /// Photo: `microcod.dtp`, sent at every power-on, like the next two.
+    Photo,
+    /// Precision family: `MICROCOD.3XX`.
+    Precision,
+    /// Progression family: `Microcod.a3`.
+    Progression,
+}
+
+impl Kit {
+    pub fn of(model: Model) -> Kit {
+        match model {
+            Model::Photo => Kit::Photo,
+            Model::Precision | Model::Precision2 | Model::Precision3 => Kit::Precision,
+            Model::Progression | Model::Progression3 => Kit::Progression,
+            Model::F949 | Model::RF | Model::X5 => Kit::P949,
+            Model::F848 | Model::F646 | Model::F343 | Model::F2848 | Model::X1 => Kit::P3,
+        }
+    }
+}
+
+/// Length of a protocol 1 firmware file ([`Kit::Photo`] and the like).
+pub const MICROCODE_LEN: usize = 0x10000;
 
 #[derive(Clone, Debug)]
 pub struct FirmwareSet {

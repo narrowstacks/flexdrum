@@ -19,7 +19,7 @@ use crate::focus::{self, FocusUse};
 use crate::frames::Frame;
 use crate::holders::{Detection, decode_strip};
 use crate::lines::{LineAssembler, decode_samples, window_bad_columns};
-use crate::model::{Inquiry, Model, f848};
+use crate::model::{Inquiry, Model, Protocol, f848};
 use crate::optics::{self, Calibration};
 use crate::pages::{self, Select};
 use crate::retry::{self, RetryPolicy};
@@ -576,6 +576,21 @@ impl Scanner {
             }
         };
         Ok(Usage { log, service })
+    }
+
+    /// The scanner runs only its boot loader and cannot scan until [`Scanner::load_code`]: a
+    /// protocol 1 scanner after power-on. Never true for protocol 2, which keeps its firmware.
+    pub fn needs_code(&self) -> bool {
+        self.model.protocol() == Protocol::One && self.inquiry.raw.get(32) == Some(&b'L')
+    }
+
+    /// Sends a protocol 1 scanner the firmware file of its [`firmware::Kit`] and starts it, in
+    /// the scanner's memory only. The model can change: the boot loader knows only the family.
+    pub fn load_code(&mut self, _code: &[u8], _obs: &mut dyn Observer) -> Result<()> {
+        Err(Error::Unsupported(format!(
+            "loading firmware into the {} is not supported yet",
+            self.model.name()
+        )))
     }
 
     /// Compares the scanner against the firmware files (`CheckFirmware` 0x3ac6f0, `CheckFPGA` 0x3a8232).
@@ -1672,14 +1687,15 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let frame_w = frame.width_mode1;
     if frame_w <= 0.0 {
         return Err(Error::Unsupported(format!(
-            "frame {} has no width for the 848",
-            frame.name
+            "frame {} has no width for the {}",
+            frame.name,
+            cal.model.name()
         )));
     }
     let field_w = match req.field_cm {
-        Some(f) if !req.preview => optics::clamp_field_width(f.min(frame_w)),
+        Some(f) if !req.preview => optics::clamp_field_width(cal.model, f.min(frame_w)),
         _ if req.zoom_to_crop && !req.preview => {
-            optics::clamp_field_width(req.crop_width.min(frame_w))
+            optics::clamp_field_width(cal.model, req.crop_width.min(frame_w))
         }
         _ => frame_w,
     };
@@ -1687,7 +1703,7 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let take = if req.preview {
         4
     } else {
-        optics::choose_take(dpi1, req.dpi.unwrap_or(dpi1), 1.0)
+        optics::choose_take(cal.model.takes(), dpi1, req.dpi.unwrap_or(dpi1), 1.0)
     };
     let dpi = dpi1 / f32::from(take);
     let px_per_cm = dpi / 2.54;

@@ -1610,6 +1610,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             );
             for f in FRAMES_848 {
                 let dpi = flextight::optics::take_one_dpi(flextight::optics::clamp_field_width(
+                    flextight::model::Model::F848,
                     f.width_mode1,
                 ));
                 println!(

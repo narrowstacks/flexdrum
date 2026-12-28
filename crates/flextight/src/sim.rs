@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use flextight_transport::{DataPhase, Result, ScsiDevice, Sense, TransportError};
 
 use crate::cdb::Window;
-use crate::model::f848;
+use crate::model::{Model, f848};
 use crate::pages;
 use crate::scanner::COUNTER_OVERRUN;
 use crate::usage::{self, ServiceRecord, UsageLog};
@@ -880,6 +880,9 @@ impl SimFaults {
 /// needs to build a fresh [`Sim848`] for each connection.
 #[derive(Clone, Debug)]
 pub struct SimConfig {
+    /// The scanner to simulate, `FLEXDRUM_SIM_MODEL` (a [`Model::key`]) in
+    /// [`SimConfig::from_env`].
+    pub model: Model,
     /// A real image on the film in place of the test chart (see [`Sim848::with_image`]),
     /// `FLEXDRUM_SIM_IMAGE` in [`SimConfig::from_env`].
     pub image: Option<SimImage>,
@@ -900,6 +903,7 @@ pub struct SimConfig {
 impl Default for SimConfig {
     fn default() -> SimConfig {
         SimConfig {
+            model: Model::F848,
             image: None,
             strip: None,
             holder: Sim848::DEFAULT_HOLDER,
@@ -917,6 +921,7 @@ pub type ImageLoader = fn(&std::path::Path) -> std::result::Result<SimImage, Str
 
 impl SimConfig {
     /// The simulator as the environment sets it up, the one reader of its variables:
+    /// - `FLEXDRUM_SIM_MODEL=photo` picks the scanner ([`Model::key`]).
     /// - `FLEXDRUM_SIM_STRIP=35mm,skew=1.5` scans a synthetic strip in its own holder
     ///   ([`SimStrip::parse`]).
     /// - `FLEXDRUM_SIM_HOLDER=7707` (hex code) or `none` picks the inserted holder.
@@ -934,6 +939,12 @@ impl SimConfig {
             speed: SimSpeed::from_env(default_speed),
             ..SimConfig::default()
         };
+        if let Ok(v) = std::env::var("FLEXDRUM_SIM_MODEL") {
+            match Model::from_key(&v) {
+                Some(m) => c.model = m,
+                None => log::warn!("FLEXDRUM_SIM_MODEL: no scanner {v:?}; simulating the 848"),
+            }
+        }
         if let Some((strip, holder)) = std::env::var("FLEXDRUM_SIM_STRIP")
             .ok()
             .and_then(|v| SimStrip::parse(&v))
@@ -974,7 +985,19 @@ impl SimConfig {
         c
     }
 
-    /// A simulator in this state, as it is after power-on.
+    /// The simulated [`SimConfig::model`] in this state, as it is after power-on. Fails for a
+    /// model that has no simulator yet.
+    pub fn device(&self) -> crate::Result<Box<dyn ScsiDevice>> {
+        match self.model {
+            Model::F848 => Ok(Box::new(self.build())),
+            m => Err(crate::Error::Unsupported(format!(
+                "there is no simulated {} yet",
+                m.name()
+            ))),
+        }
+    }
+
+    /// A simulated 848 in this state, whatever the model says.
     pub fn build(&self) -> Sim848 {
         let mut sim = Sim848::new(test_chart);
         if let Some(image) = &self.image {
