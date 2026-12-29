@@ -591,7 +591,10 @@ mod tests {
         t.job_ended(1, Outcome::Saved, t0, env(&p));
         let n = t.disconnected(env(&p));
         assert_eq!(kinds(&n), [Kind::Disconnected]);
-        assert_eq!(n[0].body, "2 frames were not scanned.");
+        assert_eq!(
+            n[0].body,
+            "2 frames were not scanned. Connect the scanner again, then retry from the queue."
+        );
         assert!(t.disconnected(env(&p)).is_empty());
         // The frames it left fail without a note each; the batch summary still comes.
         let fail = || Outcome::Failed("not scanned".into());

@@ -10,7 +10,7 @@ Go to **Settings > Scanner care**.
 
 - **Calibrations**
 - **Problems**
-- **Clean every**: Flexdrum shows a reminder above the status bar when the drum and glass need cleaning. The reminder starts at the first limit that the scanner reaches. Imacon recommends service after 25,000 scans or 12 months. If all scans go through a feeder, Imacon recommends service after 15,000 scans. Previews count as scans. Imacon gives no interval for cleaning.
+- **Clean every**: At the first limit that the scanner reaches, Flexdrum shows a reminder above the status bar. The reminder does not count previews. Imacon gives no interval for cleaning. Imacon recommends service after 25,000 scans or 12 months. If all scans go through a feeder, Imacon recommends service after 15,000 scans. For service, previews count as scans.
 
 ## Statistics
 

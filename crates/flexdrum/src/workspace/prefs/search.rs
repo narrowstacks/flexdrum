@@ -153,8 +153,6 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Notifications, Row, "prefs-notifications-sound"),
     (Notifications, Row, "prefs-notifications-when-a-batch-ends"),
     (Notifications, Row, "prefs-notifications-dock-icon"),
-    (Notifications, Group, "prefs-notifications-group-privacy"),
-    (Notifications, Row, "prefs-notifications-sent-off-this-mac"),
     (Notifications, Group, "prefs-notifications-group-status"),
     (Developer, Group, "prefs-dev-group-performance"),
     (Developer, Row, "prefs-dev-overlay"),

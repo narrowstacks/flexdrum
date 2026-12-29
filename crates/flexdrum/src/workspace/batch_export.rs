@@ -142,7 +142,7 @@ fn source_3f(kind: &Kind) -> Option<PathBuf> {
 /// export is ever recorded against a file that is gone from where the library knows it (a
 /// restored 3F is found again by its hash through Relink).
 fn unlinked_note() -> String {
-    t!("export-unlinked-note", trash = crate::i18n::trash_label())
+    t!("export-unlinked-note")
 }
 
 /// Removes the file that held the name of an export that was not written.

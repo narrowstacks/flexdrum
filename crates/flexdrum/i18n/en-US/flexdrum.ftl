@@ -101,17 +101,17 @@ action-paste-settings = Paste Adjustments
 action-paste-settings-selectively = Paste Some Adjustments
 action-sync-settings = Apply Adjustments to Selected
 action-select-all-docs = Select All Documents
-# Scan works from all crops of the preview again, not only the crops selected with Shift-click.
 action-first-scan = First Scan in the Library
 action-last-scan = Last Scan in the Library
 action-open-scan = Open the Selected Scan
+# Scan works from all crops of the preview again, not only the crops selected with Shift-click.
 action-select-all-crops = Select All Crops
-status-all-crops-selected = All crops are selected. Scan scans all of them.
+status-all-crops-selected = All crops are selected for the scan.
 # Crops section, when some crops are selected with Shift-click. $count: selected, $total: all.
 crops-picked = Scan: { $count } of { $total } crops
 crops-select-all = Select All
 crops-use-last = Use Last Crops ({ $count })
-crops-use-last-tip = Put the crops of the last scanned preview on this preview. The two previews have the same holder.
+crops-use-last-tip = Put the crops of the last scanned preview on this preview.
 crops-used-last = { $count ->
     [one] 1 crop from the last preview. Click Scan.
    *[other] { $count } crops from the last preview. Click Scan.
@@ -285,9 +285,9 @@ footer-scanned-already = { $count ->
     [one] You scanned this crop with these settings.
    *[other] You scanned these { $count } crops with these settings.
 }
+footer-no-scanner = No scanner connected.
 # What a scan makes. $frame: the holder frame (35 mm strip); $dpi: whole number (3200);
 # $size: the 3F files' total size, already formatted (689 MB).
-footer-no-scanner = No scanner connected.
 footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
 
 ## Status line
@@ -306,8 +306,8 @@ film-color-negative = Color negative
 film-bw-negative = B&W negative
 film-bw-positive = B&W positive
 film-auto = Auto: select from each preview
-# $film: a film type name (Color negative); $why: the reason, in English for now (orange mask).
-film-auto-picked = Selected { $film } ({ $why }). To use a different film type, select it.
+# $film: a film type name (Color negative); $why: a film-clue message below (orange film base).
+film-auto-picked = Selected { $film } ({ $why }).
 film-auto-unsure = Not sure ({ $why }). { $film } stays.
 film-auto-waiting = The next preview selects the film type.
 # Why Film type Auto selected a film type, in parentheses after it.
@@ -373,7 +373,7 @@ adjust-auto = Auto
 adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop or the whole image
 adjust-apply-sliders = Contrast, brightness, shadow depth
 adjust-reset = Reset
-adjust-reset-tooltip = Set all adjustments of the selected pictures back to the start look. The crops, rotation, film type and conversion do not change.
+adjust-reset-tooltip = Set the selected pictures back to the look of a new scan. Crops, rotation, film type, conversion and dust marks do not change.
 adjust-reset-more = Reset one part, or everything
 # $action is a menu item, such as "Reset Crops".
 status-reset = { $action }: { $count ->
@@ -382,9 +382,9 @@ status-reset = { $action }: { $count ->
 }
 # The user changed these pictures while the reset ran, so it left them alone.
 status-reset-changed = { $action }: { $count ->
-    [one] { $count } picture
-   *[other] { $count } pictures
-} changed during the reset. Do the reset again.
+    [one] { $count } picture was not reset, because it changed during the reset.
+   *[other] { $count } pictures were not reset, because they changed during the reset.
+} Do the reset again.
 status-reset-unchanged = { $action }: nothing to reset.
 adjust-copy = Copy
 adjust-copy-tooltip = Copy adjustments
@@ -404,16 +404,16 @@ gray-mix-blue = Blue
 
 # Faded-dye restoration. $percent: whole number (60).
 fade-none = No faded dye found.
-fade-cyan = The cyan dye looks faded. About { $percent } % of its density is left.
-fade-magenta = The magenta dye looks faded. About { $percent } % of its density is left.
-fade-yellow = The yellow dye looks faded. About { $percent } % of its density is left.
+fade-cyan = The cyan dye looks faded. About { $percent }% of its density is left.
+fade-magenta = The magenta dye looks faded. About { $percent }% of its density is left.
+fade-yellow = The yellow dye looks faded. About { $percent }% of its density is left.
 
 ## Scan section
 
 scan-connect-first = Connect a scanner to set the holder and the resolution.
 scan-zoom-lens = Zoom lens to crop (true resolution)
 scan-autofocus = Autofocus before each scan
-scan-autofocus-tooltip = Finds the best focus on the line of the crop with the most detail, as the { -flexcolor } autofocus does. Each scan takes a few seconds longer. Not tested on a real 848 yet.
+scan-autofocus-tooltip = { -app-name } finds the best focus on the line of the crop with the most detail. Each scan takes a few seconds longer.
 scan-preview-and-scan = Preview and scan
 # Why Check focus, Scan detail or Preview and scan is not available, after its tooltip.
 scan-unavailable-no-scanner = Not available: connect a scanner first.
@@ -421,9 +421,9 @@ scan-unavailable-busy = Not available: wait until the scanner stops.
 scan-unavailable-firmware = Not available: import the scanner firmware from { -flexcolor } first.
 scan-unavailable-host-firmware-send = Not available: the scanner host has no firmware. Send it from Settings > Connect.
 scan-unavailable-host-firmware = Not available: the scanner host has no firmware. Import the firmware from { -flexcolor }, then send it to the host.
-scan-unavailable-host-firmware-refused = Not available: the scanner host has no firmware. On the scanner host, import it with flexctl firmware import.
+scan-unavailable-host-firmware-refused = Not available: the scanner host has no firmware. On the scanner host, run flexctl firmware import.
 scan-unavailable-no-preview = Not available: make a preview first.
-scan-preview-and-scan-tooltip = Make a preview, then scan its crops immediately. Use it to scan one holder after another.
+scan-preview-and-scan-tooltip = Make a preview, then scan immediately. { -app-name } scans the frames that it detects after the preview, or the full frame.
 scan-size-limit-none = No size limit
 # $size: the largest 3F a scan may write, formatted (500 MB).
 scan-size-limit = Size limit: { $size }
@@ -437,17 +437,16 @@ crop-look-as-batch = As batch ({ $choice })
 # Resolution. $dpi: whole number (3200); $percent: whole number (50).
 resolution-native = { $dpi } dpi (native)
 resolution-dpi = { $dpi } dpi
-resolution-percent = { $percent } % of native
+resolution-percent = { $percent }% of native
 # $low, $high: whole numbers (2040, 3200).
 resolution-dpi-range = { $low }-{ $high } dpi
-resolution-percent-choice = { $percent } %  ({ $dpi } dpi)
+resolution-percent-choice = { $percent }%  ({ $dpi } dpi)
 # $resolution: one of the resolution texts above.
 resolution-button = Resolution: { $resolution }
 # What a choice in the resolution menu means.
 resolution-note-native = native
 resolution-note-needs-zoom = needs Zoom lens
 resolution-note-optical-zoom = optical zoom
-resolution-note-lower = lower
 # Headings in the resolution menu. A percent choice changes with the holder's native dpi.
 resolution-group-fixed = Fixed resolution
 resolution-group-percent = Percent of native (changes with the holder)
@@ -468,9 +467,17 @@ readout-over-limit-one = Over the size limit even at { $dpi } dpi, the lowest st
 readout-over-limit-many = { $count } crops over the size limit even at the lowest step
 readout-lowered-one = Lowered to { $dpi } dpi to fit the size limit
 readout-lowered-many = { $count } crops lowered to fit the size limit
-readout-draw-crop = Draw a crop to zoom in: scans at { $dpi } dpi
+readout-draw-crop = Scans at { $dpi } dpi. To zoom in, draw a crop.
 readout-crop-too-wide = Crop too wide for { $asked }: scans at { $dpi } dpi
 readout-not-optical = { $asked } is not an optical step: scans at { $dpi } dpi
+# The size of the TIFF export of the scan. $depth: bits and color (16-bit RGB); $size: formatted (344 MB).
+readout-tiff-size = TIFF { $depth }: { $size }
+# Warnings about the size of the files, at the top of the Scan panel.
+scan-warning-too-big = Over 2 GiB: { -flexcolor } cannot open this as a 3F
+scan-warning-too-many-lines = Over 65500 lines: { -flexcolor } cannot open this as a 3F
+scan-warning-big-tiff = Over 4 GiB: the TIFF becomes a BigTIFF, which some older applications cannot open
+# $need, $memory: formatted sizes (12 GB): the memory of the scan and of this computer.
+scan-warning-memory = Needs about { $need } of memory, and this computer has { $memory }. Scan fewer crops at a time or close documents.
 # $free: free space, formatted (2.1 GB).
 readout-disk-short = Not enough disk space: { $free } free on the output disk
 
@@ -510,14 +517,14 @@ job-pill-failed = { $count ->
     [one] 1 scan failed
    *[other] { $count } scans failed
 }
-job-pill-tooltip = Show Scan
+job-pill-tooltip = Go to Scan
 toolbar-save = Save 3F
 toolbar-open-and-save = Open and save
 toolbar-open-file = Open 3F or TIFF...
 toolbar-save-for-flexcolor = Save for { -flexcolor } 4.8...
 toolbar-disconnect = Disconnect
 toolbar-reconnect = Reconnect
-toolbar-reconnect-waiting = Connect again now. { -app-name } waits for the scanner.
+toolbar-reconnect-waiting = { -app-name } connects again when the scanner is available. Click to try now.
 toolbar-reconnect-power-cycle = Turn the scanner off and on. When the scanner is ready, connect again.
 # $scanner: a scanner's name (Flextight 848) or a network host (192.168.1.20).
 toolbar-connect = Connect { $scanner }
@@ -683,12 +690,12 @@ trash-recycle-bin = Recycle Bin
 
 prefs-viewer-group-color = Display
 prefs-viewer-color-management = Color management
-    .info = { -app-name } converts the image through the color space of the export (Settings > Color) and the display profile. When this is off, you see the developed pixels with no conversion, for comparison. The histogram always shows the values of the export.
+    .info = The viewer shows the image in the color space of the export, converted to the display profile. When this is off, you see the developed pixels with no conversion. The histogram always shows the values of the export.
 prefs-viewer-manage-display = Show images as they export, matched to the display
 prefs-viewer-cache = Cache
     .info = { -app-name } keeps working copies and focus maps of scans here, so a scan opens again without a full read of its file. When the cache is full, the items not used for the longest time go first.
 prefs-viewer-preview-color-accuracy = Preview color accuracy
-    .info = Sets how finely { -app-name } samples the color conversion of the preview. High is closer to the export, mostly in saturated shadows. When the color settings change, High takes about 3 times longer to prepare. Exports do not change.
+    .info = High is closer to the export, mostly in saturated shadows. When the color settings change, High takes about 3 times longer to prepare. Exports do not change.
 prefs-viewer-display-profile = Display profile
 prefs-viewer-group-image = Image
 prefs-viewer-histogram = Histogram
@@ -699,7 +706,7 @@ prefs-viewer-clip-hi = Show clipped highlights in red
 prefs-viewer-crop = Crop
 prefs-viewer-labels = Show size and resolution
 prefs-viewer-grid = Grid
-    .info = Use the grid to check horizons and verticals. The grid spacing uses the unit below. If the unit is pixels, the grid uses the pixels of the scan.
+    .info = The grid spacing uses the unit below. If the unit is pixels, the grid uses the pixels of the scan.
 prefs-viewer-grid-2 = Show a grid over the image
 prefs-viewer-units = Units
     .info = This unit applies to the place and size of crops, the grid and print sizes. Pixels are the pixels of the finished scan.
@@ -721,8 +728,8 @@ prefs-viewer-choose-display-profile = Select display profile...
 prefs-viewer-use-screen-profile = Use the screen's profile
 # $origin: one of the prefs-viewer-origin-* texts; $os: macos or other.
 prefs-viewer-display-note = { $origin }. { $os ->
-    [macos] The profile follows the window to another screen.
-   *[other] If your monitor is not close to sRGB, select its profile.
+    [macos] If you do not select a profile, the profile follows the window to another screen.
+   *[other] If this is not the profile of your monitor, select the correct one.
 }
 prefs-viewer-origin-env = From FLEXDRUM_DISPLAY_PROFILE
 # $file: the profile's path.
@@ -753,7 +760,7 @@ prefs-scanning-group-new-documents = New documents
 prefs-scanning-holder = Holder
 prefs-scanning-detect = Detect the holder automatically
 prefs-scanning-batch = Batch
-    .info = { -app-name } reads the holder before each job. If the holder changed or is not in the scanner, the batch stops. { -flexcolor } does not do this check.
+    .info = { -app-name } reads the holder before each job. If the holder changed or is not in the scanner, the batch stops.
 prefs-scanning-check-holder = Check the holder before each batch scan
 prefs-scanning-film-type = Film type
 prefs-scanning-negative-conversion = Negative conversion
@@ -764,13 +771,13 @@ prefs-scanning-every-scan = Every scan
 prefs-scanning-cal-every = Calibrate before every scan
 prefs-scanning-recalibrate-after-idle = Recalibrate after idle
 prefs-scanning-3f-files = Serial number
-    .info = Exported TIFFs never contain the serial number.
+    .info = When this is on, each new 3F scan contains the serial number. Settings and the statistics also show it in full. Exported images never contain the serial number.
 prefs-scanning-serial = Include the scanner's serial number
 prefs-scanning-group-simulator = Simulator
 prefs-scanning-speed = Speed
 prefs-scanning-group-negatives = Negatives
 prefs-scanning-batch-fit = Batch fit
-    .info = When this is off, { -app-name } fits one roll to all frames of a Print or Flat batch after the batch. A roll fit that you made on the preview always applies.
+    .info = When this is off, { -app-name } fits all frames of a Print or Flat batch together as one roll, after the batch. A roll fit that you made on the preview always applies.
 prefs-scanning-fit-each-scan-alone = Fit each scan on its own
 prefs-scanning-group-frame-detection = Frame detection
 prefs-scanning-after-preview = After preview
@@ -779,7 +786,7 @@ prefs-scanning-detect-after-preview = Detect frames after each preview
 prefs-scanning-keep-film-base = Keep film base
     .info = The film base to keep around each detected frame. A value below zero cuts into the picture.
 prefs-scanning-skew = Skew
-    .info = { -app-name } 3F and TIFF files are straight. Save for { -flexcolor } keeps the box without the turn.
+    .info = Skewed frames are straight in { -app-name } and in its exports. Save for { -flexcolor } keeps them skewed, because { -flexcolor } cannot store the angle.
 prefs-scanning-straighten = Straighten skewed frames
 
 ## Settings > Connect: the scanner
@@ -801,7 +808,7 @@ prefs-scanner-group-maintenance = Maintenance
 prefs-scanner-calibrations = Calibrations
 prefs-scanner-problems = Problems
 prefs-scanner-clean-every = Clean every
-    .info = { -app-name } shows a reminder above the status bar when the drum and glass need cleaning. The reminder starts at the first limit that the scanner reaches. Imacon recommends service after 25,000 scans or 12 months. If all scans go through a feeder, Imacon recommends service after 15,000 scans. Previews count as scans. Imacon gives no interval for cleaning.
+    .info = At the first limit that the scanner reaches, { -app-name } shows a reminder above the status bar. The reminder does not count previews. Imacon gives no interval for cleaning. Imacon recommends service after 25,000 scans or 12 months. If all scans go through a feeder, Imacon recommends service after 15,000 scans. For service, previews count as scans.
 prefs-scanner-group-statistics-2 = Statistics
 prefs-scanner-period = Period
 prefs-scanner-simulator = Simulator
@@ -819,21 +826,20 @@ prefs-scanner-activity-note = Scans dark, previews light.
 ## Settings > Export
 
 prefs-output-size-by = Size by
-    .info = { -app-name } never makes a small image larger. { -app-name } resizes in linear light.
+    .info = { -app-name } never makes a small image larger.
 prefs-output-long-edge = Long edge
 prefs-output-long-edge-2 = Long edge
-prefs-output-long-edge-2-note = Percent of the scan size.
 prefs-output-long-edge-3 = Long edge
 prefs-output-resolution = Resolution
 # $px: pixels on the long edge (6000); $ppi: whole pixels per inch (300).
-prefs-output-resolution-note = { $px } pixels on the long edge, at { $ppi } ppi in the file. The unit follows Settings > View.
+prefs-output-resolution-note = { $px } pixels on the long edge, at { $ppi } ppi in the file.
 prefs-output-group-files = Files
 prefs-output-folder = Folder
 prefs-output-3f-files = 3F files
     .info = Also writes the binary settings that { -flexcolor } versions before 4.x read. This applies only to 3F files that you save for { -flexcolor }.
 prefs-output-max-compat = Maximum { -flexcolor } compatibility
 prefs-output-open-scans = Open .fff and .3f
-    .info = When you double-click a 3F scan (.fff or .3f), your computer opens it in one application. On macOS and Linux, { -app-name } sets itself as that application. Windows lets only you set it: Windows Settings opens, and you select { -app-name } there.
+    .info = The application that opens a 3F scan (.fff or .3f) when you double-click it. On macOS and Linux, the button sets { -app-name }. On Windows, the button opens Windows Settings, where you select { -app-name }.
 prefs-output-open-scans-button = Make { -app-name } the Default
 # Windows: the button only opens Settings > Default apps, where the user selects the application.
 prefs-output-open-scans-button-windows = Open Default Apps
@@ -859,10 +865,10 @@ prefs-output-location = Location
     .info = Every export gets the roll and frame details and the place names. GPS coordinates go into the export only when this is on.
 prefs-output-gps = Write GPS coordinates
 prefs-output-round-trip-editing = Round-trip editing
-    .info = When this is off, exports are plain files. When this is on, a TIFF, JPEG, PNG or WebP export holds a link to its scan and setting. An AVIF export gets the link in a small .xmp file next to it. Open a linked export in { -app-name } to get its scan back, then use Update Export to write it again. Exports that have a link keep it when you turn this off.
+    .info = Each export holds a link to its scan and setting. An AVIF export gets the link in a small .xmp file next to it. DNG exports get no link. Open a linked export in { -app-name } to get its scan back, then use Update Export to write it again. Exports that have a link keep it when you turn this off.
 prefs-output-link-exports = Link exports to their scan
 prefs-output-open-exports-in = Open exports in
-    .info = Finished exports open in this application. File > Open in App also uses it. If you select no application, the file opens in its default application.
+    .info = File > Open in App uses this application. If After exporting is on, each finished export also opens in it.
 prefs-output-after-exporting = After exporting
 prefs-output-open-after-export = Open each export after it is written
 prefs-output-group-credit = Credit
@@ -873,7 +879,7 @@ prefs-output-rgb-profile = RGB profile
 prefs-output-gray-images = Gray images
 prefs-output-gray-profile = Gray profile
 prefs-output-scanner-profile = Scanner profile
-    .info = This profile tells { -app-name } which color the scanner sees. The menu has the profiles that you made from a target scan. You can also select an ICC file.
+    .info = This profile describes the colors that the scanner sees. The { -flexcolor } engine and all slides use it. You can make a profile from a target scan, or select an ICC file.
 prefs-output-make-profile = Make from Target Scan
 prefs-output-make-profile-no-scan = Make from Target Scan (open the scan first)
 
@@ -881,14 +887,14 @@ prefs-output-make-profile-no-scan = Make from Target Scan (open the scan first)
 
 prefs-performance-group-profile = Profile
 prefs-performance-profile = Profile
-    .info = Auto selects Reduced on Intel with 8 GB or less, or with 4 cores or fewer. Full is { -app-name } as it always ran. If you change a setting below, the profile becomes Custom and keeps your change.
+    .info = Auto selects Reduced on Intel with 8 GB or less, or with 4 cores or fewer. Reduced uses less memory and fewer cores. If you select a profile, it replaces all the settings below. If you change a setting below, the profile becomes Custom and keeps your change.
 prefs-performance-group-what-it-sets = What it sets
 prefs-performance-effects-quality = Effects quality
-    .info = Reduced sets Light, which has no blurred glows and runs at 30 fps. The same setting is in Viewer > Live scan.
+    .info = Reduced sets Light, which has no blurred glows and runs at 30 fps. The same setting is in Settings > View.
 prefs-performance-scan-line = Scan line
     .info = Reduced turns off the glow.
 prefs-performance-preview-color-accuracy = Preview color accuracy
-    .info = Both profiles set Standard, which is faster. The same setting is in Viewer > Color.
+    .info = Both profiles set Standard, which is faster. The same setting is in Settings > Color.
 
 ## Settings > Notifications
 
@@ -898,8 +904,8 @@ prefs-notifications-notify-done = A batch finishes
 prefs-notifications-failure = Failure
 prefs-notifications-notify-failed = A scan fails
 prefs-notifications-stall = Stall
-    .info = { -app-name } measures the time since the last progress. The scanner does not report a stall.
-prefs-notifications-notify-stalled = The scanner stops progress
+    .info = { -app-name } sends this notification after the time in Stalled after.
+prefs-notifications-notify-stalled = The scanner makes no progress
 prefs-notifications-stalled-after = Stalled after
 prefs-notifications-disconnect = Disconnect
 prefs-notifications-notify-disconnected = The scanner disconnects during a batch
@@ -912,13 +918,10 @@ prefs-notifications-notify-background = Only when { -app-name } is in the backgr
 prefs-notifications-sound = Sound
 prefs-notifications-notify-sound = Play the notification sound
 prefs-notifications-when-a-batch-ends = When a batch ends
-    .info = The sound plays also when the batch notification is off. The sound replaces the sound of the notification. { -flexcolor } has no sound at the end of a batch.
+    .info = This sound plays also when the batch notification is off. When both are on, this sound replaces the sound of the notification.
 prefs-notifications-finish-sound = Play a sound
 prefs-notifications-dock-icon = Dock icon
 prefs-notifications-notify-badge = Show the number of failed jobs
-prefs-notifications-group-privacy = Privacy
-prefs-notifications-sent-off-this-mac = Sent off this Mac
-    .info = Notifications stay on this computer. { -app-name } cannot send them to a phone or a webhook yet.
 prefs-notifications-group-status = Status
 
 ## Settings > Export: credit
@@ -947,7 +950,7 @@ prefs-performance-memory = Scan memory
 prefs-performance-memory-full = 1/8 of RAM
 prefs-performance-memory-reduced = 1/16 of RAM
 prefs-performance-threads = Threads
-    .info = The workers that develop, export and finish scans. Half runs at background priority and leaves capacity for the window and the system. The contact sheet also runs in the background.
+    .info = The workers that develop, export and finish scans. Half runs at background priority and leaves capacity for the window and the system.
 prefs-performance-threads-full = All cores
 prefs-performance-threads-reduced = Half, background
 prefs-performance-live = Live scan
@@ -959,7 +962,7 @@ prefs-performance-animation = Animation
 prefs-performance-animation-full = Full
 prefs-performance-animation-reduced = Reduced
 prefs-performance-jpeg = JPEG
-    .info = Optimized tables make JPEG exports a few percent smaller. But the encoder then holds the full picture in memory, about 3 times its 8-bit size. Streamed writes the file while it renders.
+    .info = Optimized makes JPEG exports a few percent smaller, but keeps the full picture in memory, about 3 times its 8-bit size. Streamed uses less memory.
 prefs-performance-jpeg-full = Optimized
 prefs-performance-jpeg-reduced = Streamed
 prefs-performance-profile-auto = Auto
@@ -978,7 +981,6 @@ prefs-performance-machine = { $chip }, { $memory }, { $cores ->
 }
 # $auto: the profile Auto picks (Full); $machine: prefs-performance-machine.
 prefs-performance-profile-note = Auto selects { $auto } on this computer ({ $machine }).
-prefs-notifications-nothing = Nothing
 # Placeholders in the credit fields (Settings > Export).
 prefs-output-byline-placeholder = Your name
 prefs-output-copyright-placeholder = (c) 2026 Your name
@@ -989,11 +991,11 @@ prefs-output-choose-profile = Select profile...
 prefs-output-forget-profile = Stop using this profile
 # $profile: the output profile's name.
 status-output-profile = Output profile: { $profile }
-prefs-output-format-tiff-note = Lossless, any size. Written in bands to use less memory.
+prefs-output-format-tiff-note = Lossless, any size.
 prefs-output-format-jpeg-note = 8-bit, for sharing and the web. Maximum 65535 pixels on a side.
-prefs-output-format-png-note = Lossless, 8-bit or 16-bit.
+prefs-output-format-png-note = Lossless.
 prefs-output-format-webp-note = 8-bit, for the web. Maximum 16383 pixels on a side. Gray images become RGB.
-prefs-output-format-jxl-note = 8-bit or 16-bit. Quality 100 is lossless. Not all applications open JPEG XL.
+prefs-output-format-jxl-note = Quality 100 is lossless. Not all applications open JPEG XL.
 prefs-output-format-avif-note = For the web. Always sRGB and RGB, whatever the color space. Slow to encode.
 prefs-output-format-dng-note = Linear DNG with the scan data and the color matrices of the scanner profile. No resize, sharpening or conversion.
 prefs-output-size-pixels = Pixels
@@ -1014,11 +1016,13 @@ prefs-output-profile-approximate = { -app-name } cannot find the { -flexcolor } 
 # $path: the profile file's path.
 prefs-output-profile-user-copy = Your copy, in { $path }
 prefs-output-profile-from = From { $path }
-prefs-output-profile-installed = From { $path }, if no setting names another installed profile
+prefs-output-profile-rgb-note = With Custom, exports use this profile. AVIF is always sRGB. DNG is not converted.
+prefs-output-profile-gray-note = With Custom, gray exports use this profile. Formats without gray use sRGB.
+prefs-output-profile-installed = From { $path }. If the setting of a scan names another installed profile, the scan uses that profile.
 prefs-output-choose-scanner-profile = Select scanner profile...
 prefs-output-choose-folder = Select folder...
 prefs-output-show-folder = Show in file browser
-prefs-output-env-dir = FLEXDRUM_OUTPUT_DIR is set and replaces this folder.
+prefs-output-env-dir = FLEXDRUM_OUTPUT_DIR sets this folder. While it is set, a folder that you select here has no effect.
 # $profile: the scanner (input) profile's name.
 status-scanner-profile = Scanner profile: { $profile }
 
@@ -1056,11 +1060,11 @@ prefs-scanner-period-day = Today
 prefs-scanner-period-week = 7 days
 prefs-scanner-period-month = 30 days
 prefs-scanner-period-all = All time
-# A period inside a sentence, after "in".
+# A period at the end of a sentence, with its preposition (3 calibrations in the last 7 days).
 prefs-scanner-period-day-lower = today
-prefs-scanner-period-week-lower = 7 days
-prefs-scanner-period-month-lower = 30 days
-prefs-scanner-period-all-lower = all time
+prefs-scanner-period-week-lower = in the last 7 days
+prefs-scanner-period-month-lower = in the last 30 days
+prefs-scanner-period-all-lower = in total
 prefs-scanner-by-resolution = Resolution
 prefs-scanner-by-film = Film
 prefs-scanner-by-holder = Holder
@@ -1072,8 +1076,8 @@ prefs-scanner-by-scanner = Scanner
 # $shown (or $name_shown) as the same number with thousands separators (1,204).
 # $period: a prefs-scanner-period-*-lower text.
 prefs-scanner-calibrations-in = { $count ->
-    [one] { $shown } calibration in { $period }
-   *[other] { $shown } calibrations in { $period }
+    [one] { $shown } calibration { $period }
+   *[other] { $shown } calibrations { $period }
 }
 prefs-scanner-none-recorded = None recorded
 # $detail: what happened, in English (from the scanner session).
@@ -1096,7 +1100,7 @@ prefs-scanner-problems-summary = { $failed ->
 }, { $focus ->
     [one] { $focus_shown } focus warning
    *[other] { $focus_shown } focus warnings
-} in { $period }
+} { $period }
 # $date: date and time of the last cleaning or of the first record (Dec 11 14:02).
 prefs-scanner-since-cleaning = { $scans ->
     [one] { $scans_shown } scan
@@ -1115,10 +1119,10 @@ prefs-scanner-since-stats-began = { $scans ->
 prefs-scanner-no-scans-yet = No scans recorded.
 # $status: one of the sentences above.
 prefs-scanner-counting-simulator = { $status } The count includes simulator scans while the simulator is connected.
-prefs-scanner-mark-cleaned = Mark cleaned now
+prefs-scanner-mark-cleaned = Mark cleaned
 prefs-scanner-clean-yearly = Every 12 months, like service
-prefs-scanner-less-often = Less often
-prefs-scanner-more-often = More often
+prefs-scanner-less-often = Lower limit
+prefs-scanner-more-often = Higher limit
 # The cleaning interval. $count: scans or days.
 prefs-scanner-clean-off-scans = Off (scans)
 prefs-scanner-clean-off-days = Off (days)
@@ -1146,7 +1150,7 @@ prefs-scanner-written-line = { $size } in { $megapixels } megapixels
 # $scans, $exports: sizes (12.4 GB).
 prefs-scanner-written-split = Scans { $scans }, exports { $exports }
 # $percent: one decimal (2.5).
-prefs-scanner-failure-rate = { $percent } % of passes failed
+prefs-scanner-failure-rate = { $percent }% of passes failed
 prefs-scanner-col-scans = Scans
 prefs-scanner-col-frames = Frames
 prefs-scanner-col-per-frame = Per frame
@@ -1158,7 +1162,7 @@ prefs-scanner-export-json = Export JSON...
 prefs-scanner-reset = Reset...
 prefs-scanner-reset-confirm = Reset all statistics
 prefs-scanner-reset-confirm-note = Click again to delete all recorded passes and events. Cleanings stay.
-prefs-scanner-export-note = Exports contain all statistics. Serial numbers follow Settings > Export > Serial number.
+prefs-scanner-export-note = Exports cover all periods. Only JSON contains calibrations, errors and lost connections. Serial numbers follow Settings > Export > Serial number.
 
 ## Library
 
@@ -1244,7 +1248,7 @@ status-library-checked = Archive checked: { $ok ->
     [one] { $ok } file correct
    *[other] { $ok } files correct
 }, { $problems } with problems, { $skipped } skipped
-status-library-backups-looked = Backup folders looked at
+status-library-backups-looked = Search for backup copies complete
 status-library-check-failed = Archive check failed: { $error }
 library-stopping = Stopping...
 # Confirm button of the folder picker for a backup folder.
@@ -1263,20 +1267,29 @@ library-search-placeholder = Search rolls, stocks, captions
 library-snapshot-placeholder = Snapshot name
 # A history step that goes back to an earlier step or snapshot; $name is its name.
 library-restore = Restore: { $name }
-library-older-steps = { $count } older steps
+library-older-steps = { $count ->
+    [one] { $count } older step
+   *[other] { $count } older steps
+}
 library-snapshot = Snapshot
 library-snapshot-tip = Keep this state under a name
 library-virtual-copy = Virtual copy
 library-virtual-copy-tip = A second set of edits for the same scan, with no copy of the file
 library-not-opened = Cannot open the library: { $error }
 library-title = Library
-library-counts = { $scans } scans on { $rolls } rolls
+library-counts = { $scans ->
+    [one] { $scans } scan
+   *[other] { $scans } scans
+} on { $rolls ->
+    [one] { $rolls } roll
+   *[other] { $rolls } rolls
+}
 library-missing-files = { $count ->
     [one] { $count } file missing
    *[other] { $count } files missing
 }
 library-import = Import...
-library-import-tip = Add folders of 3F and TIFF scans
+library-import-tip = Add files or folders of 3F and TIFF scans. The files stay where they are.
 library-relink = Find moved files...
 library-relink-tip = Find missing files by their content
 library-rolls = Rolls
@@ -1300,41 +1313,40 @@ library-archive-not-checked = Archive: not checked
 library-archive-partly = Archive: { $checked } of { $files } checked
 library-archive-ok = Archive: { $ok } of { $files } OK
 library-archive-problems = Archive: { $count ->
-    [one] { $count } file to check
-   *[other] { $count } files to check
+    [one] { $count } problem
+   *[other] { $count } problems
 }
-library-health-no-files = No files.
-library-health-not-checked = Not checked.
 # $oldest: a date and time ("Today 08:12" or "2026-12-18 08:12").
 library-health-checked-oldest = { $verified } of { $files } files checked. Oldest check: { $oldest }.
 library-health-checked = { $verified } of { $files } files checked.
 library-health-last-run = Last full run: { $when }.
-library-health-backups = Backup copies: { $none } none, { $one } one, { $more } more.
+# $none, $one, $more: how many files have no, one, and two or more backup copies.
+library-health-backups = Files with no backup copy: { $none }, one copy: { $one }, more: { $more }.
 library-health-fine = No problems found.
 library-health-problems = { $count ->
-    [one] { $count } file needs a check:
-   *[other] { $count } files need a check:
+    [one] { $count } file has a problem:
+   *[other] { $count } files have problems:
 }
-library-health-more = and { $count } more (flexctl library verify)
-library-accept-tip = Accept the file as it is now
+library-health-more = and { $count } more. To see all of them, click Problems only.
+library-accept-tip = Accept the file as it is now. After that, { -app-name } cannot restore the old version from a backup.
 library-restore-backup = Restore from Backup...
 library-restore-tip = Replace this file with its backup copy
 # The question of the sheet that opens before a restore.
 library-restore-ask = Replace { $name } with its backup copy?
 library-restore-copy = Backup copy
-library-restore-kept = Flexdrum checks the copy before and after it writes the file. The old file stays in the same folder, with ".before-restore" at the end of its name.
+library-restore-kept = If the backup copy is damaged, your file does not change. The old file stays in the same folder, with ".before-restore" at the end of its name.
 library-restore-run = Restore
 library-restoring = Restoring { $name }...
 # $kept: the new name of the file that was replaced.
 status-library-restored = Restored { $name } from its backup copy. The old file is now { $kept }
 status-library-restore-not-needed = { $name } is correct again. Flexdrum did not change it
 status-library-restore-stopped = Restore stopped. { $name } did not change
-status-library-restore-no-copy = Flexdrum found no good backup copy of { $name }. Connect the backup disk, then try again
+status-library-restore-no-copy = Flexdrum found no good backup copy of { $name }. If the backup disk is not connected, connect it and try again.
 status-library-restore-failed = Cannot restore { $name }: { $error }
 status-library-restore-open = Close { $name } before you restore it
-status-library-restore-in-use = Flexdrum reads { $name } now. Try again after a moment
-status-library-import-wait = A restore runs now. Import the files after that
-status-library-restore-wait = Flexdrum restores { $name } now. Open it after that
+status-library-restore-in-use = Cannot restore { $name } now, because Flexdrum reads the file. Try again after a moment.
+status-library-import-wait = A restore runs now. When it is complete, import the files again.
+status-library-restore-wait = Flexdrum restores { $name } now. When the restore is complete, try again.
 library-stop = Stop
 library-check-all = Check all files
 library-check-all-tip = Read all files again and compare them with the records
@@ -1370,7 +1382,7 @@ library-stack-count =
        *[other] The scan and { $count } virtual copies
     }
 library-stack-unstack = Show in grid
-library-stack-unstack-tip = Show the copies of this scan as separate scans in the grid.
+library-stack-unstack-tip = Show the copies as separate scans in the grid until you restart { -app-name }.
 library-stack-close = Close
 library-detail-hint = Click a scan to see its details. Double-click to open it.
 # The scans shown side by side.
@@ -1434,7 +1446,7 @@ report-csv-name = { $roll } exposure.csv
 status-report-saved = Exposure report saved to { $path }
 status-report-not-saved = Exposure report not saved: { $error }
 report-button = Exposure report
-report-button-tip = Shadow, mid and highlight density of each frame, with a result
+report-button-tip = Shadow, mid and highlight density of each frame, and which frames are thin or dense
 # Goes back from the report to the grid of scans.
 report-back = Scans
 report-title = Exposure report: { $roll }
@@ -1468,7 +1480,7 @@ report-base-from-rebate = from the rebate of { $count ->
 }
 report-base-estimated = estimated from the clearest film
 # $source: report-base-from-rebate or report-base-estimated.
-report-base-note = Film base { $red } / { $green } / { $blue } D (R / G / B), { $source }. Densities are net over the base, channel mean. Bands: thin under { $thin } D, dense over { $dense } D (shadows).
+report-base-note = Film base { $red } / { $green } / { $blue } D (R / G / B), { $source }. Shadows under { $thin } D are thin, and shadows over { $dense } D are dense.
 
 ## Export sheet
 
@@ -1477,10 +1489,6 @@ export-size-long = Long edge
 export-size-short = Short edge
 export-size-percent = Percent
 export-size-fit = Fit in box
-export-size-full-tip = Export all pixels of the scan.
-export-size-long-tip = Set the length of the longest side in pixels.
-export-size-short-tip = Set the length of the shortest side in pixels.
-export-size-percent-tip = Set the size as a percent of the scan.
 export-size-fit-tip = Set a width and a height. The picture fits in them and keeps its proportions.
 export-summary-flexcolor = { $width } x { $height } px, { -flexcolor } 3F
 export-summary-flexdrum = { $width } x { $height } px, { -app-name } 3F
@@ -1503,7 +1511,7 @@ export-lossless = Lossless
 export-preset-settings = Default (from Settings)
 # The settings of the last export that used no saved preset as it is. Not a preset.
 export-preset-last-used = Last used
-export-preset-last-used-tip = The settings of the last export. They are not a preset. To keep them, use Save as Preset.
+export-preset-last-used-tip = The settings of the last export that was not a saved preset. To keep them, use Save as Preset.
 export-preset-name = Preset name
 export-preset-saved = Saved preset { $name }.
 export-preset-deleted = Deleted preset { $name }.
@@ -1522,7 +1530,7 @@ export-raw-dng-tip = A linear DNG with the scanner's color matrices.
 export-raw-tiff = Linear TIFF
 export-raw-tiff-tip = A 16-bit linear TIFF, for tools that do not read DNG.
 export-raw-note = { -app-name } inverts a negative into a linear positive. Slides are as scanned. No resize, sharpening or color conversion.
-export-raw-negative-note = The negative as scanned. { -app-name } does not invert it. Use this file in Negative Lab Pro or a raw editor.
+export-raw-negative-note = The negative as scanned, not inverted. Use this file in Negative Lab Pro or a raw editor.
 export-file-type = File type
 export-result = Result
 # $size: such as "340 MB". The size of the pixels without compression. Compression makes the file smaller.
@@ -1533,7 +1541,7 @@ export-dest = To { $folder } as { $file }
 export-dest-several = { $count } files to { $folder }
 export-dest-change-several-tip = Set the folder for the files.
 export-preset-tick-tip = Export with this preset too. Each preset writes its own file.
-export-3f-alone = A 3F file is exported alone. Clear the other presets first.
+export-3f-alone = A 3F file is exported alone. Clear the checkboxes of the other presets first.
 export-dest-change = Change...
 export-dest-change-tip = Set the folder that the Save dialog opens in.
 export-dest-prompt = Select a folder
@@ -1551,13 +1559,12 @@ export-quality = Quality
 export-size = Size
 export-sharpening = Sharpening
 export-color-space = Color space
-export-avif-srgb = sRGB. AVIF is always sRGB.
+export-avif-srgb = AVIF is always sRGB.
 export-space-settings = As in Settings
 
 ## Batch export
 
-# $trash: the Trash or the Recycle Bin.
-export-unlinked-note = exported without a link (its source goes to the { $trash })
+export-unlinked-note = exported without a link
 status-batch-nothing = Nothing to export. Mark scans in the filmstrip first.
 status-batch-exporting =
     { $count ->
@@ -1596,12 +1603,12 @@ batch-documents-more =
 batch-preset-suffix = { $preset }. File names end in { $suffix }
 # One line for each preset when more than one is selected. $name: the preset; $what: what it writes.
 batch-preset-line = { $name }: { $what }
-batch-where = To { $folder }, with names from the file name preset for exports. Exports run one at a time in the background. The queue shows the progress, and its Log tab shows each result.
+batch-where = To { $folder }, with names from the file name preset for exports (Settings > Export).
 batch-move-sources = Move each source 3F to the { $trash } after its exports are checked
 batch-no-sources = No document in this batch has a 3F file on disk.
-batch-move-note = A 3F moves only after all its exports are written and read back complete. If an export fails, its 3F stays. The { $trash } keeps the files until you empty it ({ $sources } of { $count } have a 3F).
-batch-move-note-unlinked = { $note } Those exports are written without a link to their 3F.
-batch-move-off = Off. The 3F files stay where they are.
+batch-move-note = { $sources } of { $count } documents have a 3F. If an export fails, its 3F stays. The { $trash } keeps the 3F files until you empty it.
+batch-move-note-unlinked = { $note } These exports have no link to their 3F.
+batch-move-off = The 3F files stay where they are.
 
 ## Save and LUT export
 
@@ -1631,11 +1638,17 @@ paste-intro = Adjustments of { $from }, to { $count ->
    *[other] { $count } selected documents
 }.
 paste-any-frame = Paste crops to frames of a different size
-paste-any-frame-note = Crops and orientation go between previews, or between scans. Crops go only between frames of the same size, if this box is not checked.
+paste-any-frame-note = Crops go only from a preview to other previews. Orientation goes between previews, or between scans.
 paste-apply = Paste
 # A list of names with how many more are not shown.
 names-and-more = { $names } and { $more } more
-close-unsaved = { $count } of { $total } documents have changes that are not saved. If you close them, the changes are lost.
+close-unsaved = { $total ->
+    [one] This document has changes that are not saved. If you close it, the changes are lost.
+   *[other] { $count } of { $total } documents { $count ->
+        [one] has
+       *[other] have
+    } changes that are not saved. If you close them, the changes are lost.
+}
 close-keep-open = Keep Open
 close-discard = Close Without Saving
 status-disk-short = Not enough disk space: about { $need } necessary, { $free } free
@@ -1645,8 +1658,12 @@ disk-export-anyway = Export Anyway
 disk-short = { $what ->
         [scan] This scan
        *[export] This export
-    } writes about { $need }. The disk of { $folder } has { $free } free. { -app-name } keeps { $spare } free, and this file goes past that limit. If the disk becomes full, the file is incomplete.
-disk-short-help = Make some space free, select a different output folder (Settings > Export), or scan fewer crops or at a lower resolution.
+    } writes about { $need }. The disk of { $folder } has { $free } free. We recommend that { $spare } stays free after that. If the disk becomes full, the output is incomplete.
+# $what: scan, or export for an export or a batch of exports.
+disk-short-help = { $what ->
+    [scan] Make some space free, select a different output folder (Settings > Export), or scan fewer crops or at a lower resolution.
+   *[export] Make some space free, or export to a different disk.
+}
 status-disk-canceled = Canceled. Not enough disk space.
 
 ## Linked exports (round trip)
@@ -1662,7 +1679,7 @@ status-roundtrip-update-failed = Update failed: { $error }
 status-roundtrip-unlinked = Unlinked the export
 status-roundtrip-opening = Opening the source of { $name }...
 # Why the source scan of an export cannot be opened.
-roundtrip-why-offline = { $name } is in the library, but its file is offline
+roundtrip-why-offline = { $name } is in the library, but its file is missing
 roundtrip-why-missing = it is not in the library and not at its recorded path
 status-roundtrip-source-missing = The source scan of { $name } is not available
 # A history step: the setting an export was made with.
@@ -1672,27 +1689,26 @@ status-roundtrip-opened = Opened { $name } from { $export }. { $setting ->
         [loaded] Its setting is loaded.
         [same] The scan already has its setting.
        *[too-large] Its setting was too large for the file, so the scan keeps its own setting.
-    } Update Export (File menu) writes the new render back.
+    }
 # Confirm button of the file picker that points to a source scan.
 roundtrip-use-scan = Use This Scan
-roundtrip-edited-outside = Another application changed { $name } after { -app-name } wrote it. An update replaces its pixels with the new render. Keywords, ratings and other metadata stay.
-roundtrip-unknown-writer = { -app-name } has no record that it wrote { $name } on this computer. Possibly another application changed it. An update replaces its pixels with the new render. Keywords, ratings and other metadata stay.
+roundtrip-edited-outside = Another application changed the picture in { $name }. If you update the export, those changes are lost. Keywords, ratings and other metadata stay.
+roundtrip-unknown-writer = { -app-name } has no record that it wrote { $name } on this computer. If another application changed the picture, an update removes those changes. Keywords, ratings and other metadata stay.
 roundtrip-replace-anyway = Replace Anyway
 roundtrip-update-anyway = Update Anyway
-roundtrip-save-new-note = Save as New File exports the render to a different name and does not change this file.
 roundtrip-save-new = Save as New File...
 # Added after a file path: the start of the file's content hash.
 roundtrip-content-hash = { " " }(content { $hash }...)
 roundtrip-source-missing = { $name } comes from a scan that is not available: { $why }.
-roundtrip-source-missing-help = Connect the drive and open the export again, find the moved file, or show { -app-name } where the scan is.
+roundtrip-source-missing-help = If the scan is on a drive that is not connected, connect the drive and open the export again. After Find Moved Files, also open the export again.
 roundtrip-find-moved = Find Moved Files...
 roundtrip-locate = Locate Scan...
-roundtrip-unlink-tip = Stop linking this export
+roundtrip-unlink-tip = Stop the link to this export. The file stays on the disk.
 roundtrip-linked-note = { $format } export. Update Export renders this scan again into the file and keeps its keywords and ratings.
 
 ## Scanner firmware
 
-firmware-damaged = The stored firmware is damaged: { $error }
+firmware-damaged = The stored firmware is damaged ({ $error }). Import it again.
 status-firmware-needed = Import the scanner firmware from { -flexcolor } first.
 firmware-starting = Starting
 # $status: the firmware set's state, such as "Verified".
@@ -1706,9 +1722,9 @@ firmware-installed = Flextight 848 firmware, { $status }: { $files }
 firmware-from = From { $source }
 firmware-none = No firmware imported.
 firmware-open-downloads = Open Hasselblad downloads
-firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include it. Download { -flexcolor } yourself. { -app-name } then copies only the firmware from it, checks it and keeps it on this computer.
+firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer.
 firmware-download = Download { -flexcolor }
-firmware-download-note = For Mac or Windows. Both work, and your computer does not have to match.
+firmware-download-note = The Mac download and the Windows download both work on all computers.
 firmware-import = Import the download
 firmware-import-note = Select the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed { -flexcolor }.app or { -flexcolor } folder.
 firmware-import-again = Import again...
@@ -1764,17 +1780,17 @@ setup-connect = Connect
 setup-look-again = Look Again
 setup-pair-title = Which computer has the scanner?
 setup-pair-body = Select the computer, then type the code that it shows.
-setup-pair-none-found = { -app-name } found no scanner host on this network. Start flexctl serve on that computer.
+setup-pair-none-found = { -app-name } found no scanner host on this network. On that computer, run flexctl serve --lan --pair.
 setup-output-title = Where do your scans go?
 setup-output-body = { -app-name } saves scans and exports in this folder.
 setup-folder-change = Change...
 setup-folder-use = Use This Folder
 setup-files-title = Open .fff and .3f files in { -app-name }?
-setup-files-body = Then a double-click on a scan opens it in { -app-name }. { -app-name } does not change this without your permission.
-setup-files-body-windows = Only you can change this in Windows. { -app-name } opens Default Apps. Select { -app-name } for .fff and for .3f.
+setup-files-body = Then a double-click on a scan opens it in { -app-name }.
+setup-files-body-windows = In Windows, you set this in Default Apps. Select { -app-name } there for .fff and for .3f.
 setup-files-no = Not Now
 setup-look-title = How do you want { -app-name } to look?
-setup-look-body = The preview and the window show each change. You can change these later in Settings > Application.
+setup-look-body = The preview and the window show each change.
 setup-look-theme-note = System uses Dark or Light, as your computer does.
 # $effect: the selected effect (Aurora or Embers); $light: the effect shown in its place.
 setup-look-effect-light = { $effect } needs full effects. This computer shows { $light } in its place.
@@ -1810,8 +1826,8 @@ prefs-welcome-guide-button = Open Welcome Guide
 ## Scanner firmware on a scanner host
 
 firmware-host-step = Send to the scanner host
-firmware-host-note = The scanner host has no firmware. { -app-name } sends the firmware from this computer. The host checks the firmware before it keeps it.
-firmware-host-note-done = The scanner host has firmware. Send the firmware again only to replace the set on the host.
+firmware-host-note = { -app-name } sends the firmware from this computer. The host checks the firmware before it keeps it.
+firmware-host-note-done = This step is complete. To replace the firmware, run flexctl firmware import on the scanner host.
 firmware-host-note-refuses = The scanner host does not accept firmware from this application. On the scanner host, import the firmware with flexctl firmware import.
 firmware-send-to-host = Send to Host
 firmware-sending = Sending firmware...
@@ -1853,13 +1869,13 @@ names-use-exports-tip = Exports and Save As get their names from this preset
 names-built-in = You cannot change a built-in preset. Duplicate it to edit the copy.
 names-preview-empty = Select a preview or a scan to see its file name here.
 # Keep the variables in braces as they are.
-names-template-note = Put variables in braces. {"{"}seq:4{"}"} adds zeros to 0042. {"{"}date:%Y%m%d{"}"} formats a date. {"{"}stock|none{"}"} gives a fallback. A / makes a subfolder.
+names-template-note = Put variables in braces. {"{"}seq:4{"}"} writes 42 as 0042. {"{"}date:%Y%m%d{"}"} formats a date. {"{"}stock|none{"}"} gives a fallback. A / makes a subfolder.
 names-hide-vars = Hide variables
 names-all-vars = All variables
-names-overwrite-confirm = Replace files that have the same name? Scans and exports with this preset then replace them without a question. { -app-name } never replaces a file that is open in it.
+names-overwrite-confirm = With this preset, a scan or an export replaces a file that has the same name and does not ask first.
 names-replace-files = Replace files
 names-conflict-counter = The existing file stays. The new file gets a number: "name 2".
-names-conflict-skip = The existing file stays and nothing is written. Batch scans skip crops whose file exists, and exports stop.
+names-conflict-skip = The existing file stays. { -app-name } skips the scan or the export.
 names-conflict-overwrite = The new file replaces the existing file, but never a file that is open in { -app-name }.
 names-seq-note = The next {"{"}seq{"}"}. {"{"}roll_seq{"}"} and {"{"}day_seq{"}"} count for each roll and each day. A counter goes up only when a file is written.
 names-presets = Presets
@@ -1875,10 +1891,10 @@ names-exists-overwrite = exists: replaced
 
 # $name: the aperture's name; $width and $length in millimeters.
 holder-aperture-label = { $name }  { $width } x { $length } mm
-holder-code-invalid = A holder code is a hex number from 1000 to 4FFF, as for { -flexcolor } custom holders.
+holder-code-invalid = The code is not saved. Type a hex number from 1000 to 4FFF.
 holder-overlap = { $first } and { $second } overlap by { $mm } mm
-# $pairs: one or more holder-overlap lines, with semicolons.
-holder-overlap-note = { $pairs }. Split frames overlap as in { -flexcolor }, so no film between them is lost.
+# $pairs: one or more holder-overlap lines, with a period between them.
+holder-overlap-note = { $pairs }. Split frames overlap, so no film between them is lost.
 holder-deleted = This holder was deleted.
 holder-aperture-row = at { $offset } mm, { $width } x { $length }
 holder-custom = CUSTOM HOLDER
@@ -1886,9 +1902,9 @@ holder-name = Name
 holder-code = Code
 # Short for hexadecimal, after the holder code field.
 holder-hex = hex
-holder-code-note = Type the code on the holder for automatic detection. If empty, select this profile manually.
+holder-code-note = For automatic detection, type the code on the holder. If the code is empty, select this holder manually.
 holder-base-free = Based on { $frame }. Any width up to { $max } mm.
-holder-base-fixed = Based on { $frame }. The optics of that frame set the width.
+holder-base-fixed = Based on { $frame }, which has a fixed width.
 holder-base-unknown = Unknown base frame.
 holder-list-under = LIST UNDER
 holder-show-backdrop = Show preview behind apertures
@@ -1897,7 +1913,7 @@ holder-apertures = APERTURES
 holder-add = Add
 holder-no-room = No space for another aperture of this length.
 holder-split = Split into { $n }
-holder-split-tip = Divide this aperture into equal frames that overlap a little, as Split in { -flexcolor } does
+holder-split-tip = Divide this aperture into equal frames that overlap a little
 holder-selected = SELECTED APERTURE
 holder-offset = Offset
 holder-width = Width
@@ -1936,7 +1952,7 @@ status-crop-removed = Crop removed ({ $undo } brings it back)
 status-crop-too-small = A crop must be at least { $size } cm across.
 status-crop-scan = Drag on the scan to crop it. The file keeps the full scan.
 # After Done. With a change that is not saved yet, with a saved crop, and without a crop.
-status-crop-scan-done = The viewer shows the crop. Save the file to keep it.
+status-crop-scan-done = Save the file to keep the crop.
 status-crop-scan-shown = The viewer shows the crop.
 status-crop-scan-none = The scan has no crop.
 # The Crop button of the viewer's bar in Edit.
@@ -1975,15 +1991,15 @@ viewer-grid = Grid
 viewer-histogram = Histogram
 viewer-densitometer = Densitometer
 viewer-no-scanner = No scanner connected
-viewer-no-scanner-hint = Connect a Flextight, use the simulator, or open a 3F or TIFF file.
+viewer-no-scanner-hint = Connect a Flextight, or open a 3F or TIFF file.
 # Edit with no picture open.
 viewer-no-picture = No picture open
 viewer-no-picture-hint = Select a scan in the Library, or open a 3F or TIFF file.
 viewer-go-to-library = Go to Library
 viewer-working = Working...
-viewer-no-holder-hint = Put a holder in the scanner, then do the preview again. Or turn off holder detection and select a frame at the left.
+viewer-no-holder-hint = Put a holder in the scanner, then click Preview. To use a different frame, turn off detection in the Holder menu and select the frame.
 viewer-ready = { $scanner } ready
-viewer-ready-hint = Make a preview of { $frame } to see the film. Then drag crops to scan.
+viewer-ready-hint = Make a preview of { $frame }. Then drag on the preview to add crops.
 viewer-preview-without-detection = Preview { $frame } without detection
 viewer-open = Open...
 viewer-before-saved = Saved
@@ -1994,9 +2010,9 @@ viewer-hist-output = Output
 viewer-hist-raw = Raw
 viewer-hist-linear-saturated = Linear scan data, saturated
 viewer-hist-linear = Linear scan data
-viewer-hist-shadows-clipped = Shadows { $percent } %
+viewer-hist-shadows-clipped = Shadows { $percent }%
 viewer-hist-shadows = Shadows
-viewer-hist-highlights-clipped = Highlights { $percent } %
+viewer-hist-highlights-clipped = Highlights { $percent }%
 viewer-hist-highlights = Highlights
 
 ## Levels and curves
@@ -2022,7 +2038,7 @@ status-neutral-picked = Neutral point set on the sampled area.
 status-neutral-unchanged = The sampled area is already the neutral point.
 status-curve-full = A curve has a maximum of { $max } points.
 status-curve-outside = The marked tone is not between the black point and the white point
-levels-help = Shadow and Highlight are the input levels that become black and white, on the { -flexcolor } scale of 0 to 255. Auto sets them from the histogram of the selected crop. Enhanced shadow detail makes color noise near black gray on positives. On negatives, Enhanced shadow detail makes the inversion wider.
+levels-help = Shadow and Highlight are the input levels that become black and white, on the { -flexcolor } scale of 0 to 255. Auto sets them from the histogram of the selected crop. On positives, Enhanced shadow detail removes the color from noise near black. On negatives, it makes the inversion wider.
 levels-apply = Levels and midtone
 levels-rgb = RGB
 levels-red = Red
@@ -2114,7 +2130,7 @@ setups-items = { $count ->
 }
 setups-exported = Exported to { $path }
 setups-export-failed = Cannot export to { $path }: { $error }
-setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive pictures start from the setup marked +. New negative pictures start from the setup marked -. A setup marked with the short name of a film stock is for new pictures on that stock. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening, color noise and curves.
+setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive pictures start from the setup marked +, and new negative pictures from the setup marked -. A setup marked with the short name of a film stock is for new pictures on that stock. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening, color noise and curves.
 setups-save-tip = Save the selected picture's adjustments as a setup
 setups-mine = My setups
 setups-more = { $count } more. Search to make the list shorter.
@@ -2127,7 +2143,7 @@ setups-origin-mine = Saved from a picture
 setups-origin-flexcolor = { -flexcolor }
 # $origin: where the setup comes from; $summary: what it sets.
 setups-summary = { $origin }. { $summary }
-setups-ok = OK
+setups-ok = Save Name
 setups-apply-to = Apply to { $count }
 setups-apply = Apply
 # $name: the setup under the pointer, which the viewer shows on the picture for now.
@@ -2203,9 +2219,9 @@ roll-none = No roll
 roll-older = Older roll
 roll-new-tip = Start a roll. Scans go on the roll until you end it.
 roll-end-tip = End the roll. New scans go on no roll.
-roll-none-note = Scans go on no roll. Start a roll to number frames and to put camera, film and dates into the files.
+roll-none-note = Start a roll to number frames and to put the camera, film and dates into the files.
 roll-more = More details
-roll-date-format = Dates are YYYY-MM-DD.
+roll-date-format = The date is not saved. Type the full date as YYYY-MM-DD.
 roll-scan-on = This scan is on roll { $roll }.
 roll-take-off = Remove from roll
 roll-scan-on-none = This scan is on no roll.
@@ -2288,10 +2304,11 @@ target-title = Scanner profile
 target-info = An IT8.7/1 target is a slide with 288 color patches that a laboratory measured. { -app-name } compares the scan of your target with the measured values, and makes a profile for your scanner. The { -flexcolor } conversion and all slides use the scanner profile. Negatives with Print or Flat do not use it.
 target-close-tip = Close the scanner profile card. The marks stay on this scan.
 target-reference = Select file...
+# The button of the file dialog that opens the reference file.
 target-reference-prompt = Use
 target-reference-none = No reference file
 target-reference-hint = Select the reference file of your target. The file has the measured colors, and comes with the target or from the website of its maker.
-target-marks-hint = Drag each mark to the center of its patch. The outlines must be fully inside the patches. Zoom in to see more.
+target-marks-hint = Drag each mark to the center of its patch. The outlines must be fully inside the patches.
 # $error: why no profile could be made, in English.
 target-failed = No profile from these marks: { $error }
 target-error = Color error (Delta E 2000)
@@ -2341,7 +2358,8 @@ status-roll-fit = Roll { $roll }: { $count } frames share one fit (film base { $
         [rebate] from the rebate
        *[estimated] estimated
     }).
-negative-reference-prompt = Select a reference picture of this frame
+# The button of the file dialog that opens the reference picture.
+negative-reference-prompt = Match
 negative-the-reference = the reference
 negative-matching-to = Matching to { $name }...
 status-match-failed = Match to { $name } failed: { $error }
@@ -2354,7 +2372,7 @@ negative-base-rebate = Film base sampled from the rebate.
 negative-base-estimated = Film base estimated from the clearest film.
 negative-fit-roll = Fit roll
 negative-fit-roll-preview-tip = One fit for all crops. Each frame that you scan from these crops uses it.
-negative-fit-roll-tip = One fit for the marked scans, so that the frames of a roll match. With one scan marked, the fit uses all open scans of its roll.
+negative-fit-roll-tip = One fit for the marked scans, so that their frames match. With one scan marked, the fit uses all open scans of its roll.
 negative-use-roll-fit = Use roll fit
 negative-roll-shared = Roll { $roll }: { $count } frames share this fit.
 negative-roll-own = Roll { $roll }: this frame uses its own fit.
@@ -2365,22 +2383,23 @@ negative-match-tip = Fit exposure, balance, contrast and crosstalk to a lab scan
 negative-apply-roll = Apply to roll
 negative-compare = Compare with reference
 negative-compare-tip = Show the reference and the picture next to each other, with a divider that you can move
-negative-match-note = A turned, cropped or scaled reference aligns automatically. The match is a start point. It does not copy color edits or sharpening in the reference.
+negative-match-note = A turned, cropped or scaled reference aligns automatically. The match does not copy color edits or sharpening in the reference. If the picture has a LUT, the match removes the LUT.
 negative-lut-roll = Export roll look as LUT...
 negative-lut = Export look as LUT...
-negative-lut-tip = The color and tone of this develop as a .cube 3D LUT. The log TIFF of the scan goes next to the LUT as its input.
-negative-lut-note = For Resolve, Photoshop, darktable and other applications, on the log TIFF of this scan. A LUT does not contain sharpening or dust repair.
+negative-lut-tip = Save the color and tone of this picture as a .cube 3D LUT. The log TIFF for its input goes next to it.
+negative-lut-note = Export look as LUT is for Resolve, Photoshop, darktable and other applications. Use the LUT on the log TIFF that { -app-name } saves next to it. The LUT does not contain sharpening or dust repair.
 
 ## LUT over the picture
 
 lut-help = Puts the look of a .cube LUT file on the finished picture. Use LUTs for sRGB or Rec.709 pictures. A LUT for log video gives wrong colors.
 lut-none = None
 lut-load = Load LUT file...
-lut-load-prompt = Select a LUT file (.cube)
+# The button of the file dialog that opens a .cube file.
+lut-load-prompt = Use LUT
 # $name: the LUT's file name without .cube.
 status-lut-loaded = The LUT { $name } is on the picture.
 status-lut-load-failed = Could not load { $name }: { $error }
-lut-missing = The LUT { $name } is not on this computer, so the picture shows without it. Load the file again. To export the picture without the LUT, select None.
+lut-missing = The LUT { $name } is not on this computer. The picture shows without it, and you cannot export the picture. Load the file again, or select None to export without the LUT.
 
 ## Info
 
@@ -2416,7 +2435,7 @@ info-software = Software
 
 best-dpi-help = Finds the lowest dpi that keeps the detail of this scan. A higher dpi than this shows only more grain. Use a sharp scan at the highest dpi, with fine detail and a plain area about as light as the detail. The result is a guide, because grain hides faint detail.
 best-dpi-find = Find Best Resolution
-best-dpi-find-tip = Compares the detail in the picture with the grain. The scan does not change.
+best-dpi-find-tip = Measure this scan, or only its crop if it has one. The scan does not change.
 best-dpi-measuring = Measuring the detail...
 # $dpi: a resolution, such as 3200.
 best-dpi-enough = { $dpi } dpi keeps all the detail.
@@ -2429,7 +2448,7 @@ best-dpi-too-small = This scan is too small to measure.
 best-dpi-no-detail = This scan does not have sufficient fine detail to measure.
 best-dpi-no-plain = This scan has no plain area that is about as light as the detail, so there is no result.
 # $error: why the file could not be read.
-best-dpi-failed = Flexdrum cannot read the scan: { $error }
+best-dpi-failed = Could not read the scan: { $error }
 best-dpi-axis = Detail above the grain
 # $dpi: a resolution, such as 8000.
 best-dpi-axis-end = { $dpi } dpi
@@ -2451,7 +2470,6 @@ dust-detector = Detector
 dust-fill = Fill
 dust-show = Show dust mask
     .info = Dust is green, scratches are yellow, brush marks are magenta. Click a spot to reject or restore it. Shift-drag to reject more than one.
-dust-off = Off.
 # $spots: dust-spots or dust-spots-rejected.
 dust-spots-note = { $spots } in this view.
 dust-spots-pending = Marks show after the view renders.
@@ -2486,7 +2504,7 @@ contact-done = Contact sheet: { $count ->
     [one] { $count } frame
    *[other] { $count } frames
 } in { $files }
-contact-from-thumbnails = . { $count } from thumbnails, file missing
+contact-from-thumbnails = . { $count } from thumbnails, because the scan files are missing or not readable
 contact-left-out = . { $count } left out
 contact-no-scans = no scans to show
 contact-failed = Contact sheet failed: { $error }
@@ -2516,8 +2534,8 @@ contact-paper-fit = Fit
 contact-portrait = Portrait
 contact-landscape = Landscape
 contact-export = Export...
-contact-intro = The sheet shows a small picture of each scan, with frame numbers and the details of the roll.
-contact-open-tip = Put small pictures of all the scans shown on one page or more
+contact-intro = The sheet also has frame numbers and the details of the roll.
+contact-open-tip = Make a PDF or JPEG with small pictures of all the scans that match the Library filter
 
 ## Focus check
 
@@ -2527,28 +2545,27 @@ focus-at-plan = Sharpest at the planned focus. No correction is necessary.
 # $side: above or below.
 focus-offset =
     { $side ->
-        [above] Sharpest { $steps } steps above the planned focus. Autofocus moves the lens there.
-       *[below] Sharpest { $steps } steps below the planned focus. Autofocus moves the lens there.
+        [above] Sharpest { $steps } steps above the planned focus. With autofocus on, each scan corrects this.
+       *[below] Sharpest { $steps } steps below the planned focus. With autofocus on, each scan corrects this.
     }
 focus-checking = Checking the focus of crop { $crop }...
 focus-status = Crop { $crop }: { $summary }
 focus-check = Check focus
-focus-check-tip = Sweep the focus on the selected crop. This does not scan the crop.
+focus-check-tip = Find the sharpest lens position for the selected crop. This does not scan the crop.
 focus-title = Focus of crop { $crop }
 focus-title-failed = Focus check
 focus-close = Close
 focus-running = Calibration and focus sweep...
-focus-untested = Not tested on a real 848 yet.
 focus-axis-planned = planned focus
 focus-axis-steps = +{ $steps } steps
 
 ## Frame detection
 
 frames-ready-none = Preview ready. No frames found. Draw crops, or scan the full frame.
-frames-ready-unsure = Preview ready. Frame detection is not sure of frame { $frames }. Check the preview, then use Detect frames or draw crops.
+frames-ready-unsure = Preview ready, but not cropped. Frame detection is not sure of frame { $frames }. Check the preview, then use Detect frames or draw crops.
 frames-ready-found = { $count ->
-    [one] Preview ready. Found { $count } frame and cropped it.
-   *[other] Preview ready. Found { $count } frames and cropped each frame.
+    [one] Preview ready. Cropped { $count } frame.
+   *[other] Preview ready. Cropped { $count } frames.
 }
 frames-none = No frames found on the preview
 frames-unchanged =
@@ -2574,7 +2591,7 @@ frames-blank =
     }
 frames-unsure = , not sure of frame { $frames }
 frames-detect = Detect frames
-frames-detect-tip = Find the frames on the preview and crop each frame
+frames-detect-tip = Find the frames on the preview and crop each frame. The new crops replace the crops on the preview.
 frames-add-tip = Add crops for detected frames that have no crop
 frames-film-base = film base { $mm } mm
 frames-margin = { $mm } mm
@@ -2622,7 +2639,7 @@ adjust-applied = Adjustments applied to { $count ->
 
 ## Selective color
 
-color-help = { -flexcolor } selective color correction. Select a hue, then add or remove each color in that hue. The picker finds the hue of a color in the picture.
+color-help = { -flexcolor } selective color correction. Select a hue, then add or remove each color in that hue. A dot marks a hue that has a correction.
 color-apply = Color correction and saturation
 # $hue: red, green, blue, cyan, magenta or yellow.
 color-in-hue =
@@ -2635,7 +2652,7 @@ color-in-hue =
        *[yellow] In yellow, add:
     }
 color-pick-hue = Sample hue
-color-pick-hue-tip = Click a color in the picture. Its main hue shows for correction.
+color-pick-hue-tip = Click a color in the picture to select its main hue.
 color-reset-hue = Reset hue
 color-reset-hue-tip = Set the six colors of this hue back to 0
 color-picked = Sampled
@@ -2649,7 +2666,7 @@ detail-cannot = Cannot scan a detail here: { $error }
 detail-scanning-crop = Scanning a detail of crop { $crop } at { $dpi } dpi...
 detail-scanned = Detail scanned at { $dpi } dpi ({ $width } x { $height } pixels). Zoom in on the detail to see the pixels of the scan.
 detail-scan = Scan detail
-detail-scan-tip = Scan a small area of the selected crop at its final resolution and show it in place. When you zoom in, the area is the part on screen. Else it is the middle of the crop.
+detail-scan-tip = Scan a small area of the selected crop at its final resolution. If you zoom in, the area is the part on screen.
 detail-scanning = Scanning detail at { $dpi } dpi...
 detail-label = Detail { $dpi } dpi, { $width } x { $height } px
 detail-remove = Remove the detail
@@ -2660,14 +2677,14 @@ noise-modern-help = Grain and Color noise make noise weaker. The sizes are on th
 noise-classic-help = As in { -flexcolor } 4.8. The color noise filter makes the color smooth and does not change the brightness. Small previews do not use the filter. View at 100% to judge it.
 noise-color-filter = Color noise filter
 noise-grain-filter = Grain filter
-    .info = This is the grain filter of { -flexcolor }. The filter works on the scan data, before the conversion. In { -flexcolor }, the filter works only with dust removal on. In { -app-name }, the filter also works with Remove dust off.
+    .info = This is the grain filter of { -flexcolor }. The filter works on the scan data, before the conversion. Unlike in { -flexcolor }, it also works with Remove dust off.
 # The two ends of the slider that moves the noise reduction to one part of the tones.
 noise-light-tones = Highlights
 noise-dark-tones = Shadows
 
 ## Sharpening
 
-sharpen-modern-help = Sharpens brightness in linear light. Radius is on the film, so the result is the same at all resolutions. View at 100% to judge it. Grain limit does not sharpen detail that is fainter than this value.
+sharpen-modern-help = Sharpens brightness. Radius is on the film, so the result is the same at all resolutions. View at 100% to judge it. Detail that is fainter than Grain limit stays as it is.
 sharpen-usm = Unsharp mask
 sharpen-classic-help = As in { -flexcolor } 4.8. Grain limit protects fine grain, and Dark limit protects the shadows.
 
@@ -2713,7 +2730,7 @@ dx-remembered = DX { $code } is { $stock } from now on.
 dx-save-failed = Cannot save the DX number: { $error }
 dx-read = Read DX code
 dx-read-tip = Read the DX edge code of the film on the rebate of the preview
-dx-none = No DX edge code on the preview.
+dx-none = No DX edge code found on the preview.
 dx-codes =
     { $count ->
         [one] { $count } code
@@ -2723,8 +2740,8 @@ dx-unconfirmed = {" "}(DX number not confirmed)
 dx-agrees = DX { $code } on the film ({ $reads }) agrees.
 dx-names = DX { $code } on the film ({ $reads }): { $stock }{ $unconfirmed }
 dx-use = Use { $stock }
-dx-use-tip = Set the film of the roll and its defaults from the DX code
-dx-unsure = DX { $code } read one time ({ $stock }?). Not sure enough to suggest.
+dx-use-tip = Set this film stock for the roll. The selected picture gets the film type, conversion and setup of the stock.
+dx-unsure = DX { $code }, possibly { $stock }. The reading is not sure.
 dx-unknown = DX { $code } on the film ({ $reads }) is not in the stock list.
 dx-remember = Remember DX { $code } as { $stock }
 dx-edges = Edge numbers of the crops: { $edges }. Scans on the roll get these numbers.
@@ -2754,10 +2771,10 @@ appearance-surround-dark-gray = Dark gray
 appearance-surround-gray18 = 18% gray
 appearance-themes-folder = Show themes folder
 appearance-reload-themes = Reload themes
-appearance-themes-note = JSON theme files in { $dir }. The Themes help topic tells how to make one.
-appearance-theme-missing = The themes folder has no theme "{ $name }". { $theme } shows.
-appearance-own-accent = This theme sets its own accent color.
-appearance-surround-note = The area around the picture in the viewer, for all interface themes.
+appearance-themes-note = Put theme files (.json) in { $dir }. To make one, see Themes in Help.
+appearance-theme-missing = The themes folder has no theme "{ $name }". { -app-name } uses { $theme }.
+appearance-own-accent = This theme sets its own accent color, so this setting has no effect.
+appearance-surround-note = The area around the picture. We recommend 18% gray to judge color.
 appearance-custom-themes = Custom themes
 appearance-theme = Theme
 appearance-theme-note = Put the pointer on a theme to see it. Themes do not change the viewer or the colors of your pictures.
@@ -2769,12 +2786,12 @@ appearance-text-size = Text size
 appearance-surround = Viewer surround
 appearance-animations = Animations
 appearance-animations-switch = Show animations
-appearance-animations-note = Off: the app does not move things on the screen, as when the system reduces motion. Stacks in the Library open at once.
+appearance-animations-note = If off, nothing moves on the screen, and stacks in the Library open at once.
 appearance-style = Style
 appearance-style-flat = Flat
 appearance-style-rich = Rich
-appearance-style-note = Rich adds soft shadows, thin light edges and a ring on Scan during a scan. Flat uses solid colors and lines.
-appearance-own-style = This theme sets its own style.
+appearance-style-note = Rich adds soft shadows, thin light edges and a ring on Scan during a scan.
+appearance-own-style = This theme sets its own style, so this setting has no effect.
 accent-amber = Amber
 accent-orange = Orange
 accent-red = Red
@@ -2788,8 +2805,8 @@ accent-system = System
 
 ## Scanner connection and scan events
 
-scanner-none = No scanner found. Use the simulator to try { -app-name }.
-scanner-none-error = No scanner found ({ $error }). Use the simulator to try { -app-name }.
+scanner-none = No scanner found. Connect a scanner and turn it on, or use the simulator.
+scanner-none-error = No scanner found ({ $error }). Check the scanner and its connection, or use the simulator.
 scanner-found = { $count ->
     [one] { $count } scanner found.
    *[other] { $count } scanners found.
@@ -2848,8 +2865,8 @@ scan-saved =
     }
 scan-save-failed =
     { $what ->
-        [partial] Partial scan { $job } NOT saved ({ $path }): { $error }
-       *[scan] Scan { $job } NOT saved ({ $path }): { $error }
+        [partial] Partial scan { $job } not saved to { $path }: { $error }
+       *[scan] Scan { $job } not saved to { $path }: { $error }
     }
 # $why: the reason, in English for now.
 status-film-auto-picked = Film: Auto selected { $film } ({ $why }).
@@ -2880,8 +2897,8 @@ notify-stalled-body = No progress { $what } for { $time }.
 notify-disconnected = Scanner disconnected
 notify-disconnected-body =
     { $count ->
-        [one] { $count } frame was not scanned.
-       *[other] { $count } frames were not scanned.
+        [one] { $count } frame was not scanned. Connect the scanner again, then retry from the queue.
+       *[other] { $count } frames were not scanned. Connect the scanner again, then retry from the queue.
     }
 notify-holder-changed = Holder changed
 notify-holder-changed-body = { $count ->
@@ -2925,7 +2942,7 @@ status-drop-skipped = { $count ->
     [one] { $count } item is not a scan and did not open.
    *[other] { $count } items are not scans and did not open.
 }
-scan-needs-zoom = { $dpi } dpi needs zoom: back to Native { $native } dpi
+scan-needs-zoom = { $dpi } dpi needs zoom. The resolution is now Native ({ $native } dpi).
 scan-reading-holder = Reading the holder...
 scan-previewing = Previewing { $frame }...
 scan-canceling = Canceling...
@@ -2955,22 +2972,22 @@ network-found =
         [pairing] { $name } ({ $address }) - pairing
        *[ready] { $name } ({ $address })
     }
-network-paired = Paired with { $host } at { $address }. The host is saved in Settings > Connect. Connect the host from the toolbar.
+network-paired = Paired with { $host } at { $address }. To use its scanner, click Connect.
 network-pair-failed = Cannot pair with { $address }: { $error }
-network-secret-needed = Type the secret of the scanner host in Settings > Connect. The secret has at least { $min } letters and digits. `flexctl serve` shows it.
+network-secret-needed = No valid secret for the scanner host. In Settings > Connect, pair with the host or type its secret (at least { $min } letters and digits).
 network-address-placeholder = scanpc.local or 192.168.1.20
 network-type-code = Type the { $digits }-digit code that the scanner host shows.
 network-pick-host = Select a scanner host or type its address first.
 network-pairing-with = Pairing with { $address }...
-network-secret-not-saved = {" "}The secret is not saved. See below.
-network-none-found = No hosts found.
+network-secret-not-saved = {" "}The secret is not saved. See the note at Secret.
+network-none-found = No hosts found. On the host, run `flexctl serve --lan`.
 network-pairing = Pairing...
 network-pair = Pair
 network-title = Network scanner
 network-on-lan = On this network
     .info = These are scanner hosts that started with `flexctl serve --lan`. Click a host to save it, or to open its saved scanner.
 network-saved = Saved scanners
-    .info = Each saved scanner keeps its name, location, address and secret. Pairing with a host saves it. Connect a saved scanner here, or from the toolbar when the network shows it.
+    .info = Pairing with a host saves it here. The toolbar shows a saved scanner when its host is on this network, and always shows the one that you used last. Remove also deletes the secret.
 network-saved-none = No saved scanners. Pair with a host, or click Add Scanner.
 network-saved-add = Add Scanner
 network-saved-connect = Connect
@@ -2980,22 +2997,22 @@ network-saved-remove = Remove
 network-saved-no-secret = Not paired. Pair, or type the secret.
 network-unnamed = New scanner
 network-name = Name
-    .info = Your name for this scanner. If you do not type a name, Flexdrum shows the name of the host.
+    .info = If you do not type a name, Flexdrum shows the name of the host.
 network-name-placeholder = Scan PC
 network-location = Location
     .info = Where the scanner is, for example Darkroom or Lab 204. The toolbar shows it when you hold the pointer on the button.
 network-location-placeholder = Room or building
 network-host = Host
-    .info = The host is a computer next to the scanner that runs `flexctl serve`. Type its name or address. If its port is not the default, add :port.
+    .info = The host is a computer next to the scanner that runs `flexctl serve`. Type its name or address. If its port is not 48848, add the port, for example scanpc.local:5000.
 network-secret = Secret
     .info = The host shows its secret when it starts. The connection is encrypted. The host refuses all connections without the secret.
 network-pairing-code = Pairing code
-    .info = You can pair instead of typing the secret. Start the host with `flexctl serve --lan --pair`, then type the code that the host shows. Pairing then sets the secret.
+    .info = Pairing sets the secret for you. Start the host with `flexctl serve --lan --pair`, then type the code that the host shows.
 network-connecting = Connecting to { $address }...
 secret-remove-failed = Cannot remove the saved secret from the system credential store ({ $why }). The secret can come back when { -app-name } starts again.
 secret-no-store = Cannot save the secret: no credential store is running. Install and start GNOME Keyring, or turn on the Secret Service in KWallet or KeePassXC. The secret works until you quit { -app-name }.
 secret-no-keyring = Cannot save the secret: the credential store has no default keyring. Make a keyring in Passwords and Keys (Seahorse), or select a database group for the Secret Service in KeePassXC. The secret works until you quit { -app-name }.
-secret-save-failed = Cannot save the secret in the system credential store ({ $why }). The secret works until you quit { -app-name }. Type it again the next time.
+secret-save-failed = Cannot save the secret in the system credential store ({ $why }). The secret works until you quit { -app-name }.
 
 ## Scanner host and app versions (the Update Needed sheet)
 
@@ -3003,23 +3020,23 @@ sheet-host-compat = Update Needed
 sheet-pair = Pair With Scanner Host
 pair-sheet-cancel = Cancel
 pair-sheet-pair = Pair
-pair-sheet-type-code = Type the { $digits }-digit code that the host shows. Then click Pair.
-pair-sheet-start-pairing = The host is not in pairing mode. On the host, run `flexctl serve --lan --pair`. Then type the code that the host shows.
+pair-sheet-type-code = Type the { $digits }-digit code that the host shows.
+pair-sheet-start-pairing = On the host, run `flexctl serve --lan --pair`. Then type the code that the host shows.
 pair-sheet-state-ready = Pairing mode
 pair-sheet-state-waiting = Not in pairing mode
 host-compat-status-host-old = The flexctl on the scanner host is too old. Update flexctl on the host.
 host-compat-status-app-old = { -app-name } is too old for the scanner host. Update { -app-name }.
 host-compat-status-feature = The flexctl on the scanner host cannot do this command. Update flexctl on the host.
 # $version: the host's flexctl version, for example 0.1.0, or ? when the host does not tell.
-host-compat-host-old = The scanner host has flexctl { $version }. This version is too old for this { -app-name }.
+host-compat-host-old = The scanner host has flexctl { $version }, which is too old for this { -app-name }.
 # $version: the host's flexctl version, for example 0.2.0. $ours: this app's version, for example 0.1.0.
 host-compat-app-old = The scanner host has flexctl { $version }. { -app-name } { $ours } is too old for this host.
 # $version: the host's flexctl version, for example 0.1.0.
-host-compat-feature = The scanner host has flexctl { $version }. This version cannot do this command.
-host-compat-how-command = Run this command on the scanner host.
-host-compat-how-command-remote = Run this command on the scanner host, or click Update Host. After the update, flexctl starts again.
-host-compat-how-host-app = On the scanner host, open { -app-name } and click Check for Updates.
-host-compat-how-package = On the scanner host, install the new package from the releases page.
+host-compat-feature = The scanner host has flexctl { $version }, which cannot do this command.
+host-compat-how-command = Run this command on the scanner host. Then start flexctl serve again.
+host-compat-how-command-remote = Click Update Host. Or run this command on the scanner host, then start flexctl serve again.
+host-compat-how-host-app = On the scanner host, open { -app-name } and click Check for Updates. After the update, start flexctl serve again.
+host-compat-how-package = On the scanner host, install the new package from the releases page. Then start flexctl serve again.
 host-compat-how-unknown = On the scanner host, install the new flexctl from the releases page. Then start flexctl serve again.
 host-compat-how-this-app = Click Check for Updates to update { -app-name }.
 host-compat-copy = Copy Command
@@ -3108,7 +3125,7 @@ details-copy = Copy details
 details-copied = Copied
 details-show-log = Show log
 details-close = Close
-drawer-empty = Nothing to scan. Make a preview. The batch and the queue then show here.
+drawer-empty = Nothing to scan. Make a preview first.
 drawer-chip-scanning-of = Scanning { $index }/{ $total }
 drawer-chip-scanning = Scanning
 # The status bar's queue button. $active: jobs that are queued or running.
@@ -3151,7 +3168,7 @@ task-count =
     }
 quit-stopping = The scanner stops, then { -app-name } quits...
 quit-all-done = All tasks are complete.
-quit-tasks-running = Background tasks are running. If you quit, they stop. A scan in progress is canceled, and the other frames of the batch are not scanned.
+quit-tasks-running = If you quit, these tasks stop. A scan in progress is canceled, and the other frames of the batch are not scanned.
 quit-keep = Keep Running
 quit-quit = Quit
 quit-stop-and-quit = Stop and Quit
@@ -3166,7 +3183,7 @@ joblog-removed = removed
 joblog-exported = exported
 joblog-export-failed = export failed
 joblog-retry = retry
-joblog-empty = No jobs in the log. Each scan and batch export that ends goes here.
+joblog-empty = No finished scans or batch exports.
 joblog-retrying = Retrying { $count ->
     [one] { $count } failed job
    *[other] { $count } failed jobs
@@ -3214,15 +3231,15 @@ keys-import = Import shortcuts...
 keys-export = Export shortcuts...
 keys-reset-all = Reset All
 keys-no-match = No action matches the search.
-keys-also = { $keys } is also { $actions }
+keys-also = { $keys } is also used by { $actions }
 keys-press = Press keys...
 keys-none = None
 keys-remove = Remove
 keys-reset-one = Reset to default
 keys-add = Add a shortcut
-keys-not-in-fields = Not during typing in a field
+keys-not-in-fields = Off while you type in a field
 keys-used-by = { $keys } is used by { $actions }.
-keys-reserved = Possibly { $keys } never gets to { -app-name }: { $why }.
+keys-reserved = { -app-name } possibly does not receive { $keys }: { $why }.
 keys-use-anyway = Use Anyway
 keys-replace = Replace
 keys-sheet-search-placeholder = Search actions, menus or keys
@@ -3269,7 +3286,7 @@ bx-same-name = another document of this batch exports to the same name
 gauge-small = 35 mm
 gauge-medium = medium format
 gauge-large = sheet film
-roll-film-mismatch = The film of the roll, { $stock }, is { $kind }. The scans use { $film }.
+roll-film-mismatch = The roll is { $stock } ({ $kind }), but the scans use { $film }.
 roll-break-film = film type changed from { $from } to { $to }
 roll-break-size = film size changed from { $from } to { $to }
 roll-break = New roll: { $what }

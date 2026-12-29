@@ -513,14 +513,15 @@ impl Workspace {
                         cx,
                     )),
             )
-            .child(caption(
-                match (on, spots) {
-                    (false, _) => t!("dust-off"),
-                    (true, Some(n)) => t!("dust-spots-note", spots = spot_count(n)),
-                    (true, None) => t!("dust-spots-pending"),
-                },
-                cx,
-            ))
+            .when(on, |d| {
+                d.child(caption(
+                    match spots {
+                        Some(n) => t!("dust-spots-note", spots = spot_count(n)),
+                        None => t!("dust-spots-pending"),
+                    },
+                    cx,
+                ))
+            })
             .child(
                 div()
                     .pt_2()
@@ -538,6 +539,7 @@ impl Workspace {
                     .child(caption(
                         match strokes {
                             0 if !can_brush && on => t!("dust-brush-previews"),
+                            0 if !can_brush => String::new(),
                             0 => t!("dust-brush-hint"),
                             n => t!("dust-strokes", count = n),
                         },

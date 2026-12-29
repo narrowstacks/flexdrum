@@ -211,16 +211,7 @@ impl Workspace {
             .gap_1p5()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(head)
-            .child(body)
-            .child(
-                div()
-                    .h_flex()
-                    .gap_1()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .child(icon(IconName::Info).xsmall())
-                    .child(t!("focus-untested")),
-            );
+            .child(body);
         float(
             div()
                 .absolute()

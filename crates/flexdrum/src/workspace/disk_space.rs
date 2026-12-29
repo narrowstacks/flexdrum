@@ -120,7 +120,7 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(t!("disk-short-help")),
+                    .child(t!("disk-short-help", what = what)),
             )
             .child(
                 div()

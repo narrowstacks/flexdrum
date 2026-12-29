@@ -295,7 +295,7 @@ impl Workspace {
                 rows.child(Self::pref_row(
                     &t!("prefs-output-long-edge-2"),
                     pct,
-                    Some(Self::note(t!("prefs-output-long-edge-2-note"), cx)),
+                    None,
                     cx,
                 ))
             }

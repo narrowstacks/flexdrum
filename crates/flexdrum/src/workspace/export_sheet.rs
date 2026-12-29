@@ -1145,7 +1145,7 @@ impl Workspace {
         rows = rows.child(Self::pref_row(
             &t!("export-size"),
             size_row,
-            Some(Self::note(by.tooltip(), cx)),
+            by.note().map(|n| Self::note(n, cx)),
             cx,
         ));
 

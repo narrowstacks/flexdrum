@@ -639,13 +639,11 @@ pub enum LimitWarning {
 }
 
 impl LimitWarning {
-    pub fn text(self) -> &'static str {
+    pub fn text(self) -> String {
         match self {
-            LimitWarning::TooBig => "Over 2 GiB: FlexColor cannot open this as a 3F",
-            LimitWarning::TooManyLines => "Over 65500 lines: FlexColor cannot open this as a 3F",
-            LimitWarning::BigTiff => {
-                "Over 4 GiB: the TIFF is saved as BigTIFF, which some older apps cannot open"
-            }
+            LimitWarning::TooBig => crate::t!("scan-warning-too-big"),
+            LimitWarning::TooManyLines => crate::t!("scan-warning-too-many-lines"),
+            LimitWarning::BigTiff => crate::t!("scan-warning-big-tiff"),
         }
     }
 }
@@ -733,11 +731,10 @@ impl BatchEstimate {
     /// A warning when the batch needs more memory at its peak than `budget` allows a batch.
     pub(crate) fn memory_warning(&self, budget: crate::memory_budget::Budget) -> Option<String> {
         let (need, ram) = budget.batch_over(self.scan_bytes, self.largest_scan)?;
-        Some(format!(
-            "Needs about {} of memory, this Mac has {}: scan fewer crops at a time or close \
-             documents",
-            format_bytes(need),
-            format_bytes(ram)
+        Some(crate::t!(
+            "scan-warning-memory",
+            need = format_bytes(need),
+            memory = format_bytes(ram)
         ))
     }
 }

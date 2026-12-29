@@ -225,11 +225,9 @@ impl Workspace {
             });
         let note = Self::note(
             if gray {
-                "A gray ICC profile (such as Hasselblad Gray.icc) that gray exports are converted \
-                 to and carry. Formats that cannot store gray get sRGB."
+                t!("prefs-output-profile-gray-note")
             } else {
-                "An RGB ICC profile (such as Hasselblad RGB.icc) that exports are converted to \
-                 and carry. AVIF is always sRGB; DNG files are not converted."
+                t!("prefs-output-profile-rgb-note")
             },
             cx,
         );

@@ -137,19 +137,6 @@ impl Workspace {
                 ),
                 None,
                 cx,
-            ))
-            .child(Self::pref_group(
-                &t!("prefs-notifications-group-privacy"),
-                cx,
-            ))
-            .child(Self::pref_row_info(
-                &t!("prefs-notifications-sent-off-this-mac"),
-                Some(t!("prefs-notifications-sent-off-this-mac", "info")),
-                div()
-                    .text_role(TextRole::Body, cx)
-                    .child(t!("prefs-notifications-nothing")),
-                None,
-                cx,
             ));
         if let Some(p) = self.notification_problem() {
             pane = pane

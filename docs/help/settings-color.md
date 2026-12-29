@@ -8,8 +8,8 @@ Go to **Settings > Color**.
 
 ## Display
 
-- **Color management**: Flexdrum converts the image through the color space of the export (Settings > Color) and the display profile. When this is off, you see the developed pixels with no conversion, for comparison. The histogram always shows the values of the export.
-- **Preview color accuracy**: Sets how finely Flexdrum samples the color conversion of the preview. High is closer to the export, mostly in saturated shadows. When the color settings change, High takes about 3 times longer to prepare. Exports do not change.
+- **Color management**: The viewer shows the image in the color space of the export, converted to the display profile. When this is off, you see the developed pixels with no conversion. The histogram always shows the values of the export.
+- **Preview color accuracy**: High is closer to the export, mostly in saturated shadows. When the color settings change, High takes about 3 times longer to prepare. Exports do not change.
 - **Display profile**
 
 ## Exports
@@ -18,4 +18,4 @@ Go to **Settings > Color**.
 - **RGB profile**
 - **Gray images**
 - **Gray profile**
-- **Scanner profile**: This profile tells Flexdrum which color the scanner sees. The menu has the profiles that you made from a target scan. You can also select an ICC file.
+- **Scanner profile**: This profile describes the colors that the scanner sees. The FlexColor engine and all slides use it. You can make a profile from a target scan, or select an ICC file.

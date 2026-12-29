@@ -8,7 +8,7 @@ expect remote=false secret=none
 expect-visible dev-net
 # Without a secret the button says where to enter it.
 click-id dev-net
-expect status: Type the secret of the scanner host in Settings > Connect
+expect status: No valid secret for the scanner host. In Settings > Connect, pair with the host
 keys secondary-,
 click-id pref-pane-connect
 scroll-to pref-net-secret

@@ -10,7 +10,7 @@ Go to **Settings > Notifications**.
 
 - **Batch**
 - **Failure**
-- **Stall**: Flexdrum measures the time since the last progress. The scanner does not report a stall.
+- **Stall**: Flexdrum sends this notification after the time in Stalled after.
 - **Stalled after**
 - **Disconnect**
 - **Holder**: This notification works only when Settings > Scan checks the holder before each batch scan.
@@ -19,12 +19,8 @@ Go to **Settings > Notifications**.
 
 - **Window**
 - **Sound**
-- **When a batch ends**: The sound plays also when the batch notification is off. The sound replaces the sound of the notification. FlexColor has no sound at the end of a batch.
+- **When a batch ends**: This sound plays also when the batch notification is off. When both are on, this sound replaces the sound of the notification.
 - **Dock icon**
-
-## Privacy
-
-- **Sent off this Mac**: Notifications stay on this computer. Flexdrum cannot send them to a phone or a webhook yet.
 
 ## Status
 

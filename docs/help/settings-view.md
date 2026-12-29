@@ -12,7 +12,7 @@ Go to **Settings > View**.
 - **Histogram**
 - **Clipping**
 - **Crop**
-- **Grid**: Use the grid to check horizons and verticals. The grid spacing uses the unit below. If the unit is pixels, the grid uses the pixels of the scan.
+- **Grid**: The grid spacing uses the unit below. If the unit is pixels, the grid uses the pixels of the scan.
 - **Units**: This unit applies to the place and size of crops, the grid and print sizes. Pixels are the pixels of the finished scan.
 
 ## Panels

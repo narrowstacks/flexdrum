@@ -501,7 +501,6 @@ impl Workspace {
 
     /// The sheet that asks before an update replaces a file changed in another program.
     pub(super) fn update_export_sheet(&self, cx: &mut Context<Self>) -> Div {
-        let p = palette(cx);
         let name = self
             .round
             .prompt
@@ -523,12 +522,6 @@ impl Workspace {
             .gap_2()
             .pt_2()
             .child(div().text_role(TextRole::Body, cx).child(text))
-            .child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .child(t!("roundtrip-save-new-note")),
-            )
             .child(
                 div()
                     .h_flex()

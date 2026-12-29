@@ -36,7 +36,7 @@ pub(in crate::workspace) struct Readout {
     pub warn: bool,
     /// What the holder allows, or why the dpi differs; and whether it is a warning.
     pub hint: Option<(String, bool)>,
-    /// File sizes.
+    /// The TIFF size (the line has the 3F size).
     pub sizes: Option<String>,
 }
 
@@ -394,7 +394,7 @@ impl Workspace {
                     Resolution::Dpi(d) if d > native => {
                         (format!("res-{d:.0}"), t!("resolution-note-optical-zoom"))
                     }
-                    Resolution::Dpi(d) => (format!("res-{d:.0}"), t!("resolution-note-lower")),
+                    Resolution::Dpi(d) => (format!("res-{d:.0}"), String::new()),
                     // The heading says these are a percent of native.
                     Resolution::Percent(p) => (format!("res-pct-{p}"), String::new()),
                 };
@@ -569,11 +569,10 @@ impl Workspace {
             line: break_at_separators(&line),
             warn,
             hint,
-            sizes: Some(format!(
-                "3F {}, TIFF {} {}",
-                batch::format_bytes(total.bytes_3f),
-                out.label(),
-                batch::format_bytes(total.bytes_tiff)
+            sizes: Some(t!(
+                "readout-tiff-size",
+                depth = out.label(),
+                size = batch::format_bytes(total.bytes_tiff)
             )),
         }
     }
@@ -606,7 +605,7 @@ impl Workspace {
         let hint = self.resolution_readout().hint.filter(|h| h.1).map(|h| h.0);
         let total = batch::estimate_batch(&self.scan_jobs(), self.output_format());
         hint.into_iter()
-            .chain(total.warnings.iter().map(|w| w.text().to_string()))
+            .chain(total.warnings.iter().map(|w| w.text()))
             .chain(total.memory_warning(self.budget))
             .collect()
     }

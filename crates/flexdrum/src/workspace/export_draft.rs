@@ -102,14 +102,9 @@ impl SizeBy {
         }
     }
 
-    pub fn tooltip(self) -> String {
-        match self {
-            SizeBy::Full => t!("export-size-full-tip"),
-            SizeBy::LongEdge => t!("export-size-long-tip"),
-            SizeBy::ShortEdge => t!("export-size-short-tip"),
-            SizeBy::Percent => t!("export-size-percent-tip"),
-            SizeBy::Fit => t!("export-size-fit-tip"),
-        }
+    /// The note under the size, for the choice whose name does not say it all.
+    pub fn note(self) -> Option<String> {
+        (self == SizeBy::Fit).then(|| t!("export-size-fit-tip"))
     }
 }
 

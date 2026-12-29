@@ -1741,21 +1741,23 @@ impl Workspace {
                 .text_color(p.muted)
                 .child(text)
         };
-        sec = sec.child(caption(match s.oldest_verified {
-            _ if s.files == 0 => t!("library-health-no-files"),
-            _ if s.never_checked == s.files => t!("library-health-not-checked"),
-            Some(at) => t!(
-                "library-health-checked-oldest",
-                verified = checked,
-                files = s.files,
-                oldest = when(at, clock::now())
-            ),
-            None => t!(
-                "library-health-checked",
-                verified = checked,
-                files = s.files
-            ),
-        }));
+        // With no file checked, the header line above says so.
+        let any_checked = s.never_checked < s.files;
+        if any_checked {
+            sec = sec.child(caption(match s.oldest_verified {
+                Some(at) => t!(
+                    "library-health-checked-oldest",
+                    verified = checked,
+                    files = s.files,
+                    oldest = when(at, clock::now())
+                ),
+                None => t!(
+                    "library-health-checked",
+                    verified = checked,
+                    files = s.files
+                ),
+            }));
+        }
         if let Some(at) = s.last_run {
             sec = sec.child(caption(t!(
                 "library-health-last-run",
@@ -1768,16 +1770,18 @@ impl Workspace {
             one = s.one_backup,
             more = s.many_backups
         )));
-        sec = sec.child(
-            div()
-                .text_role(TextRole::Caption, cx)
-                .text_color(if bad > 0 { p.danger } else { p.muted })
-                .child(if bad == 0 {
-                    t!("library-health-fine")
-                } else {
-                    t!("library-health-problems", count = bad)
-                }),
-        );
+        if bad > 0 || any_checked {
+            sec = sec.child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(if bad > 0 { p.danger } else { p.muted })
+                    .child(if bad == 0 {
+                        t!("library-health-fine")
+                    } else {
+                        t!("library-health-problems", count = bad)
+                    }),
+            );
+        }
         for (k, pr) in ui.problems.iter().enumerate().take(8) {
             let name = pr
                 .path

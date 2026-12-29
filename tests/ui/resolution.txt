@@ -23,7 +23,7 @@ expect (warning)
 # Zoom off: 8000 is no longer offered, so the resolution snaps back to Native and says why.
 click-id zoom
 expect resolution: Native zoom=false
-expect resolution note: 8000 dpi needs zoom: back to Native 3200 dpi
+expect resolution note: 8000 dpi needs zoom. The resolution is now Native (3200 dpi).
 # Picking a resolution clears the note.
 click-id res-dropdown
 click-id res-native

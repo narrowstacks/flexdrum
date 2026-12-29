@@ -103,7 +103,7 @@ If a damaged or changed file has a good backup copy, you can restore it:
 
 Flexdrum checks the copy before and after it writes the file. If the copy is not good, your file does not change. The old file stays in the same folder, with `.before-restore` at the end of its name. When you are sure that the restored scan is correct, you can delete the old file.
 
-If you changed a file with another application and want to keep the change, click the check mark next to the file instead.
+If you changed a file with another application and want to keep the change, click the check mark next to the file instead. After that, Flexdrum cannot restore the old version from a backup.
 
 ## Compare scans side by side
 
