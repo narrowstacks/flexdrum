@@ -299,7 +299,10 @@ impl Workspace {
     pub(in crate::workspace) fn redaction(&self) -> Option<Redaction> {
         self.settings.dev.redact_paths.then(|| {
             Redaction::new(diagnostics::known_serials(
-                self.connected.as_ref().map(|(_, serial)| serial.as_str()),
+                [&self.connected, &self.last_scanner]
+                    .into_iter()
+                    .flatten()
+                    .map(|(_, serial)| serial.as_str()),
                 self.stats.db.as_deref(),
                 &super::config_dir().scanners(),
             ))

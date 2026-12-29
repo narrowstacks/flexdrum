@@ -121,68 +121,113 @@ impl Redaction {
         out
     }
 
-    /// `text` with each serial number as `<serial>`, the home folder as `~` and the user name (a
-    /// whole word of at least three letters, so it does not eat parts of other words) as
-    /// `<user>`.
+    /// `text` with the home folder as `~`, each serial number as `<serial>` and the user name as
+    /// `<user>`. The user name (of at least three letters) and a short serial number count only
+    /// as whole words, so they do not eat parts of other words, dates and numbers.
     pub fn apply(&self, text: &str) -> String {
-        let mut out = text.to_string();
+        let mut out = match self.home.as_deref().filter(|h| h.len() > 1) {
+            Some(h) => text.replace(h, "~"),
+            None => text.to_string(),
+        };
         for s in &self.serials {
-            out = out.replace(s, "<serial>");
-        }
-        if let Some(h) = self.home.as_deref().filter(|h| h.len() > 1) {
-            out = out.replace(h, "~");
+            out = if s.len() >= 6 {
+                out.replace(s, "<serial>")
+            } else {
+                replace_word(&out, s, "<serial>", char::is_alphanumeric)
+            };
         }
         if let Some(u) = self.user.as_deref().filter(|u| u.len() >= 3) {
-            let mut done = String::with_capacity(out.len());
-            let mut rest = out.as_str();
-            while let Some(i) = rest.find(u) {
-                let before = rest[..i].chars().next_back();
-                let after = rest[i + u.len()..].chars().next();
-                let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
-                done += &rest[..i];
-                done += if word(before) || word(after) {
-                    u
-                } else {
-                    "<user>"
-                };
-                rest = &rest[i + u.len()..];
-            }
-            done += rest;
-            out = done;
+            out = replace_word(&out, u, "<user>", |c| c.is_alphanumeric() || c == '_');
         }
         out
     }
+
+    /// [`Redaction::apply`] on every string and key of `v`. JSON text writes a backslash twice,
+    /// so a Windows path cannot be found in the file as it is.
+    fn apply_json(&self, v: &mut Value) {
+        match v {
+            Value::String(s) => *s = self.apply(s),
+            Value::Array(a) => a.iter_mut().for_each(|v| self.apply_json(v)),
+            Value::Object(o) => {
+                *o = std::mem::take(o)
+                    .into_iter()
+                    .map(|(k, mut v)| {
+                        self.apply_json(&mut v);
+                        (self.apply(&k), v)
+                    })
+                    .collect();
+            }
+            _ => {}
+        }
+    }
 }
 
-/// The serial numbers that can be in the logs: the connected scanner's, and those of earlier ones
-/// from the statistics and the state backups in `backups` (one folder per serial number).
-pub fn known_serials(
-    connected: Option<&str>,
+/// `text` with `from` replaced by `to` where no `word` character is next to it.
+fn replace_word(text: &str, from: &str, to: &str, word: impl Fn(char) -> bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = 0;
+    for (i, _) in text.match_indices(from) {
+        let end = i + from.len();
+        let inside = text[..i].chars().next_back().is_some_and(&word)
+            || text[end..].chars().next().is_some_and(&word);
+        if !inside {
+            out += &text[rest..i];
+            out += to;
+            rest = end;
+        }
+    }
+    out + &text[rest..]
+}
+
+/// The serial numbers that can be in the logs: those of `scanners` (connected now or last), and
+/// of earlier ones from the statistics and the state backups in `backups`.
+pub fn known_serials<'a>(
+    scanners: impl IntoIterator<Item = &'a str>,
     stats: Option<&Stats>,
     backups: &Path,
 ) -> Vec<String> {
-    let mut out: Vec<String> = connected.map(str::to_string).into_iter().collect();
+    let mut out: Vec<String> = scanners.into_iter().map(str::to_string).collect();
     match stats.map(Stats::serials) {
         Some(Ok(s)) => out.extend(s),
         Some(Err(e)) => log::warn!("diagnostics: serial numbers in the statistics: {e}"),
         None => {}
     }
-    out.extend(
-        std::fs::read_dir(backups)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.path().is_dir())
-            .filter_map(|e| e.file_name().into_string().ok()),
-    );
+    let folders = std::fs::read_dir(backups).into_iter().flatten().flatten();
+    out.extend(folders.filter_map(|e| backup_serial(&e.path())));
     out
 }
 
-/// The text of a settings.json without its network secrets. The credential store holds them, but
-/// one from an older version stays in the file when the store refuses it
-/// (`NetworkSettings::legacy_secret`). A file that cannot be read as JSON is left out, because a
-/// secret in it cannot be found.
-fn settings_without_secrets(text: &str) -> String {
+/// The serial number of the scanner whose state backups are in `folder`: from a backup, because
+/// the folder's name has other characters for spaces and punctuation, else that name. None for a
+/// folder without backups.
+fn backup_serial(folder: &Path) -> Option<String> {
+    let backups: Vec<PathBuf> = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("state-") && n.ends_with(".json"))
+        })
+        .collect();
+    let name = folder.file_name().and_then(|n| n.to_str());
+    let read = |p: &PathBuf| {
+        let v: Value = serde_json::from_slice(&std::fs::read(p).ok()?).ok()?;
+        v["serial"].as_str().map(str::to_string)
+    };
+    backups.first()?;
+    backups
+        .iter()
+        .find_map(read)
+        .or_else(|| name.map(str::to_string))
+}
+
+/// The text of a settings.json for a bundle, cleaned with `redact` and always without its network
+/// secrets. The credential store holds them, but one from an older version stays in the file when
+/// the store refuses it (`NetworkSettings::legacy_secret`). A file that cannot be read as JSON is
+/// left out, because a secret in it cannot be found.
+fn clean_settings(text: &str, redact: Option<&Redaction>) -> String {
     fn strip(v: &mut Value) {
         match v {
             Value::Object(o) => {
@@ -200,6 +245,9 @@ fn settings_without_secrets(text: &str) -> String {
     }
     let clean = serde_json::from_str::<Value>(text).and_then(|mut v| {
         strip(&mut v);
+        if let Some(r) = redact {
+            r.apply_json(&mut v);
+        }
         serde_json::to_string_pretty(&v)
     });
     clean.unwrap_or_else(|e| format!("Left out: settings.json is not valid JSON ({e})\n"))
@@ -225,7 +273,7 @@ pub fn write_bundle(
     };
     put("diagnostics.txt", report.to_string())?;
     if let Some(s) = settings.and_then(|p| std::fs::read_to_string(p).ok()) {
-        put("settings.json", clean(settings_without_secrets(&s)))?;
+        put("settings.json", clean_settings(&s, redact))?;
     }
     for log in logs {
         let Some(name) = log.file_name().and_then(|n| n.to_str()) else {
@@ -275,10 +323,35 @@ mod tests {
     }
 
     #[test]
+    fn a_short_serial_leaves_dates_words_and_the_home_folder_alone() {
+        let r = redaction(Some("/Users/sam848"), Some("sam848"), &["202", "848"]);
+        assert_eq!(
+            r.apply("2026-12-29 /Users/sam848/x.3f 202, sam848 SN_848"),
+            "2026-12-29 ~/x.3f <serial>, <user> SN_<serial>"
+        );
+    }
+
+    #[test]
+    fn settings_keep_their_numbers_and_lose_windows_home_paths() {
+        let r = redaction(Some(r"C:\Users\samsmi"), None, &["202"]);
+        let text = r#"{"n":202,"dirs":{"C:\\Users\\samsmi\\a":["C:\\Users\\samsmi"]},"s":"202"}"#;
+        let v: Value = serde_json::from_str(&clean_settings(text, Some(&r))).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"n": 202, "dirs": {r"~\a": ["~"]}, "s": "<serial>"})
+        );
+    }
+
+    #[test]
     fn earlier_scanners_are_known_from_the_statistics_and_the_backups() {
         let dir = std::env::temp_dir().join(format!("flexdrum-serials-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("BACKUP1")).unwrap();
+        for (folder, text) in [("AB-1234", r#"{"serial":"AB 1234"}"#), ("BROKEN1", "{")] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join("state-1.json"), text).unwrap();
+        }
+        // Not a scanner's folder: its name must not be taken out of other words.
+        std::fs::create_dir_all(dir.join("old")).unwrap();
         let stats = Stats::open_in_memory().unwrap();
         stats
             .add_pass(&flexdrum_library::stats::Pass {
@@ -286,12 +359,11 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        assert_eq!(
-            known_serials(Some("NOW1"), Some(&stats), &dir),
-            ["NOW1", "STATS1", "BACKUP1"]
-        );
+        let mut found = known_serials(["NOW1"], Some(&stats), &dir);
+        found.sort();
+        assert_eq!(found, ["AB 1234", "BROKEN1", "NOW1", "STATS1"]);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(known_serials(None, None, &dir).is_empty());
+        assert!(known_serials([], None, &dir).is_empty());
     }
 
     #[test]
