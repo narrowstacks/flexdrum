@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Quick Look extensions for this Mac's architecture into a throwaway app, registers it,
+# Builds the Quick Look extensions for the host architecture into a throwaway app, registers it,
 # and asks Quick Look for the thumbnail of a synthetic 3F, exactly as Finder does
 # (QLThumbnailGenerator). Needs macOS 12+; unregisters and cleans up afterwards.
 # Usage: tools/test-quicklook.sh [out.png]   (default: target/quicklook-test/thumbnail.png)

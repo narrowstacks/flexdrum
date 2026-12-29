@@ -1,6 +1,7 @@
 #!/bin/sh
-# Builds Flexdrum.app for this Mac (tools/dev-build.sh) and runs it from the bundle, so bundle
-# features (Info.plist, icon, Quick Look, document types) work, with its log in this terminal.
+# Builds Flexdrum.app for the host architecture (tools/dev-build.sh) and runs it from the
+# bundle, so bundle features (Info.plist, icon, Quick Look, document types) work, with its log in
+# this terminal.
 # Usage: tools/dev-run.sh [--release] [-- app arguments]   e.g. tools/dev-run.sh -- --simulator
 set -eu
 cd "$(dirname "$0")/.."

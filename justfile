@@ -118,7 +118,7 @@ themes:
 universal *packages:
     tools/build-universal.sh "$@"
 
-# macOS: Flexdrum.app for this Mac only, in dist/dev/ (dev profile; `just dev-build --release`).
+# macOS: Flexdrum.app for the host architecture only, in dist/dev/ (dev profile; `just dev-build --release`).
 [group('platform')]
 dev-build *args:
     tools/dev-build.sh "$@"

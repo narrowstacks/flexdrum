@@ -36,8 +36,10 @@ overlay or the slow-frame log is on; off, the check is one atomic load per viewe
 ## Log
 
 The log file is `Logs/flexdrum.log` in the config folder
-(`~/Library/Application Support/Flexdrum` on macOS). It rotates at 5 MB and keeps three older
-files (`flexdrum.1.log` newest). Show log in Finder and Open log open it.
+(`~/Library/Application Support/Flexdrum` on macOS, `~/.config/Flexdrum` on Linux,
+`%APPDATA%\Flexdrum` on Windows). It rotates at 5 MB and keeps three older
+files (`flexdrum.1.log` newest). Show log in Finder (Show log in folder on Windows
+and Linux) and Open log open it.
 
 - **Level**: Error, Warn (default), Info, Debug or Trace, applied at once.
 - **Detail for**: areas that get the chosen level: scanner and transport (`flextight*`),

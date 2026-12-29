@@ -128,7 +128,7 @@ Filler words to remove: please, simply, just, easily, basically, actually, very,
 | Before | After |
 | --- | --- |
 | "Costs one holder read per job, and stops the batch if the holder was changed or removed. FlexColor does not check." (note) | Tooltip: "Flexdrum reads the holder before each job. If the holder changed, the batch stops." |
-| "Previews and scans appear here. Click to show one; Cmd/Ctrl-click or Shift-click to pick several." | "Your previews and scans show here." Tooltip: "To select more than one, hold ⌘ or Shift and click." |
+| "Previews and scans appear here. Click to show one; Cmd/Ctrl-click or Shift-click to pick several." | "Your previews and scans show here." Tooltip: "To select more than one, hold { $modifier } or Shift and click." (`$modifier` is Cmd or Ctrl.) |
 | "No preview yet: press Preview with the holder in the scanner and it appears in the drawing." | "No preview. Put the holder in the scanner and click Preview." |
 | "Errors and warnings are always kept. Debug and Trace can grow the file quickly; it rotates at 5 MB." | Tooltip: "The log always keeps errors and warnings. Debug and Trace make the file large quickly. At 5 MB, a new file starts." |
 

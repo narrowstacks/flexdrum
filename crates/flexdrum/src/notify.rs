@@ -103,7 +103,7 @@ pub struct Env<'a> {
 }
 
 /// Failure notes sent for one batch; further failures only count in the summary, so a batch
-/// that fails all the way through does not bury the Mac in banners.
+/// that fails all the way through does not bury the user in banners.
 pub const MAX_FAILURE_NOTES: usize = 3;
 
 struct Run {
