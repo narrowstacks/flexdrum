@@ -128,13 +128,13 @@ enum Msg {
 
 impl Workspace {
     /// Opens the welcome guide at launch (not under the harness) until the user agrees to its
-    /// notice, also when the firmware is already stored. Someone who saw the guide in an earlier
-    /// version gets the notice alone: Help and Settings open the guide.
+    /// notice. Someone who saw the guide in an earlier version, or has the firmware already, gets
+    /// the notice alone: Help and Settings open the guide.
     pub(super) fn first_run_firmware(&mut self) {
         if self.settings.beta_notice_agreed || skip_onboarding() {
             return;
         }
-        if self.settings.firmware_intro_seen {
+        if self.settings.firmware_intro_seen || self.fw.ready() {
             self.setup.show_notice_alone();
         }
         self.sheet = Some(Sheet::Setup);
