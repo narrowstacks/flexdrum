@@ -31,6 +31,11 @@ expect tasks: 0
 keys secondary-q
 expect sheet: Some(QuitWhileBusy)
 click-id quit-keep
+# Quit Without Saving quits (the harness goes on).
+keys secondary-q
+click-id quit-anyway
+wait-for quit: done
+click-id quit-keep
 # Closing the scan asks too.
 keys secondary-right
 keys secondary-w
@@ -38,7 +43,11 @@ expect sheet: Some(CloseUnsaved)
 shot close-failed-save.png
 click-id close-cancel
 expect save=Failed
-# Quit Without Saving quits.
-keys secondary-q
-click-id quit-anyway
-wait-for quit: done
+# Save As 3F to another place makes it safe: closing asks no more.
+answer out:other.fff
+keys shift-secondary-s
+wait-for Saved
+expect-file other.fff
+keys secondary-w
+expect sheet: None
+expect-not doc 1:

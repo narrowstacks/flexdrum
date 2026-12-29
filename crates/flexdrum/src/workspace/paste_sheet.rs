@@ -186,18 +186,31 @@ impl Workspace {
             .filter(|d| self.close_pending.contains(&d.id) && (d.is_dirty() || d.unwritten()))
             .map(|d| d.name.as_str())
             .collect();
-        let n = self.unsaved_among(&self.close_pending);
+        let lost = (self.docs.iter())
+            .filter(|d| self.close_pending.contains(&d.id) && d.unwritten())
+            .count();
+        // The other documents, whose changes would be lost.
+        let n = self.unsaved_among(&self.close_pending) - lost;
         let total = self.close_pending.len();
         let shown = super::names_shown(names.into_iter());
         div()
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(t!(
-                "close-unsaved",
-                count = n,
-                total = total
-            )))
+            .when(lost > 0, |d| {
+                d.child(
+                    div()
+                        .text_role(TextRole::Body, cx)
+                        .child(t!("close-not-saved", count = lost)),
+                )
+            })
+            .when(n > 0 || lost == 0, |d| {
+                d.child(div().text_role(TextRole::Body, cx).child(t!(
+                    "close-unsaved",
+                    count = n,
+                    total = total
+                )))
+            })
             .when(!shown.is_empty(), |d| {
                 d.child(
                     div()
@@ -222,13 +235,22 @@ impl Workspace {
                     ))
                     .child(tid(
                         "close-discard",
-                        button("close-discard", ButtonKind::Primary, ButtonSize::Small, cx)
-                            .label(t!("close-discard"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let ids = std::mem::take(&mut this.close_pending);
-                                this.close_sheet(window, cx);
-                                this.discard_docs(ids, cx);
-                            })),
+                        button(
+                            "close-discard",
+                            if lost > 0 {
+                                ButtonKind::Danger
+                            } else {
+                                ButtonKind::Primary
+                            },
+                            ButtonSize::Small,
+                            cx,
+                        )
+                        .label(t!("close-discard"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let ids = std::mem::take(&mut this.close_pending);
+                            this.close_sheet(window, cx);
+                            this.discard_docs(ids, cx);
+                        })),
                     )),
             )
     }

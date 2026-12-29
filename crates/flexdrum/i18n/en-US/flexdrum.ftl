@@ -1649,6 +1649,10 @@ close-unsaved = { $total ->
        *[other] have
     } changes that are not saved. If you close them, the changes are lost.
 }
+close-not-saved = { $count ->
+    [one] A scan could not be saved. If you close it, you lose the scan. To save it to a different folder, select Keep Open, then use Save As 3F.
+   *[other] { $count } scans could not be saved. If you close them, you lose the scans. To save them to a different folder, select Keep Open, then use Save As 3F for each one.
+}
 close-keep-open = Keep Open
 close-discard = Close Without Saving
 status-disk-short = Not enough disk space: about { $need } necessary, { $free } free
