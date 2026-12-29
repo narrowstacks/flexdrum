@@ -18,7 +18,9 @@ Linux looks for SCSI scanners only when the computer starts. Flexdrum can tell L
 
 1. Turn on the scanner. Wait until the scanner is ready.
 2. Select **Scanner > Find Scanners**. The search can take some seconds.
-3. If you did not install Flexdrum from the .deb package, Linux asks for the password of an administrator. Type the password.
+3. If Linux asks for the password of an administrator, type the password.
+
+With the .deb package, Linux does not ask for a password. If you installed Flexdrum in a different way, type the command in the next section one time. Then Linux does not ask again.
 
 If Linux does not ask for the password, and Flexdrum does not find the scanner:
 
@@ -27,10 +29,9 @@ If Linux does not ask for the password, and Flexdrum does not find the scanner:
 
 ## Your user account has no permission to use the scanner
 
-On Linux, the .deb package gives you this permission. If you installed Flexdrum in a different way, type these commands in a terminal:
+On Linux, the .deb package gives you this permission. If you installed Flexdrum in a different way, type this command in a terminal one time:
 
-1. `sudo curl -fsSL -o /etc/udev/rules.d/60-flexdrum.rules https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/60-flexdrum.rules`
-2. `sudo udevadm control --reload && sudo udevadm trigger`
+`curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh`
 
 Then select **Scanner > Find Scanners**.
 

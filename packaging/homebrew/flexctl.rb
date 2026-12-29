@@ -23,10 +23,9 @@ cask "flexctl" do
     zap trash: "~/.config/Flexdrum"
 
     caveats <<~EOS
-      To reach a scanner on this computer without root, install the udev rule:
-        sudo curl -fsSL -o /etc/udev/rules.d/60-flexdrum.rules \\
-          https://raw.githubusercontent.com/narrowstacks/flexdrum/v#{version}/packaging/linux/60-flexdrum.rules
-        sudo udevadm control --reload && sudo udevadm trigger
+      To reach a scanner on this computer without root, run this once:
+        curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/v#{version}/packaging/linux/scanner-access.sh \\
+          | sudo sh -s -- v#{version}
     EOS
   end
 

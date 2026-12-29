@@ -55,14 +55,17 @@ several are connected (ids come from `flexctl list`). The driver has scanned wit
 Windows and on a Big Sur era iMac; other models and the macOS 26 ASFireWire path are still
 unverified (see [hardware bring-up](roadmap/hardware-bring-up-848.md)).
 
-**Scanner access on Linux.** Only root may use a SCSI device until a udev rule says otherwise. The
-`.deb` installs that rule. For any other install:
+**Scanner access on Linux.** Only root may use a SCSI device, or search for a SCSI scanner that was
+turned on after the computer, until the system says otherwise. The `.deb` sets that up. For any
+other install, run this once:
 
 ```sh
-sudo curl -fsSL -o /etc/udev/rules.d/60-flexdrum.rules \
-  https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/60-flexdrum.rules
-sudo udevadm control --reload && sudo udevadm trigger
+curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh
 ```
+
+It installs a udev rule, and a small script with its polkit policy (the file lists them). Where
+`/usr` is read-only (Fedora Silverblue, SteamOS) it installs only the rule, and the search asks for a
+password.
 
 A Photo, Precision or Progression forgets its firmware when it is turned off. `--microcode FILE`
 names the firmware file from the `Firmware` folder of your own FlexColor (`microcod.dtp` for the
@@ -238,7 +241,8 @@ Lists SCSI devices the transport can see, one per line: id, vendor, product and 
 peripheral type, tab separated. When none is attached it prints nothing on stdout and a note on
 stderr, and exits 0. When none is a Flextight, Linux first searches its parallel SCSI buses again, for
 a scanner that was turned on after the computer; so do the other commands that use a scanner. With
-the `.deb`, the person at the computer needs no password for this. Otherwise `flexctl` asks for one when it
+the `.deb`, or after the setup in "Scanner access on Linux", the person at the computer needs no
+password for this. Otherwise `flexctl` asks for one when it
 runs in a terminal. A script needs one run as root first: `sudo`, the full path of `flexctl`, and `list`.
 `--sim` lists the simulated scanners (id, name and `simulated`) instead.
 

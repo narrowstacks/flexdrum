@@ -84,8 +84,9 @@ scanners. The RF cannot scan yet.
 On macOS 26 and later, FireWire scanners are reached through the ASFireWire driver's SCSI task
 interface. That path is not tested on a scanner yet
 ([#520](https://github.com/narrowstacks/flexdrum/issues/520)). On Linux the scanner appears as a
-SCSI generic device through `firewire-sbp2`; the `.deb` installs a udev rule that gives the
-logged-in user access (the Homebrew `flexctl` cask prints the same rule). On Windows the scanner must be bound to the `scsiscan` still-image driver with
+SCSI generic device through `firewire-sbp2`; the `.deb` gives the logged-in
+user access, and other installs need [one command](docs/cli.md#scanner-or-simulator) for it (the Homebrew
+`flexctl` cask prints it). On Windows the scanner must be bound to the `scsiscan` still-image driver with
 Hasselblad's INF.
 
 ## Firmware

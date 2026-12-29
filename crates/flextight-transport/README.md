@@ -31,7 +31,7 @@ on hardware yet.
 
 A parallel SCSI bus does not report a scanner that is turned on after the computer. On Linux,
 `rescan()` asks the kernel to search those buses again. That needs root, the helper and the polkit
-policy that Flexdrum's `.deb` installs, or a password (`Prompt`).
+policy that Flexdrum's `.deb` and `packaging/linux/scanner-access.sh` install, or a password (`Prompt`).
 
 ## License
 

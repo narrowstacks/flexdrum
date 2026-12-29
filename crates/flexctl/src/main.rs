@@ -930,8 +930,8 @@ fn late_scanner_hint(rescan: Option<Rescan>) -> String {
             )
         }
         Some(Rescan::NoAccess) => "\nA Flextight is connected, but your user account may not use \
-             it: install the udev rule (see Scanner access on Linux in docs/cli.md), or run \
-             flexctl with sudo."
+             it: run the setup command once (see Scanner access on Linux in docs/cli.md), \
+             or run flexctl with sudo."
             .into(),
         _ => String::new(),
     }

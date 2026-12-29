@@ -2,8 +2,8 @@
 //! once, when the adapter's driver starts; a write to the adapter's `scan` file in sysfs makes it
 //! search again. The kernel leaves the devices it already knows alone.
 //!
-//! Only root may write that file. For everyone else the `.deb` installs [`HELPER`], which does
-//! the same writes and which polkit lets the person at the computer run without a password.
+//! Only root may write that file. For everyone else the `.deb` and `scanner-access.sh` install
+//! [`HELPER`], which does the same writes and which polkit lets the person at the computer run without a password.
 //! Without it, polkit can ask for a password.
 
 use crate::{Prompt, Rescan};
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Where the `.deb` installs [`SCRIPT`].
+/// Where the `.deb` and `packaging/linux/scanner-access.sh` install [`SCRIPT`].
 const HELPER: &str = "/usr/lib/flexdrum/rescan-scsi";
 
 /// Searches as root. Its choice of adapters must match [`parallel_adapters`].
@@ -36,12 +36,15 @@ pub fn rescan(prompt: Prompt) -> Rescan {
         return Rescan::NoBus;
     }
     let before = generic_devices();
-    // Where the helper is installed its policy decides, and nobody is asked for a password.
+    let ask = |terminal| pkexec(&["/bin/sh", "-c", SCRIPT], terminal);
+    // Where the helper is installed, the person at the computer is not asked for a password. Its
+    // policy refuses everyone else, such as a person on SSH, who can still give one.
     let as_root = || match (Path::new(HELPER).exists(), prompt) {
+        (true, Prompt::Terminal) => pkexec(&[HELPER], false) || ask(true),
         (true, _) => pkexec(&[HELPER], false),
         (false, Prompt::Never) => false,
-        (false, Prompt::Window) => pkexec(&["/bin/sh", "-c", SCRIPT], false),
-        (false, Prompt::Terminal) => pkexec(&["/bin/sh", "-c", SCRIPT], true),
+        (false, Prompt::Window) => ask(false),
+        (false, Prompt::Terminal) => ask(true),
     };
     if !(scan(&adapters) || as_root()) {
         return Rescan::NotAllowed;
