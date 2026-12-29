@@ -125,8 +125,10 @@ impl Workspace {
                 ),
                 None,
                 cx,
-            ))
-            .child(Self::pref_row(
+            ));
+        // Only macOS has a Dock; `platform::set_badge` does nothing elsewhere.
+        if crate::platform::MAC {
+            pane = pane.child(Self::pref_row(
                 &t!("prefs-notifications-dock-icon"),
                 Self::pref_check(
                     "pref-notify-badge",
@@ -138,6 +140,7 @@ impl Workspace {
                 None,
                 cx,
             ));
+        }
         if let Some(p) = self.notification_problem() {
             pane = pane
                 .child(Self::pref_group(
