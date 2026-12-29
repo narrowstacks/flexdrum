@@ -5,7 +5,7 @@ use flextight::api::{self, Capabilities, DeviceInfo, Film};
 use flextight::discovery::SimSource;
 use flextight::model::Model;
 
-use crate::{Result, late_scanner_hint, num};
+use crate::{Result, find_scanners, late_scanner_hint, num};
 
 /// The `--film` value that asks for this film.
 fn film_flag(f: Film) -> &'static str {
@@ -21,7 +21,7 @@ fn film_flag(f: Film) -> &'static str {
 pub fn find(sim: Option<Model>, device: Option<&str>) -> Result<(DeviceInfo, Capabilities)> {
     let hint = match sim {
         Some(_) => String::new(),
-        None => late_scanner_hint(flextight::discover_rescanning().rescan),
+        None => late_scanner_hint(find_scanners().rescan),
     };
     let found = api::list_devices(sim.is_some())?;
     let sim_id = sim.map(SimSource::id);

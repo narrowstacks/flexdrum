@@ -53,7 +53,7 @@ deb="$work/deb"
 install_usr "$deb"
 install -Dm644 packaging/linux/60-flexdrum.rules "$deb/usr/lib/udev/rules.d/60-flexdrum.rules"
 # And what finds a SCSI scanner that was turned on after the computer, also without root.
-install -Dm755 packaging/linux/rescan-scsi "$deb/usr/lib/flexdrum/rescan-scsi"
+install -Dm755 crates/flextight-transport/src/rescan-scsi.sh "$deb/usr/lib/flexdrum/rescan-scsi"
 install -Dm644 packaging/linux/org.flexdrum.rescan-scsi.policy "$deb/usr/share/polkit-1/actions/org.flexdrum.rescan-scsi.policy"
 mkdir -p "$deb/DEBIAN"
 size=$(du -sk "$deb/usr" | cut -f1)

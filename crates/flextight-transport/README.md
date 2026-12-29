@@ -30,8 +30,8 @@ FireWire stack (a Big Sur era iMac) have scanned with a real 848. The ASFireWire
 on hardware yet.
 
 A parallel SCSI bus does not report a scanner that is turned on after the computer. On Linux,
-`rescan()` asks the kernel to search those buses again. That needs root, or the helper and the
-polkit policy that Flexdrum's `.deb` installs.
+`rescan()` asks the kernel to search those buses again. That needs root, the helper and the polkit
+policy that Flexdrum's `.deb` installs, or a password (`Prompt`).
 
 ## License
 

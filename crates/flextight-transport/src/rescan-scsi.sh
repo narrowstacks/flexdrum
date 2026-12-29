@@ -1,10 +1,10 @@
 #!/bin/sh
 # Asks Linux to search the parallel SCSI buses again, for a scanner that was turned on after the
-# computer. Flexdrum and flexctl run it as root through pkexec, without a password for the person
-# at the computer (org.flexdrum.rescan-scsi.policy), so it must take no input: no arguments, no
-# environment, no files that a user can write.
-# The .deb installs it to /usr/lib/flexdrum. The choice of adapters is that of
-# crates/flextight-transport/src/linux_rescan.rs.
+# computer. The .deb installs it as /usr/lib/flexdrum/rescan-scsi, which the person at the computer
+# may run as root through pkexec without a password (org.flexdrum.rescan-scsi.policy). So it must
+# take no input: no arguments, no environment, no files that a user can write.
+# Without the .deb, the same text runs after the person typed a password (linux_rescan.rs, which
+# has the same choice of adapters).
 for host in /sys/class/scsi_host/host*; do
     [ -e "$host/scan" ] || continue
     class=

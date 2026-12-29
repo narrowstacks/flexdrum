@@ -96,7 +96,6 @@ impl Workspace {
 
     /// The Flextights the person plans to use.
     fn scanner_model_rows(&mut self, cx: &mut Context<Self>) -> Div {
-        self.search_while_listed(cx);
         div()
             .v_flex()
             .child(Self::pref_group(&t!("prefs-scanners-group"), cx))
@@ -111,6 +110,11 @@ impl Workspace {
                 div()
                     .pt_2()
                     .child(self.scanner_model_list(&self.settings.scanner_models(), cx)),
+            )
+            .child(
+                div()
+                    .pt_3()
+                    .child(self.find_scanners_row("pref-find-scanners", cx)),
             )
     }
 

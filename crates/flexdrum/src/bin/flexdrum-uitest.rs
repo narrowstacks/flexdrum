@@ -1605,8 +1605,6 @@ impl Harness {
                     self.entity
                         .update(cx, |w, cx| w.plug_in_scanners(&scanners, cx))
                 });
-                // The simulated clock stands still: the time of one search passes here.
-                self.cx.advance_clock(Duration::from_secs(3));
                 self.pump(200);
             }
             "net-found" => {

@@ -23,7 +23,7 @@ use flextight::state;
 use flextight::trace::Recorder;
 use flextight::transport::{self, ScsiDevice};
 
-use crate::{DeviceArgs, EXIT_FINDING, Result, late_scanner_hint, sim_source};
+use crate::{DeviceArgs, EXIT_FINDING, Result, find_scanners, late_scanner_hint, sim_source};
 
 #[derive(Subcommand)]
 pub enum BringupCmd {
@@ -132,7 +132,7 @@ fn open_raw(dev: &DeviceArgs) -> Result<(Box<dyn ScsiDevice>, String)> {
             flextight::discovery::SimSource::id(config.model),
         ));
     }
-    let hint = late_scanner_hint(flextight::discover_rescanning().rescan);
+    let hint = late_scanner_hint(find_scanners().rescan);
     let mut errors = Vec::new();
     for info in transport::enumerate()? {
         if dev.device.as_ref().is_some_and(|id| *id != info.id) {

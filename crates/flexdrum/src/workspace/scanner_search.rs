@@ -1,34 +1,32 @@
 //! Finds the Flextights plugged in to this computer and selects them among the scanners the
-//! person plans to use. The app looks once at its start; while a page shows the list of scanners
-//! (the welcome guide's question, Settings > Connect) it keeps looking, so one that is turned on
-//! there appears by itself. Looking sends only INQUIRY, which needs no firmware. Connecting
-//! stays the person's choice.
+//! person plans to use. The app looks once at its start; after that only Find Scanners looks.
+//! Looking sends only INQUIRY, which needs no firmware. Connecting stays the person's choice.
 
 use std::sync::{Arc, Mutex, TryLockError};
-use std::time::Duration;
 
 use flextight::discovery::{Candidate, Discovery, ScsiSource};
 use flextight::firmware::Kit;
 use flextight::model::{Model, Protocol};
 use flextight::sim::SimConfig;
-use flextight::transport::Rescan;
+use flextight::transport::{Prompt, Rescan};
+use gpui_kit::component::StyledExt as _;
 use gpui_kit::*;
 
-use super::prefs::{AppSettings, SettingsPane};
-use super::{Sheet, Workspace};
+use super::Workspace;
+use super::prefs::AppSettings;
+use super::testid::tid;
+use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::t;
-
-/// How often to look while a page shows the list of scanners.
-const LOOK_EVERY: Duration = Duration::from_secs(3);
-
-/// Every how many of those looks also search the SCSI bus, which takes some seconds.
-const RESCAN_EVERY: usize = 5;
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 
 #[derive(Default)]
 pub(super) struct ScannerSearch {
-    /// Looking again and again, for a page that shows the list.
-    running: bool,
+    /// The person asked for a search, and it runs.
+    pub(super) looking: bool,
+    /// How the last search ended, for the pages with a Find Scanners button.
+    ended: Option<String>,
     /// A scanner on this computer connects: nothing else may talk to it, because an older one
     /// takes its firmware now.
     pub(super) connecting: bool,
@@ -37,8 +35,6 @@ pub(super) struct ScannerSearch {
     /// Held while a search has scanners open. Opening one is exclusive on macOS and Windows, so
     /// searches wait for each other, and a connection waits for the search.
     gate: Arc<Mutex<()>>,
-    /// What the last search could not open.
-    errors: Vec<String>,
     /// Test hook: the scanners that are plugged in, in place of what the system finds.
     plugged_in: Option<Vec<Candidate>>,
 }
@@ -51,12 +47,6 @@ fn is_guess(c: &Candidate) -> bool {
 
 fn same_family(a: Model, b: Model) -> bool {
     Kit::of(a) == Kit::of(b)
-}
-
-/// Whether two searches found the same scanners.
-fn same_devices(a: &[Candidate], b: &[Candidate]) -> bool {
-    let key = |c: &Candidate| (c.id.clone(), c.name.clone(), c.model);
-    a.iter().map(key).eq(b.iter().map(key))
 }
 
 impl AppSettings {
@@ -106,36 +96,52 @@ impl Workspace {
         for e in &found.errors {
             log::warn!("finding scanners: {e}");
         }
+        let n = found.candidates.len();
+        let none = |other: String| match (found.errors.first(), found.rescan) {
+            (Some(e), _) => t!("scanner-none-error", error = e.to_string()),
+            (None, Some(Rescan::NotAllowed)) => t!("scanner-none-late"),
+            (None, Some(Rescan::NoAccess)) => t!("scanner-none-access"),
+            _ => other,
+        };
+        self.search.ended = Some(match n {
+            0 => none(t!("setup-scanner-none")),
+            n => t!("scanner-found", count = n),
+        });
         if self.connected.is_none() {
-            self.status = match (found.candidates.len(), found.errors.first()) {
-                (0, None) => match found.rescan {
-                    Some(Rescan::NotAllowed) => t!("scanner-none-late"),
-                    Some(Rescan::NoAccess) => t!("scanner-none-access"),
-                    _ => t!("scanner-none"),
-                },
-                (0, Some(e)) => t!("scanner-none-error", error = e.to_string()),
-                (n, _) => t!("scanner-found", count = n),
+            self.status = match n {
+                0 => none(t!("scanner-none")),
+                n => t!("scanner-found", count = n),
             };
         }
-        self.search.errors = found.errors.iter().map(|e| e.to_string()).collect();
         self.devices = found.candidates;
         self.select_found(cx);
-        self.setup_found();
         cx.notify();
     }
 
+    /// The person asks for a search. On Linux it can ask for a password, to find a SCSI scanner
+    /// that was turned on after the computer.
     pub(super) fn find_scanners(&mut self, cx: &mut Context<Self>) {
-        if self.search.connecting {
-            self.setup_found();
+        if !self.may_look() {
             return;
         }
-        self.status = t!("scanner-looking");
-        self.discover_devices(true, cx);
+        self.search.looking = true;
+        if self.connected.is_none() {
+            self.status = t!("scanner-looking");
+        }
+        let look = self.look(Some(Prompt::Window), cx);
+        cx.spawn(async move |this, cx| {
+            let found = look.await;
+            let _ = this.update(cx, |w, cx| {
+                w.search.looking = false;
+                w.set_devices(found, cx);
+            });
+        })
+        .detach();
         cx.notify();
     }
 
-    /// Looks for scanners once ([`Self::look`]).
-    pub(super) fn discover_devices(&self, rescan: bool, cx: &mut Context<Self>) {
+    /// Looks for scanners once, without the person's asking ([`Self::look`]).
+    pub(super) fn discover_devices(&self, rescan: Option<Prompt>, cx: &mut Context<Self>) {
         let look = self.look(rescan, cx);
         cx.spawn(async move |this, cx| {
             let found = look.await;
@@ -146,7 +152,7 @@ impl Workspace {
 
     /// One search in the background: probing SCSI targets can take a moment. With `rescan` it also
     /// finds a SCSI scanner that was turned on after the computer.
-    fn look(&self, rescan: bool, cx: &App) -> Task<Discovery> {
+    fn look(&self, rescan: Option<Prompt>, cx: &App) -> Task<Discovery> {
         if let Some(candidates) = self.search.plugged_in.clone() {
             return Task::ready(Discovery {
                 candidates,
@@ -157,10 +163,40 @@ impl Workspace {
         cx.background_executor().spawn(async move {
             let _open = gate.lock().unwrap_or_else(|e| e.into_inner());
             match rescan {
-                true => flextight::discover_rescanning(),
-                false => flextight::discover(&[&ScsiSource]),
+                Some(prompt) => flextight::discover_rescanning(prompt),
+                None => flextight::discover(&[&ScsiSource]),
             }
         })
+    }
+
+    /// Find Scanners for a page that lists the scanners, with how the last search ended.
+    pub(super) fn find_scanners_row(&self, id: &'static str, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let note = match self.search.looking {
+            true => Some(t!("scanner-looking")),
+            false => self.search.ended.clone().filter(|_| self.may_look()),
+        };
+        div()
+            .h_flex()
+            .gap_3()
+            .items_center()
+            .child(tid(
+                id,
+                button(id, ButtonKind::Secondary, ButtonSize::Small, cx)
+                    .icon(icon(IconName::ScanSearch))
+                    .label(t!("action-find-scanners"))
+                    .unavailable(!self.may_look())
+                    .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
+            ))
+            .children(note.map(|note| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_normal()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(note)
+            }))
     }
 
     /// Connects `scanner` once no search has it open.
@@ -183,60 +219,11 @@ impl Workspace {
         .detach();
     }
 
-    /// Keeps looking while the page that calls this shows. Drawing the page calls it, so every
-    /// way to the page starts the search.
-    pub(super) fn search_while_listed(&mut self, cx: &mut Context<Self>) {
-        if self.search.running || !self.lists_scanners() {
-            return;
-        }
-        self.search.running = true;
-        cx.spawn(async move |this, cx| {
-            for n in 0.. {
-                let rescan = n % RESCAN_EVERY == 0;
-                let look = this.update(cx, |w, cx| w.may_look().then(|| w.look(rescan, cx)));
-                let Ok(look) = look else {
-                    return;
-                };
-                if let Some(look) = look {
-                    let found = look.await;
-                    let _ = this.update(cx, |w, cx| {
-                        // The same scanners as before change nothing, the status line included.
-                        if w.may_look() && w.is_news(&found) {
-                            w.set_devices(found, cx);
-                        }
-                    });
-                }
-                cx.background_executor().timer(LOOK_EVERY).await;
-                let listed = this.update(cx, |w, _| {
-                    w.search.running = w.lists_scanners();
-                    w.search.running
-                });
-                if !listed.unwrap_or(false) {
-                    return;
-                }
-            }
-        })
-        .detach();
-    }
-
-    /// A page shows the list of scanners for this computer.
-    fn lists_scanners(&self) -> bool {
-        let settings = self.sheet == Some(Sheet::Preferences)
-            && self.settings.settings_pane == SettingsPane::Connect;
-        settings || self.setup_lists_scanners()
-    }
-
-    /// `found` differs from the last search.
-    fn is_news(&self, found: &Discovery) -> bool {
-        let errors = found.errors.iter().map(|e| e.to_string());
-        !same_devices(&self.devices, &found.candidates) || !errors.eq(self.search.errors.clone())
-    }
-
-    /// Nothing else talks to a scanner on this computer, and none was lost: the session looks
-    /// for that one itself, and one that stopped answering must be left alone.
+    /// No search of the person's runs, and nothing else talks to a scanner on this computer. After
+    /// a scanner was lost the person can still look, for one that comes back under another id.
     fn may_look(&self) -> bool {
-        let free = self.connected.is_none() || self.simulated;
-        !self.search.connecting && (self.search.remote || (free && self.lost.is_none()))
+        let idle = !self.search.connecting && !self.search.looking;
+        idle && (self.search.remote || self.connected.is_none() || self.simulated)
     }
 
     /// `model` is plugged in to this computer. A scanner that tells only its family counts as

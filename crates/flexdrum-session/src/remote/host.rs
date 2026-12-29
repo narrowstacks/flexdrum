@@ -616,7 +616,7 @@ impl Inner {
                     crate::session::sim_model(),
                 ))),
                 HostSource::Scanner => {
-                    match flextight::discover_rescanning()
+                    match flextight::discover_rescanning(flextight::transport::Prompt::Never)
                         .candidates
                         .into_iter()
                         .next()

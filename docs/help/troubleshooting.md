@@ -14,13 +14,16 @@ elements:
 
 ## A SCSI scanner that you turned on after the computer
 
-Linux looks for SCSI scanners only when the computer starts. If it finds no scanner, Flexdrum tells Linux to look again. This can take some seconds.
-
-If you did not install Flexdrum from the .deb package, only an administrator can do this:
+Linux looks for SCSI scanners only when the computer starts. Flexdrum can tell Linux to look again:
 
 1. Turn on the scanner. Wait until the scanner is ready.
-2. Type this command in a terminal: `echo "- - -" | sudo tee $(ls /sys/class/spi_host | sed 's|.*|/sys/class/scsi_host/&/scan|')`
-3. Select **Scanner > Find Scanners**.
+2. Select **Scanner > Find Scanners**. The search can take some seconds.
+3. If you did not install Flexdrum from the .deb package, Linux asks for the password of an administrator. Type the password.
+
+If Linux does not ask for the password, and Flexdrum does not find the scanner:
+
+1. Type this command in a terminal: `echo "- - -" | sudo tee $(ls /sys/class/spi_host | sed 's|.*|/sys/class/scsi_host/&/scan|')`
+2. Select **Scanner > Find Scanners**.
 
 ## Your user account has no permission to use the scanner
 

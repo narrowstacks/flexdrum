@@ -4,8 +4,9 @@
 //!
 //! Only root may write that file. For everyone else the `.deb` installs [`HELPER`], which does
 //! the same writes and which polkit lets the person at the computer run without a password.
+//! Without it, polkit can ask for a password.
 
-use crate::Rescan;
+use crate::{Prompt, Rescan};
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
@@ -13,8 +14,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// `packaging/linux/rescan-scsi`. Its choice of adapters must match [`parallel_adapters`].
+/// Where the `.deb` installs [`SCRIPT`].
 const HELPER: &str = "/usr/lib/flexdrum/rescan-scsi";
+
+/// Searches as root. Its choice of adapters must match [`parallel_adapters`].
+const SCRIPT: &str = include_str!("rescan-scsi.sh");
 
 /// Every channel, id and LUN.
 const EVERYTHING: &[u8] = b"- - -\n";
@@ -22,8 +26,9 @@ const EVERYTHING: &[u8] = b"- - -\n";
 /// How long udev gets to give the user access to a device that appeared.
 const ACCESS: Duration = Duration::from_secs(2);
 
-pub fn rescan() -> Rescan {
-    if generic_devices().iter().any(|d| locked_flextight(d)) {
+pub fn rescan(prompt: Prompt) -> Rescan {
+    let locked = || generic_devices().iter().any(|d| locked_flextight(d));
+    if locked() {
         return Rescan::NoAccess;
     }
     let adapters = parallel_adapters(Path::new("/sys/class"));
@@ -31,7 +36,14 @@ pub fn rescan() -> Rescan {
         return Rescan::NoBus;
     }
     let before = generic_devices();
-    if !(scan(&adapters) || run_helper()) {
+    // Where the helper is installed its policy decides, and nobody is asked for a password.
+    let as_root = || match (Path::new(HELPER).exists(), prompt) {
+        (true, _) => pkexec(&[HELPER], false),
+        (false, Prompt::Never) => false,
+        (false, Prompt::Window) => pkexec(&["/bin/sh", "-c", SCRIPT], false),
+        (false, Prompt::Terminal) => pkexec(&["/bin/sh", "-c", SCRIPT], true),
+    };
+    if !(scan(&adapters) || as_root()) {
         return Rescan::NotAllowed;
     }
     let deadline = Instant::now() + ACCESS;
@@ -41,6 +53,9 @@ pub fn rescan() -> Rescan {
         && Instant::now() < deadline
     {
         std::thread::sleep(Duration::from_millis(50));
+    }
+    if locked() {
+        return Rescan::NoAccess;
     }
     Rescan::Done
 }
@@ -79,16 +94,17 @@ fn scan(adapters: &[PathBuf]) -> bool {
     })
 }
 
-/// Runs [`HELPER`] as root, where it is installed. Never asks for a password.
-fn run_helper() -> bool {
-    Path::new(HELPER).exists()
-        && Command::new("pkexec")
-            .args(["--disable-internal-agent", HELPER])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
+/// Runs `command` as root if polkit agrees, which can ask for a password: the desktop in a window
+/// of its own, else `pkexec` in the terminal, with `terminal`.
+fn pkexec(command: &[&str], terminal: bool) -> bool {
+    Command::new("pkexec")
+        .args((!terminal).then_some("--disable-internal-agent"))
+        .args(command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// The names in `/sys/class/scsi_generic`, which are those of the nodes in `/dev`.

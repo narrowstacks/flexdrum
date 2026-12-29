@@ -113,6 +113,17 @@ pub fn enumerate() -> Result<Vec<DeviceInfo>> {
     Err(TransportError::Unsupported("no SCSI backend for this OS"))
 }
 
+/// Whether [`rescan`] may ask the person for a password.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prompt {
+    Never,
+    /// In a window of the desktop. Only for a search that the person asked for: the call waits
+    /// for the answer.
+    Window,
+    /// Like `Window`, or in the terminal where there is no desktop.
+    Terminal,
+}
+
 /// What [`rescan`] did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rescan {
@@ -123,7 +134,7 @@ pub enum Rescan {
     Done,
     /// There is a bus to search, but this user may not ask for it.
     NotAllowed,
-    /// Nothing to search for: the OS knows a Flextight, but this user may not open it, so
+    /// The OS knows a Flextight, but this user may not open it, so
     /// [`enumerate`] leaves it out.
     NoAccess,
 }
@@ -131,11 +142,14 @@ pub enum Rescan {
 /// Asks the OS to search its SCSI buses for devices that were turned on after the computer. A
 /// parallel SCSI bus does not report them, so the OS knows only those that were on when it
 /// started. Takes some seconds on such a bus. Linux only: does nothing elsewhere.
-pub fn rescan() -> Rescan {
+pub fn rescan(prompt: Prompt) -> Rescan {
     #[cfg(target_os = "linux")]
-    return linux_rescan::rescan();
+    return linux_rescan::rescan(prompt);
     #[allow(unreachable_code)]
-    Rescan::NoBus
+    {
+        let _ = prompt;
+        Rescan::NoBus
+    }
 }
 
 /// Opens a device for exclusive use.

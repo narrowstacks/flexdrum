@@ -1154,7 +1154,7 @@ impl Workspace {
         ws.set_notify_listener(Self::listen_notifications(cx));
         ws.view_color_key = ws.view_color().key();
         ws.first_run_firmware();
-        ws.discover_devices(true, cx);
+        ws.discover_devices(Some(flextight::transport::Prompt::Never), cx);
         ws.library_startup(cx);
         ws.stats_startup(cx);
         Self::install_quit_guard(window, cx);

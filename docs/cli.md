@@ -237,9 +237,9 @@ flexctl list [--sim]
 Lists SCSI devices the transport can see, one per line: id, vendor, product and revision, and
 peripheral type, tab separated. When none is attached it prints nothing on stdout and a note on
 stderr, and exits 0. When none is a Flextight, Linux first searches its parallel SCSI buses again, for
-a scanner that was turned on after the computer; so do the other commands that use a scanner. This
-needs root (`sudo` with the full path of `flexctl`, and `list`, once), or the `.deb`, which lets the
-person at the computer do it.
+a scanner that was turned on after the computer; so do the other commands that use a scanner. With
+the `.deb`, the person at the computer needs no password for this. Otherwise `flexctl` asks for one when it
+runs in a terminal. A script needs one run as root first: `sudo`, the full path of `flexctl`, and `list`.
 `--sim` lists the simulated scanners (id, name and `simulated`) instead.
 
 ### capabilities

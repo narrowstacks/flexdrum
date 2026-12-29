@@ -10,7 +10,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use flextight_transport::{self as transport, DataPhase, DeviceInfo, Rescan, ScsiDevice};
+use flextight_transport::{self as transport, DataPhase, DeviceInfo, Prompt, Rescan, ScsiDevice};
 
 use crate::cdb;
 use crate::model::{Inquiry, Model};
@@ -112,8 +112,8 @@ pub fn discover(sources: &[&dyn ScannerSource]) -> Discovery {
 /// The scanners on this computer. When there are none, the OS searches its SCSI buses for one that
 /// was turned on after the computer ([`transport::rescan`]), and this looks again. That can take
 /// some seconds, so it is for a search that a person waits for, not for frequent polling.
-pub fn discover_rescanning() -> Discovery {
-    rescan_if_none(|| discover(&[&ScsiSource]), transport::rescan)
+pub fn discover_rescanning(prompt: Prompt) -> Discovery {
+    rescan_if_none(|| discover(&[&ScsiSource]), || transport::rescan(prompt))
 }
 
 fn rescan_if_none(look: impl Fn() -> Discovery, rescan: impl FnOnce() -> Rescan) -> Discovery {

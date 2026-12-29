@@ -1809,9 +1809,8 @@ setup-busy-sending = { -app-name } sends the firmware to the host...
 setup-busy-files = { -app-name } changes the file setting...
 # $name: the scanner, such as "Imacon Flextight 848".
 setup-scanner-connected = Connected: { $name }
-setup-scanner-none = { -app-name } found no scanner. Turn on the scanner, then look again.
+setup-scanner-none = { -app-name } found no scanner. Turn on the scanner, then click Find Scanners.
 setup-connect = Connect
-setup-look-again = Look Again
 setup-pair-title = Which computer has the scanner?
 setup-pair-body = Select the computer, then type the code that it shows.
 setup-pair-none-found = { -app-name } found no scanner host on this network. On that computer, run flexctl serve --lan --pair.
