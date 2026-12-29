@@ -488,6 +488,7 @@ impl Workspace {
             self.set_job(job, JobState::Saving, now);
         }
         self.status = t!("scan-received", what = what, job = job);
+        let hold = self.task_hold();
         cx.spawn(async move |this, cx| {
             let shown = cx
                 .background_executor()
@@ -498,6 +499,9 @@ impl Workspace {
                     })
                 })
                 .await;
+            if let Some(rx) = hold {
+                let _ = rx.recv().await;
+            }
             // Whether the film lay flat: one side softer than the rest warns.
             let focus_warning = shown.focus.as_ref().and_then(|f| f.soft).map(|s| {
                 s.message(flexdrum_imaging::orient::Orient::of_setting(

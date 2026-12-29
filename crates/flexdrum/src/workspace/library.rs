@@ -245,6 +245,11 @@ impl LibraryUi {
         self.restore.files.clone()
     }
 
+    /// Whether a saved scan is being added to the library.
+    pub(super) fn linking(&self) -> bool {
+        !self.linking.is_empty()
+    }
+
     /// The document's edits are kept in the library (closing it loses nothing).
     pub fn is_linked(&self, doc: u64) -> bool {
         self.linked.contains_key(&doc)

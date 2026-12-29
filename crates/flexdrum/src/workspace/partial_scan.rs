@@ -79,6 +79,11 @@ impl Partials {
         self.states.get(&job)
     }
 
+    /// Whether job `job`'s partial scan is being saved.
+    pub(super) fn saving(&self, job: u64) -> bool {
+        matches!(self.get(job), Some(PartialState::Saving { .. }))
+    }
+
     /// Lets go of job `job`'s partial scan: the scanner host handed over the whole scan.
     pub(super) fn forget(&mut self, job: u64) {
         self.states.remove(&job);
