@@ -327,8 +327,8 @@ pub struct AppSettings {
     pub include_serial: bool,
     /// A scanner on another machine (Settings > Connect > Network scanner).
     pub network: NetworkSettings,
-    /// The welcome guide does not open by itself any more: the user agreed to its notice, or an
-    /// earlier version showed the guide or the firmware sheet on a first launch.
+    /// The user went through the start of the welcome guide, or an earlier version showed the
+    /// guide or the firmware sheet on a first launch.
     #[serde(default)]
     pub firmware_intro_seen: bool,
     /// The user agreed to the beta notice at the start of the welcome guide.

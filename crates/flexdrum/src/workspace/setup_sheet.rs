@@ -30,6 +30,8 @@ pub(super) struct SetupUi {
     flow: SetupFlow,
     /// The notice's two boxes: beta and unofficial, and own risk.
     agreed: [bool; 2],
+    /// Only the notice shows, for someone who saw the guide in an earlier version.
+    notice_alone: bool,
     /// The guide asked for a scanner search that has not answered yet.
     looking: bool,
     /// The user accepted the output folder.
@@ -42,6 +44,17 @@ pub(super) struct SetupUi {
     spinner: Option<Entity<BusySpinner>>,
     /// The Appearance question's preview, a view of its own for the same reason.
     preview: Option<Entity<AppearancePreview>>,
+}
+
+impl SetupUi {
+    /// Shows the notice without the questions after it.
+    pub(super) fn show_notice_alone(&mut self) {
+        self.notice_alone = true;
+    }
+
+    pub(super) fn notice_alone(&self) -> bool {
+        self.notice_alone
+    }
 }
 
 /// One row of the Status panel.
@@ -348,6 +361,7 @@ impl Workspace {
                 d.child(Self::setup_folder_use(cx))
             })
             .when(can_continue, |d| d.child(Self::setup_continue(cx)));
+        let alone = self.setup.notice_alone;
         let main = div()
             .flex_1()
             .min_w_0()
@@ -355,13 +369,15 @@ impl Workspace {
             .v_flex()
             .gap_3()
             .p_5()
-            .child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.accent_text)
-                    .child(kicker),
-            )
-            .child(bars)
+            .when(!alone, |d| {
+                d.child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.accent_text)
+                        .child(kicker),
+                )
+                .child(bars)
+            })
             .child(
                 div()
                     .id("setup-page")
@@ -381,7 +397,7 @@ impl Workspace {
             .h_flex()
             .items_start()
             .child(main)
-            .child(self.setup_status(cx))
+            .when(!alone, |d| d.child(self.setup_status(cx)))
     }
 
     /// The Status panel: one row for each thing the guide sets.
@@ -595,14 +611,18 @@ impl Workspace {
             )
             .label(t!("setup-continue"))
             .unavailable(!agreed)
-            .on_click(cx.listener(|this, _, _, cx| {
+            .on_click(cx.listener(|this, _, window, cx| {
                 if this.setup.agreed != [true; 2] {
                     return;
                 }
                 this.settings.beta_notice_agreed = true;
                 this.settings.firmware_intro_seen = true;
                 this.save_settings(cx);
-                this.setup_flow(|f| f.next(), cx)
+                if this.setup.notice_alone {
+                    this.close_sheet(window, cx);
+                } else {
+                    this.setup_flow(|f| f.next(), cx)
+                }
             })),
         )
     }

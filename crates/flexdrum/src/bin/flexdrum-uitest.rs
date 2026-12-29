@@ -15,6 +15,7 @@
 //! FLEXDRUM_UITEST_ANIMATE set, animations get their frame callbacks and move between draws.
 //! Scripts run under the Full performance profile, whatever the machine, unless
 //! FLEXDRUM_UITEST_PROFILE says `reduced` or `auto`.
+//! FLEXDRUM_UITEST_GUIDE_SEEN starts as someone who saw the welcome guide before its beta notice.
 //!
 //! Script commands, one per line (a lone `#` starts a comment, see `strip_comment`; coordinates are window points
 //! of the macOS layout, below the Windows and Linux menu row: see `menu_row`):
@@ -2119,6 +2120,10 @@ fn main() {
         // appearance. A script that wants System selects it.
         if !flexdrum_library::ConfigDir::resolve().settings().exists() {
             s.follow_system = false;
+        }
+        // An earlier version showed the welcome guide before its beta notice existed.
+        if std::env::var_os("FLEXDRUM_UITEST_GUIDE_SEEN").is_some() {
+            s.firmware_intro_seen = true;
         }
         s.save();
     }

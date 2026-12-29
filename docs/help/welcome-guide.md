@@ -15,6 +15,8 @@ Flexdrum is beta software: it can have errors, and parts of it can change. It is
 
 To continue, read the notice and select the two **I agree** boxes. If you close the guide before you agree, it opens again at the next start.
 
+If you used an earlier version of Flexdrum, only the notice opens after the update.
+
 If you find a problem, click **Open GitHub Issues** and [report it](https://github.com/narrowstacks/flexdrum/issues).
 
 ## The steps
