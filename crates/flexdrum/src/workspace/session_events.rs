@@ -120,7 +120,7 @@ impl Workspace {
                 self.refresh_menus(cx);
                 // A connected scanner cannot be probed; look again now that it is free.
                 if !self.simulated {
-                    self.discover_devices(cx);
+                    self.discover_devices(false, cx);
                 }
             }
             Event::Usage(u) => self.stats.usage = Some(u),

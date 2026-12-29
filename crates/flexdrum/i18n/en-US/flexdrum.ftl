@@ -2843,6 +2843,10 @@ accent-system = System
 ## Scanner connection and scan events
 
 scanner-none = No scanner found. Connect a scanner and turn it on, or use the simulator.
+# Linux, with a SCSI card, when the user may not search the bus.
+scanner-none-late = No scanner found. If you turned on a SCSI scanner after the computer, see "Problems and solutions" in Help.
+# Linux: the scanner is there, but the user may not use it.
+scanner-none-access = A scanner is connected, but your user account has no permission to use it. See "Problems and solutions" in Help.
 scanner-none-error = No scanner found ({ $error }). Check the scanner and its connection, or use the simulator.
 scanner-found = { $count ->
     [one] { $count } scanner found.

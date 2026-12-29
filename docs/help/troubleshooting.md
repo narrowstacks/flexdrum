@@ -12,6 +12,25 @@ elements:
 3. Select **Scanner > Find Scanners**.
 4. On Windows, make sure that the scanner uses the Hasselblad driver in Device Manager.
 
+## A SCSI scanner that you turned on after the computer
+
+Linux looks for SCSI scanners only when the computer starts. If it finds no scanner, Flexdrum tells Linux to look again. This can take some seconds.
+
+If you did not install Flexdrum from the .deb package, only an administrator can do this:
+
+1. Turn on the scanner. Wait until the scanner is ready.
+2. Type this command in a terminal: `echo "- - -" | sudo tee $(ls /sys/class/spi_host | sed 's|.*|/sys/class/scsi_host/&/scan|')`
+3. Select **Scanner > Find Scanners**.
+
+## Your user account has no permission to use the scanner
+
+On Linux, the .deb package gives you this permission. If you installed Flexdrum in a different way, type these commands in a terminal:
+
+1. `sudo curl -fsSL -o /etc/udev/rules.d/60-flexdrum.rules https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/60-flexdrum.rules`
+2. `sudo udevadm control --reload && sudo udevadm trigger`
+
+Then select **Scanner > Find Scanners**.
+
 ## No firmware
 
 The scanner cannot start without its firmware. Import the FlexColor download in **Settings > Connect**. See [scanner firmware](help:firmware).

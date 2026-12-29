@@ -11,6 +11,7 @@ use flextight::discovery::{Candidate, Discovery, ScsiSource};
 use flextight::firmware::Kit;
 use flextight::model::{Model, Protocol};
 use flextight::sim::SimConfig;
+use flextight::transport::Rescan;
 use gpui_kit::*;
 
 use super::prefs::{AppSettings, SettingsPane};
@@ -20,6 +21,9 @@ use crate::t;
 
 /// How often to look while a page shows the list of scanners.
 const LOOK_EVERY: Duration = Duration::from_secs(3);
+
+/// Every how many of those looks also search the SCSI bus, which takes some seconds.
+const RESCAN_EVERY: usize = 5;
 
 #[derive(Default)]
 pub(super) struct ScannerSearch {
@@ -104,7 +108,11 @@ impl Workspace {
         }
         if self.connected.is_none() {
             self.status = match (found.candidates.len(), found.errors.first()) {
-                (0, None) => t!("scanner-none"),
+                (0, None) => match found.rescan {
+                    Some(Rescan::NotAllowed) => t!("scanner-none-late"),
+                    Some(Rescan::NoAccess) => t!("scanner-none-access"),
+                    _ => t!("scanner-none"),
+                },
                 (0, Some(e)) => t!("scanner-none-error", error = e.to_string()),
                 (n, _) => t!("scanner-found", count = n),
             };
@@ -122,13 +130,13 @@ impl Workspace {
             return;
         }
         self.status = t!("scanner-looking");
-        self.discover_devices(cx);
+        self.discover_devices(true, cx);
         cx.notify();
     }
 
-    /// Looks for scanners once.
-    pub(super) fn discover_devices(&self, cx: &mut Context<Self>) {
-        let look = self.look(cx);
+    /// Looks for scanners once ([`Self::look`]).
+    pub(super) fn discover_devices(&self, rescan: bool, cx: &mut Context<Self>) {
+        let look = self.look(rescan, cx);
         cx.spawn(async move |this, cx| {
             let found = look.await;
             let _ = this.update(cx, |w, cx| w.set_devices(found, cx));
@@ -136,18 +144,22 @@ impl Workspace {
         .detach();
     }
 
-    /// One search in the background: probing SCSI targets can take a moment.
-    fn look(&self, cx: &App) -> Task<Discovery> {
+    /// One search in the background: probing SCSI targets can take a moment. With `rescan` it also
+    /// finds a SCSI scanner that was turned on after the computer.
+    fn look(&self, rescan: bool, cx: &App) -> Task<Discovery> {
         if let Some(candidates) = self.search.plugged_in.clone() {
             return Task::ready(Discovery {
                 candidates,
-                errors: Vec::new(),
+                ..Discovery::default()
             });
         }
         let gate = self.search.gate.clone();
         cx.background_executor().spawn(async move {
             let _open = gate.lock().unwrap_or_else(|e| e.into_inner());
-            flextight::discover(&[&ScsiSource])
+            match rescan {
+                true => flextight::discover_rescanning(),
+                false => flextight::discover(&[&ScsiSource]),
+            }
         })
     }
 
@@ -179,8 +191,10 @@ impl Workspace {
         }
         self.search.running = true;
         cx.spawn(async move |this, cx| {
-            loop {
-                let Ok(look) = this.update(cx, |w, cx| w.may_look().then(|| w.look(cx))) else {
+            for n in 0.. {
+                let rescan = n % RESCAN_EVERY == 0;
+                let look = this.update(cx, |w, cx| w.may_look().then(|| w.look(rescan, cx)));
+                let Ok(look) = look else {
                     return;
                 };
                 if let Some(look) = look {

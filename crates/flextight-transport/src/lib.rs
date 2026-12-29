@@ -11,6 +11,8 @@ use std::time::Duration;
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod linux_rescan;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "windows")]
@@ -109,6 +111,31 @@ pub fn enumerate() -> Result<Vec<DeviceInfo>> {
     return windows::enumerate();
     #[allow(unreachable_code)]
     Err(TransportError::Unsupported("no SCSI backend for this OS"))
+}
+
+/// What [`rescan`] did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rescan {
+    /// This computer has no bus that needs it: its devices appear by themselves.
+    #[default]
+    NoBus,
+    /// The OS searched, and [`enumerate`] lists what it found.
+    Done,
+    /// There is a bus to search, but this user may not ask for it.
+    NotAllowed,
+    /// Nothing to search for: the OS knows a Flextight, but this user may not open it, so
+    /// [`enumerate`] leaves it out.
+    NoAccess,
+}
+
+/// Asks the OS to search its SCSI buses for devices that were turned on after the computer. A
+/// parallel SCSI bus does not report them, so the OS knows only those that were on when it
+/// started. Takes some seconds on such a bus. Linux only: does nothing elsewhere.
+pub fn rescan() -> Rescan {
+    #[cfg(target_os = "linux")]
+    return linux_rescan::rescan();
+    #[allow(unreachable_code)]
+    Rescan::NoBus
 }
 
 /// Opens a device for exclusive use.

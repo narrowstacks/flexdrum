@@ -55,6 +55,15 @@ several are connected (ids come from `flexctl list`). The driver has scanned wit
 Windows and on a Big Sur era iMac; other models and the macOS 26 ASFireWire path are still
 unverified (see [hardware bring-up](roadmap/hardware-bring-up-848.md)).
 
+**Scanner access on Linux.** Only root may use a SCSI device until a udev rule says otherwise. The
+`.deb` installs that rule. For any other install:
+
+```sh
+sudo curl -fsSL -o /etc/udev/rules.d/60-flexdrum.rules \
+  https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/60-flexdrum.rules
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
 A Photo, Precision or Progression forgets its firmware when it is turned off. `--microcode FILE`
 names the firmware file from the `Firmware` folder of your own FlexColor (`microcod.dtp` for the
 Photo, `MICROCOD.3XX` for the Precisions, `Microcod.a3` for the Progressions). It takes only a file that
@@ -227,7 +236,11 @@ flexctl list [--sim]
 
 Lists SCSI devices the transport can see, one per line: id, vendor, product and revision, and
 peripheral type, tab separated. When none is attached it prints nothing on stdout and a note on
-stderr, and exits 0. `--sim` lists the simulated scanners (id, name and `simulated`) instead.
+stderr, and exits 0. When none is a Flextight, Linux first searches its parallel SCSI buses again, for
+a scanner that was turned on after the computer; so do the other commands that use a scanner. This
+needs root (`sudo` with the full path of `flexctl`, and `list`, once), or the `.deb`, which lets the
+person at the computer do it.
+`--sim` lists the simulated scanners (id, name and `simulated`) instead.
 
 ### capabilities
 

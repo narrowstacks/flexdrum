@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use flextight::ScsiSource;
 use flextight::firmware::{Kit, import};
 use flextight::sim::SimSpeed;
 
@@ -617,7 +616,7 @@ impl Inner {
                     crate::session::sim_model(),
                 ))),
                 HostSource::Scanner => {
-                    match flextight::discover(&[&ScsiSource])
+                    match flextight::discover_rescanning()
                         .candidates
                         .into_iter()
                         .next()
