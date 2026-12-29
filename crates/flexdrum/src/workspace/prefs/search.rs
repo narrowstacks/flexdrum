@@ -153,8 +153,6 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Notifications, Row, "prefs-notifications-sound"),
     (Notifications, Row, "prefs-notifications-when-a-batch-ends"),
     (Notifications, Row, "prefs-notifications-dock-icon"),
-    (Notifications, Group, "prefs-notifications-group-privacy"),
-    (Notifications, Row, "prefs-notifications-sent-off-this-mac"),
     (Notifications, Group, "prefs-notifications-group-status"),
     (Developer, Group, "prefs-dev-group-performance"),
     (Developer, Row, "prefs-dev-overlay"),
@@ -172,6 +170,10 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Developer, Row, "prefs-dev-diagnostics"),
     (Developer, Row, "prefs-dev-scanner-state"),
 ];
+
+/// The rows that only macOS shows (`platform::MAC`): the search leaves them out elsewhere, and
+/// the help topics mark them.
+pub(in crate::workspace) const MACOS_ONLY: &[&str] = &["prefs-notifications-dock-icon"];
 
 /// One match: the pane, and the label as Settings shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,6 +210,9 @@ pub(super) fn search(query: &str) -> Vec<Hit> {
             });
         }
         for &(_, kind, id) in INDEX.iter().filter(|(p, ..)| *p == pane) {
+            if !crate::platform::MAC && MACOS_ONLY.contains(&id) {
+                continue;
+            }
             let label = LOADER.get(id);
             let info = if LOADER.has_attr(id, "info") {
                 // The search reads the words only, so a variable gets an empty value (one info
@@ -321,5 +326,7 @@ mod tests {
         let hits = search("folder");
         assert_eq!(hits[0].label, "Folder", "{hits:?}");
         assert!(search("zzzz-no-such-setting").is_empty());
+        // Only macOS shows the Dock icon row.
+        assert_eq!(search("dock icon").is_empty(), !crate::platform::MAC);
     }
 }

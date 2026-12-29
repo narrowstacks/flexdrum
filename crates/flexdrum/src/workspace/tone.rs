@@ -1,7 +1,7 @@
 //! Tone tools in the Develop tab: the classic engine's Levels section (Shadow and Highlight per
-//! channel, Auto %, cast removal and the black, gray and white point pickers) and the Curves
-//! section (FlexColor's seven gradation curves, for every engine, with a picker that marks a
-//! tone of the picture on the curve). Auto Adjust re-fits the selected crop. The math and the
+//! channel, Auto %, cast removal and the black, gray and white point pickers), its Output levels
+//! section and the Curves section (FlexColor's seven gradation curves, for every engine, with a
+//! picker that marks a tone of the picture on the curve). Auto Adjust re-fits the selected crop. The math and the
 //! FlexColor keys are `flexdrum_imaging::tone`.
 
 use std::cell::{Cell, RefCell};
@@ -9,9 +9,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use flexdrum_imaging::develop::{self, Adjustments, FitHints};
+use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KnobId, knob};
-use flexdrum_imaging::settings::ImageSetting;
-use flexdrum_imaging::tone::{self, LEVEL_MAX, MAX_POINTS, Pick};
+use flexdrum_imaging::settings::{ImageCorrection, ImageSetting};
+use flexdrum_imaging::tone::{self, End, EndPoint, LEVEL_MAX, MAX_POINTS, Pick};
 use flexdrum_imaging::workflow::EngineKind;
 use flexdrum_imaging::{color, curves};
 use gpui_kit::component::button::Button;
@@ -27,7 +28,7 @@ use crate::render::{BINS, Histogram};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
-    ButtonKind, ButtonSize, ToggleOn, button, checkbox, segment, segmented, tool_button,
+    ButtonKind, ButtonSize, ToggleOn, button, checkbox, segment, segmented, switch, tool_button,
 };
 
 /// A tool that takes the next click in the viewer.
@@ -56,6 +57,8 @@ const CURVE_TABS: [(&str, &str); 7] = [
     ("curve-y", "Y"),
 ];
 
+/// Arrow key presses on a curve point closer together than this are one undo step.
+const NUDGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
 /// Pointer distance (points) that grabs a curve point.
 const GRAB: f32 = 8.0;
 /// A curve's points and the plot sampled from them.
@@ -76,10 +79,37 @@ fn plot(b: Bounds<Pixels>) -> (f32, f32, f32, f32) {
     )
 }
 
+/// The corner that end point `n` of a curve with `len` points starts in: black for the first,
+/// white for the last. None for a point between them.
+fn end_corner(n: usize, len: usize) -> Option<(i64, i64)> {
+    if n == 0 {
+        Some((0, 0))
+    } else {
+        (n + 1 == len).then_some((LEVEL_MAX, LEVEL_MAX))
+    }
+}
+
+/// `points` with point `n` moved to (`x`, `y`), held between its neighbors so that the points keep
+/// their order. None when there is no room for it, or no such point.
+fn move_point(points: &[(i64, i64)], n: usize, (x, y): (i64, i64)) -> Option<Vec<(i64, i64)>> {
+    points.get(n)?;
+    let lo = n.checked_sub(1).map_or(0, |r| points[r].0 + 1);
+    let hi = points.get(n + 1).map_or(LEVEL_MAX, |q| q.0 - 1);
+    if lo > hi {
+        return None;
+    }
+    let mut pts = points.to_vec();
+    pts[n] = (x.clamp(lo, hi), y.clamp(0, LEVEL_MAX));
+    Some(pts)
+}
+
 /// A curve point being dragged: the curve's other points, and where the dragged one sits among
 /// them.
 #[derive(Clone, Debug)]
 struct CurveDrag {
+    /// The document and the curve (see `CURVE_TABS`) it belongs to.
+    doc: u64,
+    curve: usize,
     others: Vec<(i64, i64)>,
     rank: usize,
 }
@@ -98,13 +128,19 @@ pub(super) struct ToneUi {
     /// `auto_done`).
     auto_done: Option<(u64, Option<Region>, ImageSetting)>,
     /// The tone the gradation picker found (0..255 on the shown curve's input).
-    pub marker: Option<i64>,
+    /// With the document it was read from: it does not show on another picture's curve.
+    pub marker: Option<(u64, i64)>,
     /// The hue region selective color edits (index into `color::HUES`).
     pub hue: usize,
     /// The color the dominant color picker read: 14-bit, after the tone curves.
     pub hue_sample: Option<[u16; 3]>,
     curve_bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<CurveDrag>,
+    /// The curve point that the arrow keys move: its document, curve and position. A point that
+    /// is no longer there (a reset, an undo) is not selected.
+    point: Option<(u64, usize, (i64, i64))>,
+    /// Ends the undo step of a run of arrow key presses after a pause.
+    nudge_end: Option<Task<()>>,
     /// The curve input (0..255) under the pointer, for the readout under the curve.
     pub hover: Option<i64>,
     /// The histogram drawn behind the curve, for what it was made from.
@@ -120,13 +156,15 @@ pub(in crate::workspace) const CHANNEL_INK: [u32; 6] = [
 ];
 
 impl Workspace {
-    /// The area Auto fits: the selected crop of a preview, else the whole image.
+    /// The area Auto fits: the selected crop of a preview, or the crop of a scan, else the whole
+    /// image.
     pub(super) fn auto_region(&self, i: usize) -> Option<Region> {
         let d = &self.docs[i];
-        if !d.is_preview() {
-            return None;
-        }
-        let c = d.crops().get(self.crop_sel?)?;
+        let c = if d.is_preview() {
+            *d.crops().get(self.crop_sel?)?
+        } else {
+            d.scan_crop()?
+        };
         Some((c.x, c.y, c.w, c.h))
     }
 
@@ -136,7 +174,39 @@ impl Workspace {
             sample: sample.as_deref(),
             ..FitHints::default()
         };
-        develop::auto_correct(s, self.docs[i].view(), self.auto_region(i), hints)
+        // A preview, or a scan of a strip, has no roll to go back to: its own fit is the roll's.
+        let alone = self.docs[i].is_preview()
+            || develop::negative_params(s)
+                .and_then(|p| p.roll)
+                .is_some_and(|r| self.own_roll(i, &r));
+        let auto = if alone {
+            develop::auto_correct
+        } else {
+            develop::auto_correct_frame
+        };
+        let mut out = auto(s, self.docs[i].view(), self.auto_region(i), hints);
+        // Levels that were off are on again, as after any edit of them, so that the fit shows.
+        if develop::engine(&out) == EngineKind::Classic && !out.correction.apply_histogram() {
+            out.correction.apply_histogram = Some(true);
+        }
+        out
+    }
+
+    /// The selected document's setting with the noise that Dark detail needs measured; None when
+    /// it already is.
+    pub(super) fn with_shadow_noise(&self) -> Option<ImageSetting> {
+        let i = self.selected?;
+        let mut s = self.docs[i].setting();
+        if !develop::needs_shadow_noise(&s) {
+            return None;
+        }
+        let sample = self.fit_sample(develop::engine(&s), develop::film(&s), i);
+        let hints = FitHints {
+            sample: sample.as_deref(),
+            ..FitHints::default()
+        };
+        develop::measure_shadow_noise(&mut s, self.docs[i].view(), hints);
+        Some(s)
     }
 
     /// FlexColor's Auto Corrections: fits levels (classic) or film base and ranges (Print and
@@ -145,18 +215,25 @@ impl Workspace {
         let Some(i) = self.selected else { return };
         let s = self.auto_corrected(i, &self.docs[i].setting());
         let what = match (self.auto_region(i), self.crop_sel) {
-            (Some(_), Some(n)) => {
+            (Some(_), Some(n)) if self.docs[i].is_preview() => {
                 let crop = n + 1;
                 t!("tone-auto-crop", crop = crop)
             }
+            (Some(_), _) => t!("tone-auto-scan-crop"),
             _ => t!("tone-auto-whole"),
         };
         self.tone.auto_done = Some((self.docs[i].id, self.auto_region(i), s.clone()));
+        let follows = |s: &ImageSetting| {
+            develop::negative_params(s).is_some_and(|p| p.roll.is_some_and(|r| r.follow))
+        };
+        let left = !self.docs[i].is_preview() && follows(&self.docs[i].setting()) && !follows(&s);
         let changed = self.edit_selected(Step::New, cx, |cur| {
             *cur = s;
             true
         });
-        self.status = if changed {
+        self.status = if changed && left {
+            t!("status-auto-own-fit", what = what)
+        } else if changed {
             t!("status-auto-corrected", what = what)
         } else {
             t!("status-auto-unchanged", what = what)
@@ -243,6 +320,7 @@ impl Workspace {
         self.tone.tool = (self.tone.tool != Some(t)).then_some(t);
         if self.tone.tool.is_some() {
             self.dens.on = false;
+            self.close_target();
             self.neg_ui.picking = false;
             self.status = match t {
                 ToneTool::Shadow => t!("status-pick-shadow"),
@@ -274,22 +352,11 @@ impl Workspace {
         let Some((i, rect)) = self.pick_area(view) else {
             return cx.notify();
         };
-        let patch = tone::patch(self.docs[i].pixels(), rect);
         match t {
-            ToneTool::Curve => {
-                let s = self.docs[i].setting();
-                let k = if develop::is_gray(&s) {
-                    0
-                } else {
-                    self.tone.curve
-                };
-                let dark = self.docs[i].doc().dark_std_dev();
-                let v = tone::curve_input(&s, dark, &patch, k);
-                self.tone.marker = Some(v);
-                self.status = t!("status-tone-marked", value = v);
-            }
+            ToneTool::Curve => self.mark_on_curve(i, rect),
             ToneTool::Hue => {
                 self.tone.tool = None;
+                let patch = tone::patch(self.docs[i].pixels(), rect);
                 let s = self.docs[i].setting();
                 let sample = tone::color_sample(&s.correction, &patch);
                 self.tone.hue = color::dominant_color(sample);
@@ -303,18 +370,53 @@ impl Workspace {
                 } else {
                     Pick::Highlight
                 };
-                let changed = self.edit_selected(Step::New, cx, |s| {
-                    develop::engine(s) == EngineKind::Classic
-                        && tone::pick(&mut s.correction, which, &patch, per_channel)
-                });
-                self.status = match (changed, which) {
-                    (true, Pick::Shadow) => t!("status-shadow-picked"),
-                    (true, _) => t!("status-highlight-picked"),
-                    (false, _) => t!("status-pick-unchanged"),
-                };
-                self.pending_slider_sync = true;
+                self.level_pick(i, rect, which, per_channel, cx);
             }
         }
+        cx.notify();
+    }
+
+    /// The marked tone, when it was read from the selected picture.
+    fn curve_marker(&self) -> Option<i64> {
+        let id = self.docs[self.selected?].id;
+        self.tone.marker.filter(|m| m.0 == id).map(|m| m.1)
+    }
+
+    /// Marks the tone of a film-space area of document `i` on the shown curve.
+    pub(super) fn mark_on_curve(&mut self, i: usize, rect: Region) {
+        let s = self.docs[i].setting();
+        let k = if develop::is_gray(&s) {
+            0
+        } else {
+            self.tone.curve
+        };
+        let patch = tone::patch(self.docs[i].pixels(), rect);
+        let v = tone::curve_input(&s, self.docs[i].doc().dark_std_dev(), &patch, k);
+        self.tone.marker = Some((self.docs[i].id, v));
+        self.status = t!("status-tone-marked", value = v);
+    }
+
+    /// The black and white point pickers of the classic engine: the tone of a film-space area of
+    /// document `i` becomes black or white, as one undo step.
+    pub(super) fn level_pick(
+        &mut self,
+        i: usize,
+        rect: Region,
+        which: Pick,
+        per_channel: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let patch = tone::patch(self.docs[i].pixels(), rect);
+        let changed = self.edit_docs(&[i], Step::New, cx, |s| {
+            develop::engine(s) == EngineKind::Classic
+                && tone::pick(&mut s.correction, which, &patch, per_channel)
+        });
+        self.status = match (changed, which) {
+            (true, Pick::Shadow) => t!("status-shadow-picked"),
+            (true, _) => t!("status-highlight-picked"),
+            (false, _) => t!("status-pick-unchanged"),
+        };
+        self.pending_slider_sync = true;
         cx.notify();
     }
 
@@ -334,6 +436,7 @@ impl Workspace {
         } else {
             t!("status-neutral-unchanged")
         };
+        self.pending_slider_sync = true;
         cx.notify();
     }
 
@@ -341,7 +444,82 @@ impl Workspace {
         self.edit_selected(Step::New, cx, |s| {
             tone::set_neutral(&mut s.correction, [128; 3])
         });
+        self.pending_slider_sync = true;
         cx.notify();
+    }
+
+    fn reset_output(&mut self, cx: &mut Context<Self>) {
+        self.edit_selected(Step::New, cx, |s| tone::reset_output(&mut s.correction));
+        self.pending_slider_sync = true;
+        cx.notify();
+    }
+
+    fn set_end_point(&mut self, end: End, to: EndPoint, cx: &mut Context<Self>) {
+        self.edit_selected(Step::New, cx, |s| {
+            tone::set_end_point(&mut s.correction, end, to)
+        });
+    }
+
+    /// The switch of one of FlexColor's tools, which `flag` finds in the setting (on when the
+    /// setting has none). Off, the tool keeps its values and does nothing.
+    fn apply_switch(
+        &self,
+        id: &'static str,
+        label: String,
+        setting: &ImageSetting,
+        flag: fn(&mut ImageCorrection) -> &mut Option<bool>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let on = flag(&mut setting.correction.clone()).unwrap_or(true);
+        div().pt_1().pb_2().child(tid(
+            id,
+            switch(id, cx)
+                .label(label)
+                .checked(on)
+                .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                    this.edit_selected(Step::New, cx, |s| {
+                        let f = flag(&mut s.correction);
+                        *f = Some(!f.unwrap_or(true));
+                        true
+                    });
+                })),
+        ))
+    }
+
+    /// FlexColor's switch for its gradation sliders, under them (classic engine only).
+    pub(in crate::workspace) fn apply_sliders_row(
+        &self,
+        setting: &ImageSetting,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        (develop::engine(setting) == EngineKind::Classic).then(|| {
+            self.apply_switch(
+                "sliders-on",
+                t!("adjust-apply-sliders"),
+                setting,
+                |c| &mut c.apply_sliders,
+                cx,
+            )
+            .pt_3()
+        })
+    }
+
+    /// The tabs that pick the channel the levels sections show.
+    fn channel_tabs(&self, ids: [&'static str; 4], cx: &mut Context<Self>) -> Div {
+        let mut seg = segmented(cx);
+        let labels = [
+            t!("levels-rgb"),
+            t!("levels-red"),
+            t!("levels-green"),
+            t!("levels-blue"),
+        ];
+        for (n, (id, label)) in ids.into_iter().zip(labels).enumerate() {
+            seg = seg.child(
+                segment(id, &label, None, self.tone.levels_channel == n, false, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_levels_channel(n, cx))),
+            );
+        }
+        div().pb_1().child(seg)
     }
 
     fn set_levels_channel(&mut self, ch: usize, cx: &mut Context<Self>) {
@@ -365,14 +543,20 @@ impl Workspace {
 
     /// Adds a point on the shown curve at the marked tone.
     fn add_marker_point(&mut self, cx: &mut Context<Self>) {
-        let (Some(i), Some(v)) = (self.selected, self.tone.marker) else {
+        let (Some(i), Some(v)) = (self.selected, self.curve_marker()) else {
             return;
         };
         let k = self.tone.curve;
         let s = self.docs[i].setting();
-        let mut pts = tone::curve(&s.correction, k);
+        // Old files can hold a curve with no points.
+        let mut pts = tone::normalize(&tone::curve(&s.correction, k));
         if pts.len() >= MAX_POINTS {
             self.status = t!("status-curve-full", max = MAX_POINTS);
+            return cx.notify();
+        }
+        // Outside the ends it would become the black or white point.
+        if v <= pts[0].0 || v >= pts[pts.len() - 1].0 {
+            self.status = t!("status-curve-outside");
             return cx.notify();
         }
         pts.push(tone::point_on_curve(&s.correction, k, v));
@@ -418,20 +602,32 @@ impl Workspace {
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(n, _)| n);
         self.docs[i].end_step();
+        let doc = self.docs[i].id;
+        self.tone.point = None;
         match hit {
             Some(n) if ev.click_count >= 2 => {
-                if pts.len() > 2 {
-                    let mut rest = pts.clone();
-                    rest.remove(n);
-                    self.edit_selected(Step::New, cx, |s| {
-                        tone::set_curve(&mut s.correction, k, &rest)
-                    });
+                // The ends are the black and white points: they go back to their corner.
+                let mut rest = pts.clone();
+                match end_corner(n, pts.len()) {
+                    Some(corner) => rest[n] = corner,
+                    None => {
+                        rest.remove(n);
+                    }
                 }
+                self.edit_selected(Step::New, cx, |s| {
+                    tone::set_curve(&mut s.correction, k, &rest)
+                });
             }
             Some(n) => {
                 let mut others = pts.clone();
                 others.remove(n);
-                self.tone.drag = Some(CurveDrag { others, rank: n });
+                self.tone.point = Some((doc, k, pts[n]));
+                self.tone.drag = Some(CurveDrag {
+                    doc,
+                    curve: k,
+                    others,
+                    rank: n,
+                });
             }
             None => {
                 if pts.len() >= MAX_POINTS {
@@ -442,7 +638,13 @@ impl Workspace {
                 if rank == 0 || rank == pts.len() || pts.iter().any(|q| q.0 == x) {
                     return cx.notify();
                 }
-                self.tone.drag = Some(CurveDrag { others: pts, rank });
+                self.tone.point = Some((doc, k, (x, y)));
+                self.tone.drag = Some(CurveDrag {
+                    doc,
+                    curve: k,
+                    others: pts,
+                    rank,
+                });
                 self.curve_drag_to(x, y, cx);
             }
         }
@@ -453,18 +655,71 @@ impl Workspace {
         let Some(d) = self.tone.drag.clone() else {
             return;
         };
-        // Between its neighbors, so the points keep their order.
-        let lo = d.rank.checked_sub(1).map_or(0, |r| d.others[r].0 + 1);
-        let hi = d.others.get(d.rank).map_or(LEVEL_MAX, |q| q.0 - 1);
-        if lo > hi {
+        // The picture or the curve changed in mid-drag: the points are not this one's.
+        let shown = self.selected.map(|i| self.docs[i].id);
+        if shown != Some(d.doc) || self.tone.curve != d.curve {
+            self.tone.drag = None;
             return;
         }
         let mut pts = d.others.clone();
-        pts.insert(d.rank, (x.clamp(lo, hi), y));
+        pts.insert(d.rank, (x, y));
+        let Some(pts) = move_point(&pts, d.rank, (x, y)) else {
+            return;
+        };
         let k = self.tone.curve;
+        self.tone.point = Some((d.doc, k, pts[d.rank]));
         self.edit_selected(Step::Continue, cx, |s| {
             tone::set_curve(&mut s.correction, k, &pts)
         });
+    }
+
+    /// The curve point that the arrow keys move (its place among the shown curve's points), while
+    /// the curve editor is on screen.
+    fn selected_point(&self) -> Option<usize> {
+        let (doc, k, at) = self.tone.point?;
+        let d = &self.docs[self.selected?];
+        let s = d.setting();
+        let shown = if develop::is_gray(&s) {
+            0
+        } else {
+            self.tone.curve
+        };
+        if d.id != doc || k != shown || !self.curves_shown() {
+            return None;
+        }
+        let pts = tone::curve(&s.correction, k);
+        pts.iter().position(|&p| p == at)
+    }
+
+    /// The arrow keys: moves the selected curve point by `dx` to the right and `dy` down. Presses
+    /// (and key repeats) without a pause between them are one undo step. False when no curve
+    /// point is selected.
+    pub(super) fn nudge_curve_point(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) -> bool {
+        let (Some(n), Some((doc, k, _)), Some(i)) =
+            (self.selected_point(), self.tone.point, self.selected)
+        else {
+            return false;
+        };
+        let pts = tone::curve(&self.docs[i].setting().correction, k);
+        let to = (pts[n].0 + dx as i64, pts[n].1 - dy as i64);
+        if let Some(pts) = move_point(&pts, n, to) {
+            // The readout shows the point, not the pointer that rests on the editor.
+            self.tone.hover = None;
+            self.tone.point = Some((doc, k, pts[n]));
+            self.edit_selected(Step::Continue, cx, |s| {
+                tone::set_curve(&mut s.correction, k, &pts)
+            });
+            self.tone.nudge_end = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(NUDGE_PAUSE).await;
+                let _ = this.update(cx, |w, cx| {
+                    if let Some(i) = w.docs.iter().position(|d| d.id == doc) {
+                        w.docs[i].end_step();
+                        w.ensure_render(i, cx);
+                    }
+                });
+            }));
+        }
+        true
     }
 
     fn curve_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -483,7 +738,8 @@ impl Workspace {
     }
 
     fn curve_leave(&mut self, cx: &mut Context<Self>) {
-        if self.tone.hover.take().is_some() {
+        // A drag goes on outside the editor.
+        if self.tone.drag.is_none() && self.tone.hover.take().is_some() {
             self.notify_right(cx);
         }
     }
@@ -512,32 +768,38 @@ impl Workspace {
         v
     }
 
-    /// The histogram behind curve `k`, on the curve's input axis (cached by its key). It comes
-    /// from the histogram the Histogram panel shows (the selected crop, else the frame; the
-    /// rendered picture even when the panel shows the raw data), taken back through the curves
-    /// so a curve edit does not move it.
+    /// The histogram behind curve `k`, on the curve's input axis (cached by its key). It counts
+    /// the picture before its curves (the selected crop, else the frame), so it is a fixed
+    /// reference while a curve changes.
     fn curve_hist(&self, s: &ImageSetting, k: usize) -> Option<Rc<Vec<f32>>> {
-        let i = self.selected?;
-        let hist = match self.hist_source {
-            crate::render::HistSource::Output => self.histogram_data()?.0,
-            crate::render::HistSource::Raw => self.docs[i].histogram.clone()?,
-        };
+        let d = &self.docs[self.selected?];
+        let from = d.curve_ref.as_ref()?;
+        let rect = self
+            .crop_sel
+            .and_then(|n| d.crops().get(n))
+            .map_or((0.0, 0.0, 1.0, 1.0), |c| {
+                let c = c.to_view(d.orientation());
+                (c.x, c.y, c.w, c.h)
+            });
         let key = CurveHistKey {
-            hist: Arc::as_ptr(&hist) as usize,
+            picture: from.output.clone(),
+            rect,
             curve: k,
-            points: (0..tone::CURVES)
-                .map(|n| tone::curve(&s.correction, n))
-                .collect(),
+            // Only a channel's axis depends on the master curve.
+            master: if k == 0 {
+                Vec::new()
+            } else {
+                tone::curve(&s.correction, 0)
+            },
         };
         if let Some((have, v)) = &*self.tone.hist.borrow()
             && *have == key
         {
             return Some(v.clone());
         }
-        let c = &s.correction;
-        let master = curves::gradation(&c.gradation(0));
-        let luts = curves::gradation_luts(c, hist.gray);
-        let v = Rc::new(curve_histogram(&hist, k, &master, luts.as_ref()));
+        let hist = Histogram::of_region(&from.output, from.gray, rect);
+        let master = curves::gradation(&s.correction.gradation(0));
+        let v = Rc::new(curve_histogram(&hist, k, &master));
         *self.tone.hist.borrow_mut() = Some((key, v.clone()));
         Some(v)
     }
@@ -591,25 +853,18 @@ impl Workspace {
         if !open {
             return panel;
         }
+        panel = panel.child(self.apply_switch(
+            "levels-on",
+            t!("levels-apply"),
+            &setting,
+            |c| &mut c.apply_histogram,
+            cx,
+        ));
         let gray = develop::is_gray(&setting);
         let ch = if gray { 0 } else { self.tone.levels_channel };
         if !gray {
-            let mut seg = segmented(cx);
-            for (n, (id, label)) in [
-                ("lvl-ch-rgb", t!("levels-rgb")),
-                ("lvl-ch-r", t!("levels-red")),
-                ("lvl-ch-g", t!("levels-green")),
-                ("lvl-ch-b", t!("levels-blue")),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                seg =
-                    seg.child(segment(id, &label, None, ch == n, false, cx).on_click(
-                        cx.listener(move |this, _, _, cx| this.set_levels_channel(n, cx)),
-                    ));
-            }
-            panel = panel.child(div().pb_1().child(seg));
+            panel = panel
+                .child(self.channel_tabs(["lvl-ch-rgb", "lvl-ch-r", "lvl-ch-g", "lvl-ch-b"], cx));
         }
         let (sh, hi) = [
             (KnobId::Shadow, KnobId::Highlight),
@@ -620,8 +875,16 @@ impl Workspace {
         panel = panel
             .children(self.knob_row(sh, &setting, cx))
             .children(self.knob_row(hi, &setting, cx));
+        if let Some(n) = ch.checked_sub(1) {
+            let id = [
+                KnobId::NeutralRed,
+                KnobId::NeutralGreen,
+                KnobId::NeutralBlue,
+            ][n];
+            panel = panel.children(self.knob_row(id, &setting, cx));
+        }
         let tool = self.tone.tool;
-        let mut pickers = div().h_flex().gap_1().pt_1().child(tid(
+        let mut pickers = div().h_flex().gap_1().pt_2().pb_1().child(tid(
             "pick-shadow",
             self.pick_button(
                 "pick-shadow",
@@ -692,6 +955,13 @@ impl Workspace {
             );
         }
         panel = panel
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .pt_3()
+                    .child(t!("levels-auto-percent")),
+            )
             .children(self.knob_row(KnobId::AutoShadow, &setting, cx))
             .children(self.knob_row(KnobId::AutoHighlight, &setting, cx));
         if !gray {
@@ -734,7 +1004,7 @@ impl Workspace {
                 );
         }
         panel.child(
-            div().pt_1().child(tid(
+            div().pt_3().child(tid(
                 "enhanced-shadow",
                 checkbox("enhanced-shadow")
                     .label(t!("levels-enhanced-shadow"))
@@ -742,6 +1012,103 @@ impl Workspace {
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_enhanced_shadow(cx))),
             )),
         )
+    }
+
+    /// FlexColor's output limits (the Dot tab of its Setup window and the output sliders of its
+    /// histogram window): what Shadow and Highlight become in the picture, and what becomes of
+    /// the tones beyond them. Classic engine only.
+    pub(in crate::workspace) fn output_levels_section(
+        &self,
+        mut panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let Some(i) = self.selected else {
+            return panel;
+        };
+        let setting = self.docs[i].setting();
+        if develop::engine(&setting) != EngineKind::Classic {
+            return panel;
+        }
+        let (head, open) = self.header_with_help(
+            "OutputLevels",
+            IconName::SlidersHorizontal,
+            Some(t!("output-levels-help").into()),
+            None,
+            cx,
+        );
+        panel = panel.child(head);
+        if !open {
+            return panel;
+        }
+        let gray = develop::is_gray(&setting);
+        let ch = if gray { 0 } else { self.tone.levels_channel };
+        if !gray {
+            panel = panel
+                .child(self.channel_tabs(["out-ch-rgb", "out-ch-r", "out-ch-g", "out-ch-b"], cx));
+        }
+        let (min, max) = [
+            (KnobId::OutputShadow, KnobId::OutputHighlight),
+            (KnobId::OutputShadowRed, KnobId::OutputHighlightRed),
+            (KnobId::OutputShadowGreen, KnobId::OutputHighlightGreen),
+            (KnobId::OutputShadowBlue, KnobId::OutputHighlightBlue),
+        ][ch];
+        panel = panel
+            .children(self.knob_row(min, &setting, cx))
+            .children(self.knob_row(max, &setting, cx));
+        let c = &setting.correction;
+        let p = palette(cx);
+        for (end, title, ids) in [
+            (
+                End::Shadow,
+                t!("output-levels-below"),
+                ["end-min-cut", "end-min-round", "end-min-force"],
+            ),
+            (
+                End::Highlight,
+                t!("output-levels-above"),
+                ["end-max-cut", "end-max-round", "end-max-force"],
+            ),
+        ] {
+            let labels = [
+                t!("output-levels-cut-off"),
+                t!("output-levels-round-off"),
+                match end {
+                    End::Shadow => t!("output-levels-force-min"),
+                    End::Highlight => t!("output-levels-force-max"),
+                },
+            ];
+            let mut seg = segmented(cx);
+            for ((to, id), label) in EndPoint::ALL.into_iter().zip(ids).zip(labels) {
+                let on = tone::end_point(c, end) == to;
+                seg =
+                    seg.child(segment(id, &label, None, on, false, cx).on_click(
+                        cx.listener(move |this, _, _, cx| this.set_end_point(end, to, cx)),
+                    ));
+            }
+            panel = panel
+                .child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .pt_3()
+                        .pb_1()
+                        .child(title),
+                )
+                .child(seg);
+        }
+        if tone::has_output(c) {
+            panel = panel.child(
+                div().h_flex().pt_2().child(tid(
+                    "output-reset",
+                    button("output-reset", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::RotateCcw))
+                        .label(t!("output-levels-reset"))
+                        .tooltip(t!("output-levels-reset-tip"))
+                        .on_click(cx.listener(|this, _, _, cx| this.reset_output(cx))),
+                )),
+            );
+        }
+        panel
     }
 
     /// FlexColor's gradation curves for any engine: master, R, G, B and C, M, Y.
@@ -766,6 +1133,13 @@ impl Workspace {
         if !open {
             return panel;
         }
+        panel = panel.child(self.apply_switch(
+            "curves-on",
+            t!("curves-apply"),
+            &setting,
+            |c| &mut c.apply_curves,
+            cx,
+        ));
         let gray = develop::is_gray(&setting);
         let k = if gray { 0 } else { self.tone.curve };
         if !gray {
@@ -794,16 +1168,24 @@ impl Workspace {
         // The picture's histogram behind the curve, on the curve's input axis.
         let hist_bins = self.curve_hist(&setting, k);
         let hist_fill = p.muted.opacity(0.25);
-        let marker = self.tone.marker;
-        let readout = self.tone.hover.map(|x| {
-            let out = samples.get(x.clamp(0, LEVEL_MAX) as usize).copied();
-            (x, (out.unwrap_or(0.0) * LEVEL_MAX as f32).round() as i64)
-        });
+        let marker = self.curve_marker();
+        let picked = self.selected_point();
+        let readout = self
+            .tone
+            .hover
+            .map(|x| {
+                let out = samples.get(x.clamp(0, LEVEL_MAX) as usize).copied();
+                (x, (out.unwrap_or(0.0) * LEVEL_MAX as f32).round() as i64)
+            })
+            .or(picked.map(|n| pts[n]));
+        let accent = p.accent;
         let bounds = self.tone.curve_bounds.clone();
         let points = pts.clone();
         // A readout left from a pointer that went away with the editor (another group, a
         // collapsed section) clears once the editor is drawn again with no pointer over it.
         let stale_check = self.tone.hover.is_some().then(|| cx.entity().downgrade());
+        // A drag that leaves the editor keeps moving its point, held to the edge.
+        let dragging = self.tone.drag.is_some().then(|| cx.entity().downgrade());
         let editor = canvas(
             move |b, _, _| bounds.set(b),
             move |b, _, window, cx| {
@@ -812,6 +1194,20 @@ impl Workspace {
                 {
                     cx.defer(move |cx| {
                         let _ = this.update(cx, |w, cx| w.curve_leave(cx));
+                    });
+                }
+                if let Some(this) = dragging.clone() {
+                    // A drag whose mouse-up went elsewhere ends at the next press.
+                    let pressed = this.clone();
+                    window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let _ = pressed.update(cx, |w, cx| w.curve_up(cx));
+                        }
+                    });
+                    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture && !b.contains(&ev.position) {
+                            let _ = this.update(cx, |w, cx| w.curve_move(ev, cx));
+                        }
                     });
                 }
                 let (x0, y0, w, h) = plot(b);
@@ -864,16 +1260,21 @@ impl Workspace {
                     line(&polygon, 1.0, color.opacity(0.35), window);
                 }
                 line(&curve, 2.0, color, window);
-                for &(px_, py_) in &points {
+                for (n, &(px_, py_)) in points.iter().enumerate() {
                     let c = at(px_ as f32 / LEVEL_MAX as f32, py_ as f32 / LEVEL_MAX as f32);
-                    let r = px(4.0);
+                    let on = picked == Some(n);
+                    let r = px(if on { 5.0 } else { 4.0 });
                     window.paint_quad(
                         fill(
                             Bounds::new(point(c.x - r, c.y - r), size(r * 2.0, r * 2.0)),
                             color,
                         )
-                        .border_widths(px(1.0))
-                        .border_color(black().opacity(0.5)),
+                        .border_widths(px(if on { 2.0 } else { 1.0 }))
+                        .border_color(if on {
+                            accent
+                        } else {
+                            black().opacity(0.5)
+                        }),
                     );
                 }
             },
@@ -894,7 +1295,11 @@ impl Workspace {
                 .child(editor)
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, ev: &MouseDownEvent, _, cx| this.curve_down(ev, cx)),
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        // The arrow keys then move the point, not a field or a slider.
+                        window.focus(&this.focus, cx);
+                        this.curve_down(ev, cx)
+                    }),
                 )
                 .on_mouse_move(
                     cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.curve_move(ev, cx)),
@@ -949,7 +1354,17 @@ impl Workspace {
                 .disabled(!edited)
                 .on_click(cx.listener(|this, _, _, cx| this.reset_curve(cx))),
         ));
-        // The value under the pointer, else the marked tone; nothing when neither is there.
+        let any = tone::has_curves(&setting.correction);
+        row = row.child(tid(
+            "curve-save",
+            button("curve-save", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::BookmarkPlus))
+                .label(t!("curves-save"))
+                .tooltip(t!("curves-save-tip"))
+                .disabled(!any)
+                .on_click(cx.listener(|this, _, window, cx| this.save_curves(window, cx))),
+        ));
+        // The value under the pointer, else the selected point's, else the marked tone.
         let note = match (readout, marker) {
             (Some((x, out)), _) => Some(t!("curves-readout", input = x, output = out)),
             (None, Some(m)) => Some(t!("curves-marked", tone = m)),
@@ -1126,14 +1541,15 @@ impl Workspace {
     /// Lines for the UI test harness's `state`.
     pub(super) fn tone_state(&self) -> String {
         let head = format!(
-            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={} auto_done={} hover={:?}\n",
+            "tone: channel={} curve={} tool={:?} marker={:?} auto_on_crop={} auto_done={} hover={:?} point={:?}\n",
             self.tone.levels_channel,
             self.tone.curve,
             self.tone.tool,
-            self.tone.marker,
+            self.curve_marker(),
             self.settings.auto_on_new_crop,
             self.selected.is_some_and(|i| self.auto_done(i)),
             self.tone.hover,
+            self.selected_point(),
         );
         let Some(i) = self.selected else {
             return head;
@@ -1141,6 +1557,7 @@ impl Workspace {
         let s = self.docs[i].setting();
         let c = &s.correction;
         let lv = |end| -> Vec<i64> { (0..4).map(|ch| tone::level(c, ch, end)).collect() };
+        let out = |end| -> Vec<i64> { (1..4).map(|ch| tone::output(c, ch, end)).collect() };
         let curves: Vec<String> = (0..tone::CURVES)
             .map(|k| {
                 let pts = tone::curve(c, k);
@@ -1156,7 +1573,8 @@ impl Workspace {
             .collect();
         format!(
             "{head}levels: shadow={:?} highlight={:?} midtone={} depth={} neutral={:?} auto={},{} \
-             cast={},{} enhanced={}\ncurves: {}\n",
+             cast={},{} enhanced={}\noutput: min={:?} max={:?} ends={:?} \
+             apply levels={} curves={} sliders={}\ncurves: {}\n",
             lv(tone::End::Shadow),
             lv(tone::End::Highlight),
             tone::midtone(c),
@@ -1167,74 +1585,70 @@ impl Workspace {
             c.remove_cast_shadow.unwrap_or(false),
             c.remove_cast_highlight.unwrap_or(false),
             c.enhanced_shadow.unwrap_or(false),
+            out(End::Shadow),
+            out(End::Highlight),
+            c.end_points(),
+            c.apply_histogram(),
+            c.apply_curves(),
+            c.apply_sliders(),
             curves.join(" | "),
         )
     }
 }
 
 /// What the histogram behind the curve was made from.
-#[derive(PartialEq)]
 struct CurveHistKey {
-    hist: usize,
+    picture: Arc<Image>,
+    rect: Region,
     curve: usize,
-    points: Vec<Vec<(i64, i64)>>,
+    master: Vec<(i64, i64)>,
+}
+
+impl PartialEq for CurveHistKey {
+    fn eq(&self, o: &Self) -> bool {
+        Arc::ptr_eq(&self.picture, &o.picture)
+            && (self.rect, self.curve) == (o.rect, o.curve)
+            && self.master == o.master
+    }
 }
 
 /// The histogram that goes behind curve `k` (see `CURVE_TABS`), in [`BINS`] bins on the curve's
-/// input axis, each 0..1 of the tallest. `h` counts the finished picture, so each channel is
-/// taken back through its composed output curve (`luts`, None when no curve changes anything):
-/// each input level gets an equal share of the output bin it lands in. The master curve's axis
-/// is the input of all three channels (their mean); a channel curve's axis is after the master
-/// curve (`master`), and C, M and Y show their opposite channel. The two end bins (clipped
-/// black and white) do not set the scale.
-fn curve_histogram(
-    h: &Histogram,
-    k: usize,
-    master: &[i32],
-    luts: Option<&[Vec<u16>; 3]>,
-) -> Vec<f32> {
-    const LEVELS: usize = LEVEL_MAX as usize + 1;
-    let n14 = curves::MAX as usize + 1;
-    let level14 = |x: usize| (x << 6).min(curves::MAX as usize);
-    // The share of the picture at each input level (0..255) of channel `c`.
-    let input = |c: usize| -> [f32; LEVELS] {
-        let counts = h
-            .channels
-            .get(if h.gray { 0 } else { c })
-            .or(h.channels.first());
-        let Some(counts) = counts else {
-            return [0.0; LEVELS];
-        };
-        let out = |x: usize| -> usize {
-            let v = luts.map_or(level14(x), |l| l[c][level14(x)] as usize);
-            (v * BINS / n14).min(BINS - 1)
-        };
-        let mut hits = [0u32; BINS];
-        for x in 0..LEVELS {
-            hits[out(x)] += 1;
-        }
-        std::array::from_fn(|x| {
-            let b = out(x);
-            counts[b] as f32 / hits[b] as f32
-        })
+/// input axis, each 0..1 of the tallest. `h` counts the picture before its curves. The master
+/// curve's axis is the input of all three channels (their mean); a channel curve's axis is after
+/// the master curve (`master`), and C, M and Y show their opposite channel. The two end bins
+/// (clipped black and white) do not set the scale.
+fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f32> {
+    let count = |c: usize, b: usize| {
+        let ch = h.channels.get(c).or(h.channels.first());
+        ch.map_or(0.0, |ch| ch[b] as f32)
     };
-    let levels: [f32; LEVELS] = match k {
-        0 => {
-            let ch: Vec<[f32; LEVELS]> = (0..3).map(input).collect();
-            std::array::from_fn(|x| ch.iter().map(|c| c[x]).sum::<f32>() / 3.0)
+    let mut counts = vec![0.0f32; BINS];
+    if k == 0 {
+        for (b, v) in counts.iter_mut().enumerate() {
+            *v = (0..3).map(|c| count(c, b)).sum::<f32>() / 3.0;
         }
-        _ => {
-            let by_x = input((k - 1) % 3);
-            let mut by_t = [0.0; LEVELS];
-            for (x, v) in by_x.iter().enumerate() {
-                let t = (master[level14(x)].clamp(0, curves::MAX) as usize) >> 6;
-                by_t[t.min(LEVELS - 1)] += v;
+    } else {
+        // Each bin's count spreads evenly over where the master curve takes the bin.
+        let per = (curves::MAX as usize + 1) / BINS;
+        let to = |x: usize| {
+            let v = master[x.min(curves::MAX as usize)].clamp(0, curves::MAX);
+            v as f32 / per as f32
+        };
+        for b in 0..BINS {
+            let (p, q) = (to(b * per), to((b + 1) * per));
+            let (lo, hi) = (p.min(q), p.max(q));
+            let (first, last) = (lo as usize, (hi as usize).min(BINS - 1));
+            let n = count((k - 1) % 3, b);
+            if hi - lo < 1e-3 {
+                counts[first.min(BINS - 1)] += n;
+                continue;
             }
-            by_t
+            for (t, v) in counts.iter_mut().enumerate().take(last + 1).skip(first) {
+                let part = hi.min(t as f32 + 1.0) - lo.max(t as f32);
+                *v += n * part.max(0.0) / (hi - lo);
+            }
         }
-    };
-    let per = LEVELS / BINS;
-    let counts: Vec<f32> = levels.chunks(per).map(|c| c.iter().sum()).collect();
+    }
     let top = counts[1..BINS - 1].iter().copied().fold(0.0, f32::max);
     if top <= 0.0 {
         return vec![0.0; BINS];
@@ -1244,7 +1658,7 @@ fn curve_histogram(
 
 #[cfg(test)]
 mod tests {
-    use super::{BINS, Histogram, curve_histogram};
+    use super::{BINS, Histogram, curve_histogram, end_corner, move_point};
     use flexdrum_imaging::curves;
 
     fn hist() -> Histogram {
@@ -1259,37 +1673,56 @@ mod tests {
     }
 
     #[test]
-    fn with_no_curve_the_histogram_is_the_pictures() {
+    fn with_a_straight_master_every_curve_shows_the_pictures_histogram() {
         let h = hist();
         let id: Vec<i32> = (0..=curves::MAX).collect();
-        let v = curve_histogram(&h, 0, &id, None);
         let top = h.channels[0][1..BINS - 1].iter().copied().max().unwrap() as f32;
-        for b in 0..BINS {
-            let want = (h.channels[0][b] as f32 / top).min(1.0);
-            assert!((v[b] - want).abs() < 1e-4, "bin {b}: {} vs {want}", v[b]);
+        for k in 0..7 {
+            let v = curve_histogram(&h, k, &id);
+            for b in 0..BINS {
+                let want = (h.channels[0][b] as f32 / top).min(1.0);
+                // The last level of the last bin has no next one to end at.
+                let near = if b < BINS - 1 { 0.02 } else { 0.05 };
+                assert!(
+                    (v[b] - want).abs() < near,
+                    "{k} bin {b}: {} vs {want}",
+                    v[b]
+                );
+            }
         }
     }
 
     #[test]
-    fn a_curve_edit_does_not_move_the_histogram() {
-        // A picture whose input tones sit in one band. A curve that lifts the tones moves the
-        // finished picture's band up; taken back through the curve, it sits where it was.
-        let lift = |x: i32| ((x as f32 / curves::MAX as f32).sqrt() * curves::MAX as f32) as u16;
-        let lut: Vec<u16> = (0..=curves::MAX).map(lift).collect();
-        let band = 40..44;
-        let mut out = [0u32; BINS];
-        for b in band.clone() {
-            let x14 = (b * (curves::MAX as usize + 1) / BINS) as i32;
-            out[lift(x14) as usize * BINS / (curves::MAX as usize + 1)] += 100;
-        }
+    fn a_channel_curve_sees_the_tones_the_master_curve_moved() {
+        let mut c = [0u32; BINS];
+        c[40] = 100;
         let h = Histogram {
-            channels: vec![out; 3],
+            channels: vec![c; 3],
             gray: false,
         };
-        let id: Vec<i32> = (0..=curves::MAX).collect();
-        let luts = [lut.clone(), lut.clone(), lut];
-        let v = curve_histogram(&h, 0, &id, Some(&luts));
+        // A black point at 32 of 128 bins: bin 40 goes to 8 / 96 of the range.
+        let master = curves::point_curve(&[(64, 0), (255, 255)]);
+        let v = curve_histogram(&h, 1, &master);
         let peak = (0..BINS).max_by(|&a, &b| v[a].total_cmp(&v[b])).unwrap();
-        assert!(band.contains(&peak), "peak at {peak}");
+        assert!((10..=11).contains(&peak), "peak at {peak}");
+        let v = curve_histogram(&h, 0, &master);
+        assert_eq!(v[40], 1.0, "the master curve's own axis stays put");
+    }
+
+    #[test]
+    fn a_moved_point_stays_between_its_neighbors() {
+        let pts = [(0, 0), (100, 90), (102, 110), (255, 255)];
+        assert_eq!(move_point(&pts, 1, (50, 300)).unwrap()[1], (50, 255));
+        assert_eq!(move_point(&pts, 1, (200, 90)).unwrap()[1], (101, 90));
+        assert_eq!(move_point(&pts, 0, (-1, -1)).unwrap()[0], (0, 0));
+        assert_eq!(move_point(&pts, 3, (60, 255)).unwrap()[3], (103, 255));
+        assert_eq!(move_point(&pts, 4, (0, 0)), None);
+    }
+
+    #[test]
+    fn only_the_ends_have_a_corner() {
+        assert_eq!(end_corner(0, 3), Some((0, 0)));
+        assert_eq!(end_corner(1, 3), None);
+        assert_eq!(end_corner(2, 3), Some((255, 255)));
     }
 }

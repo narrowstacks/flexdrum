@@ -327,9 +327,12 @@ pub struct AppSettings {
     pub include_serial: bool,
     /// A scanner on another machine (Settings > Connect > Network scanner).
     pub network: NetworkSettings,
-    /// The scanner firmware sheet was shown on a first launch.
+    /// The user went through the start of the welcome guide, or an earlier version showed the
+    /// guide or the firmware sheet on a first launch.
     #[serde(default)]
     pub firmware_intro_seen: bool,
+    /// The user agreed to the beta notice at the start of the welcome guide.
+    pub beta_notice_agreed: bool,
     /// The Info section starts collapsed once; after that the user's choice is kept.
     #[serde(default)]
     pub info_section_seen: bool,
@@ -349,6 +352,9 @@ pub struct AppSettings {
     /// The Negative section (roll fit, crosstalk) starts collapsed once, like Sharpening.
     #[serde(default)]
     pub negative_section_seen: bool,
+    /// The Output levels section starts collapsed once, like Sharpening.
+    #[serde(default)]
+    pub output_levels_section_seen: bool,
     /// The user's changes to the keyboard shortcuts.
     pub shortcuts: crate::workspace::shortcuts::Overrides,
     /// The Settings pane shown last, shown again when Settings opens.
@@ -387,6 +393,9 @@ pub struct AppSettings {
     /// The Library grid's cell size, a step of `library::cell_size::SIZES` (issue 756).
     #[serde(default = "crate::workspace::library_cell_default")]
     pub library_cell: usize,
+    /// The order of the scans in the Library (issue 592).
+    #[serde(default)]
+    pub library_sort: flexdrum_library::Sort,
     /// The panels that Tab hid, to show again with the next Tab, also after a restart
     /// (issue 758). None while nothing is hidden.
     #[serde(default)]
@@ -424,6 +433,9 @@ pub struct AppSettings {
     /// The preset the export sheet used last; empty starts from Settings.
     #[serde(default)]
     pub export_last: String,
+    /// The presets ticked beside `export_last`, for several files in one export.
+    #[serde(default)]
+    pub export_also: Vec<String>,
     /// The settings of the last export that used no preset as it is ("Last used" in the
     /// export sheet). Not a preset: `flexctl` does not list it.
     #[serde(default)]
@@ -480,6 +492,8 @@ pub struct BatchSettings {
     /// The export preset a batch export uses (`flexdrum_library::presets`); empty follows
     /// `export_preset`.
     pub preset: String,
+    /// More presets the batch uses beside `preset`, for several files from each scan.
+    pub also: Vec<String>,
     /// What a batch export wrote before presets, read from old settings files.
     pub export_preset: crate::workspace::batch_export::LegacyBatchPreset,
 }
@@ -703,6 +717,7 @@ impl Default for AppSettings {
             export: ExportSpec::default(),
             export_presets: Vec::new(),
             export_last: String::new(),
+            export_also: Vec::new(),
             export_last_used: None,
             size_mode: SizeMode::Pixels,
             print_long_mm: 200.0,
@@ -745,6 +760,7 @@ impl Default for AppSettings {
             include_serial: true,
             network: NetworkSettings::default(),
             firmware_intro_seen: false,
+            beta_notice_agreed: false,
             info_section_seen: true,
             live_effect: LiveEffect::default(),
             glow_line: true,
@@ -752,6 +768,7 @@ impl Default for AppSettings {
             effects_rate: EffectsRate::default(),
             sharpening_section_seen: true,
             negative_section_seen: true,
+            output_levels_section_seen: false,
             shortcuts: Default::default(),
             settings_pane: SettingsPane::default(),
             frame_margin_mm: 0.0,
@@ -766,6 +783,7 @@ impl Default for AppSettings {
             develop_group: Default::default(),
             recent_files: Vec::new(),
             library_cell: crate::workspace::library_cell_default(),
+            library_sort: Default::default(),
             hidden_panels: None,
             section_defaults_v2: false,
             section_defaults_v3: false,

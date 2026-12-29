@@ -5,9 +5,19 @@ section: get-started
 order: 20
 elements:
 ---
-The Welcome Guide shows when you open Flexdrum for the first time. It asks one question at a time. To open it again, select **Help > Welcome Guide**, or go to **Settings > Application** and click **Open Welcome Guide**.
+The Welcome Guide shows when you open Flexdrum for the first time. It starts with a notice, then asks one question at a time. To open it again, select **Help > Welcome Guide**, or go to **Settings > Application** and click **Open Welcome Guide**.
 
 ![The Welcome Guide asks where the scanner is. The Status list at the right shows what is set.](img/welcome-guide.webp)
+
+## The notice
+
+Flexdrum is beta software: it can have errors, and parts of it can change. It is an independent project. Hasselblad did not make or approve it. It has no warranty, and you use it at your own risk.
+
+To continue, read the notice and select the two **I agree** boxes. If you close the guide before you agree, it opens again at the next start.
+
+If you used an earlier version of Flexdrum, only the notice opens after the update.
+
+If you find a problem, click **Open GitHub Issues** and [report it](https://github.com/narrowstacks/flexdrum/issues).
 
 ## The steps
 
@@ -18,7 +28,7 @@ The Welcome Guide shows when you open Flexdrum for the first time. It asks one q
 5. **Open .fff and .3f files in Flexdrum?** Then a double-click on a 3F file opens it in Flexdrum.
 6. **How do you want Flexdrum to look?** Select a [theme](help:themes), **Flat** or **Rich**, the effect on the **Unscanned area** during a scan, and the glow around the scan line. A small preview above the settings runs a sample scan with your settings, and the window changes too. **Aurora** and **Embers** need full effects: on a computer that uses light effects, the preview shows **Blur** or **Shimmer** in their place, as a real scan does. To see a theme before you select it, put the pointer on it in the **Theme** menu. **System** is the default: it uses Dark or Light, as your computer does.
 
-You can click **Skip** at each step. You can do each step later in Settings. The button that goes to the next step is at the bottom right.
+You can click **Skip** at each step after the notice. You can do each step later in Settings. The button that goes to the next step is at the bottom right.
 
 After **No Scanner Now**, the guide does not show the firmware and connection steps, so it counts 4 steps, not 5.
 

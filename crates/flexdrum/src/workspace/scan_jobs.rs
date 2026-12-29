@@ -230,7 +230,8 @@ impl Workspace {
             |(_, job)| self.skip_existing(job),
             |(_, job)| job.estimate(out).map(|e| e.bytes_3f),
         );
-        if !self.disk_room_for(super::disk_space::DiskWhat::Scan, start.bytes_needed, cx) {
+        let (what, dir) = (super::disk_space::DiskWhat::Scan, self.output_dir());
+        if !self.disk_room_for(what, dir, start.bytes_needed, cx) {
             return;
         }
         let planned: Vec<(usize, batch::PlannedJob)> = start
@@ -325,7 +326,8 @@ impl Workspace {
     }
 
     pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
-        // An open sheet goes first: Esc in Settings during a scan must not cancel the scan.
+        self.put_mark_back();
+        // An open sheet or crop goes first: Esc there during a scan must not cancel the scan.
         if self.gesture.take().is_some()
             || self.sheet.take().is_some()
             || self.close_survey(cx)
@@ -333,11 +335,13 @@ impl Workspace {
             || (!self.busy && self.focus_check.take().is_some())
             || (!self.busy && self.detail.take().is_some())
         {
+        } else if self.cropping() {
+            self.end_cropping(cx);
         } else if self.busy {
             self.session.cancel();
             self.status = t!("scan-canceling");
         } else if self.crop_sel.take().is_none() && self.sheet.take().is_none() {
-            self.compare = None;
+            self.close_compare(cx);
         }
         cx.notify();
     }

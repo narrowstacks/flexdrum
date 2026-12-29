@@ -2,6 +2,11 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
+Claude Code cloud sessions cannot run `gh issue` or `gh pr` (GitHub's GraphQL API is blocked there).
+Use the REST calls through `gh api` instead, for example `gh api repos/{owner}/{repo}/issues/<n>` to
+read, `-X POST .../issues -f title=... -f body=...` to create, and
+`-X POST .../issues/<n>/labels -f 'labels[]=...'` to label.
+
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.

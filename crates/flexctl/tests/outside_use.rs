@@ -395,3 +395,45 @@ fn export_json_reports_the_resolution_and_depth_in_the_file() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn inspect_compares_previews_without_reading_the_full_scan() {
+    use flexdrum_imaging::document::ScanDocument;
+    use flexdrum_imaging::tiff::tag;
+
+    let dir = folder("inspect-previews");
+    let path = dir.join("a.fff");
+    json(&scan(&dir, &["--flexcolor", "-o", "a.fff", "--json"]));
+    let inspect = || {
+        json(
+            &flexctl(
+                &dir,
+                &["inspect", "a.fff", "--compare", "previews", "--json"],
+            )
+            .output()
+            .unwrap(),
+        )
+    };
+    let original = inspect();
+    for key in ["mean_difference", "max_difference", "p99_difference"] {
+        assert_eq!(original["compare"][key].as_array().unwrap().len(), 3);
+    }
+
+    // The strict writer makes a big-endian classic TIFF with one full-size strip.
+    // Point only that strip past EOF. Both previews and all settings remain readable.
+    let mut bytes = std::fs::read(&path).unwrap();
+    assert_eq!(&bytes[..4], b"MM\0*");
+    let ifd = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    let count = u16::from_be_bytes(bytes[ifd..ifd + 2].try_into().unwrap()) as usize;
+    let entry = bytes[ifd + 2..ifd + 2 + count * 12]
+        .as_chunks_mut::<12>()
+        .0
+        .iter_mut()
+        .find(|e| e[..2] == tag::STRIP_OFFSETS.to_be_bytes())
+        .unwrap();
+    entry[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    assert!(ScanDocument::open(&path).is_err());
+    assert_eq!(inspect(), original);
+    let _ = std::fs::remove_dir_all(dir);
+}

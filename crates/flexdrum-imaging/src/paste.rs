@@ -1,13 +1,15 @@
 //! Selective paste: which groups of a setting move from one document to another.
 //!
 //! The groups mirror FlexColor's grouping of `ImageCorrection` keys (`EncodePartTo`, see
-//! docs/re/3f-format.md §7.2). Crops live outside the setting (a preview's crops are the
-//! window's), so the setting level here leaves `Crop` alone and the caller handles it.
+//! docs/re/3f-format.md §7.2). A preview's crops live outside the setting (they are the
+//! window's), so the setting level here leaves `Crop` alone and the caller handles it. A scan's
+//! own crop is in its image description and belongs to that scan: it never moves.
 
 use plist::Value;
 
 use crate::develop::{
-    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, SHARPEN_KEY, SKEW_KEY,
+    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, LUT_KEY, NOISE_KEY,
+    SHARPEN_KEY, SKEW_KEY,
 };
 use crate::settings::{ImageDescription, ImageSetting};
 
@@ -15,11 +17,11 @@ use crate::settings::{ImageDescription, ImageSetting};
 pub enum PasteGroup {
     /// Brightness, contrast, curves, levels and gamma.
     Tone,
-    /// Saturation and color correction.
+    /// Saturation, color correction and the LUT.
     Color,
     /// Film type, the negative engine and its look.
     Engine,
-    /// Unsharp mask and color noise filtering.
+    /// Sharpening and noise reduction.
     Sharpening,
     /// Dust repair and grain filter.
     Dust,
@@ -45,7 +47,7 @@ impl PasteGroup {
             PasteGroup::Tone => "Tone",
             PasteGroup::Color => "Color",
             PasteGroup::Engine => "Film and engine",
-            PasteGroup::Sharpening => "Sharpening",
+            PasteGroup::Sharpening => "Sharpening and noise",
             PasteGroup::Dust => "Dust and grain",
             PasteGroup::Crop => "Crops",
             PasteGroup::Orientation => "Orientation",
@@ -56,9 +58,9 @@ impl PasteGroup {
     pub fn detail(self) -> &'static str {
         match self {
             PasteGroup::Tone => "Brightness, contrast, curves, levels, gamma",
-            PasteGroup::Color => "Saturation and color correction",
+            PasteGroup::Color => "Saturation, color correction and LUT",
             PasteGroup::Engine => "Film type, negative engine, exposure and balance",
-            PasteGroup::Sharpening => "Unsharp mask, color noise and the modern sharpener",
+            PasteGroup::Sharpening => "Unsharp mask, modern sharpener and noise reduction",
             PasteGroup::Dust => "Dust repair and the grain filter",
             PasteGroup::Crop => "The crops drawn on a preview, as fractions of the frame",
             PasteGroup::Orientation => "Rotation, mirroring and straightening",
@@ -137,8 +139,8 @@ macro_rules! copy_keys {
 }
 
 /// `onto` with the keys of the setting-borne groups in `groups` taken from `from`. A key `from`
-/// lacks is cleared in the result, so the group ends up as the source has it. `Crop` is not in
-/// the setting and is ignored here.
+/// lacks is cleared in the result, so the group ends up as the source has it. `Crop` is a
+/// preview's crops, which are not in the setting, and is ignored here; `onto` keeps its own crop.
 pub fn paste_groups(from: &ImageSetting, onto: &ImageSetting, groups: PasteGroups) -> ImageSetting {
     let mut s = onto.clone();
     let (src, dst) = (&from.correction, &mut s.correction);
@@ -193,8 +195,11 @@ pub fn paste_groups(from: &ImageSetting, onto: &ImageSetting, groups: PasteGroup
     if groups.contains(PasteGroup::Engine) {
         copy_extra(from, &mut s, &[ENGINE_KEY, GRAY_MIX_KEY]);
     }
+    if groups.contains(PasteGroup::Color) {
+        copy_extra(from, &mut s, &[LUT_KEY]);
+    }
     if groups.contains(PasteGroup::Sharpening) {
-        copy_extra(from, &mut s, &[SHARPEN_KEY]);
+        copy_extra(from, &mut s, &[SHARPEN_KEY, NOISE_KEY]);
     }
     if groups.contains(PasteGroup::Dust) {
         copy_extra(from, &mut s, &[GRAIN_KEY, DUST_DETECTOR_KEY, DUST_FILL_KEY]);
@@ -245,6 +250,7 @@ mod tests {
         c.apply_usm = Some(true);
         c.apply_dust = Some(true);
         c.dust_level = Some(80);
+        s.extra.insert(LUT_KEY.into(), Value::String("x".into()));
         develop::set_skew(&mut s, 1.5);
         s.description = Some(ImageDescription {
             rotation: Some(1),
@@ -274,7 +280,8 @@ mod tests {
             let changed = |f: fn(&ImageSetting) -> String| f(&out) != f(&onto);
             let tone =
                 changed(|s| format!("{:?}{:?}", s.correction.brightness, s.correction.contrast));
-            let color = changed(|s| format!("{:?}", s.correction.saturation));
+            let color =
+                changed(|s| format!("{:?}{:?}", s.correction.saturation, s.extra.get(LUT_KEY)));
             let sharp =
                 changed(|s| format!("{:?}{:?}", s.correction.usm_amount, s.correction.apply_usm));
             let dust = changed(|s| format!("{:?}", develop::dust(s)));
@@ -337,7 +344,7 @@ mod tests {
         assert!(!g.contains(PasteGroup::Crop) && !g.contains(PasteGroup::Orientation));
         assert_eq!(
             g.summary(),
-            "tone, color, film and engine, sharpening, dust and grain"
+            "tone, color, film and engine, sharpening and noise, dust and grain"
         );
     }
 }

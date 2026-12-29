@@ -15,6 +15,7 @@
 //! FLEXDRUM_UITEST_ANIMATE set, animations get their frame callbacks and move between draws.
 //! Scripts run under the Full performance profile, whatever the machine, unless
 //! FLEXDRUM_UITEST_PROFILE says `reduced` or `auto`.
+//! FLEXDRUM_UITEST_GUIDE_SEEN starts as someone who saw the welcome guide before its beta notice.
 //!
 //! Script commands, one per line (a lone `#` starts a comment, see `strip_comment`; coordinates are window points
 //! of the macOS layout, below the Windows and Linux menu row: see `menu_row`):
@@ -22,6 +23,7 @@
 //! runs everywhere else (for what only one platform has, such as the system accent color).
 //!
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
+//!   right-click-id ID      right click on ID (opens its context menu)
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
 //!   drag X1 Y1 X2 Y2 [MODS]
 //!                          left-button drag in 12 steps, MODS held throughout
@@ -123,11 +125,16 @@
 //!   checker-fixture PATH   write a positive scan of a gray checker to PATH (relative: in the
 //!                          output folder), big enough to zoom into tiles, for
 //!                          expect-seamless-tiles
+//!   target-fixture DIR     write a made-up IT8 target to DIR (relative: in the output folder):
+//!                          its scan, target.fff, and its reference file, target.txt
 //!   expect-seamless-tiles  on the checker-fixture picture, fail unless the picture runs on
 //!                          across every boundary between two tiles in view: no seam line and
 //!                          no step (also fails when no boundary is in view)
 //!   library-import PATH    import a file or folder into the library as if picked in its Import
 //!                          dialog (relative: in the output folder); `wait-for Library:`
+//!   library-watch          follow the imported folders as the app does; `wait-for` what changed.
+//!                          The harness does not until a script asks for it
+//!   rename SRC DST         move or rename a file or folder (relative: in the output folder)
 //!   copy-tree SRC DST      copy a folder of files (relative: in the output folder), for a backup
 //!   flip-byte PATH OFFSET  flip one bit of the file at OFFSET (negative: from the end) and put
 //!                          its modification time back, as silent bit rot would (relative PATH:
@@ -918,6 +925,16 @@ impl Harness {
                 let m = Self::modifiers(parts)?;
                 let placed = self.reveal(id)?;
                 self.click_at(placed.bounds.center(), m);
+            }
+            "right-click-id" => {
+                let at = self.reveal(rest.trim())?.bounds.center();
+                self.cx
+                    .simulate_mouse_move(w, at, None, Modifiers::default());
+                self.cx
+                    .simulate_mouse_down(w, at, MouseButton::Right, Modifiers::default());
+                self.cx
+                    .simulate_mouse_up(w, at, MouseButton::Right, Modifiers::default());
+                self.pump(50);
             }
             "scroll-to" => {
                 self.reveal(rest.trim())?;
@@ -1776,6 +1793,12 @@ impl Harness {
                     .map_err(|e| format!("checker-fixture: {e}"))?;
                 println!("checker-fixture {}", path.display());
             }
+            "target-fixture" => {
+                let dir = output_path(&unquote(rest));
+                flexdrum_library::fixtures::write_target(&dir)
+                    .map_err(|e| format!("target-fixture: {e}"))?;
+                println!("target-fixture {}", dir.display());
+            }
             "dusty-fixture" => {
                 let path = output_path(&unquote(rest));
                 if let Some(dir) = path.parent() {
@@ -1807,6 +1830,22 @@ impl Harness {
                 };
                 copy_tree(&output_path(src), &output_path(dst))
                     .map_err(|e| format!("copy-tree: {e}"))?;
+            }
+            "rename" => {
+                let args = split_args(rest)?;
+                let [src, dst] = args.as_slice() else {
+                    return Err("rename SRC DST".into());
+                };
+                let dst = output_path(dst);
+                if let Some(dir) = dst.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("rename: {e}"))?;
+                }
+                std::fs::rename(output_path(src), &dst).map_err(|e| format!("rename: {e}"))?;
+            }
+            "library-watch" => {
+                self.cx
+                    .update(|cx| self.entity.update(cx, |w, cx| w.watch_library_folders(cx)));
+                self.pump(50);
             }
             "delete" => {
                 let path = output_path(&unquote(rest));
@@ -2081,6 +2120,10 @@ fn main() {
         // appearance. A script that wants System selects it.
         if !flexdrum_library::ConfigDir::resolve().settings().exists() {
             s.follow_system = false;
+        }
+        // An earlier version showed the welcome guide before its beta notice existed.
+        if std::env::var_os("FLEXDRUM_UITEST_GUIDE_SEEN").is_some() {
+            s.firmware_intro_seen = true;
         }
         s.save();
     }

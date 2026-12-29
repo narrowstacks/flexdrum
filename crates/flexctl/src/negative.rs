@@ -58,6 +58,12 @@ pub fn fit_json(p: &NegativeParams) -> serde_json::Value {
         "exposure": num(p.exposure),
         "balance": nums(p.balance),
         "crosstalk": num(p.crosstalk),
+        "tone": {
+            "highlights": num(p.tone.highlights),
+            "shadows": num(p.tone.shadows),
+            "whites": num(p.tone.whites),
+            "blacks": num(p.tone.blacks),
+        },
         "roll": p.roll.as_ref().map(|r| serde_json::json!({
             "id": r.id,
             "frames": r.frames,
@@ -116,8 +122,13 @@ pub fn run(a: NegativeArgs) -> Result<()> {
         let cm = |px: usize| (px as f64 * 2.54 / doc.dpi.max(1.0)) as f32;
         let size_cm = (cm(full.width), cm(full.height));
         let small = Arc::new(full.downscale(WORK_SIDE));
+        let scan = doc.scan_size();
         doc.dpi = doc.dpi_resized(full.width, small.width);
         doc.image = small.clone().into();
+        let copy = doc.scan_size();
+        if let Some(cur) = doc.settings.current_mut() {
+            scan.move_crop(cur, copy);
+        }
         let name = path
             .file_stem()
             .map_or("scan".into(), |s| s.to_string_lossy().replace(' ', "-"));
@@ -246,9 +257,11 @@ mod tests {
             balance: [0.0; 3],
             crosstalk: 0.7,
             saturation: 1.0,
+            tone: Default::default(),
             rebate_base: true,
             gray_line: false,
             roll: None,
+            reference_match: None,
         };
         let fit = p.clone();
         p.join_roll("R1", 3, &fit, true);

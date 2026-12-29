@@ -83,7 +83,9 @@ impl Workspace {
     }
 
     pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.sheet = None;
+        if self.sheet.take() == Some(Sheet::QuitWhileBusy) {
+            self.keep_running();
+        }
         clear_hit(cx);
         self.close_pending.clear();
         self.round.clear_prompts();
@@ -245,9 +247,17 @@ impl Workspace {
             ),
             // The question and the Status panel lay out on their own.
             Sheet::Setup => (
-                t!("sheet-welcome-guide"),
+                if self.setup.notice_alone() {
+                    t!("setup-kicker-notice")
+                } else {
+                    t!("sheet-welcome-guide")
+                },
                 self.setup_sheet(cx).into_any_element(),
-                760.,
+                if self.setup.notice_alone() {
+                    560.
+                } else {
+                    760.
+                },
             ),
             Sheet::Shortcuts => (t!("sheet-shortcuts"), self.shortcuts_sheet(cx), 600.),
             Sheet::PasteSelected => (
@@ -291,6 +301,11 @@ impl Workspace {
                 scrolled(self.disk_space_sheet(cx)),
                 460.,
             ),
+            Sheet::RemoveScans => (
+                t!("sheet-remove-scans"),
+                scrolled(self.remove_scans_sheet(cx)),
+                420.,
+            ),
             Sheet::QuitWhileBusy => (
                 t!("sheet-quit-while-busy"),
                 scrolled(self.quit_sheet(cx)),
@@ -302,6 +317,11 @@ impl Workspace {
                 480.,
             ),
             Sheet::Pair => (t!("sheet-pair"), scrolled(self.pairing_sheet(cx)), 440.),
+            Sheet::RestoreScan => (
+                t!("sheet-restore-scan"),
+                scrolled(self.restore_sheet(cx)),
+                460.,
+            ),
         };
         let card = sheet_surface(cx)
             .id("sheet-card")
@@ -310,7 +330,13 @@ impl Workspace {
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .when(sheet == Sheet::Export, |d| d.h(px(560.)))
-            .when(sheet == Sheet::Setup, |d| d.h(px(580.)))
+            .when(sheet == Sheet::Setup, |d| {
+                d.h(px(if self.setup.notice_alone() {
+                    500.
+                } else {
+                    580.
+                }))
+            })
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(

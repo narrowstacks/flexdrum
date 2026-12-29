@@ -82,8 +82,26 @@ Not run: DaVinci Resolve, Photoshop, Affinity and darktable themselves (none ins
 - Rec.709 / gamma 2.4 output for video, and ACES or other scene-referred outputs.
 - Lightroom profile (`.xmp`) export, or written steps for making one in Camera Raw.
 - Log TIFF export for a whole roll at once (today: export from each frame, or `flexctl --log`).
-- Import a `.cube` as a creative look applied after the engine.
+- Creative LUTs on slides, the FlexColor engine and gray pictures (see below).
+- Tell LUTs for log input apart, or let the user name the input space.
 - Check in Resolve, Photoshop, Affinity and darktable (the acceptance criterion's manual half).
+
+## A `.cube` as a creative look (2026-12-25)
+
+The Develop tab's LUT section puts a `.cube` over a picture, with a strength. Code:
+`crates/flexdrum-imaging/src/cube_look.rs`.
+
+- **Where**: last in `develop::render_engine`, after noise reduction and sharpening, so those do the
+  same with and without it. The view, tiles, live view, exports and Export Look as LUT all use it.
+- **Input**: sRGB, which is what Print and Flat develop color negatives to. Slides and the FlexColor
+  engine develop to the scanner's RGB, so a LUT there needs the scanner's profile in the engine
+  first; they have no LUT section for now. Gray exports hold one channel.
+- **Storage**: the setting (`FlexdrumLut`) has the name, the start of the file's SHA-256 and the
+  strength. The file is copied to `LUTs` in the config folder. A 65-point table is megabytes, too
+  much for each setting and history step.
+- **Missing file**: the picture shows without the LUT and the section says so; exports stop with an
+  error, so nobody gets files without the look by accident.
+- It moves with the Color group of Paste some, setups keep it, and Reset takes it off.
 
 ## Goal
 

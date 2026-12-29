@@ -6,5 +6,7 @@
 /.github/CODEOWNERS         @narrowstacks
 /justfile                   @narrowstacks
 /tools/check-changed.sh     @narrowstacks
-/.claude/hooks/             @narrowstacks
-/.claude/settings.json      @narrowstacks
+/tools/check-em-dash.sh     @narrowstacks
+/.claude/                   @narrowstacks
+/CLAUDE.md                  @narrowstacks
+/REVIEW.md                  @narrowstacks

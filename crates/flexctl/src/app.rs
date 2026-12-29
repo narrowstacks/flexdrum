@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use flexdrum_imaging::naming::NamePresets;
+use flexdrum_imaging::setups::{Setup, SetupStore};
 use flexdrum_library::presets::{self, ExportPreset, OutputKind};
 use flexdrum_library::settings::ExportSettings;
 use flexdrum_library::{ConfigDir, Library};
@@ -59,6 +60,24 @@ pub fn export_preset(name: &str) -> crate::Result<ExportPreset> {
         return Err(format!("{:?} writes a 3F file; use -o for that", p.name).into());
     }
     Ok(p.clone())
+}
+
+/// The setup `--preset` names (Flexdrum's own, or the app's: saved or imported); an error when
+/// there is none, or the app's setups cannot be read.
+pub fn setup(name: &str) -> crate::Result<Setup> {
+    let (store, err) = if ignored() {
+        Default::default()
+    } else {
+        SetupStore::load(&ConfigDir::resolve().setups())
+    };
+    if let Some(s) = store.find(name) {
+        return Ok(s.clone());
+    }
+    Err(match err {
+        Some(e) => format!("cannot read the app's setups: {e}"),
+        None => format!("--preset {name:?}: no such file, and no setup has this name"),
+    }
+    .into())
 }
 
 /// The name presets: built-in and the app's, or only the built-in ones.

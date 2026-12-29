@@ -5,6 +5,7 @@
 //! edit after an undo drops the steps after the current one, as the app's undo stack does.
 //! Restoring an older step or a snapshot is a new step: nothing earlier is lost.
 
+use flexdrum_imaging::crop::crop_key;
 use flexdrum_imaging::develop::{self, Adjustments, Film};
 use flexdrum_imaging::orient::Orient;
 use flexdrum_imaging::settings::{FromPlist, ImageSetting, ToPlist};
@@ -99,6 +100,9 @@ pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
         .into();
     }
     let mut parts: Vec<String> = Vec::new();
+    if crop_key(prev) != crop_key(next) {
+        parts.push("Crop".into());
+    }
     match (develop::adjustments(prev), develop::adjustments(next)) {
         (
             Adjustments::Classic {
@@ -150,6 +154,30 @@ pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
             }
         }
         _ => {}
+    }
+    if let (Some(t0), Some(t1)) = (develop::print_tone(prev), develop::print_tone(next)) {
+        for (name, v0, v1) in [
+            ("Highlights", t0.highlights, t1.highlights),
+            ("Shadows", t0.shadows, t1.shadows),
+            ("Whites", t0.whites, t1.whites),
+            ("Blacks", t0.blacks, t1.blacks),
+        ] {
+            if v0 != v1 {
+                parts.push(format!("{name} {:+.0}", v1 * 100.0));
+            }
+        }
+    }
+    if let (Some(r0), Some(r1)) = (
+        develop::shadow_recovery(prev),
+        develop::shadow_recovery(next),
+    ) && r0 != r1
+    {
+        parts.push(format!("Dark detail {:.0} %", r1 * 100.0));
+    }
+    if develop::noise_reduction(prev) != develop::noise_reduction(next)
+        || develop::dust(prev).grain != develop::dust(next).grain
+    {
+        parts.push("Noise reduction".into());
     }
     if parts.is_empty() {
         "Edit".into()
@@ -396,5 +424,12 @@ mod tests {
         let bw = workflow::default_setting(Film::BwNegative);
         assert_eq!(describe(Some(&a), &bw), "Film: B&W negative");
         assert_eq!(describe(Some(&a), &a), "Edit");
+        let mut grain = a.clone();
+        let dust = develop::Dust {
+            grain: true,
+            ..develop::dust(&a)
+        };
+        develop::set_dust(&mut grain, &dust);
+        assert_eq!(describe(Some(&a), &grain), "Noise reduction");
     }
 }

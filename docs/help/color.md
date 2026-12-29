@@ -22,6 +22,6 @@ When color management is off, the viewer shows the developed values with no conv
 
 ## How Flexdrum exports color
 
-Flexdrum converts each export to the color space in **Settings > Color > Color space**, and attaches the profile to the file. The FlexColor engine starts from the scanner profile. Print and Flat start from sRGB.
+Flexdrum converts each export to the color space in **Settings > Color > Color space**, and attaches the profile to the file. The FlexColor engine and all slides start from the scanner profile. Negatives on Print and Flat start from sRGB.
 
 For all the color settings, see [Settings: Color](help:settings-color).

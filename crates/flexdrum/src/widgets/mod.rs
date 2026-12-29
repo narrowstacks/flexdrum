@@ -32,7 +32,7 @@ pub use density::{Density, density};
 pub use dock::docked_bar;
 pub use glow::{Glow, ScanGlow};
 pub use info::info_button;
-pub use lazy::{lazy_cell, stacked_height};
+pub use lazy::{GridPlace, lazy_cell, lazy_grid, stacked_height};
 pub use popover::{float, popover_surface, select_chrome, select_content};
 pub use section_header::section_header;
 pub use segmented::{segment, segmented};

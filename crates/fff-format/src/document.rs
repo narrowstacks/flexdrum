@@ -429,6 +429,25 @@ pub struct ScanDocument {
     pub iptc: Vec<u8>,
 }
 
+/// The resolution of a stored scan: Flexdrum's metadata, else FlexColor's source info, else the
+/// current setting's. 0 when none has it.
+pub fn stored_dpi(settings: &SettingsList, source: Option<&SourceInfo>) -> f64 {
+    settings
+        .metadata
+        .as_ref()
+        .map(|m| m.dpi)
+        .filter(|d| *d > 0.0)
+        .or_else(|| {
+            let ppi = source?.scan_ppi;
+            (ppi > 0).then_some(f64::from(ppi))
+        })
+        .or_else(|| {
+            let r = settings.current()?.description.as_ref()?.resolution?;
+            Some(r as f64)
+        })
+        .unwrap_or(0.0)
+}
+
 /// Reads the settings list of a 3F from its IFD0: the XML tag, else FlexColor's own fallbacks
 /// (the binary list, then the legacy tag). A file with none gives an empty list. `path` names
 /// the setting of a legacy file. The app, the library and Quick Look all read settings here.
@@ -534,6 +553,11 @@ impl ScanDocument {
             .and_then(|m| m.dark_std_dev)
             .map(|v| v as f32)
             .unwrap_or(self.source.dark_std_dev)
+    }
+
+    /// The size and resolution of the stored scan, which its crop is measured in.
+    pub fn scan_size(&self) -> crate::crop::ScanSize {
+        crate::crop::ScanSize::new(self.image.width(), self.image.height(), self.dpi)
     }
 
     /// The resolution of this scan resized from `full` to `resized` pixels along one side: the
@@ -814,19 +838,7 @@ impl ScanDocument {
             .get(tag::SOURCE_INFO)
             .and_then(|e| SourceInfo::decode(o, &e.bytes))
             .unwrap_or_else(|| SourceInfo::scanner_848(0.0, 0, 2.0, "", ""));
-        let dpi = settings
-            .metadata
-            .as_ref()
-            .map(|m| m.dpi)
-            .filter(|d| *d > 0.0)
-            .or_else(|| (source.scan_ppi > 0).then_some(f64::from(source.scan_ppi)))
-            .or_else(|| {
-                settings
-                    .current()
-                    .and_then(|s| s.description.as_ref()?.resolution)
-                    .map(|r| r as f64)
-            })
-            .unwrap_or(0.0);
+        let dpi = stored_dpi(&settings, Some(&source));
         let iptc = ifd0.get(tag::IPTC).map(|e| {
             let mut b = e.bytes.clone();
             while b.last() == Some(&0) {

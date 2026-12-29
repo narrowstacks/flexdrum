@@ -1,0 +1,72 @@
+# A finished scan is cropped in Edit (issue 122): it shows whole while the crop changes, then only
+# the crop. Each change is one undo step, and the crop goes out with the file.
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id mode-edit
+click-id tab-develop
+click-id film-pos
+idle 30
+expect undo=1 redo=0
+shot crop-scan-before.png
+click-id crop-scan
+idle 20
+expect cropping
+expect crop_sel: None
+expect status: Drag on the scan
+# A crop from the middle to the lower right.
+drag-id viewer-image 150 120
+idle 10
+expect crop_sel: Some(0)
+expect undo=2 redo=0
+expect crop=
+shot crop-scan-box.png
+# An aspect keeps the crop to it.
+click-id crop-aspect
+idle 10
+shot crop-scan-aspects.png
+click-id crop-aspect-1-1
+idle 10
+expect aspect: Ratio(1.0, 1.0)
+expect undo=3 redo=0
+click-id crop-done
+idle 30
+expect-not cropping
+expect crop=
+shot crop-scan-done.png
+# C starts again; Esc ends it.
+keys c
+idle 10
+expect cropping
+keys escape
+idle 10
+expect-not cropping
+# Saved and opened again, the crop is there.
+answer out:cropped.fff
+keys secondary-s
+idle 30
+expect status: Saved
+open out:cropped.fff
+idle 30
+expect cropped [scan
+expect crop=
+# Delete takes it off while cropping; Undo brings it back.
+keys c
+idle 10
+keys left
+expect undo=1 redo=0
+click-id crop-remove
+idle 10
+expect undo=2 redo=0
+keys secondary-z
+idle 20
+expect crop_sel: Some(0)
+click-id crop-done
+idle 20
+expect crop=
+# Another picture ends cropping.
+keys c
+idle 10
+expect cropping
+keys secondary-left
+idle 20
+expect-not cropping

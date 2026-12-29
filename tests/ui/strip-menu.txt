@@ -1,0 +1,86 @@
+# The right-click menu of the filmstrip: it selects the cell under the pointer and offers the
+# picture actions for it.
+# env: FLEXDRUM_SIM_SPEED=16
+sim
+wait-for sim: simulated=true speed=16x
+idle 60
+drag 384.2 294.8 428.2 382.7
+drag 579.5 294.8 638.1 373
+expect crop_sel: Some(1)
+# A preview: rotate turns the preview, not the crop that was selected.
+right-click-id doc-0
+expect crop_sel: None
+expect-visible strip-rotate-left
+expect-visible strip-export
+expect-hidden strip-sync
+shot strip-menu-preview.png
+click-id strip-rotate-right
+expect-hidden strip-rotate-right
+expect orient=r1
+expect crops=[(0.010,0.367 0.119x0.132) (0.536,0.367 0.158x0.117)]
+keys secondary-z
+expect orient=r0
+# A crop: the same items turn the crop, and Delete Crop removes it.
+right-click-id crop-cell-0-1
+expect crop_sel: Some(1)
+shot strip-menu-crop.png
+click-id strip-rotate-right
+expect crops=[(0.010,0.367 0.119x0.132) (0.536,0.367 0.158x0.117 r1)]
+right-click-id crop-cell-0-0
+click-id strip-delete-crop
+expect crops=[(0.536,0.367 0.158x0.117 r1)]
+keys secondary-z
+expect crops=[(0.010,0.367 0.119x0.132) (0.536,0.367 0.158x0.117 r1)]
+# Scan both crops, then work on the files.
+click-id res-dropdown
+click-id res-1600
+keys secondary-r
+wait-for save=Saved
+idle 120
+right-click-id doc-1
+expect selected: Some(1)
+expect marked: 1
+shot strip-menu-scan.png
+click-id strip-copy
+expect status: Copied
+# The Reset submenu, from the keyboard: Rotate, Flip, Copy, Paste (off when nothing is copied).
+click-id doc-1
+right-click-id doc-1
+click-id strip-rotate-right
+expect step="Rotate"
+right-click-id doc-1
+keys down down down down down down down right
+wait 100
+shot strip-menu-reset.png
+click-id strip-reset-rotation
+wait-for step="Reset Rotation"
+# Several selected: the menu keeps the selection and turns all of it.
+click-id doc-1
+click-id doc-2 secondary
+expect marked: 2
+right-click-id doc-1
+expect marked: 2
+expect selected: Some(1)
+expect-visible strip-sync
+expect-visible strip-export-marked
+expect-hidden strip-export
+shot strip-menu-several.png
+click-id strip-rotate-left
+expect linked doc 3: scan=1 steps=5 current=4 step="Rotate"
+expect linked doc 4: scan=2 steps=3 current=2 step="Rotate"
+right-click-id doc-1
+click-id strip-export-marked
+expect sheet: Some(
+keys escape
+# A cell outside the selection becomes the selection.
+right-click-id doc-0
+expect marked: 1
+expect selected: Some(0)
+# Esc closes the menu and changes nothing.
+keys escape
+expect-hidden strip-rotate-left
+expect selected: Some(0)
+right-click-id doc-2
+click-id strip-close
+expect status: Closed 1
+expect-not doc 2:

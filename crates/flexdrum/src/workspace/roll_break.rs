@@ -331,7 +331,7 @@ mod tests {
         assert_eq!(
             start.note,
             Some(format!(
-                "The film of the roll, {}, is {}. The scans use b&w negative.",
+                "The roll is {} ({}), but the scans use b&w negative.",
                 stock.name,
                 stock.kind.label().to_lowercase()
             ))

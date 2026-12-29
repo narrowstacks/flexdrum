@@ -37,6 +37,12 @@ impl Workspace {
                 f.gamma[2]
             );
         }
+        if let Some(v) = self
+            .selected
+            .and_then(|i| develop::shadow_recovery(&self.docs[i].setting()))
+        {
+            out += &format!("dark detail: {:.0}%\n", v * 100.0);
+        }
         let readout = self.resolution_readout();
         out += &format!(
             "resolution: {:?} zoom={} readout={}{}\n",
@@ -153,17 +159,24 @@ impl Workspace {
                     format!("preview {} crops=[{}]{view}", frame.name, c.join(" "))
                 }
                 Kind::Scan { path } => format!(
-                    "scan {}",
+                    "scan {}{}{}",
                     path.as_ref()
                         .map(|p| p.display().to_string())
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    d.doc()
+                        .scan_size()
+                        .crop(&d.setting())
+                        .map_or(String::new(), |(x, y, w, h)| {
+                            format!(" crop={x},{y},{w}x{h}")
+                        }),
+                    if d.cropping() { " cropping" } else { "" }
                 ),
             };
-            let (iw, ih) = (d.doc().image.width(), d.doc().image.height());
+            let size = d.doc().scan_size();
             let (sw, sh) = if d.is_preview() {
-                d.orientation().size((iw, ih))
+                d.orientation().size((size.width, size.height))
             } else {
-                develop::oriented_size(iw, ih, &d.setting())
+                develop::oriented_size(size, &d.render_setting())
             };
             out += &format!(
                 "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh} rendered={} badges=[{}]\n",
@@ -204,6 +217,7 @@ impl Workspace {
         );
         out += &self.dust_state();
         out += &self.focus_state();
+        out += &self.best_dpi_state();
         if let Some(Adjustments::Classic { sharpen: u, .. }) = self
             .selected
             .map(|i| develop::adjustments(&self.docs[i].setting()))
@@ -235,6 +249,16 @@ impl Workspace {
                 m.amount, m.radius_um, m.grain_limit
             );
         }
+        if let Some(n) = self
+            .selected
+            .and_then(|i| develop::noise_reduction(&self.docs[i].setting()))
+        {
+            out += &format!(
+                "noise: grain={} size={} detail={} color={} color_size={} shadows={}\n",
+                n.grain, n.grain_size, n.detail, n.color, n.color_size, n.shadows
+            );
+        }
+        out += &self.lut_state();
         if let Some(line) = self.crop_entry_state() {
             out += &line;
         }
@@ -314,7 +338,8 @@ impl Workspace {
             self.hist_source,
             hist.as_ref().map_or("none", |h| h.1.as_str()),
             hist.as_ref().map_or(0, |h| h.0.total()),
-            self.before_kind,
+            self.selected
+                .map_or(self.before_kind, |i| self.before_kind_of(i)),
         );
         let p = crate::theme::palette(cx);
         let hex = |c: Hsla| {
@@ -358,8 +383,10 @@ impl Workspace {
             self.inspector_pins.borrow().shown.unwrap_or("none")
         );
         out += &self.setups_state();
+        out += &self.setup_preview_state();
         out += &self.scan_progress_state(cx);
         out += &self.densitometer_state();
+        out += &self.target_state();
         out += &self.negative_state();
         out += &self.tone_state();
         out += &self.color_state();

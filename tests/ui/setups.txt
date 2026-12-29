@@ -73,7 +73,7 @@ click-id setup-import-flexcolor
 expect setup notice: Imported 4 setups from FlexColor (0 new)
 expect setups: stored=5
 # The film-specific setup becomes the default for negatives: the next negative preview starts
-# from it, with the film and engine chosen for the scan.
+# from it, with the film and engine chosen for the scan (Print, whose saturation it becomes).
 click-id setup-default-neg
 expect default-=flexcolor/Film Specific/ACME/Acme Color 200
 click-id devgroup-basic
@@ -82,7 +82,7 @@ click-id film-neg
 click-id mode-scan
 click-id preview
 idle 60
-expect setup look: saturation=18 contrast=6
+expect saturation=1.18
 click-id mode-edit
 click-id setups-toggle
 scroll-to setup-search

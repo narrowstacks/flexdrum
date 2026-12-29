@@ -1,0 +1,35 @@
+# Stop and Quit waits for a scan that has arrived but is not saved yet (issue 860).
+# The wait looks again every 100 ms, on timers that run only with the animation clock.
+# env: FLEXDRUM_UITEST_ANIMATE=1
+sim
+idle 60
+expect preview 60x60
+drag 400 90 710 240
+expect 1 jobs
+click-id res-dropdown
+click-id res-1600
+# The scan arrives and stays in the queue as saving, before it opens in the filmstrip.
+task-hold
+keys secondary-r
+wait-for busy: false
+expect task: Saving scans | 1 batch scan
+keys secondary-q
+expect sheet: Some(QuitWhileBusy)
+click-id quit-anyway
+idle 60
+expect quit: waiting
+# Keep Running ends the wait.
+click-id quit-keep
+expect quit: no
+keys secondary-q
+click-id quit-anyway
+idle 60
+expect quit: waiting
+shot quit-saves-scans.png
+task-release
+wait-for quit: done
+expect-file "60x60-60x45 1.fff"
+# The next start has the scan in the Library.
+restart
+keys secondary-2
+wait-for library: ok open=true scans=1

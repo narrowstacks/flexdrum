@@ -5,7 +5,7 @@ use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use super::model::{AppSettings, PerfOverlay, config_dir};
-use crate::diagnostics::{self, Facts, ScannerFacts};
+use crate::diagnostics::{self, Facts, Redaction, ScannerFacts};
 use crate::logging::{self, Level};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt};
@@ -295,10 +295,24 @@ impl Workspace {
         }
     }
 
+    /// What to take out of a text for a bug report; None with the privacy option off.
+    pub(in crate::workspace) fn redaction(&self) -> Option<Redaction> {
+        self.settings.dev.redact_paths.then(|| {
+            Redaction::new(diagnostics::known_serials(
+                [&self.connected, &self.last_scanner]
+                    .into_iter()
+                    .flatten()
+                    .map(|(_, serial)| serial.as_str()),
+                self.stats.db.as_deref(),
+                &super::config_dir().scanners(),
+            ))
+        })
+    }
+
     fn copy_diagnostics(&mut self, cx: &mut Context<Self>) {
         let text = diagnostics::report(
             &self.diagnostics_facts(diagnostics::RECENT_LINES),
-            self.settings.dev.redact_paths,
+            self.redaction().as_ref(),
         );
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.status = t!("status-diagnostics-copied");
@@ -313,15 +327,15 @@ impl Workspace {
         );
         let start = dirs::desktop_dir().unwrap_or_else(std::env::temp_dir);
         pick_new_path(cx, &start, Some(&name), |w, dir, cx| {
-            let redact = w.settings.dev.redact_paths;
-            let report = diagnostics::report(&w.diagnostics_facts(500), redact);
+            let redact = w.redaction();
+            let report = diagnostics::report(&w.diagnostics_facts(500), redact.as_ref());
             let settings = super::config_dir().settings();
             w.status = match diagnostics::write_bundle(
                 &dir,
                 &report,
                 Some(&settings),
                 &logging::files(),
-                redact,
+                redact.as_ref(),
             ) {
                 Ok(files) => t!(
                     "status-diagnostics-saved",

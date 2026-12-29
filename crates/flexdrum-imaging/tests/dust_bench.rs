@@ -247,13 +247,13 @@ fn a_stroke_on_a_large_simulated_scan() {
 fn write_csv(path: &std::path::Path, cands: &[dust::Candidate]) {
     use std::fmt::Write as _;
     let mut out = String::from(
-        "id,x,y,area,contrast,texture,step,edge_px,edge,interior,elongation,chroma_dev,on_edge,score,kept\n",
+        "id,x,y,area,contrast,texture,step,edge_px,edge,rise_px,interior,elongation,chroma_dev,on_edge,score,kept\n",
     );
     for (i, c) in cands.iter().enumerate() {
         let opt = |v: Option<f32>| v.map_or(String::new(), |v| format!("{v:.3}"));
         writeln!(
             out,
-            "{i},{:.1},{:.1},{},{:.2},{:.2},{:.3},{:.3},{:.3},{},{:.3},{},{},{:.4},{}",
+            "{i},{:.1},{:.1},{},{:.2},{:.2},{:.3},{:.3},{:.3},{},{},{:.3},{},{},{:.4},{}",
             c.x,
             c.y,
             c.area,
@@ -262,6 +262,7 @@ fn write_csv(path: &std::path::Path, cands: &[dust::Candidate]) {
             c.step,
             c.edge_px,
             c.edge,
+            opt(c.rise_px),
             opt(c.interior),
             c.elongation,
             opt(c.chroma_dev),

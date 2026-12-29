@@ -6,7 +6,7 @@ Depends on: batch-queue, robust-transport (failure and stall states)
 ## Goal
 
 Tell the user when an unattended job needs them: a batch finished, a job failed, the scanner
-stalled, or the holder needs turning over. They should not have to come back to the Mac to find a
+stalled, or the holder needs turning over. They should not have to come back to the computer to find a
 2-hour batch stopped at frame 3.
 
 ## Background
@@ -54,7 +54,7 @@ stalled, or the holder needs turning over. They should not have to come back to 
   checked every 10 s while a batch runs, told once per stall, and re-armed by the next progress.
   This is conservative on purpose: a slow high-dpi line never looks stalled at that default.
 - One failure note per failed job, at most 3 per batch (a batch that fails all the way through
-  does not bury the Mac); the done summary always counts every failure. The summary is sent when
+  does not bury the user in banners); the done summary always counts every failure. The summary is sent when
   every job has ended, unless the user canceled (their own doing) or a one-job batch only failed
   (the failure note already says it).
 - Quiet when frontmost: the doc does not ask for it, so the default is to notify anyway; Settings
@@ -65,7 +65,7 @@ stalled, or the holder needs turning over. They should not have to come back to 
 - Click: opens the queue popover with the job's row highlighted, and selects its document when
   the job saved one. Done and stall notes name a job; the batch summary opens the queue only.
 - Webhook or ntfy: deferred (see Follow-ups). No HTTP client is in the app, and adding one only
-  for this is a larger change than the rest of the item. Until then nothing leaves the Mac, which
+  for this is a larger change than the rest of the item. Until then nothing leaves the computer, which
   Settings says.
 - Holder changed: sent when the holder in the scanner is not the one the queued jobs need, once
   per batch (see "Holder changed" below).

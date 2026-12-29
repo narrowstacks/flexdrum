@@ -107,7 +107,7 @@ impl Workspace {
         };
         let filter = Filter {
             limit: None,
-            ..self.library.filter.clone()
+            ..self.library_filter()
         };
         let format = self.library.sheet.format;
         let mut opts = self.library.sheet.opts.clone();
@@ -234,11 +234,11 @@ impl Workspace {
         };
         let mut section = div().v_flex().gap_2().pt_2();
         let what = match &ui.filter.roll {
-            Some(_) => t!("contact-scope", scope = "roll", count = ui.total),
+            Some(_) => t!("contact-scope", scope = "roll", count = ui.total()),
             None if ui.filter == Filter::default() => {
-                t!("contact-scope", scope = "all", count = ui.total)
+                t!("contact-scope", scope = "all", count = ui.total())
             }
-            None => t!("contact-scope", scope = "match", count = ui.total),
+            None => t!("contact-scope", scope = "match", count = ui.total()),
         };
         section = section
             .child(div().text_role(TextRole::Body, cx).numeric().child(what))
@@ -388,7 +388,7 @@ impl Workspace {
                     )
                     .icon(icon(IconName::ImageDown))
                     .label(t!("contact-export"))
-                    .disabled(ui.busy.is_some() || ui.total == 0)
+                    .disabled(ui.busy.is_some() || ui.total() == 0)
                     .on_click(cx.listener(|this, _, window, cx| {
                         // The save dialog's answer closes this sheet without a window at hand,
                         // so the button must not hold the focus then.

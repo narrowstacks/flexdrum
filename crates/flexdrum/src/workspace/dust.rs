@@ -1,10 +1,10 @@
 //! The Dust section of the adjustments panel: FlexColor's dust and scratch repair (`ApplyDust`,
-//! `DustLevel`), its grain filter, the choice of detector and of fill, a viewer overlay of what
-//! the repair marked, and a brush that adds marks or clears them on top of what the detector
+//! `DustLevel`), the choice of detector and of fill, a viewer overlay of what the repair marked, and a brush that adds marks or clears them on top of what the detector
 //! found (one undo step per stroke, stored with the setting in scan pixels). With the overlay
 //! shown and the brush away, a click on a detected spot rejects it whole (another click restores
 //! it) and a shift-drag rejects every spot under the stroke.
 
+use flexdrum_imaging::crop::ScanSize;
 use flexdrum_imaging::develop::{self, Dust, DustDetector};
 use flexdrum_imaging::dust_edits::{self, DustEdits, Mode, Stroke};
 use flexdrum_imaging::knobs::KnobId;
@@ -70,7 +70,12 @@ impl Default for DustUi {
 }
 
 impl Workspace {
-    fn set_dust(&mut self, f: impl FnOnce(&mut Dust), step: Step, cx: &mut Context<Self>) {
+    pub(super) fn set_dust(
+        &mut self,
+        f: impl FnOnce(&mut Dust),
+        step: Step,
+        cx: &mut Context<Self>,
+    ) {
         self.edit_selected(step, cx, |s| {
             let old = develop::dust(s);
             let mut d = old;
@@ -133,6 +138,12 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn put_brush_away(&mut self) {
+        self.dust_ui.brush = Brush::Off;
+        self.dust_ui.rejecting = false;
+        self.dust_ui.stroke.clear();
+    }
+
     /// A stroke starts at `view` (0..1 of the shown image).
     pub(super) fn brush_down(&mut self, view: (f32, f32)) {
         self.dust_ui.stroke = vec![view];
@@ -186,14 +197,14 @@ impl Workspace {
             return;
         }
         let size = self.dust_ui.size;
-        self.push_dust_stroke(cx, |s, (w, h)| {
-            let (shown_w, _) = develop::oriented_size(w, h, s);
+        self.push_dust_stroke(cx, |s, scan| {
+            let (shown_w, _) = develop::oriented_size(scan, s);
             Stroke {
                 mode,
                 radius: size / 2.0 * shown_w as f32 / rect_w,
                 points: points
                     .iter()
-                    .map(|&v| develop::scan_point(w, h, s, v))
+                    .map(|&v| develop::scan_point(scan, s, v))
                     .collect(),
             }
         });
@@ -224,8 +235,8 @@ impl Workspace {
         // The mask's pixel, as a disk just wider than it: whatever the scan's size, it touches
         // the spot the pixel shows.
         let at = ((x as f32 + 0.5) / mw, (y as f32 + 0.5) / mh);
-        self.push_dust_stroke(cx, |s, (w, h)| {
-            let (shown_w, _) = develop::oriented_size(w, h, s);
+        self.push_dust_stroke(cx, |s, scan| {
+            let (shown_w, _) = develop::oriented_size(scan, s);
             Stroke {
                 mode: if rejected {
                     Mode::Restore
@@ -233,24 +244,24 @@ impl Workspace {
                     Mode::Reject
                 },
                 radius: 0.75 * shown_w as f32 / mw,
-                points: vec![develop::scan_point(w, h, s, at)],
+                points: vec![develop::scan_point(scan, s, at)],
             }
         });
         true
     }
 
-    /// Adds the stroke `make` gives (from the setting and the scan's size) to the selected
+    /// Adds the stroke `make` gives (from the setting shown and the scan's size) to the selected
     /// scan's dust edits, as one undo step.
     fn push_dust_stroke(
         &mut self,
         cx: &mut Context<Self>,
-        make: impl FnOnce(&ImageSetting, (usize, usize)) -> Stroke,
+        make: impl FnOnce(&ImageSetting, ScanSize) -> Stroke,
     ) {
         let Some(i) = self.selected else { return };
-        let img = &self.docs[i].doc().image;
-        let (w, h) = (img.width(), img.height());
+        let scan = self.docs[i].doc().scan_size();
+        let (w, h) = (scan.width, scan.height);
+        let stroke = make(&self.docs[i].render_setting(), scan);
         self.edit_selected(Step::New, cx, |s| {
-            let stroke = make(s, (w, h));
             let mut e = develop::dust_edits(s)
                 .filter(|e| (e.width, e.height) == (w, h))
                 .unwrap_or_else(|| DustEdits::new(w, h));
@@ -477,18 +488,6 @@ impl Workspace {
             )
             .child(fills)
             .child(
-                div().py_1().child(tid(
-                    "dust-grain",
-                    checkbox("dust-grain")
-                        .label(t!("dust-grain"))
-                        .checked(d.grain)
-                        .disabled(!on)
-                        .on_click(cx.listener(|this, _: &bool, _, cx| {
-                            this.set_dust(|d| d.grain = !d.grain, Step::New, cx)
-                        })),
-                )),
-            )
-            .child(
                 // What the mask colors mean and how to reject a spot go in an info card, so
                 // the line under it only counts the spots (issue 721).
                 div()
@@ -514,14 +513,15 @@ impl Workspace {
                         cx,
                     )),
             )
-            .child(caption(
-                match (on, spots) {
-                    (false, _) => t!("dust-off"),
-                    (true, Some(n)) => t!("dust-spots-note", spots = spot_count(n)),
-                    (true, None) => t!("dust-spots-pending"),
-                },
-                cx,
-            ))
+            .when(on, |d| {
+                d.child(caption(
+                    match spots {
+                        Some(n) => t!("dust-spots-note", spots = spot_count(n)),
+                        None => t!("dust-spots-pending"),
+                    },
+                    cx,
+                ))
+            })
             .child(
                 div()
                     .pt_2()
@@ -539,6 +539,7 @@ impl Workspace {
                     .child(caption(
                         match strokes {
                             0 if !can_brush && on => t!("dust-brush-previews"),
+                            0 if !can_brush => String::new(),
                             0 => t!("dust-brush-hint"),
                             n => t!("dust-strokes", count = n),
                         },

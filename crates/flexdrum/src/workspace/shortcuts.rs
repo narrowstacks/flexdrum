@@ -70,7 +70,14 @@ const GLOBAL: &[&str] = &["Quit", "HideApp", "HideOthers", "ShowAll", "ShowMainW
 
 /// Actions that work only in Library, and actions that never do: a key can do one of each, as
 /// X rejects in Library and turns the crop in Scan and Edit (#757).
-const LIBRARY_ONLY: &[&str] = &["PickScan", "RejectScan", "UnflagScan"];
+const LIBRARY_ONLY: &[&str] = &[
+    "PickScan",
+    "RejectScan",
+    "UnflagScan",
+    "FirstScan",
+    "LastScan",
+    "OpenScan",
+];
 const NOT_IN_LIBRARY: &[&str] = &["SwapCropOrientation"];
 
 /// Where `action` works: Some(true) only in Library, Some(false) never there, None everywhere.
@@ -119,11 +126,15 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("shift-right", "NudgeRightBig"),
     ("shift-up", "NudgeUpBig"),
     ("shift-down", "NudgeDownBig"),
+    ("c", "CropScan"),
     ("a", "CycleAspect"),
     ("x", "SwapCropOrientation"),
     ("p", "PickScan"),
     ("x", "RejectScan"),
     ("u", "UnflagScan"),
+    ("home", "FirstScan"),
+    ("end", "LastScan"),
+    ("enter", "OpenScan"),
     ("shift-secondary-d", "DetectFrames"),
     ("secondary-p", "Preview"),
     ("secondary-r", "Scan"),
@@ -164,6 +175,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("4", "Rate4"),
     ("5", "Rate5"),
     ("f", "ToggleFocusMap"),
+    ("d", "ToggleDensitometer"),
     ("alt-secondary-l", "ToggleLeftPanel"),
     ("alt-secondary-i", "ToggleRightPanel"),
     ("alt-secondary-f", "ToggleFilmstrip"),
@@ -545,6 +557,10 @@ pub fn context(action: &str, keys: &str) -> Option<&'static str> {
     // menu item works always (issue 758).
     if action == "HidePanels" && is_plain(keys) {
         return Some("Workspace && Idle && !Input");
+    }
+    // Enter on a button that has the focus clicks the button.
+    if action == "OpenScan" && is_plain(keys) {
+        return Some("Workspace && Library && Idle && !Input");
     }
     Some(match (is_plain(keys), library_scope(action)) {
         (true, None) => "Workspace && !Input",

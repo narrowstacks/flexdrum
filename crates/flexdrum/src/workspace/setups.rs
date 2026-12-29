@@ -1,11 +1,16 @@
 //! Setups in the Develop tab: a searchable list of named settings (Flexdrum's own, the user's,
 //! and FlexColor's imported from its install or a folder), applied to the selected pictures,
 //! saved from a picture, renamed, deleted, exported, and chosen as the defaults new positive and
-//! negative previews start from. The rules live in `flexdrum_imaging::setups`.
+//! negative pictures and those of a film stock start from. The rules live in
+//! `flexdrum_imaging::setups`.
 
-use flexdrum_imaging::develop;
+use std::sync::Arc;
+
+use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::catalog::Catalog;
 use flexdrum_imaging::paste::PasteGroups;
 use flexdrum_imaging::setups::{self, Imported, Origin, Setup, SetupStore};
+use flexdrum_imaging::stocks::Stock;
 use flexdrum_imaging::workflow::Film;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -16,7 +21,9 @@ use gpui_kit::*;
 use super::Workspace;
 use super::pick::{PickKind, pick_new_path, pick_paths};
 use super::prefs::config_dir;
+use super::setup_preview::Pointed;
 use super::testid::tid;
+use crate::batch::CropLook;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -60,17 +67,50 @@ impl SetupsUi {
         }
     }
 
-    /// `base` for a new preview of `film`, with the default setup for that film applied.
-    pub(super) fn start_setting(
-        &self,
-        film: Film,
-        base: flexdrum_imaging::settings::ImageSetting,
-    ) -> flexdrum_imaging::settings::ImageSetting {
-        self.store.start_setting(film, base)
+    /// The setup chosen for a film stock.
+    pub(super) fn for_stock(&self, stock: &Stock) -> Option<&Setup> {
+        self.store.for_stock(stock)
     }
 }
 
 impl Workspace {
+    /// The setup a new picture of `film`, on a roll of `stock`, starts from.
+    pub(super) fn start_setup(&self, film: Film, stock: Option<&Stock>) -> Option<Arc<Setup>> {
+        let s = self.setups.store.start_for(film, stock)?;
+        Some(Arc::new(s.clone()))
+    }
+
+    /// The setup for the job `job` that is about to be queued, by its crop's film type and the
+    /// stock of the roll it got. The job keeps it, so a batch does not change while it runs.
+    pub(super) fn new_job_setup(&self, job: u64) -> Option<Arc<Setup>> {
+        let look = (self.job_crops.get(&job)).map_or(CropLook::BATCH, |(_, c)| c.look);
+        let (film, _) = look.resolve(self.batch_film, self.batch_engine);
+        let catalog = self.job_plans.catalog(job);
+        self.start_setup(film, catalog.and_then(|c| self.stock_of(c)))
+    }
+
+    /// The setup job `job`'s scan starts from when it does not take the preview's look.
+    pub(super) fn job_setup(&self, job: u64) -> Option<Arc<Setup>> {
+        let q = self.queue.iter().find(|q| q.id == job)?;
+        q.again.setup.clone()
+    }
+
+    /// The setup document `i` starts from when it is made again as `film`: a preview by the
+    /// current roll's stock, a scan by its own roll's.
+    pub(super) fn doc_setup(&self, i: usize, film: Film) -> Option<Arc<Setup>> {
+        let d = &self.docs[i];
+        let stock = if d.is_preview() {
+            self.roll_ui.stock()
+        } else {
+            d.doc().catalog().and_then(|c| self.stock_of(&c))
+        };
+        self.start_setup(film, stock)
+    }
+
+    fn stock_of(&self, c: &Catalog) -> Option<&Stock> {
+        self.roll_ui.stocks.find(c.roll.stock.as_deref()?)
+    }
+
     /// Creates the search and name fields once (they need the window).
     pub(super) fn setups_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.setups.search.is_some() {
@@ -107,25 +147,13 @@ impl Workspace {
         }
     }
 
-    /// The documents a setup applies to: the marked ones, else the selected one.
-    fn setup_targets(&self) -> Vec<usize> {
-        let marked: Vec<usize> = (0..self.docs.len())
-            .filter(|&i| self.marked.contains(&self.docs[i].id))
-            .collect();
-        if marked.is_empty() {
-            self.selected.into_iter().collect()
-        } else {
-            marked
-        }
-    }
-
     /// Applies a setup to the selected documents, one undo step each.
     pub(super) fn apply_setup(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(setup) = self.setups.store.get(id).cloned() else {
             return;
         };
         let mut n = 0;
-        for i in self.setup_targets() {
+        for i in self.apply_targets() {
             let label = t!("setups-step", name = setup.name.clone());
             let s = setup.apply(&self.docs[i].setting());
             if self.docs[i].set_setting_labelled(s, label) {
@@ -133,36 +161,54 @@ impl Workspace {
                 n += 1;
             }
         }
-        if let Some(i) = self.selected {
-            let s = self.docs[i].setting();
-            self.engine = develop::engine(&s);
-            self.film = develop::film(&s);
-            if self.compare.is_some() {
-                self.ensure_before(i, cx);
-            }
-        }
-        self.pending_slider_sync = true;
         self.status = if n == 0 {
             t!("status-preset-no-change", name = setup.name.clone())
         } else {
             t!("status-setup-applied", name = setup.name.clone(), count = n)
         };
-        self.refresh_menus(cx);
-        cx.notify();
+        // Its preview stays up, without "not applied", until the picture's own render lands.
+        self.ensure_setup_preview(cx);
+        self.looks_applied(cx);
     }
 
     /// Saves the selected picture's look as a new setup and starts renaming it.
     fn save_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        // A preview's setup is named after its frame, not "Preview <frame>".
-        let name = match self.docs[i].kind() {
-            crate::doc::Kind::Preview { frame, .. } => frame.name.to_string(),
-            _ => self.docs[i].name.clone(),
-        };
+        let name = self.setup_source_name(i);
         let id = self
             .setups
             .store
             .add(&name, self.docs[i].setting(), PasteGroups::look());
+        self.name_saved_setup(id, window, cx);
+    }
+
+    /// Saves the selected picture's curves alone as a new setup, and shows it in the setups list
+    /// to name it.
+    pub(super) fn save_curves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let name = t!("setups-curves-name", name = self.setup_source_name(i));
+        let setting = self.docs[i].setting();
+        let id = self.setups.store.add_curves(&name, &setting);
+        // An earlier search could hide it.
+        if let Some(search) = self.setups.search.clone() {
+            search.update(cx, |st, cx| st.set_value("", window, cx));
+        }
+        self.setups.query.clear();
+        self.setups.shelf_open = true;
+        self.name_saved_setup(id, window, cx);
+    }
+
+    /// What a setup saved from document `i` is named after: a preview's frame, not "Preview
+    /// <frame>".
+    fn setup_source_name(&self, i: usize) -> String {
+        match self.docs[i].kind() {
+            crate::doc::Kind::Preview { frame, .. } => frame.name.to_string(),
+            _ => self.docs[i].name.clone(),
+        }
+    }
+
+    /// Keeps the setup just added, selects it and starts its rename.
+    fn name_saved_setup(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.save_setups();
         let name = self.setups.store.get(&id).map(|s| s.name.clone());
         self.setups.notice = name.map(|n| t!("setups-saved", name = n));
@@ -224,6 +270,19 @@ impl Workspace {
         };
         let on = current.as_deref() != Some(id);
         store.set_default(negative, on.then_some(id));
+        self.save_setups();
+        cx.notify();
+    }
+
+    /// Makes the setup the one new pictures of the current roll's stock start from, or stops it
+    /// being that.
+    fn toggle_stock_setup(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(stock) = self.roll_ui.stock() else {
+            return;
+        };
+        let store = &mut self.setups.store;
+        let on = store.for_stock(stock).is_none_or(|s| s.id != id);
+        store.set_for_stock(stock, on.then_some(id));
         self.save_setups();
         cx.notify();
     }
@@ -321,12 +380,18 @@ impl Workspace {
         self.setups.shelf_open
     }
 
+    pub(super) fn setup(&self, id: &str) -> Option<&Setup> {
+        self.setups.store.get(id)
+    }
+
     pub(in crate::workspace) fn close_setups_shelf(&mut self) {
         self.setups.shelf_open = false;
+        self.end_setup_preview();
     }
 
     pub(in crate::workspace) fn toggle_setups_shelf(&mut self, cx: &mut Context<Self>) {
         self.setups.shelf_open = !self.setups.shelf_open;
+        self.end_setup_preview();
         cx.notify();
     }
 
@@ -480,8 +545,25 @@ impl Workspace {
         panel
     }
 
-    /// One setup: its name, its default marks, and what it sets on hover. A click selects it;
-    /// a double click applies it.
+    /// Shows the setup on the picture while the pointer is on an element.
+    fn points_at_setup(
+        &self,
+        id: &str,
+        apply: bool,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static + use<> {
+        let at = Pointed {
+            id: id.to_string(),
+            apply,
+        };
+        let this = cx.entity().downgrade();
+        move |over, _, cx| {
+            let _ = this.update(cx, |w, cx| w.point_at_setup(&at, *over, cx));
+        }
+    }
+
+    /// One setup: its name, its default marks, and what it sets on hover, there and in the
+    /// viewer. A click selects it; a double click applies it.
     fn setup_row(&self, s: &Setup, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = palette(cx);
         let ui = &self.setups;
@@ -492,6 +574,14 @@ impl Workspace {
         }
         if ui.store.default_negative.as_deref() == Some(s.id.as_str()) {
             marks.push('-');
+        }
+        if let Some(stock) = self.roll_ui.stock()
+            && ui.store.for_stock(stock).is_some_and(|f| f.id == s.id)
+        {
+            if !marks.is_empty() {
+                marks.push(' ');
+            }
+            marks.push_str(stock_mark(stock));
         }
         let summary = SharedString::from(crate::labels::setup_summary(s));
         let id = s.id.clone();
@@ -518,6 +608,7 @@ impl Workspace {
                     )
                 })
                 .tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx))
+                .on_hover(self.points_at_setup(&s.id, false, cx))
                 .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                     if e.click_count() > 1 {
                         this.apply_setup(&id, cx);
@@ -538,7 +629,7 @@ impl Workspace {
         let stored = !s.is_built_in();
         let is_pos = ui.store.default_positive.as_deref() == Some(s.id.as_str());
         let is_neg = ui.store.default_negative.as_deref() == Some(s.id.as_str());
-        let targets = self.setup_targets().len();
+        let targets = self.apply_targets().len();
         let origin = match s.origin {
             Origin::BuiltIn => t!("setups-origin-built-in"),
             Origin::Mine => t!("setups-origin-mine"),
@@ -625,17 +716,22 @@ impl Workspace {
             .h_flex()
             .flex_wrap()
             .gap_1()
-            .child(tid(
-                "setup-apply",
-                button("setup-apply", ButtonKind::Primary, ButtonSize::XSmall, cx)
-                    .label(apply_label)
-                    .tooltip(t!("setups-apply-tip"))
-                    .disabled(targets == 0)
-                    .on_click({
-                        let id = id.clone();
-                        cx.listener(move |this, _, _, cx| this.apply_setup(&id, cx))
-                    }),
-            ))
+            .child(
+                div()
+                    .id("setup-apply-hover")
+                    .on_hover(self.points_at_setup(&s.id, true, cx))
+                    .child(tid(
+                        "setup-apply",
+                        button("setup-apply", ButtonKind::Primary, ButtonSize::XSmall, cx)
+                            .label(apply_label)
+                            .tooltip(t!("setups-apply-tip"))
+                            .disabled(targets == 0)
+                            .on_click({
+                                let id = id.clone();
+                                cx.listener(move |this, _, _, cx| this.apply_setup(&id, cx))
+                            }),
+                    )),
+            )
             .child(tid(
                 "setup-default-pos",
                 button(
@@ -681,7 +777,32 @@ impl Workspace {
                     let id = id.clone();
                     cx.listener(move |this, _, _, cx| this.toggle_default(&id, true, cx))
                 }),
-            ));
+            ))
+            .children(self.roll_ui.stock().map(|stock| {
+                let on = ui.store.for_stock(stock).is_some_and(|f| f.id == s.id);
+                let name = stock.name.clone();
+                let id = id.clone();
+                tid(
+                    "setup-default-stock",
+                    button(
+                        "setup-default-stock",
+                        ButtonKind::Ghost,
+                        ButtonSize::XSmall,
+                        cx,
+                    )
+                    .label(if on {
+                        t!("setups-default-stock-on", stock = stock_mark(stock))
+                    } else {
+                        stock_mark(stock).to_string()
+                    })
+                    .tooltip(if on {
+                        t!("setups-default-stock-on-tip", stock = name)
+                    } else {
+                        t!("setups-default-stock-tip", stock = name)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_stock_setup(&id, cx))),
+                )
+            }));
         let row2 = div()
             .h_flex()
             .flex_wrap()
@@ -729,13 +850,16 @@ impl Workspace {
             .map(|s| s.name.as_str())
             .collect();
         format!(
-            "setups: stored={} selected={} renaming={} default+={} default-={} query={:?} \
+            "setups: stored={} selected={} renaming={} default+={} default-={} stock={} query={:?} \
              shown_stored=[{}] list_scroll={}\nsetup notice: {}\nsetup look: {}\n",
             ui.store.setups.len(),
             ui.selected.as_deref().unwrap_or("-"),
             ui.renaming.as_deref().unwrap_or("-"),
             ui.store.default_positive.as_deref().unwrap_or("-"),
             ui.store.default_negative.as_deref().unwrap_or("-"),
+            (self.roll_ui.stock())
+                .and_then(|s| ui.store.for_stock(s))
+                .map_or("-", |s| s.id.as_str()),
             ui.query,
             shown.join(", "),
             f32::from(-ui.scroll.offset().y).round() as i32,
@@ -754,6 +878,15 @@ impl Workspace {
                 )
             }),
         )
+    }
+}
+
+/// How a stock shows on its setup's row and button: its abbreviation, else its name.
+fn stock_mark(s: &Stock) -> &str {
+    if s.short.is_empty() {
+        &s.name
+    } else {
+        &s.short
     }
 }
 

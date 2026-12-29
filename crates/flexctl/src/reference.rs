@@ -101,7 +101,12 @@ pub fn run(a: MatchArgs) -> Result<()> {
             .file_stem()
             .map_or("scan".into(), |s| s.to_string_lossy().replace(' ', "-"));
         let mut view = doc.clone();
+        view.dpi = doc.dpi_resized(full.width, work.width);
         view.image = work.clone().into();
+        let copy = view.scan_size();
+        if let Some(cur) = view.settings.current_mut() {
+            doc.scan_size().move_crop(cur, copy);
+        }
         for (label, s) in [("before", &setting), ("matched", &matched)] {
             if let Some(cur) = view.settings.current_mut() {
                 *cur = develop::keep_orientation(cur, s.clone());

@@ -255,7 +255,7 @@ impl Workspace {
             renders: self
                 .docs
                 .iter()
-                .filter(|d| d.rendering || d.rendering_before)
+                .filter(|d| d.rendering || d.rendering_before || d.rendering_curve_ref)
                 .count(),
             tile_jobs: self
                 .docs

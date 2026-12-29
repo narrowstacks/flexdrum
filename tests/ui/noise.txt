@@ -1,0 +1,46 @@
+# The Noise reduction section: FlexColor's color noise filter and grain filter on the FlexColor
+# engine, Flexdrum's own noise reduction on Print and Flat.
+open tests/ui/fixtures/dusty.tif
+idle 30
+expect engine: Classic
+click-id mode-edit
+click-id tab-develop
+click-id devgroup-detail
+expect-visible section-noise
+click-id cnf-on
+wait 200
+expect color_noise=false
+expect undo=1 redo=0
+click-id cnf-on
+wait 200
+expect color_noise=true
+drag-id slider-cnf-strength 60 0
+idle 30
+expect-not color_noise_radius=0
+expect undo=3 redo=0
+# The grain filter works with Remove dust off.
+click-id dust-grain
+idle 30
+expect dust: on=false level=50 grain=true
+shot noise-flexcolor.png
+# Print has its own controls, off until Grain or Color noise moves. The grain filter stays.
+click-id devgroup-basic
+click-id eng-print
+idle 30
+expect engine: Print
+click-id devgroup-detail
+expect noise: grain=0 size=15 detail=50 color=0 color_size=30 shadows=0
+drag-id slider-noise-grain 60 0
+idle 30
+expect-not noise: grain=0
+drag-id slider-noise-color 60 0
+idle 30
+expect-not color=0
+shot noise-print.png
+# Undo takes the last step back; Reset is a step of its own.
+keys secondary-z
+idle 30
+expect color=0 color_size=30
+click-id reset-noise-grain
+idle 30
+expect noise: grain=0 size=15 detail=50 color=0

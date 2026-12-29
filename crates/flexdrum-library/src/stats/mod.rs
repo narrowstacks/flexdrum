@@ -368,6 +368,17 @@ impl Stats {
         Ok(out)
     }
 
+    /// The serial number of every scanner a pass or event names.
+    pub fn serials(&self) -> Result<Vec<String>> {
+        let db = self.db();
+        let mut st = db.prepare_cached(
+            "SELECT serial FROM passes WHERE serial <> ''
+             UNION SELECT serial FROM events WHERE serial <> ''",
+        )?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The last event of `kind` for real scanners or the simulator.
     pub fn last_event(&self, kind: EventKind, simulated: bool) -> Result<Option<Event>> {
         Ok(self
@@ -545,6 +556,21 @@ mod tests {
         assert_eq!(s.passes(None, false).unwrap(), vec![a.clone()]);
         assert_eq!(s.passes(None, true).unwrap(), vec![a.clone(), b.clone()]);
         assert_eq!(s.passes(Some(150), true).unwrap(), vec![b]);
+    }
+
+    #[test]
+    fn serials_lists_each_scanner_once() {
+        let s = Stats::open_in_memory().unwrap();
+        assert!(s.serials().unwrap().is_empty());
+        s.add_pass(&pass(100, PassKind::Scan, Outcome::Saved))
+            .unwrap();
+        s.add_event(&event(100, EventKind::Error, false)).unwrap();
+        let mut other = event(200, EventKind::Error, false);
+        other.serial = "ZZ9".into();
+        s.add_event(&other).unwrap();
+        other.serial.clear();
+        s.add_event(&other).unwrap();
+        assert_eq!(s.serials().unwrap(), ["AB1234", "ZZ9"]);
     }
 
     #[test]

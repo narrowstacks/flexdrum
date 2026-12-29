@@ -352,6 +352,7 @@ mod tests {
         let look = ScanLook::Own {
             film: Film::ColorNegative,
             engine: flexdrum_imaging::develop::EngineKind::Print,
+            setup: None,
         };
         let t = Instant::now();
         let shown = land(
@@ -450,6 +451,7 @@ mod tests {
         let look = ScanLook::Own {
             film: Film::ColorNegative,
             engine: flexdrum_imaging::develop::EngineKind::Print,
+            setup: None,
         };
         let shown = land(
             (*image).clone(),

@@ -7,7 +7,7 @@ elements: export
 ---
 A scan stays a 3F file with its settings. To use the picture in other applications, export it.
 
-![The Export window: presets at the left, the settings at the right, and the result at the bottom.](img/export-sheet.webp)
+![The Export window: presets with checkboxes at the left, the settings at the right, and the two files that it writes at the bottom.](img/export-sheet.webp)
 
 ## Export one scan
 
@@ -20,6 +20,23 @@ Under the settings, a line shows the folder and the file name that the Save dial
 
 **File > Export to Output Folder** exports to the output folder without a question. **File > Export Marked** exports all the scans that you marked in the filmstrip.
 
+## Export with several presets
+
+One export can write more than one file, for example a full TIFF and a web JPEG.
+
+1. In the list at the left, select the checkbox of each preset.
+2. To change the settings of one of them, click its name.
+3. Make sure that the folder is correct. To use a different folder, click **Change...**.
+4. Click **Export 2 Files**. The number is the number of presets.
+
+**Result** shows the name of each file. If two presets give the same file name, Flexdrum adds the preset name to one of them. There is no Save dialog. If a file exists, the file name preset for exports in **Settings > Export** controls what occurs. The queue shows the progress.
+
+With linked exports, **Update Export** writes only the last of these files again. To update the others, export again.
+
+**File > Export Marked** also has a checkbox for each preset. If you move the 3F files to the Trash (the Recycle Bin on Windows), each 3F moves only after all its exports are complete.
+
+A 3F file is exported alone, so its presets have no checkbox.
+
 ## Kinds of export
 
 - **Edited image:** the developed picture, as you see it in the viewer.
@@ -28,6 +45,10 @@ Under the settings, a line shows the folder and the file name that the Save dial
 - **Raw negative:** the negative as scanned, not inverted, for Negative Lab Pro or a raw editor.
 
 ## Presets
+
+The preset **Flat positive** makes a 16-bit TIFF with low contrast and no clipped tones, from negatives and from slides. Use it when you finish the picture in a different application.
+
+To make your own preset:
 
 1. Change the settings.
 2. Click **Save as Preset...** and type a name.

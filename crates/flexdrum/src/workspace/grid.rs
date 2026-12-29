@@ -45,7 +45,7 @@ impl Workspace {
         if !self.settings.show_grid || w <= 0.0 || h <= 0.0 {
             return v;
         }
-        let (wcm, hcm) = d.view_size_cm();
+        let (wcm, hcm) = d.shown_size_cm();
         let step = self.grid_spacing_cm(d);
         if wcm <= 0.0 || hcm <= 0.0 || step <= 0.0 {
             return v;

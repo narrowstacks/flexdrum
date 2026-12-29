@@ -18,6 +18,20 @@ expect-not marked=0
 click-id dust-show
 idle 30
 shot dust-full-fit.png
+# The draft that a drag of another slider shows leaves the dust in, and the mask stays.
+click-id dust-show
+click-id devgroup-basic
+hold-id slider-bri 30 0
+idle 60
+expect-not marked=0
+shot dust-draft.png
+release
+idle 60
+expect fit=full
+expect-not marked=0
+shot dust-draft-released.png
+click-id devgroup-detail
+click-id dust-show
 # A new level repairs the fit view on its own first, then from the whole scan again.
 drag-id slider-dust-level 60 0
 idle 60

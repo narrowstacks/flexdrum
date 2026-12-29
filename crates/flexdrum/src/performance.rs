@@ -1,5 +1,5 @@
 //! The performance profile (Auto, Full, Reduced): one setting that makes Flexdrum lighter on
-//! older and low-end Macs, and the settings it sets. Each is a setting of its own the user can
+//! older and low-end computers, and the settings it sets. Each is a setting of its own the user can
 //! still change; changing one after picking a profile keeps that change and shows the profile
 //! as Custom.
 //!

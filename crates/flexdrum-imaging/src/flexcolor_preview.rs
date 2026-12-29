@@ -138,6 +138,98 @@ fn find_profile(file: &str) -> Option<PathBuf> {
     })
 }
 
+/// Absolute errors for one color channel, in 8-bit levels.
+#[derive(Clone, Copy, Debug)]
+pub struct ChannelError {
+    pub mean: f64,
+    pub p99: u8,
+    pub max: u8,
+}
+
+/// Differences between a reproduced preview and FlexColor's stored preview.
+pub struct Comparison {
+    pub channels: [ChannelError; 3],
+    /// Percent of all samples off by 0-1, 2-4, 5-10, 11-25 and more than 25 levels.
+    pub hist: [f64; 5],
+    /// Mean signed difference (ours minus FlexColor).
+    pub signed: [f64; 3],
+    /// Mean signed difference by eighth of FlexColor's range. Omit bins with few samples.
+    pub by_tone: [[Option<f64>; 8]; 3],
+}
+
+/// Compare two equal-sized 14-bit RGB previews at the precision of the stored 8-bit image.
+pub fn compare(ours: &Image, theirs: &Image) -> crate::Result<Comparison> {
+    let size = (ours.width, ours.height);
+    let n = ours.data.len() / 3;
+    if size != (theirs.width, theirs.height)
+        || n == 0
+        || !ours.data.len().is_multiple_of(3)
+        || ours.data.len() != theirs.data.len()
+        || ours.width.checked_mul(ours.height) != Some(n)
+    {
+        return Err(crate::Error::Format(
+            "expected two nonempty RGB previews of the same size".into(),
+        ));
+    }
+
+    let mut counts = [[0u64; 256]; 3];
+    let mut signed = [0i64; 3];
+    let mut tone = [[(0i64, 0u64); 8]; 3];
+    for (a, b) in ours
+        .data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(theirs.data.as_chunks::<3>().0)
+    {
+        for c in 0..3 {
+            let reference = (b[c] >> 6).min(255);
+            let delta = i64::from((a[c] >> 6).min(255)) - i64::from(reference);
+            counts[c][delta.unsigned_abs() as usize] += 1;
+            signed[c] += delta;
+            let bin = &mut tone[c][usize::from(reference / 32)];
+            bin.0 += delta;
+            bin.1 += 1;
+        }
+    }
+    let mut bands = [0u64; 5];
+    let channels = counts.map(|hist| {
+        let mut total = 0;
+        let mut seen = 0;
+        let mut p99 = 0;
+        let mut max = 0;
+        for (d, &count) in hist.iter().enumerate() {
+            if count == 0 {
+                continue;
+            }
+            if seen * 100 < n as u64 * 99 {
+                p99 = d as u8;
+            }
+            seen += count;
+            total += d as u64 * count;
+            max = d as u8;
+            bands[match d {
+                0..=1 => 0,
+                2..=4 => 1,
+                5..=10 => 2,
+                11..=25 => 3,
+                _ => 4,
+            }] += count;
+        }
+        ChannelError {
+            mean: total as f64 / n as f64,
+            p99,
+            max,
+        }
+    });
+    Ok(Comparison {
+        channels,
+        hist: bands.map(|k| k as f64 * 100.0 / ours.data.len() as f64),
+        signed: signed.map(|s| s as f64 / n as f64),
+        by_tone: tone.map(|bins| bins.map(|(s, k)| (k >= 50).then(|| s as f64 / k as f64))),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +255,32 @@ mod tests {
         let with = crate::curves::final_luts_with(&s.correction, true);
         let without = crate::curves::final_luts_with(&s.correction, false);
         assert_eq!(with, without);
+    }
+
+    #[test]
+    fn comparison_counts_levels_percentiles_and_signed_tone_errors() {
+        let reference = Image::from_interleaved(10, [64, 2048, 16383].repeat(100));
+        let mut ours = Image::from_interleaved(10, [0, 2304, 14783].repeat(100));
+        ours.data[0] = 64 * 26;
+        let result = compare(&ours, &reference).unwrap();
+        assert_eq!(result.channels.map(|e| e.p99), [1, 4, 25]);
+        assert_eq!(result.channels.map(|e| e.max), [25, 4, 25]);
+        assert_eq!(result.channels[0].mean, 1.24);
+        assert_eq!(result.signed, [-0.74, 4.0, -25.0]);
+        assert_eq!(result.by_tone[1][1], Some(4.0));
+        assert_eq!(result.by_tone[2][7], Some(-25.0));
+        assert_eq!(result.by_tone[0][1], None);
+        assert_eq!(result.hist[0], 33.0);
+    }
+
+    #[test]
+    fn comparison_rejects_missing_and_mismatched_pixels() {
+        let empty = Image::new(0, 0);
+        assert!(compare(&empty, &empty).is_err());
+        let image = Image::new(1, 2);
+        assert!(compare(&image, &Image::new(2, 1)).is_err());
+        let mut short = image.clone();
+        short.data.pop();
+        assert!(compare(&image, &short).is_err());
     }
 }

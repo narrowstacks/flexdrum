@@ -1,0 +1,70 @@
+# The Library grid with more than 500 scans (issue 592): all of them show and only the cells in
+# view are drawn, the keys move the selection and the grid follows it, and the sort menu changes
+# the order.
+library-fixture-roll roll 620
+click-id library
+library-import roll
+wait-for Library: 620 added
+wait-for shown=620 total=620
+wait-for lib 0: 2026-050 #1 | stock=Portra 400 film=ColorNegative rating=0 steps=1 missing=false thumb=true
+expect drawn=0..
+# Only the thumbnails near the view are in memory, not those of the scans further down.
+expect thumb=false
+# With nothing selected, an arrow key selects the first scan in view.
+expect selected=None
+keys right
+expect-visible lib-scan-0
+shot library-large-top.png
+# End goes to the last scan and scrolls to it, Home goes back.
+keys end
+expect ..620
+expect-whole lib-scan-619
+idle 60
+shot library-large-end.png
+keys left
+expect-whole lib-scan-618
+keys home
+expect drawn=0..
+expect-whole lib-scan-0
+# Down moves by one row and keeps the scan in view.
+keys down
+keys down
+keys down
+keys down
+keys down
+keys down
+expect-not drawn=0..
+# Shift with an arrow key selects a range, and takes scans off it again on the way back.
+keys home
+keys shift-right
+keys shift-right
+expect library selection: 3
+keys shift-left
+expect library selection: 2
+keys right
+expect-not library selection
+# Select All takes every scan that matches, in view or not.
+keys secondary-a
+expect library selection: 620
+# A sort order changes the grid at once and stays after a restart.
+keys home
+click-id lib-sort
+shot library-sort-menu.png
+click-id lib-sort-rating
+expect sort=Rating
+expect lib 0: 2026-050 #3 | stock=Portra 400 film=ColorNegative rating=4
+# The selected scan (#1) is now the second one, and it still shows.
+expect-whole lib-scan-1
+restart
+expect sort=Rating
+wait-for lib 0: 2026-050 #3
+# The keys go to the grid after a click on it, also from the search field.
+click-id lib-search
+type tram
+wait-for shown=1 total=1
+click-id lib-scan-0
+expect selected=Some(
+# Enter opens the selected scan in Edit.
+keys enter
+wait-for linked doc
+expect open=false

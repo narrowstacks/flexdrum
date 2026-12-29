@@ -227,7 +227,7 @@ into thousands of independent components that run in parallel. Detection is the 
   two channels (**inferred** from the layer order; unverified on real scans). Base scratches
   refract light and show as dark or bright-edged neutral lines. Both detectors look only for
   denser defects.
-- **Slides:** dust is dark on a slide and on the positive. Deep shadows reach the noise floor
+- **Slides:** dust is dark on a slide and on the positive. Dark detail reach the noise floor
   like dust, so opacity is a weak cue there; edge sharpness and the flat-interior test matter
   more.
 - **Kodachrome and other problem films:** Kodachrome's dyes defeat IR, not visible methods;

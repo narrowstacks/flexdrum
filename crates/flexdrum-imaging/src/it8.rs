@@ -115,6 +115,16 @@ impl Reference {
         })
     }
 
+    /// Reads a reference file: in any one-byte or UTF-8 encoding, with any line ends.
+    pub fn load(path: &std::path::Path) -> Result<Reference> {
+        // No real one is near this: a wrong file (a scan) is not read into memory.
+        if std::fs::metadata(path)?.len() > 4 << 20 {
+            return Err(Error::Format("IT8 reference: the file is too large".into()));
+        }
+        let text = String::from_utf8_lossy(&std::fs::read(path)?).replace('\r', "\n");
+        Reference::parse(&text)
+    }
+
     /// The reference as a CGATS file (XYZ and Lab), as [`Reference::parse`] reads it.
     pub fn to_cgats(&self) -> String {
         let mut out = String::from("IT8.7/1\nORIGINATOR \"Flexdrum\"\n");
@@ -209,11 +219,20 @@ impl Grid {
     /// The center of patch `id` and the half-size of the box averaged around it, or None for an
     /// id off the grid.
     fn locate(&self, id: &str) -> Option<((f32, f32), (f32, f32))> {
-        let dist = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
-        let col = dist(self.a1, self.a22) / (COLUMNS - 1) as f32;
-        let row = dist(self.a1, self.l1) / (ROWS - 1) as f32;
-        // The central 60 % of a patch: 0.3 of the pitch each side.
-        let half = (0.3 * col, 0.3 * row);
+        let step = |a: (f32, f32), b: (f32, f32), n: usize| {
+            let n = (n - 1) as f32;
+            ((b.0 - a.0) / n, (b.1 - a.1) / n)
+        };
+        let col = step(self.a1, self.a22, COLUMNS);
+        let row = step(self.a1, self.l1, ROWS);
+        // The central 60 % of a patch: 0.3 of the pitch each side. On a target that lies on its
+        // side in the scan, the columns run along y.
+        let half = |along: (f32, f32)| {
+            (
+                0.3 * along.0.abs().max(row.0.abs()),
+                0.3 * along.1.abs().max(row.1.abs()),
+            )
+        };
         match place(id)? {
             Place::Color(r, c) => {
                 let (u, v) = (
@@ -222,14 +241,26 @@ impl Grid {
                 );
                 let top = lerp(self.a1, self.a22, u);
                 let bottom = lerp(self.l1, self.l22, u);
-                Some((lerp(top, bottom, v), half))
+                Some((lerp(top, bottom, v), half(col)))
             }
             Place::Gray(n) => {
-                let pitch = dist(self.gs0, self.gs23) / (GRAY_STEPS - 1) as f32;
                 let c = lerp(self.gs0, self.gs23, n as f32 / (GRAY_STEPS - 1) as f32);
-                Some((c, (0.3 * pitch, half.1)))
+                Some((c, half(step(self.gs0, self.gs23, GRAY_STEPS))))
             }
         }
+    }
+
+    /// The area averaged for each patch of a full target (264 colors, then the gray scale), as
+    /// left, top, right and bottom in the units of the grid.
+    pub fn boxes(&self) -> Vec<[f32; 4]> {
+        let colors = (0..ROWS)
+            .flat_map(|r| (1..=COLUMNS).map(move |c| format!("{}{c}", (b'A' + r as u8) as char)));
+        let grays = (0..GRAY_STEPS).map(|n| format!("GS{n}"));
+        colors
+            .chain(grays)
+            .filter_map(|id| self.locate(&id))
+            .map(|((x, y), (hx, hy))| [x - hx, y - hy, x + hx, y + hy])
+            .collect()
     }
 
     /// The mean linear RGB (0..1 of full scale) of each reference patch on the grid, over the
@@ -666,6 +697,71 @@ pub fn build(samples: &[Sample], name: &str) -> Result<(Vec<u8>, Fit, Report)> {
     Ok((icc, f, report))
 }
 
+/// A channel mean at or above this (of full scale) is clipped, or so close that part of the patch is.
+const CLIPPED: f64 = 0.995;
+
+/// A profile built from a scan of a target, and what a person needs to judge it.
+#[derive(Clone, Debug)]
+pub struct Built {
+    /// The model: [`Fit::icc`] writes the profile under any name.
+    pub fit: Fit,
+    pub report: Report,
+    /// The held-out patches read through the profile in use now.
+    pub now: Errors,
+    /// Patches of the reference found on the scan.
+    pub patches: usize,
+    /// The patch with the largest Delta E 2000.
+    pub worst: (String, f64),
+    /// Patches the scan has clipped: their colors are not the target's, so they bend the fit.
+    pub clipped: Vec<String>,
+}
+
+/// Samples the target on `linear` and fits a profile to it, next to what `now` (an ICC profile)
+/// makes of the same patches.
+pub fn build_from_scan(
+    linear: &Image,
+    reference: &Reference,
+    grid: &Grid,
+    now: &[u8],
+) -> Result<Built> {
+    let samples = grid.sample(linear, reference);
+    let (icc, fit, report) = build(&samples, "Target")?;
+    let de = errors(&icc, &samples)?;
+    if de.iter().any(|(a, b)| !a.is_finite() || !b.is_finite()) {
+        return Err(Error::Format(
+            "the patches on the scan do not give a usable profile".into(),
+        ));
+    }
+    let worst = samples
+        .iter()
+        .zip(&de)
+        .max_by(|a, b| a.1.1.total_cmp(&b.1.1))
+        .map(|(s, e)| (s.id.clone(), e.1))
+        .unwrap_or_default();
+    let held: Vec<Sample> = samples
+        .iter()
+        .enumerate()
+        .filter(|(i, s)| held_out(*i, s))
+        .map(|(_, s)| s.clone())
+        .collect();
+    let (de76, de2000): (Vec<f64>, Vec<f64>) = errors(now, &held)?.into_iter().unzip();
+    Ok(Built {
+        fit,
+        report,
+        now: Errors {
+            de76: DeltaEStats::of(&de76),
+            de2000: DeltaEStats::of(&de2000),
+        },
+        patches: samples.len(),
+        worst,
+        clipped: samples
+            .iter()
+            .filter(|s| s.rgb.iter().any(|v| *v >= CLIPPED))
+            .map(|s| s.id.clone())
+            .collect(),
+    })
+}
+
 /// The scanner model [`synthetic`] targets are made with by default: wide primaries (white at
 /// D50), gammas a little off the 2.0 encoding.
 pub const SYNTHETIC_SCANNER: Fit = Fit {
@@ -836,6 +932,69 @@ mod tests {
             crate::icc::profile_description(&icc).as_deref(),
             Some("Flexdrum test 848")
         );
+    }
+
+    /// A strip of film lies on its side in the scan, so the target's columns run along y. Wide
+    /// patches must not be read as tall ones.
+    #[test]
+    fn a_target_on_its_side_reads_the_same_patches() {
+        let (reference, img, grid) = synthetic(&truth(), 0.0, 5);
+        // Every column twice as wide.
+        let mut wide = Image::new(img.width * 2, img.height);
+        let mut side = Image::new(img.height, img.width * 2);
+        for y in 0..img.height {
+            for x in 0..img.width * 2 {
+                let px = &img.data[(y * img.width + x / 2) * 3..][..3];
+                wide.data[(y * wide.width + x) * 3..][..3].copy_from_slice(px);
+                side.data[(x * side.width + y) * 3..][..3].copy_from_slice(px);
+            }
+        }
+        let each = |f: fn((f32, f32)) -> (f32, f32)| Grid {
+            a1: f(grid.a1),
+            a22: f(grid.a22),
+            l1: f(grid.l1),
+            l22: f(grid.l22),
+            gs0: f(grid.gs0),
+            gs23: f(grid.gs23),
+        };
+        let a = each(|(x, y)| (2.0 * x, y)).sample(&wide, &reference);
+        let b = each(|(x, y)| (y, 2.0 * x)).sample(&side, &reference);
+        assert_eq!(a.len(), reference.patches.len());
+        for (a, b) in a.iter().zip(&b) {
+            for c in 0..3 {
+                assert!((a.rgb[c] - b.rgb[c]).abs() < 1e-9, "{}: {a:?} {b:?}", a.id);
+            }
+        }
+        assert_eq!(grid.boxes().len(), ROWS * COLUMNS + GRAY_STEPS);
+    }
+
+    #[test]
+    fn a_build_names_the_clipped_and_the_worst_patch_and_compares_the_profile_in_use() {
+        let (reference, mut img, grid) = synthetic(&truth(), 0.0005, 6);
+        let now = crate::icc::InputProfile::approximate();
+        let run =
+            |img: &Image, grid: &Grid| build_from_scan(img, &reference, grid, now.icc()).unwrap();
+        let good = run(&img, &grid);
+        assert_eq!(good.patches, reference.patches.len());
+        assert!(good.clipped.is_empty(), "{:?}", good.clipped);
+        assert!(good.now.de2000.mean > 10.0 * good.report.held_out.de2000.mean);
+        // Dust white on C5.
+        let ((cx, cy), _) = grid.locate("C5").unwrap();
+        for y in cy as usize - 10..cy as usize + 10 {
+            for x in cx as usize - 10..cx as usize + 10 {
+                img.data[(y * img.width + x) * 3..][..3].fill(16383);
+            }
+        }
+        let bad = run(&img, &grid);
+        assert_eq!(bad.clipped, ["C5"]);
+        assert_eq!(bad.worst.0, "C5");
+        // Marks on the wrong patches give an error that nobody takes for a good profile.
+        let turned = Grid {
+            a1: grid.l22,
+            l22: grid.a1,
+            ..grid
+        };
+        assert!(run(&img, &turned).report.held_out.de2000.mean > 5.0);
     }
 
     /// The approximate (sRGB) scanner profile on the same scan is far off: the report tells a

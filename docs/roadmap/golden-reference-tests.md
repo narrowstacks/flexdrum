@@ -38,11 +38,14 @@ catch regressions in 3F reading/writing, using the owner's real FlexColor files.
 ## Status
 
 Done: `crates/flexdrum-imaging/tests/golden.rs`. `FLEXDRUM_GOLDEN_DIR=<dir> cargo test -p flexdrum-imaging
---test golden -- --ignored --nocapture` renders IFD2 with the stored setting on the classic engine,
-compares with IFD1 (mean, p99, max per channel in 8-bit levels), writes `golden.csv` to
-`$FLEXDRUM_GOLDEN_OUT` (default `out/golden/`) and fails on mean > 1.0. It also strict re-saves each
-file into a temp dir and diffs tag sets per IFD and the stored settings. A generated synthetic set
-(positive, negative, B&W) runs in the normal `cargo test`. First real file (Flextight 848, 596x739
+--test golden -- --ignored --nocapture` renders IFD2 with the stored setting on the classic engine.
+The test compares the result to IFD1 using the same statistics as `flexctl inspect --compare`
+(mean, p99 and maximum per channel in 8-bit levels). It writes `golden.csv` to
+`$FLEXDRUM_GOLDEN_OUT` (default `out/golden/`). For files with both previews, it also saves a
+strict copy in a temporary directory and compares the tags in each IFD and the stored settings.
+A generated synthetic set (positive, negative, B&W) runs in the normal `cargo test`.
+
+First real file (Flextight 848, 596x739
 preview): mean 0.87/0.87/0.85, p99 9, max 40 before the USM port, 0.02/0.03/0.04, p99 1, max 1
 after it; the threshold is now mean 0.1. The Mac corrected preview IFD1 is not ICC converted, so the
 ICC port will not show here. FlexColor for Windows files store a display-converted preview with no
@@ -50,10 +53,14 @@ USM and the neutral curves off (re/image-pipeline.md Part W); `flexcolor_preview
 the flavour from the application string. Three Windows files (2026-12-08): 0.07 to 0.09 through
 Windows ICM; on other OSes they fall back to Little CMS and are held to 2.5.
 
+A scan re-saved by Photoshop can have only one image directory and no FlexColor tags. For
+these files the test checks the 16-bit RGB layout and the image data ranges without decoding
+the full image. The CSV marks these rows as structure only and leaves the preview fields
+empty. The run still needs at least one file with both previews. Missing previews on a tagged
+3F, an incomplete pair or a read error fail the test.
+
 Follow-ups:
 
 - Diff heatmap PNG for the worst files.
 - Strict re-save still loses 0xB4C5 (the only entry left in `KNOWN_GAPS`; see
   flexcolor-3f-compatibility). NewSubfileType and PlanarConfiguration now match FlexColor.
-- Move the comparison stats into a library module so `flexctl inspect --compare` shares them.
-- Photoshop-resaved 3F files have no preview IFDs and are skipped; they need a structure-only check.

@@ -30,13 +30,21 @@ fn task_kind_name(kind: &str) -> String {
         "Reconnecting" => t!("task-kind-reconnecting"),
         "Exporting" => t!("task-kind-exporting"),
         "Opening" => t!("task-kind-opening"),
+        "Scanner profile" => t!("task-kind-scanner-profile"),
         "Matching" => t!("task-kind-matching"),
         other => other.to_string(),
     }
 }
 
-/// How long Quit Anyway waits for a canceled scan to stop the scanner and saves to finish.
+/// How long Quit Anyway waits for a canceled scan to stop the scanner, a restore to stop and the
+/// library to note a saved scan.
 const QUIT_GRACE: Duration = Duration::from_secs(10);
+
+/// Whether Quit Anyway may quit, `waited` after the last save. Saves have no time limit: the pixels of a scan
+/// that is not saved yet are nowhere else, and a large one takes longer than [`QUIT_GRACE`].
+fn may_quit(saving: bool, stopping: bool, waited: Duration) -> bool {
+    !saving && (!stopping || waited > QUIT_GRACE)
+}
 
 #[derive(Default)]
 pub(super) struct TasksUi {
@@ -45,8 +53,10 @@ pub(super) struct TasksUi {
     /// Work started with [`Workspace::begin_task`] or [`Workspace::run_task`] that has not ended.
     running: Vec<(u64, String, String)>,
     next: u64,
-    /// Quit Anyway was chosen: the app quits once the scanner stopped.
+    /// Quit Anyway was chosen: the app quits once the scanner stopped and the scans are saved.
     quitting: bool,
+    /// The wait after Quit Anyway ended (the harness reads it: quitting does not end it).
+    quit: bool,
     hold: TaskHold,
 }
 
@@ -144,14 +154,7 @@ impl Workspace {
             self.status = s;
         }
         let id = self.begin_task(task.what, task.detail);
-        let hold = self
-            .tasks
-            .hold
-            .0
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|(_, rx)| rx.clone());
+        let hold = self.task_hold();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { work() }).await;
@@ -167,7 +170,19 @@ impl Workspace {
         .detach();
     }
 
-    /// Test hook: holds [`Self::run_task`] jobs in the Tasks tab (`true`) or lets them finish.
+    /// What a job waits on before it reports back while the test hook holds tasks.
+    pub(super) fn task_hold(&self) -> Option<async_channel::Receiver<()>> {
+        self.tasks
+            .hold
+            .0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|(_, rx)| rx.clone())
+    }
+
+    /// Test hook: holds [`Self::run_task`] jobs and received scans not opened yet in the Tasks
+    /// tab (`true`) or lets them finish.
     pub fn hold_tasks(&self, on: bool) {
         *self.tasks.hold.0.lock().unwrap() = on.then(async_channel::unbounded);
     }
@@ -192,11 +207,7 @@ impl Workspace {
                 guards_quit: true,
             });
         }
-        let saving = self
-            .queue
-            .iter()
-            .filter(|q| matches!(q.state, JobState::Saving))
-            .count();
+        let saving = self.scans_saving();
         if saving > 0 {
             out.push(BgTask {
                 what: "Saving scans".into(),
@@ -209,6 +220,15 @@ impl Workspace {
             out.push(BgTask {
                 what: "Saving".into(),
                 detail: d.name.clone(),
+                fraction: None,
+                guards_quit: true,
+            });
+        }
+        let exports = self.exports_active();
+        if exports > 0 {
+            out.push(BgTask {
+                what: "Exporting".into(),
+                detail: t!("task-exports-detail", count = exports),
                 fraction: None,
                 guards_quit: true,
             });
@@ -248,6 +268,18 @@ impl Workspace {
         out
     }
 
+    /// Received scans, whole or partial, on their way to a 3F: from their arrival, before they
+    /// have a document, until they are saved or the save failed.
+    fn scans_saving(&self) -> usize {
+        let jobs = self.queue.iter();
+        jobs.filter(|q| matches!(q.state, JobState::Saving)).count() + self.partials.saving()
+    }
+
+    /// Whether a scan or a document is being written.
+    fn saving(&self) -> bool {
+        self.scans_saving() > 0 || self.docs.iter().any(|d| d.save == SaveState::Saving)
+    }
+
     /// Tasks that quitting would cut short.
     fn guarding_tasks(&self, cx: &App) -> usize {
         self.background_tasks(cx)
@@ -266,9 +298,10 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closing the window: allowed unless tasks run, in which case the quit sheet asks.
+    /// Closing the window: allowed unless tasks run, in which case the quit sheet asks. After
+    /// Quit Anyway only saves hold it.
     fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.guarding_tasks(cx) == 0 || self.tasks.quitting {
+        if self.guarding_tasks(cx) == 0 || (self.tasks.quitting && !self.saving()) {
             return true;
         }
         self.sheet = Some(Sheet::QuitWhileBusy);
@@ -276,28 +309,47 @@ impl Workspace {
         false
     }
 
-    /// Quit Anyway: cancels the scan, gives the scanner and saves a moment to stop, then quits.
+    /// The quit sheet closed without quitting: a wait after Quit Anyway ends.
+    pub(super) fn keep_running(&mut self) {
+        self.tasks.quitting = false;
+    }
+
+    /// Quit Anyway: cancels the scan and a restore, gives them a moment to stop, lets saves
+    /// finish, then quits.
     fn quit_anyway(&mut self, cx: &mut Context<Self>) {
         self.tasks.quitting = true;
+        self.release_export_names();
         if self.busy {
             self.session.cancel();
         }
+        self.stop_restore();
         cx.notify();
-        let start = Instant::now();
+        // Since the last save ended: the library notes a scan only after that.
+        let mut since = Instant::now();
         cx.spawn(async move |this, cx| {
             loop {
-                let settled = this
-                    .update(cx, |w, _| {
-                        !w.busy && !w.docs.iter().any(|d| d.save == SaveState::Saving)
-                    })
-                    .unwrap_or(true);
-                if settled || start.elapsed() > QUIT_GRACE {
-                    break;
+                let ready = this.update(cx, |w, _| {
+                    // Keep Running: stay open.
+                    if !w.tasks.quitting {
+                        return None;
+                    }
+                    let saving = w.saving();
+                    if saving {
+                        since = Instant::now();
+                    }
+                    let stopping = w.busy || w.restoring() || w.library.linking();
+                    Some(may_quit(saving, stopping, since.elapsed()))
+                });
+                match ready {
+                    Ok(None) => return,
+                    Ok(Some(false)) => {}
+                    Ok(Some(true)) | Err(_) => break,
                 }
                 cx.background_executor()
                     .timer(Duration::from_millis(100))
                     .await;
             }
+            let _ = this.update(cx, |w, _| w.tasks.quit = true);
             cx.update(quit_now);
         })
         .detach();
@@ -465,7 +517,7 @@ impl Workspace {
     pub(super) fn tasks_debug(&self, cx: &App) -> String {
         let tasks = self.background_tasks(cx);
         let mut out = format!(
-            "tasks: {}{}\nreconnect: {}\nlost device: {}\n",
+            "tasks: {}{}\nreconnect: {}\nlost device: {}\nquit: {}\n",
             tasks.len(),
             if self.tasks.show { " (shown)" } else { "" },
             match self.lost {
@@ -474,6 +526,11 @@ impl Workspace {
                 Some(false) => "manual",
             },
             self.lost_device_label().as_deref().unwrap_or("none"),
+            match (self.tasks.quitting, self.tasks.quit) {
+                (_, true) => "done",
+                (true, false) => "waiting",
+                (false, false) => "no",
+            },
         );
         for t in &tasks {
             out += &format!(
@@ -488,5 +545,21 @@ impl Workspace {
             );
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QUIT_GRACE, may_quit};
+    use std::time::Duration;
+
+    #[test]
+    fn quit_anyway_waits_for_saves_without_a_limit_and_for_the_scanner_with_one() {
+        let late = QUIT_GRACE + Duration::from_secs(1);
+        assert!(may_quit(false, false, Duration::ZERO));
+        assert!(!may_quit(false, true, Duration::ZERO));
+        assert!(may_quit(false, true, late));
+        assert!(!may_quit(true, false, late));
+        assert!(!may_quit(true, true, late));
     }
 }

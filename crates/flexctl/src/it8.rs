@@ -58,9 +58,8 @@ pub fn run(a: BuildProfileArgs) -> Result<()> {
         else {
             return Err("give the scan, --target, --grid and --gray, or --synthetic".into());
         };
-        let text =
-            std::fs::read_to_string(target).map_err(|e| format!("{}: {e}", target.display()))?;
-        let reference = Reference::parse(&text)?;
+        let reference =
+            Reference::load(target).map_err(|e| format!("{}: {e}", target.display()))?;
         let g = points(g, 4, "grid")?;
         let gs = points(gs, 2, "gray")?;
         let doc = crate::open_scan(scan)?;

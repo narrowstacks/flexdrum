@@ -1,0 +1,104 @@
+# Making a scanner profile: open the scan of a made-up IT8 target, pick its reference file, drag
+# the marks to the corner patches, and save the profile, which is then the scanner profile and is
+# recorded in an export.
+target-fixture target
+click-id mode-edit
+open out:target/target.fff
+idle 30
+expect target: on=false
+keys secondary-,
+click-id pref-pane-color
+scroll-to pref-scanner-profile
+click-id pref-scanner-profile
+wait 200
+expect-visible pref-make-profile
+shot scanner-profile-menu-first.png
+click-id pref-make-profile
+expect target: on=true file=None
+expect-visible target-card
+expect-visible target-mark-gs23
+shot scanner-profile-start.png
+# A file that is not a reference changes nothing.
+answer "tests/ui/fixtures/warm-fade.cube"
+click-id target-reference
+wait-for status: Could not read warm-fade.cube
+expect file=None
+answer out:target/target.txt
+click-id target-reference
+wait-for busy=false sel=None fit=Bad
+expect file=Some("target.txt")
+shot scanner-profile-bad.png
+# Each mark on its patch: the picture leaves the card free, so all six are in reach.
+drag-id target-mark-a1 -36 -24
+drag-id target-mark-a22 36 -24
+drag-id target-mark-l1 -36 25
+drag-id target-mark-l22 36 25
+drag-id target-mark-gs0 -36 24
+drag-id target-mark-gs23 36 24
+wait-for busy=false sel=Some("GS23") fit=Better patches=288
+# The arrow keys move the last mark, and the fit follows.
+keys shift-left shift-left shift-left
+wait 300
+wait-for busy=false sel=Some("GS23") fit=
+expect-not new=0.02
+keys shift-right shift-right shift-right
+wait 300
+wait-for busy=false sel=Some("GS23") fit=Better
+shot scanner-profile-good.png
+# Esc during a drag puts the mark back, so the fit is that of the marks shown.
+save-bounds target-mark-a1
+hold-id target-mark-a1 40 40
+keys escape
+release
+wait 300
+wait-for busy=false sel=Some("A1") fit=Better patches=288 new=0.02
+expect-bounds-same target-mark-a1
+click-id target-name
+keys secondary-a
+type Ektachrome 848
+click-id target-save
+expect target: on=false
+expect status: Saved the scanner profile Ektachrome 848
+idle 30
+# The tool compares with the profile in use, also when Settings changes it.
+keys secondary-,
+click-id pref-pane-color
+scroll-to pref-scanner-profile
+click-id pref-scanner-profile
+wait 200
+click-id pref-make-profile
+wait-for busy=false sel=Some("A1") fit=Worse
+keys secondary-,
+click-id pref-forget-profile
+wait 300
+wait-for busy=false sel=Some("A1") fit=Better
+click-id pref-scanner-profile
+wait 200
+click-id pref-made-0
+wait 300
+wait-for busy=false sel=Some("A1") fit=Worse
+keys escape
+click-id target-close
+expect target: on=false
+# A linked export names the profile.
+keys secondary-,
+click-id pref-pane-export
+scroll-to pref-link-exports
+click-id pref-link-exports
+keys escape
+export profiled.tif
+wait-for Exported
+expect-file-has profiled.tif <flexdrum:InputProfile>Ektachrome 848</flexdrum:InputProfile>
+expect-file-has profiled.tif <flexdrum:InputProfileHash>
+# A new start keeps it, and Settings lists it.
+restart
+keys secondary-,
+click-id pref-pane-color
+scroll-to pref-scanner-profile
+expect-visible pref-scanner-profile
+click-id pref-scanner-profile
+wait 200
+expect-visible pref-made-0
+shot scanner-profile-menu.png
+click-id pref-made-0
+expect status: Scanner profile: Ektachrome 848

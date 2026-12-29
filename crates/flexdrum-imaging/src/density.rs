@@ -14,6 +14,8 @@
 //! [`DensityScale`] is the one definition of density every module uses; what differs between
 //! callers is the reference (pedestal and open light) they measure against.
 
+use serde::{Deserialize, Serialize};
+
 use crate::image::Image;
 
 /// Top of the 14-bit scale; a sample here is clipped.
@@ -111,7 +113,7 @@ impl DensityScale {
 }
 
 /// How sure a reading is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Bound {
     /// Within the measurable range.
     Exact,
@@ -122,7 +124,7 @@ pub enum Bound {
 }
 
 /// One channel's density.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     pub d: f32,
     pub bound: Bound,
@@ -233,10 +235,7 @@ impl Densitometer {
     /// dust speck or pinhole does not set them.
     pub fn area(&self, image: &Image, rect: PixelRect, max_samples: usize) -> AreaStats {
         let rect = rect.clamped(image.width, image.height);
-        let stride = ((rect.area() as f64 / max_samples.max(1) as f64)
-            .sqrt()
-            .ceil() as usize)
-            .max(1);
+        let stride = rect.stride(max_samples);
         let mut dens: [Vec<f32>; 3] = Default::default();
         let mut sum = [0f64; 3];
         let mut clipped = [0usize; 3];
@@ -357,6 +356,24 @@ impl PixelRect {
             .collect()
     }
 
+    /// The pixels of `image` inside the rectangle, evenly strided to no more than about `max`.
+    pub fn pixels_at_most(&self, image: &Image, max: usize) -> Vec<[u16; 3]> {
+        let stride = self.stride(max);
+        (self.y0..self.y1)
+            .step_by(stride)
+            .flat_map(|y| {
+                (self.x0..self.x1)
+                    .step_by(stride)
+                    .map(move |x| image.pixel(x, y))
+            })
+            .collect()
+    }
+
+    /// The step in both directions that looks at no more than about `max` pixels.
+    fn stride(&self, max: usize) -> usize {
+        ((self.area() as f64 / max.max(1) as f64).sqrt().ceil() as usize).max(1)
+    }
+
     pub fn area(&self) -> usize {
         self.x1.saturating_sub(self.x0) * self.y1.saturating_sub(self.y0)
     }
@@ -412,6 +429,20 @@ pub struct AreaStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_rect_is_sampled_evenly() {
+        let img = Image::from_interleaved(100, vec![7; 100 * 80 * 3]);
+        let r = PixelRect {
+            x0: 0,
+            y0: 0,
+            x1: 100,
+            y1: 80,
+        };
+        assert_eq!(r.pixels_at_most(&img, 8000), r.pixels(&img));
+        // A stride of 5 on both sides.
+        assert_eq!(r.pixels_at_most(&img, 400).len(), 20 * 16);
+    }
 
     /// A scanner value for transmittance `t`, as calibration writes it.
     fn value(t: f32) -> u16 {

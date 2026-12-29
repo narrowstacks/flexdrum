@@ -22,12 +22,14 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use crate::ScanDocumentExt;
+use crate::cube_look;
 use crate::develop::{self, EngineKind};
 use crate::document::{SOFTWARE, ScanDocument};
 use crate::icc::{self, ColorOptions};
 use crate::image::Image;
 use crate::negative::NegOutput;
 use crate::settings::ImageSetting;
+use crate::slide::SlideParams;
 use crate::{Error, Result};
 
 /// Grid sizes offered: 33 points per channel works everywhere; 65 is the most Resolve reads.
@@ -58,6 +60,9 @@ pub fn log16(v: u16) -> u16 {
     (log_encode(v) * 65535.0).round() as u16
 }
 
+/// The domain of most LUTs, 0 to 1.
+const UNIT: [[f32; 3]; 2] = [[0.0; 3], [1.0; 3]];
+
 /// How a LUT is read between its grid points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interp {
@@ -65,7 +70,7 @@ pub enum Interp {
     Tetrahedral,
 }
 
-/// A 3D LUT as a `.cube` file holds it, domain 0..1.
+/// A 3D LUT as a `.cube` file holds it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lut {
     pub title: String,
@@ -73,6 +78,8 @@ pub struct Lut {
     pub comments: Vec<String>,
     /// Grid points per channel.
     pub size: usize,
+    /// The input values at the first and the last grid point of each channel.
+    pub domain: [[f32; 3]; 2],
     /// Output RGB per grid point, red index fastest (the `.cube` order).
     pub table: Vec<[f32; 3]>,
 }
@@ -106,6 +113,7 @@ impl Lut {
         if !(2..=256).contains(&n) {
             return Err(Error::Format(format!("LUT size {n}: use 2 to 256 points")));
         }
+        cube_look::require(setting)?;
         let gray = develop::is_gray(setting);
         let conv = opts.color.conversion_for(setting)?;
         // Every grid point as a pixel: red along a row, then green, then blue down the rows.
@@ -129,6 +137,7 @@ impl Lut {
             title: title.to_string(),
             comments: header(setting, title, n, conv.description(), gray),
             size: n,
+            domain: UNIT,
             table,
         })
     }
@@ -137,18 +146,19 @@ impl Lut {
         self.table[r + self.size * (g + self.size * b)]
     }
 
-    /// Grid cell and the place in it of an input value.
-    fn cell(&self, x: f32) -> (usize, f32) {
-        let s = x.clamp(0.0, 1.0) * (self.size - 1) as f32;
+    /// Grid cell and the place in it of an input value of channel `c`.
+    fn cell(&self, c: usize, x: f32) -> (usize, f32) {
+        let [lo, hi] = [self.domain[0][c], self.domain[1][c]];
+        let s = ((x - lo) / (hi - lo)).clamp(0.0, 1.0) * (self.size - 1) as f32;
         let i = (s as usize).min(self.size - 2);
         (i, s - i as f32)
     }
 
-    /// The LUT's output for `rgb` (0..1).
+    /// The LUT's output for `rgb`.
     pub fn apply(&self, rgb: [f32; 3], interp: Interp) -> [f32; 3] {
-        let (r, fr) = self.cell(rgb[0]);
-        let (g, fg) = self.cell(rgb[1]);
-        let (b, fb) = self.cell(rgb[2]);
+        let (r, fr) = self.cell(0, rgb[0]);
+        let (g, fg) = self.cell(1, rgb[1]);
+        let (b, fb) = self.cell(2, rgb[2]);
         let c = |dr: usize, dg: usize, db: usize| self.at(r + dr, g + dg, b + db);
         let mix = |p: [f32; 3], q: [f32; 3], f: f32| -> [f32; 3] {
             std::array::from_fn(|i| p[i] + (q[i] - p[i]) * f)
@@ -192,8 +202,9 @@ impl Lut {
         }
         let _ = writeln!(s, "TITLE \"{}\"", self.title.replace('"', "'"));
         let _ = writeln!(s, "LUT_3D_SIZE {}", self.size);
-        let _ = writeln!(s, "DOMAIN_MIN 0.0 0.0 0.0");
-        let _ = writeln!(s, "DOMAIN_MAX 1.0 1.0 1.0");
+        for (name, [r, g, b]) in ["DOMAIN_MIN", "DOMAIN_MAX"].iter().zip(self.domain) {
+            let _ = writeln!(s, "{name} {r:?} {g:?} {b:?}");
+        }
         for p in &self.table {
             let _ = writeln!(s, "{:.6} {:.6} {:.6}", p[0], p[1], p[2]);
         }
@@ -207,17 +218,22 @@ impl Lut {
         Ok(())
     }
 
-    /// Reads a `.cube` 3D LUT with a 0..1 domain (comments, `TITLE`, `LUT_3D_SIZE`,
-    /// `DOMAIN_MIN`/`MAX`, then the table).
+    /// Reads a `.cube` 3D LUT (comments, `TITLE`, `LUT_3D_SIZE`, `DOMAIN_MIN`/`MAX` or Resolve's
+    /// `LUT_3D_INPUT_RANGE`, then the table).
     pub fn parse_cube(text: &str) -> Result<Lut> {
         let bad = |m: String| Error::Format(format!(".cube: {m}"));
         let mut lut = Lut {
             title: String::new(),
             comments: Vec::new(),
             size: 0,
+            domain: UNIT,
             table: Vec::new(),
         };
-        for line in text.lines().map(str::trim) {
+        let numbers = |words: &[&str]| -> Option<Vec<f32>> {
+            let v: Vec<f32> = words.iter().filter_map(|w| w.parse().ok()).collect();
+            (v.len() == words.len() && v.iter().all(|v| v.is_finite())).then_some(v)
+        };
+        for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
             if line.is_empty() {
                 continue;
             }
@@ -237,23 +253,20 @@ impl Lut {
                         .filter(|n| (2..=256).contains(n))
                         .ok_or_else(|| bad(format!("bad size in {line:?}")))?;
                 }
-                "DOMAIN_MIN" | "DOMAIN_MAX" => {
-                    let want = if first == "DOMAIN_MIN" { 0.0 } else { 1.0 };
-                    let ok = rest.len() == 3
-                        && rest
-                            .iter()
-                            .all(|v| v.parse::<f32>().is_ok_and(|v| v == want));
-                    if !ok {
-                        return Err(bad(format!("only a 0..1 domain is read: {line:?}")));
+                "DOMAIN_MIN" | "DOMAIN_MAX" => match numbers(&rest).as_deref() {
+                    Some(&[r, g, b]) => {
+                        lut.domain[usize::from(first == "DOMAIN_MAX")] = [r, g, b];
                     }
-                }
+                    _ => return Err(bad(format!("bad domain: {line:?}"))),
+                },
+                "LUT_3D_INPUT_RANGE" => match numbers(&rest).as_deref() {
+                    Some(&[lo, hi]) => lut.domain = [[lo; 3], [hi; 3]],
+                    _ => return Err(bad(format!("bad domain: {line:?}"))),
+                },
                 "LUT_1D_SIZE" => return Err(bad("1D LUTs are not read".into())),
                 _ => {
-                    let v: Vec<f32> = line
-                        .split_whitespace()
-                        .map(str::parse)
-                        .collect::<std::result::Result<_, _>>()
-                        .map_err(|_| bad(format!("unknown line {line:?}")))?;
+                    let words: Vec<&str> = line.split_whitespace().collect();
+                    let v = numbers(&words).ok_or_else(|| bad(format!("unknown line {line:?}")))?;
                     let [r, g, b] = v[..] else {
                         return Err(bad(format!("expected three values: {line:?}")));
                     };
@@ -267,6 +280,9 @@ impl Lut {
                 lut.table.len(),
                 lut.size
             )));
+        }
+        if (0..3).any(|c| lut.domain[0][c] >= lut.domain[1][c]) {
+            return Err(bad("the domain is empty".into()));
         }
         Ok(lut)
     }
@@ -302,7 +318,51 @@ fn header(s: &ImageSetting, title: &str, size: usize, output: &str, gray: bool) 
     h
 }
 
+/// [`engine_lines`] of a slide on Print or Flat.
+fn slide_lines(s: &ImageSetting, p: &SlideParams) -> Vec<String> {
+    let three = |v: [f32; 3]| format!("{:.4} {:.4} {:.4}", v[0], v[1], v[2]);
+    let mut lines = vec![
+        match p.output {
+            NegOutput::Print { contrast } => format!("Engine: Print, contrast {contrast:.2}."),
+            NegOutput::Flat => "Engine: Flat.".into(),
+        },
+        format!("Black {}, white {}.", three(p.black), three(p.white)),
+        format!(
+            "Exposure {:+.2} stops, balance {}, saturation {:.2}.",
+            p.exposure,
+            three(p.balance),
+            p.saturation
+        ),
+    ];
+    lines.extend(tone_line(s));
+    if let Some(v) = develop::shadow_recovery(s).filter(|v| *v > 0.0) {
+        lines.push(format!("Dark detail: {:.0} %.", v * 100.0));
+    }
+    if p.fade.restore > 0.0 {
+        lines.push(format!(
+            "Restore faded dyes: {:.0} %.",
+            p.fade.restore * 100.0
+        ));
+    }
+    if develop::is_gray(s) {
+        lines.push(format!("Gray mix: {:?}.", develop::gray_mix(s)));
+    }
+    lines
+}
+
+/// The Print tone sliders, when one is set.
+fn tone_line(s: &ImageSetting) -> Option<String> {
+    let t = develop::print_tone(s).filter(|t| !t.is_neutral())?;
+    let [h, sh, w, b] = [t.highlights, t.shadows, t.whites, t.blacks].map(|v| v * 100.0);
+    Some(format!(
+        "Tone: highlights {h:+.0}, shadows {sh:+.0}, whites {w:+.0}, blacks {b:+.0}."
+    ))
+}
+
 fn engine_lines(s: &ImageSetting) -> Vec<String> {
+    if let Some(p) = develop::slide_params(s) {
+        return slide_lines(s, &p);
+    }
     let Some(p) = develop::negative_params(s) else {
         return vec![
             "Engine: Classic (FlexColor 4.8): the setting's levels, curves, color map and \
@@ -335,6 +395,11 @@ fn engine_lines(s: &ImageSetting) -> Vec<String> {
             p.crosstalk
         ),
     ];
+    lines.extend(tone_line(s));
+    if let Some(l) = develop::creative_lut(s).filter(|l| l.amount > 0.0) {
+        let percent = l.amount * 100.0;
+        lines.push(format!("Creative LUT: {}, {percent:.0} %.", l.name));
+    }
     if develop::is_gray(s) {
         lines.push(format!("Gray mix: {:?}.", develop::gray_mix(s)));
     }
@@ -480,6 +545,7 @@ mod tests {
             title: "t".into(),
             comments: vec!["a comment".into()],
             size: n,
+            domain: UNIT,
             table,
         }
     }
@@ -573,6 +639,33 @@ mod tests {
             }
         }
         assert!(Lut::parse_cube("LUT_3D_SIZE 2\n0 0 0\n").is_err());
-        assert!(Lut::parse_cube(&text.replace("DOMAIN_MAX 1.0", "DOMAIN_MAX 2.0")).is_err());
+        assert!(Lut::parse_cube(&text.replace("DOMAIN_MAX 1.0", "DOMAIN_MAX 0.0")).is_err());
+        assert!(Lut::parse_cube(&text.replace("DOMAIN_MAX 1.0", "DOMAIN_MAX nan")).is_err());
+        assert!(Lut::parse_cube("LUT_1D_SIZE 2\n0 0 0\n1 1 1\n").is_err());
+    }
+
+    /// A table for another domain reads the same colors: here 0..2, twice as many values.
+    #[test]
+    fn the_domain_scales_the_input() {
+        let double = ramp_lut(3, |v| v.map(|v| v * 2.0));
+        for domain in [
+            "DOMAIN_MIN 0 0 0\nDOMAIN_MAX 2 2 2",
+            "LUT_3D_INPUT_RANGE 0 2",
+        ] {
+            let text = double.to_cube();
+            let table = text.split_once("DOMAIN_MAX 1.0 1.0 1.0\n").unwrap().1;
+            // A byte order mark, Windows line ends and a comment, as some programs write.
+            let text =
+                format!("\u{feff}# x\nLUT_3D_SIZE 3\n{domain}\n{table}").replace('\n', "\r\n");
+            let lut = Lut::parse_cube(&text).unwrap();
+            assert_eq!(Lut::parse_cube(&lut.to_cube()).unwrap(), lut);
+            for v in [[0.0, 0.5, 1.0], [0.3, 0.7, 0.1]] {
+                let out = lut.apply(v, Interp::Tetrahedral);
+                assert!(
+                    (0..3).all(|c| (out[c] - v[c]).abs() < 1e-5),
+                    "{v:?} {out:?}"
+                );
+            }
+        }
     }
 }

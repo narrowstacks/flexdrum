@@ -3,6 +3,8 @@
 use std::any::{Any, TypeId};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use flexdrum_imaging::crop::{ScanSize, crop_key};
+use flexdrum_imaging::cube_look;
 use flexdrum_imaging::develop::{self, RepairKey};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::export::Format;
@@ -59,6 +61,10 @@ pub fn free_unused_images(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App)
 
 /// 14-bit RGB (gamma-encoded) to a GPUI BGRA image.
 pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
+    new_image(to_bgra(img))
+}
+
+fn to_bgra(img: &Image) -> image::RgbaImage {
     let mut buf = image::RgbaImage::new(img.width as u32, img.height as u32);
     let raw: &mut [u8] = &mut buf;
     for (dst, src) in raw
@@ -72,7 +78,7 @@ pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
         dst[2] = (src[0].min(16383) >> 6) as u8;
         dst[3] = 255;
     }
-    new_image(buf)
+    buf
 }
 
 /// How the viewer shows developed pixels. With a display profile, through the export's
@@ -156,6 +162,35 @@ impl ViewColor {
             Some(t) => view_image(&img, &t),
             None => to_render_image(&img),
         }
+    }
+
+    /// The reference picture of a match, with the scan's crop and turns (`setting`): clear where
+    /// the reference does not reach.
+    pub fn reference(
+        &self,
+        laid: &flexdrum_imaging::reference::Laid,
+        setting: &ImageSetting,
+        scan: flexdrum_imaging::crop::ScanSize,
+    ) -> Arc<RenderImage> {
+        let oriented = |img: &Image| develop::orient_image(img.clone(), setting, scan);
+        let (picture, covered) = (oriented(&laid.picture), oriented(&laid.covered));
+        let mut buf = match self.transform(self.conversion(Source::Srgb, false).as_ref()) {
+            Some(t) => {
+                let mut buf = image::RgbaImage::new(picture.width as u32, picture.height as u32);
+                t.to_bgra(&picture, &mut buf);
+                buf
+            }
+            None => to_bgra(&picture),
+        };
+        let raw: &mut [u8] = &mut buf;
+        let covered = covered.data.as_chunks::<3>().0;
+        for (px, c) in raw.as_chunks_mut::<4>().0.iter_mut().zip(covered) {
+            // An edge pixel that straightening mixed with the black outside goes too.
+            if c[0] < 16000 {
+                *px = [0; 4];
+            }
+        }
+        new_image(buf)
     }
 }
 
@@ -650,6 +685,7 @@ pub fn focus_key(focus: &Arc<Focus>, setting: &ImageSetting) -> u64 {
         .code()
         .hash(&mut h);
     develop::skew(setting).to_bits().hash(&mut h);
+    crop_key(setting).hash(&mut h);
     h.finish()
 }
 
@@ -699,8 +735,9 @@ fn focus_color(r: f32) -> [u8; 4] {
     [0x30, green as u8, red as u8, MAP_ALPHA]
 }
 
-/// Draws `focus` as `setting` shows the document (its orientation and skew).
-pub fn focus_overlay(focus: &Arc<Focus>, setting: &ImageSetting) -> FocusOverlay {
+/// Draws `focus` as `setting` shows the document (its crop, orientation and skew). `dpi` is the
+/// scan's.
+pub fn focus_overlay(focus: &Arc<Focus>, setting: &ImageSetting, dpi: f64) -> FocusOverlay {
     let (map, peaks) = (&focus.map, &focus.peaks);
     let (w, h) = (peaks.width, peaks.height);
     // Film-space layers in one image, turned the way the picture is: relative sharpness + 1
@@ -725,7 +762,8 @@ pub fn focus_overlay(focus: &Arc<Focus>, setting: &ImageSetting) -> FocusOverlay
             layers.data[i + 2] = 16383;
         }
     }
-    let shown = develop::orient_image(layers, setting);
+    let scan = ScanSize::new(focus.size.0, focus.size.1, dpi);
+    let shown = develop::orient_image(layers, setting, scan);
     let (ow, oh) = (shown.width as u32, shown.height as u32);
     let mut tint = image::RgbaImage::new(ow, oh);
     let mut edges = image::RgbaImage::new(ow, oh);
@@ -980,6 +1018,17 @@ pub fn drafts(view: &Image, side: usize) -> bool {
     view.width.max(view.height) > side
 }
 
+/// How a slider drag renders its draft.
+#[derive(Clone, Copy, Debug)]
+pub struct Draft {
+    /// The draft's long side, pixels.
+    pub side: usize,
+    /// Whether the draft repairs dust (the grain filter always runs). Only a drag that changes
+    /// the repair asks for it: at this size the detector takes fine picture detail for dust, so
+    /// the detail would go when a drag starts and come back when it ends.
+    pub repair: bool,
+}
+
 /// The smaller copy of one open document's view that a slider drag renders, made once per
 /// view and draft size.
 #[derive(Clone, Default)]
@@ -989,18 +1038,18 @@ pub struct ViewCache {
 }
 
 impl ViewCache {
-    /// [`render_view`] of `view` under `input` or, with a `draft` side (and a view that
-    /// [`drafts`] at it), of its copy that size at the matching scale. Returns the render and
-    /// the cache to keep.
+    /// [`render_view`] of `view` under `input` or, with a `draft` (and a view that [`drafts`]
+    /// at its side), of its copy that size at the matching scale, with dust repaired only when
+    /// the draft asks for it. Returns the render and the cache to keep.
     pub fn render(
         mut self,
         view: &Arc<Image>,
-        draft: Option<usize>,
+        draft: Option<Draft>,
         input: &RenderInput,
         clip: (bool, bool),
         repairs: &RepairCache,
     ) -> (Rendered, ViewCache) {
-        let Some(side) = draft.filter(|&side| drafts(view, side)) else {
+        let Some(Draft { side, repair }) = draft.filter(|d| drafts(view, d.side)) else {
             return (render_view(view, input, clip, repairs), self);
         };
         let small = match &self.draft {
@@ -1011,10 +1060,13 @@ impl ViewCache {
                 small
             }
         };
-        let input = RenderInput {
+        let mut input = RenderInput {
             scale: input.scale * small.width as f32 / view.width.max(1) as f32,
             ..input.clone()
         };
+        if !repair {
+            input.setting = develop::leave_dust(input.setting);
+        }
         (render_view(&small, &input, clip, repairs), self)
     }
 }
@@ -1113,10 +1165,21 @@ pub fn box_thumbnail(src: &RenderImage, max_side: u32) -> Option<Arc<RenderImage
 /// for one already done.
 const DRAFT_KEY: u64 = 0x9e37_79b9_7f4a_7c15;
 
-/// Render key of a view: the setting, the view color and whether it is a half-size draft.
+/// Mixed into the render key of a picture that shows without its LUT.
+const MISSING_LUT_KEY: u64 = 0xc2b2_ae3d_27d4_eb4f;
+
+/// Render key of a view: the setting, the view color, whether it is a half-size draft and whether
+/// its LUT is missing.
 /// The renderer and the UI state dump both use it, so they agree on what "fresh" means.
 pub fn view_key(setting: &ImageSetting, color: &ViewColor, draft: bool) -> u64 {
-    setting_key(setting) ^ color.key() ^ if draft { DRAFT_KEY } else { 0 }
+    let draft = if draft { DRAFT_KEY } else { 0 };
+    // Loading the file changes the picture and not its setting.
+    let lut = if cube_look::missing(setting).is_some() {
+        MISSING_LUT_KEY
+    } else {
+        0
+    };
+    setting_key(setting) ^ color.key() ^ draft ^ lut
 }
 
 /// Cache key for a rendered setting: the setting's serialized form.
@@ -1274,7 +1337,7 @@ mod tests {
             ]
         };
         let upright = ImageSetting::default();
-        let o = focus_overlay(&focus, &upright);
+        let o = focus_overlay(&focus, &upright, 0.0);
         let s = o.map.size(0);
         assert_eq!((i32::from(s.width), i32::from(s.height)), (384, 256));
         // Sharp on the left (green), soft on the right (red); peaking on the left only.
@@ -1293,7 +1356,7 @@ mod tests {
         let turned = flexdrum_imaging::orient::Orient::IDENTITY
             .rotated(1)
             .apply_to(upright.clone());
-        let t = focus_overlay(&focus, &turned);
+        let t = focus_overlay(&focus, &turned, 0.0);
         assert_ne!(t.key, o.key);
         let s = t.map.size(0);
         assert_eq!((i32::from(s.width), i32::from(s.height)), (256, 384));
@@ -1894,6 +1957,7 @@ mod tests {
 
     /// A drag renders a half-size copy of the view, made once; the render on release is the
     /// full-size render, byte for byte, and reuses the full-size dust repair the drag left alone.
+    /// The draft leaves dust in, unless the drag changes the repair.
     #[test]
     fn drags_render_drafts_at_half_size_and_release_renders_the_same() {
         use flexdrum_imaging::develop::{Adjustments, Dust, EngineKind, Film};
@@ -1913,11 +1977,14 @@ mod tests {
         };
         develop::set_dust(&mut s, &dust);
         let repairs_kept = RepairCache::default();
-        let render = |cache: ViewCache, draft: bool, s: &ImageSetting| {
+        let render = |cache: ViewCache, draft: Option<bool>, s: &ImageSetting| {
             let input = render_input(s, 2.0, doc.dpi, 1.0, &color);
             cache.render(
                 &view,
-                draft.then_some(draft_side),
+                draft.map(|repair| Draft {
+                    side: draft_side,
+                    repair,
+                }),
                 &input,
                 (false, false),
                 &repairs_kept,
@@ -1930,7 +1997,7 @@ mod tests {
         let repairs = || DUST_REPAIRS.with(|n| n.get());
 
         let n = repairs();
-        let (full, cache) = render(ViewCache::default(), false, &s);
+        let (full, cache) = render(ViewCache::default(), None, &s);
         assert_eq!(size(&full), (view.width, view.height));
         let Adjustments::Negative {
             exposure,
@@ -1951,17 +2018,33 @@ mod tests {
                     print_contrast,
                 },
             );
-            let (r, c) = render(cache, true, &s);
+            let (r, c) = render(cache, Some(false), &s);
             cache = c;
             assert_eq!(size(&r), (draft_side, 40 * draft_side / view.width));
-            assert!(r.dust.is_some(), "the draft repairs dust too");
+            assert!(r.dust.is_none(), "the draft leaves dust in");
             drags.push(cache.draft.as_ref().unwrap().2.clone());
         }
         assert!(drags.iter().all(|d| Arc::ptr_eq(d, &drags[0])), "one draft");
-        // One repair at full size, one for the drag, none on release.
+        // One repair at full size, none for the drag or on release.
+        assert_eq!(repairs(), n + 1);
+        let (released, cache) = render(cache, None, &s);
+        assert_eq!(repairs(), n + 1);
+        // A drag of a Dust slider shows its repair.
+        let (dusting, _) = render(cache, Some(true), &s);
+        assert!(dusting.dust.is_some());
         assert_eq!(repairs(), n + 2);
-        let (released, _) = render(cache, false, &s);
-        assert_eq!(repairs(), n + 2);
+        // The grain filter is not dust: a draft keeps it, without marks.
+        let mut grainy = s.clone();
+        develop::set_dust(
+            &mut grainy,
+            &Dust {
+                grain: true,
+                ..dust
+            },
+        );
+        let (grain, _) = render(ViewCache::default(), Some(false), &grainy);
+        assert_eq!(repairs(), n + 3);
+        assert_eq!(grain.dust.unwrap().marked, 0);
         let today = render_view(
             &view,
             &render_input(&s, 2.0, doc.dpi, 1.0, &color),

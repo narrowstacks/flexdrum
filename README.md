@@ -58,8 +58,8 @@ panel.
   by a short code.
 - **Interface:** a native menu bar on macOS (and a menu bar above the toolbar on Windows and
   Linux), customizable keyboard shortcuts, themes with a choice of
-  brightness, accent color and text size, a performance profile for older Macs, and Finder
-  thumbnails and Quick Look previews for 3F files.
+  brightness, accent color and text size, a performance profile for older computers, and, on
+  macOS, Finder thumbnails and Quick Look previews for 3F files.
 - **Command line:** `flexctl` scans, converts and inspects files, analyzes scans, and manages
   rolls and the library. See [docs/cli.md](docs/cli.md) and
   [scripting examples](docs/cli-examples.md).
@@ -165,9 +165,9 @@ Flexdrum runs one copy per config folder: a second launch hands its files to the
 and exits. Pass `--new-instance`, or set `FLEXDRUM_CONFIG_DIR` to another folder, to run a
 second copy.
 
-To test the app as a bundle on this Mac only (Info.plist, icon, Quick Look extensions), without
-the universal build: `just dev-build` writes `dist/dev/Flexdrum.app`, and `just dev-run` builds
-it and runs it with its log in the terminal. Both use the dev profile; add `--release` for an
+On macOS, to test the app as a bundle (Info.plist, icon, Quick Look extensions) for the host
+architecture only, without the universal build: `just dev-build` writes `dist/dev/Flexdrum.app`,
+and `just dev-run` builds it and runs it with its log in the terminal. Both use the dev profile; add `--release` for an
 optimised build. Pass app arguments after `--`:
 
 ```sh
@@ -191,7 +191,7 @@ The app bundle includes Quick Look extensions (3F thumbnails and previews in Fin
 ## Testing
 
 ```sh
-just check      # cargo fmt --check, clippy with warnings as errors, and the UI text checks
+just check      # no em dashes, cargo fmt --check, clippy with warnings as errors, UI text checks
 just test       # unit tests (cargo test --workspace); `just test -p CRATE [FILTER]` for one crate
 just ui-test    # scripted UI tests (tools/ui-test.sh)
 ```
@@ -236,6 +236,10 @@ Each crate has its own README.
 
 The original FlexColor installers and anything extracted from them stay local in git-ignored
 folders (`vendor/`, `re/`). They are never committed.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose a change and send pull requests.
 
 ## License
 

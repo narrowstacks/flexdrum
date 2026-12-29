@@ -29,18 +29,30 @@ impl Workspace {
         self.focus_doc(cx);
     }
 
-    /// Makes `selected` the document shown, keeping the filmstrip marks.
+    /// Makes `selected` the document shown, keeping the filmstrip marks, and scrolls the
+    /// filmstrip to it.
     pub(super) fn focus_doc(&mut self, cx: &mut Context<Self>) {
-        self.gesture = None;
-        self.crop_sel = None;
-        self.view_zoom = 1.0;
-        self.end_crop_zoom(cx);
-        self.pan = (0.0, 0.0);
         if let Some(i) = self.selected {
             let previews = self.docs.iter().map(|d| d.is_preview());
             if let Some(child) = super::filmstrip::strip_child(previews, i) {
                 self.filmstrip_scroll.scroll_to_item(child);
             }
+        }
+        self.show_doc(cx);
+    }
+
+    /// [`Self::focus_doc`] with the filmstrip left where it is.
+    pub(super) fn show_doc(&mut self, cx: &mut Context<Self>) {
+        self.gesture = None;
+        self.crop_sel = None;
+        self.match_amount_left(cx);
+        for d in &mut self.docs {
+            d.set_cropping(false);
+        }
+        self.view_zoom = 1.0;
+        self.end_crop_zoom(cx);
+        self.pan = (0.0, 0.0);
+        if let Some(i) = self.selected {
             self.docs[i].seen = std::time::Instant::now();
             self.trim_pixels();
             self.marked.insert(self.docs[i].id);
@@ -154,6 +166,8 @@ impl Workspace {
         if self.mode() == super::Mode::Edit {
             self.close_survey(cx);
         }
+        // A strength drag under way needs its document to find the roll.
+        self.match_amount_to_roll(cx);
         let current = self.selected.map(|i| self.docs[i].id);
         self.docs.retain(|d| !ids.contains(&d.id));
         for id in &ids {
@@ -264,6 +278,13 @@ impl Workspace {
         let side = self.settings.performance.working_side();
         cx.spawn(async move |this, cx| {
             for path in paths {
+                let Ok(held) = this.update(cx, |w, cx| w.read_file(&path, cx)) else {
+                    return;
+                };
+                // Held until the document is there.
+                let Some(_held) = held else {
+                    continue;
+                };
                 let p = path.clone();
                 // An export Flexdrum wrote opens its source scan ("Edit in Flexdrum").
                 let origin = cx

@@ -1,0 +1,29 @@
+# The Best resolution section of the Info tab: measures the shown scan when asked for, and says
+# why when it cannot tell. Previews do not have it.
+sim
+idle 60
+click-id mode-edit
+click-id tab-info
+expect-not best-dpi-find
+click-id mode-scan
+click-id res-dropdown
+click-id res-1600
+keys secondary-r
+idle 300
+expect save=Saved
+click-id mode-edit
+click-id doc-1
+click-id tab-info
+expect best dpi: none
+scroll 1290 600 3000
+click-id best-dpi-find
+idle 60
+wait-for best dpi: Unclear
+shot best-resolution-unclear.png
+# An imported scan is too small.
+open tests/ui/fixtures/imported.tif
+idle 20
+scroll 1290 600 3000
+click-id best-dpi-find
+idle 20
+wait-for best dpi: Unclear(TooSmall)

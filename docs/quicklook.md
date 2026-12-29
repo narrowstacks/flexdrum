@@ -28,7 +28,7 @@ on the Mac (`docs/re/3f-format.md` section 5).
 
 - `cargo test -p flexdrum-quicklook`: thumbnail and preview selection, FlexColor and Flexdrum
   flavors, the fallback, bad input, and the C ABI.
-- `tools/test-quicklook.sh [out.png]`: builds the extensions for this Mac, registers a throwaway
+- `tools/test-quicklook.sh [out.png]`: builds the extensions for the host architecture, registers a throwaway
   app with LaunchServices and PlugInKit, asks `QLThumbnailGenerator` (what Finder uses) for the
   thumbnail of a synthetic 3F, as `.fff` and `.3f` (`cargo run -p flexdrum-quicklook --example synthetic_3f`), checks
   it is not blank, and unregisters. Quick Look's per-user thumbnail agent can hold a stale

@@ -11,14 +11,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::Result;
 pub use crate::color::GrayMix;
+use crate::crop::{ScanSize, clear_crop};
+use crate::cube_look::{self, CreativeLut};
 use crate::dust_edits::DustEdits;
 use crate::icc;
 use crate::image::Image;
 use crate::negative::{
     self, DEFAULT_CROSSTALK, MAX_CROSSTALK, MAX_SATURATION, NegOutput, NegativeParams,
 };
+use crate::noise::{Denoise, Denoised};
 use crate::orient::Orient;
 use crate::pipeline::{self, EngineChoice};
+use crate::print_tone::PrintTone;
 use crate::rebate::{self, FilmSample};
 use crate::reference;
 use crate::repair::{self, Fill, Marks, Mask};
@@ -26,8 +30,9 @@ use crate::roll;
 use crate::settings::{FilmType, ImageSetting};
 use crate::sharpen::modern::{ModernSharpen, Sharpened};
 pub use crate::slide::Fade;
-use crate::slide::SlideParams;
+use crate::slide::{Recovery, SlideParams};
 use crate::straighten;
+use crate::tile;
 use crate::white_balance::{self, TempTint};
 
 /// Settings key holding the engine choice. FlexColor ignores it; the FlexColor save flavor drops it.
@@ -39,8 +44,11 @@ pub(crate) const GRAY_MIX_KEY: &str = "FlexdrumGrayMix";
 /// FlexColor save flavor drops it and keeps the unturned bounding box.
 pub(crate) const SKEW_KEY: &str = "FlexdrumSkew";
 /// Settings key for FlexColor's GrainReduction, which FlexColor keeps out of its settings plist.
-/// Dropped like `ENGINE_KEY`.
+/// `true` is the filter as part of the dust repair, as in FlexColor: off while `ApplyDust` is.
+/// [`GRAIN_ALONE`] is the filter without the repair. Dropped like `ENGINE_KEY`.
 pub(crate) const GRAIN_KEY: &str = "FlexdrumGrainFilter";
+/// The value of [`GRAIN_KEY`] for the grain filter with dust repair off.
+const GRAIN_ALONE: &str = "Alone";
 /// Settings key choosing Flexdrum's dust detector over FlexColor's. Dropped like `ENGINE_KEY`.
 pub(crate) const DUST_DETECTOR_KEY: &str = "FlexdrumDustDetector";
 /// Settings key choosing how the dust repair fills, when not the detector's default ("Classic"
@@ -51,6 +59,12 @@ pub(crate) const DUST_FILL_KEY: &str = "FlexdrumDustFill";
 pub(crate) const DUST_EDITS_KEY: &str = "FlexdrumDustEdits";
 /// The Print and Flat engines' sharpening ([`ModernSharpening`]).
 pub(crate) const SHARPEN_KEY: &str = "FlexdrumSharpen";
+/// Settings key for the Print and Flat engines' noise reduction ([`NoiseReduction`]). Dropped like
+/// `ENGINE_KEY`.
+pub(crate) const NOISE_KEY: &str = "FlexdrumNoise";
+/// Settings key for the `.cube` LUT over a color negative on Print or Flat ([`CreativeLut`]).
+/// Dropped like `ENGINE_KEY`.
+pub(crate) const LUT_KEY: &str = "FlexdrumLut";
 
 /// The film a setting is for. B&W positive has no FlexColor film type of its own: it is stored as
 /// FlexColor would, a positive (FilmType 0) with a gray Mode.
@@ -384,13 +398,36 @@ fn fit_negative(
 /// the automatic part of a fit done again, every other adjustment kept. The classic engine gets
 /// Highlight and Shadow from the region's histogram, with the setting's Auto % and cast choices
 /// (§I.3); Print and Flat get the film base (from the rebate when `hints` have it) and the
-/// region's density ranges, keeping exposure, balance, contrast and crosstalk (a fit of the
+/// region's density ranges, keeping exposure, balance, contrast, tone and crosstalk (a fit of the
 /// region alone leaves any roll).
 pub fn auto_correct(
     s: &ImageSetting,
     image: &Image,
     region: Option<(f32, f32, f32, f32)>,
     hints: FitHints<'_>,
+) -> ImageSetting {
+    auto_fit(s, image, region, hints, None)
+}
+
+/// [`auto_correct`] for one frame of a roll: it gets a fit of its own over the roll's film base
+/// and stays on the roll, so it can go back to the roll's fit ([`follow_roll`]).
+pub fn auto_correct_frame(
+    s: &ImageSetting,
+    image: &Image,
+    region: Option<(f32, f32, f32, f32)>,
+    hints: FitHints<'_>,
+) -> ImageSetting {
+    let roll = negative_params(s).and_then(|p| p.roll);
+    auto_fit(s, image, region, hints, roll)
+}
+
+/// [`auto_correct`], with the roll that the picture stays on.
+fn auto_fit(
+    s: &ImageSetting,
+    image: &Image,
+    region: Option<(f32, f32, f32, f32)>,
+    hints: FitHints<'_>,
+    roll: Option<negative::Roll>,
 ) -> ImageSetting {
     let mut out = s.clone();
     match choice(s) {
@@ -421,10 +458,17 @@ pub fn auto_correct(
                 }
                 None => hints,
             };
-            let mut p = fit_negative(&preview, film(s), old.output, hints, None);
+            let base = roll.as_ref().map(|r| r.base);
+            let mut p = fit_negative(&preview, film(s), old.output, hints, base);
+            if let Some(roll) = roll {
+                let own = p.clone();
+                p.roll = Some(roll);
+                p.follow_roll(false, &own);
+            }
             p.exposure = old.exposure;
             p.crosstalk = old.crosstalk;
             p.saturation = old.saturation;
+            p.tone = old.tone;
             // The same fit over a strip's frames keeps its roll: a new id is not a change.
             if let (Some(new), Some(prev)) = (&mut p.roll, &old.roll) {
                 let id = std::mem::replace(&mut new.id, prev.id.clone());
@@ -447,6 +491,8 @@ pub fn auto_correct(
             p.exposure = old.exposure;
             p.balance = old.balance;
             p.saturation = old.saturation;
+            p.tone = old.tone;
+            p.recovery.amount = old.recovery.amount;
             let _ = set_choice(&mut out, &EngineChoice::Slide(p));
         }
     }
@@ -488,6 +534,43 @@ pub fn join_roll(
         return false;
     };
     p.join_roll(id, frames, fit, explicit);
+    set_choice(s, &EngineChoice::Modern(p)).is_ok()
+}
+
+/// Puts a Print or Flat setting just fitted to `image` back on `roll`, the roll it was on before:
+/// with the roll's fit, or when it had opted out, with its own fit of `region` over the roll's
+/// base. The roll's ranges stay as they are for the other output too, so its frames match in
+/// whichever they show; a Flat picture can then clip a little more than with a fit for Flat.
+pub fn rejoin_roll(
+    s: &mut ImageSetting,
+    roll: negative::Roll,
+    image: &Image,
+    region: Option<(f32, f32, f32, f32)>,
+    hints: FitHints<'_>,
+) {
+    let Some(mut p) = negative_params(s) else {
+        return;
+    };
+    let follow = roll.follow;
+    p.roll = Some(roll);
+    let _ = set_choice(s, &EngineChoice::Modern(p.clone()));
+    if follow {
+        follow_roll(s, true, &p);
+    } else {
+        *s = auto_correct_frame(s, image, region, hints);
+    }
+}
+
+/// Gives a frame that opted out of its roll's fit the roll's new one, `roll`, to go back to. The
+/// picture stays as it is.
+pub fn offer_roll(s: &mut ImageSetting, roll: &negative::Roll) -> bool {
+    let Some(mut p) = negative_params(s) else {
+        return false;
+    };
+    p.roll = Some(negative::Roll {
+        follow: false,
+        ..roll.clone()
+    });
     set_choice(s, &EngineChoice::Modern(p)).is_ok()
 }
 
@@ -535,6 +618,108 @@ pub fn set_saturation(s: &mut ImageSetting, v: f32) -> bool {
         return false;
     }
     *old = v;
+    set_choice(s, &new).is_ok()
+}
+
+/// Puts `from`'s exposure, balance, Print contrast, tone sliders, shadow recovery, crosstalk and
+/// saturation on `onto`, which keeps its own film base and density ranges. False, with nothing changed, unless both have the
+/// same film type and use the same Print or Flat engine.
+pub fn copy_modern_adjustments(from: &ImageSetting, onto: &mut ImageSetting) -> bool {
+    if film(from) != film(onto) || engine(from) != engine(onto) {
+        return false;
+    }
+    let new = match (choice(from), choice(onto)) {
+        (EngineChoice::Modern(mut f), EngineChoice::Modern(own)) => {
+            // The balance as it is over the picture's own ranges.
+            f.take_ranges(own.d_min, own.d_max, own.gray_line);
+            EngineChoice::Modern(NegativeParams {
+                exposure: f.exposure,
+                balance: f.balance,
+                output: f.output,
+                tone: f.tone,
+                crosstalk: f.crosstalk,
+                saturation: f.saturation,
+                reference_match: None,
+                ..own
+            })
+        }
+        (EngineChoice::Slide(f), EngineChoice::Slide(own)) => EngineChoice::Slide(SlideParams {
+            exposure: f.exposure,
+            balance: f.balance,
+            output: f.output,
+            tone: f.tone,
+            saturation: f.saturation,
+            recovery: Recovery {
+                amount: f.recovery.amount,
+                ..own.recovery
+            },
+            ..own
+        }),
+        _ => return false,
+    };
+    set_choice(onto, &new).is_ok()
+}
+
+/// The tone sliders of a Print setting, negative or slide (None for Flat and classic).
+pub fn print_tone(s: &ImageSetting) -> Option<PrintTone> {
+    let (output, tone) = match choice(s) {
+        EngineChoice::Modern(p) => (p.output, p.tone),
+        EngineChoice::Slide(p) => (p.output, p.tone),
+        EngineChoice::Classic => return None,
+    };
+    matches!(output, NegOutput::Print { .. }).then_some(tone)
+}
+
+/// How much of the dense-shadow recovery a slide on Print has, 0 to 1 (None for anything else).
+pub fn shadow_recovery(s: &ImageSetting) -> Option<f32> {
+    slide_params(s)
+        .filter(|p| matches!(p.output, NegOutput::Print { .. }))
+        .map(|p| p.recovery.amount)
+}
+
+/// Whether a slide on Print has no measured noise for the dense-shadow recovery: its setting is
+/// from before the recovery.
+pub fn needs_shadow_noise(s: &ImageSetting) -> bool {
+    shadow_recovery(s).is_some() && slide_params(s).is_some_and(|p| !p.recovery.is_measured())
+}
+
+/// Measures that noise on `image`, as a fit does, and changes nothing else in the setting.
+pub fn measure_shadow_noise(s: &mut ImageSetting, image: &Image, hints: FitHints<'_>) {
+    let Some(mut p) = slide_params(s) else { return };
+    let area = fit_area(&image.downscale(1024), hints);
+    p.recovery = Recovery {
+        amount: p.recovery.amount,
+        ..SlideParams::analyze(&area, p.output, is_gray(s), 0.0).recovery
+    };
+    let _ = set_choice(s, &EngineChoice::Slide(p));
+}
+
+/// Sets how much of the dense-shadow recovery applies (0 to 1). False when nothing changed (`s`
+/// has no recovery, see [`shadow_recovery`], or already has this much).
+pub fn set_shadow_recovery(s: &mut ImageSetting, amount: f32) -> bool {
+    let amount = amount.clamp(0.0, 1.0);
+    if shadow_recovery(s).is_none_or(|old| (old - amount).abs() < 1e-4) {
+        return false;
+    }
+    let Some(mut p) = slide_params(s) else {
+        return false;
+    };
+    p.recovery.amount = amount;
+    set_choice(s, &EngineChoice::Slide(p)).is_ok()
+}
+
+/// Stores a Print setting's tone sliders. False when nothing changed (another engine, or the
+/// same values).
+pub fn set_print_tone(s: &mut ImageSetting, tone: PrintTone) -> bool {
+    if print_tone(s).is_none_or(|old| old == tone) {
+        return false;
+    }
+    let mut new = choice(s);
+    match &mut new {
+        EngineChoice::Modern(p) => p.tone = tone,
+        EngineChoice::Slide(p) => p.tone = tone,
+        EngineChoice::Classic => return false,
+    }
     set_choice(s, &new).is_ok()
 }
 
@@ -596,7 +781,7 @@ pub fn set_temp_tint(s: &mut ImageSetting, wb: TempTint) -> bool {
 }
 
 /// The classic engine's unsharp mask and color noise filter, in FlexColor's own units (the
-/// setting's `ApplyUSM`, `USMAmount`, `USMRadius`, `USMNoiseLimit`, `ApplyColorNoise` and
+/// setting's `ApplyUSM`, `USMAmount`, `USMRadius`, `USMNoiseLimit`, `ApplyCNFilter` and
 /// `ColorNoiseRadius`). The dark limit stays as the setting has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sharpening {
@@ -649,6 +834,58 @@ pub fn set_modern_sharpening(s: &mut ImageSetting, m: &ModernSharpening) -> bool
     } else if let Ok(v) = plist::to_value(m) {
         s.extra.insert(SHARPEN_KEY.into(), v);
     }
+    true
+}
+
+pub use crate::noise::NoiseReduction;
+
+/// The noise reduction of a Print or Flat setting (off when it has none stored); None for the
+/// classic engine, which has FlexColor's color noise filter ([`Sharpening`]) only.
+pub fn noise_reduction(s: &ImageSetting) -> Option<NoiseReduction> {
+    matches!(choice(s), EngineChoice::Modern(_) | EngineChoice::Slide(_)).then(|| {
+        s.extra
+            .get(NOISE_KEY)
+            .and_then(|v| plist::from_value(v).ok())
+            .unwrap_or_default()
+    })
+}
+
+/// Stores the noise reduction of a Print or Flat setting; false when nothing changed (a classic
+/// setting, or the same values). The defaults are stored as no key.
+pub fn set_noise_reduction(s: &mut ImageSetting, n: &NoiseReduction) -> bool {
+    if noise_reduction(s).is_none_or(|old| old == *n) {
+        return false;
+    }
+    if *n == NoiseReduction::DEFAULT {
+        s.extra.remove(NOISE_KEY);
+    } else if let Ok(v) = plist::to_value(n) {
+        s.extra.insert(NOISE_KEY.into(), v);
+    }
+    true
+}
+
+/// Whether a setting can have a `.cube` LUT: color negatives on Print and Flat, whose sRGB is what
+/// such LUTs read. Slides and the classic engine develop to the scanner's RGB, and gray exports
+/// hold one channel.
+pub fn takes_lut(s: &ImageSetting) -> bool {
+    !is_gray(s) && negative_params(s).is_some()
+}
+
+/// The `.cube` LUT over the picture; None when there is none or the setting cannot have one.
+pub fn creative_lut(s: &ImageSetting) -> Option<CreativeLut> {
+    let v = s.extra.get(LUT_KEY)?;
+    takes_lut(s).then(|| plist::from_value(v).ok()).flatten()
+}
+
+/// Stores the `.cube` LUT, or takes it off; false when nothing changed.
+pub fn set_creative_lut(s: &mut ImageSetting, lut: Option<&CreativeLut>) -> bool {
+    if !takes_lut(s) || creative_lut(s).as_ref() == lut {
+        return false;
+    }
+    match lut.map(plist::to_value) {
+        Some(Ok(v)) => s.extra.insert(LUT_KEY.into(), v),
+        _ => s.extra.remove(LUT_KEY),
+    };
     true
 }
 
@@ -728,6 +965,13 @@ pub fn set_adjustments(s: &mut ImageSetting, a: &Adjustments) {
             }
             let n = Sharpening::NEUTRAL;
             let c = &mut s.correction;
+            // An edit of a tool that is off turns it on, so that the edit shows.
+            if c.saturation.unwrap_or(0) != saturation {
+                crate::tone::enable(&mut c.apply_cc);
+            }
+            if (c.contrast.unwrap_or(0), c.brightness.unwrap_or(0)) != (contrast, brightness) {
+                crate::tone::enable(&mut c.apply_sliders);
+            }
             put(&mut c.saturation, 0, saturation);
             put(&mut c.contrast, 0, contrast);
             put(&mut c.brightness, 0, brightness);
@@ -811,15 +1055,64 @@ pub fn take_look(
     set_choice(s, &EngineChoice::Modern(p)).is_ok()
 }
 
+/// How much of a match to a reference is in a Print or Flat setting, 0..1; None without one.
+pub fn match_amount(s: &ImageSetting) -> Option<f32> {
+    Some(negative_params(s)?.reference_match?.amount)
+}
+
+/// Changes how much of the match to a reference applies (see
+/// [`NegativeParams::set_match_amount`]). False when nothing changed.
+pub fn set_match_amount(s: &mut ImageSetting, amount: f32) -> bool {
+    let Some(mut p) = negative_params(s) else {
+        return false;
+    };
+    p.set_match_amount(amount) && set_choice(s, &EngineChoice::Modern(p)).is_ok()
+}
+
 /// `onto` with the orientation (the image description and the skew) of `from`, when `from` has
-/// one, and `from`'s dust mask edits, which belong to its frame too.
-pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting {
+/// one, and `from`'s crop and dust mask edits, which belong to its frame too.
+pub fn keep_orientation(from: &ImageSetting, mut onto: ImageSetting) -> ImageSetting {
+    clear_crop(&mut onto);
     let mut s = ImageSetting {
         description: from.description.clone().or(onto.description),
         ..onto
     };
     set_skew(&mut s, skew(from));
     set_dust_edits(&mut s, dust_edits(from).as_ref());
+    s
+}
+
+/// `old` with its look taken back to `fresh`, the setting a new picture of the same scan starts
+/// with. What is not the look stays: name, dates, input profile, orientation and dust brush marks.
+/// So does a roll fit that `fresh` cannot make again, so that the frame still matches its roll:
+/// one the user made, or one over the scans of a batch. An automatic fit over a strip that comes
+/// out the same keeps its id, so that a reset of a picture nobody edited changes nothing.
+pub fn reset_to(old: &ImageSetting, fresh: &ImageSetting) -> ImageSetting {
+    let mut s = crate::paste::paste_groups(fresh, old, crate::paste::PasteGroups::look());
+    // A roll fit holds for its film type and kind of output only (#442), whatever the contrast.
+    let kind = |p: &NegativeParams| std::mem::discriminant(&p.output);
+    let output = negative_params(fresh).as_ref().map(kind);
+    let old_roll = negative_params(old)
+        .filter(|p| Some(kind(p)) == output && film(old) == film(fresh))
+        .and_then(|p| p.roll);
+    if let (Some(mut p), Some(mut roll)) = (negative_params(fresh), old_roll) {
+        // Following the roll is how each of its frames starts.
+        roll.follow = true;
+        match &mut p.roll {
+            Some(new) if !roll.explicit => {
+                let id = std::mem::replace(&mut new.id, roll.id.clone());
+                if *new != roll {
+                    new.id = id;
+                }
+            }
+            _ => {
+                let own = p.clone();
+                p.roll = Some(roll);
+                p.follow_roll(true, &own);
+            }
+        }
+        let _ = set_choice(&mut s, &EngineChoice::Modern(p));
+    }
     s
 }
 
@@ -861,9 +1154,11 @@ pub enum DustDetector {
 /// grain filter and detector choice in Flexdrum keys. Runs on the linear scan before any engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dust {
+    /// Whether dust and scratches are found and repaired.
     pub on: bool,
     /// 0 to 100; 50 marks pixels two standard deviations darker than their surroundings.
     pub level: i64,
+    /// FlexColor's grain filter. Runs with or without the dust repair.
     pub grain: bool,
     pub detector: DustDetector,
     /// How marked pixels are filled; None follows the detector (see [`Dust::fill`]).
@@ -883,11 +1178,15 @@ impl Dust {
 
 pub fn dust(s: &ImageSetting) -> Dust {
     let c = &s.correction;
-    let flag = |k: &str| s.extra.get(k).and_then(plist::Value::as_boolean);
+    let on = c.apply_dust.unwrap_or(false);
     Dust {
-        on: c.apply_dust.unwrap_or(false),
+        on,
         level: c.dust_level.unwrap_or(50).clamp(0, 100),
-        grain: flag(GRAIN_KEY).unwrap_or(false),
+        grain: match s.extra.get(GRAIN_KEY) {
+            Some(plist::Value::Boolean(v)) => *v && on,
+            Some(v) => v.as_string() == Some(GRAIN_ALONE),
+            None => false,
+        },
         detector: match s
             .extra
             .get(DUST_DETECTOR_KEY)
@@ -904,13 +1203,21 @@ pub fn dust(s: &ImageSetting) -> Dust {
     }
 }
 
+/// Stores `d`. A setting from Flexdrum up to 0.1.2 can hold a grain filter that waits for the
+/// repair: it stays while the repair is off and comes back when the repair goes on, as it did
+/// there.
 pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
+    let waiting = !s.correction.apply_dust.unwrap_or(false)
+        && s.extra.get(GRAIN_KEY) == Some(&plist::Value::Boolean(true));
     s.correction.apply_dust = Some(d.on);
     s.correction.dust_level = Some(d.level.clamp(0, 100));
     if d.grain {
-        s.extra
-            .insert(GRAIN_KEY.into(), plist::Value::Boolean(true));
-    } else {
+        let v = match d.on {
+            true => plist::Value::Boolean(true),
+            false => plist::Value::String(GRAIN_ALONE.into()),
+        };
+        s.extra.insert(GRAIN_KEY.into(), v);
+    } else if !waiting {
         s.extra.remove(GRAIN_KEY);
     }
     match d.detector {
@@ -955,23 +1262,26 @@ pub fn set_dust_edits(s: &mut ImageSetting, e: Option<&DustEdits>) {
 /// the brush edits laid over what it finds.
 pub(crate) struct RepairPlan {
     pub(crate) p: repair::Params,
+    /// Whether dust is looked for; off when only the grain filter runs.
+    detect: bool,
     pub(crate) detector: DustDetector,
     pub(crate) edits: Option<DustEdits>,
 }
 
 /// The repair a setting asks for on an image of `dpi`, None when it changes nothing. Brush edits
-/// run the repair even when the level finds nothing.
+/// run the repair even when the level finds nothing; the grain filter runs without the repair.
 pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<RepairPlan> {
     let d = dust(s);
     let p = repair::Params {
-        level: d.level as f64 / 100.0,
+        level: if d.on { d.level as f64 / 100.0 } else { 0.0 },
         dpi,
         grain: d.grain,
         fill: d.fill(),
     };
-    let edits = dust_edits(s);
-    (d.on && (p.active() || (edits.is_some() && dpi > 0.0))).then_some(RepairPlan {
+    let edits = dust_edits(s).filter(|_| d.on);
+    (p.active() || (edits.is_some() && dpi > 0.0)).then_some(RepairPlan {
         p,
+        detect: d.on,
         detector: d.detector,
         edits,
     })
@@ -980,6 +1290,9 @@ pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<RepairPlan> {
 /// What the plan's detector finds, before the brush edits: neither detector makes a full-size
 /// mask.
 fn plan_detection(linear: &Image, plan: &RepairPlan) -> Marks {
+    if !plan.detect {
+        return Marks::new(linear.width, linear.height);
+    }
     match plan.detector {
         DustDetector::Classic => repair::detect_marks(linear, &plan.p),
         DustDetector::Auto => crate::dust::detect_marks(linear, plan.p.dpi, plan.p.level),
@@ -1003,7 +1316,7 @@ pub fn detect_key(s: &ImageSetting, dpi: f64) -> Option<RepairKey> {
     let d = dust(s);
     Some(RepairKey {
         dust: Dust {
-            on: true,
+            on: d.on,
             level: d.level,
             grain: false,
             detector: d.detector,
@@ -1050,6 +1363,37 @@ pub fn repair_detected(
     })
 }
 
+/// `s` with dust left in: no detection and no brush edits. The grain filter, the other part of
+/// the repair, stays as it was.
+pub fn leave_dust(mut s: ImageSetting) -> ImageSetting {
+    let d = Dust {
+        level: 0,
+        detector: DustDetector::Classic,
+        ..dust(&s)
+    };
+    set_dust(&mut s, &d);
+    set_dust_edits(&mut s, None);
+    s
+}
+
+/// What a dust mask on screen was made for: the repair and the orientation. A mask of an equal
+/// key still fits the picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaskKey {
+    repair: Option<RepairKey>,
+    description: Option<crate::settings::ImageDescription>,
+    skew: f32,
+}
+
+/// The [`MaskKey`] of `s` for a scan of `dpi`.
+pub fn mask_key(s: &ImageSetting, dpi: f64) -> MaskKey {
+    MaskKey {
+        repair: repair_key(s, dpi),
+        description: s.description.clone(),
+        skew: skew(s),
+    }
+}
+
 /// Everything a dust repair reads besides the pixels: the setting's dust settings, its brush
 /// edits and the resolution it runs at. A repair of the same pixels under an equal key is the
 /// same.
@@ -1092,7 +1436,7 @@ pub fn repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Repaired> {
 }
 
 /// The dust mask a setting finds on linear data at `dpi`, brush edits applied (unrepaired, not
-/// oriented); None when the setting's dust removal is off.
+/// oriented); None when the setting repairs nothing.
 pub fn dust_mask(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Mask> {
     let plan = repair_params(s, dpi)?;
     Some(plan_marks(&plan_detection(linear, &plan), &plan).to_mask())
@@ -1121,7 +1465,8 @@ pub fn set_gray_mix(s: &mut ImageSetting, mix: GrayMix) {
 
 /// A developed image: 14-bit gamma-encoded RGB, and whether the setting is a gray mode. Gray
 /// images have three equal channels; exports write one of them. `dust` is the mask the dust
-/// repair used, oriented like the image, when the setting removes dust.
+/// repair used, oriented like the image, when the setting removes dust; an empty one when only the
+/// grain filter ran.
 pub struct Developed {
     pub image: Image,
     pub gray: bool,
@@ -1130,7 +1475,8 @@ pub struct Developed {
 
 /// Develops linear 14-bit RGB (any size) with a setting. `dark_std_dev` is the scan's dark noise
 /// level (`ScanDocument::dark_std_dev`) and `dpi` its resolution, which sizes the dust repair (0
-/// skips it). `orient` mirrors and rotates as the setting asks. Sharpening uses the
+/// skips it). `orient` crops, straightens, mirrors and rotates as the setting asks
+/// ([`orient_image`]). Sharpening uses the
 /// full-resolution radius, as FlexColor does for exports and for the corrected preview it stores
 /// in a 3F.
 pub fn develop(
@@ -1185,10 +1531,12 @@ pub fn develop_repaired(
         None => (engine.render(linear), None),
     };
     if orient {
+        let full = |v: usize| (v as f64 / f64::from(scale)).round() as usize;
+        let scan = ScanSize::new(full(linear.width), full(linear.height), dpi);
         Developed {
-            image: orient_image(image, s),
+            image: orient_image(image, s, scan),
             gray: engine.grayscale(),
-            dust: dust.map(|m| orient_mask(m, s)),
+            dust: dust.map(|m| orient_mask(m, s, scan)),
         }
     } else {
         Developed {
@@ -1199,38 +1547,53 @@ pub fn develop_repaired(
     }
 }
 
-/// The setting of a flat positive of a negative (docs/roadmap/flat-positive-output.md): the Flat
-/// engine with the setting's fit, exposure, balance and crosstalk (a classic setting is fitted
-/// afresh), its density ranges widened until next to nothing clips in `linear` (the scan), and
-/// no curves or sharpening, which belong to the editor it is graded in. Dust repair and
-/// orientation stay. None for positives, which have no Flat engine.
+/// The setting of a flat positive (docs/roadmap/flat-positive-output.md): the Flat engine with
+/// the setting's fit, exposure, balance, saturation, crosstalk and faded-dye restoration (a
+/// classic setting is fitted afresh), its black and white moved apart until next to nothing clips
+/// in `linear` (the scan), and no curves, sharpening or LUT, which belong to the editor it is
+/// graded in. Dust repair and orientation stay. A slide fitted afresh is fitted on the pictures that
+/// `hints` find.
 pub fn flat_positive(
     s: &ImageSetting,
     linear: &Image,
-) -> Result<Option<(ImageSetting, negative::FlatFit)>> {
-    if film(s).is_positive() {
-        return Ok(None);
-    }
-    let fitted;
-    let p = match choice(s) {
-        EngineChoice::Modern(p) => p,
-        EngineChoice::Classic | EngineChoice::Slide(_) => {
-            fitted = fit(s.clone(), EngineKind::Flat, linear, false)?;
-            negative_params(&fitted).expect("a negative fitted for Flat has parameters")
+    hints: FitHints<'_>,
+) -> Result<(ImageSetting, negative::FlatFit)> {
+    let flat = |c: EngineChoice| match c {
+        EngineChoice::Modern(p) => {
+            let (p, f) = p.flat_unclipped(linear);
+            Some((EngineChoice::Modern(p), f))
+        }
+        EngineChoice::Slide(p) => {
+            let (p, f) = p.flat_unclipped(linear);
+            Some((EngineChoice::Slide(p), f))
+        }
+        EngineChoice::Classic => None,
+    };
+    let (choice, flat) = match flat(choice(s)) {
+        Some(f) => f,
+        None => {
+            let hints = if film(s).is_positive() {
+                hints
+            } else {
+                FitHints::default()
+            };
+            let fitted = fit_with(s.clone(), EngineKind::Flat, linear, false, hints)?;
+            flat(self::choice(&fitted)).expect("a setting fitted for Flat has parameters")
         }
     };
-    let flat = p.flat_unclipped(linear);
     let mut out = s.clone();
-    set_choice(&mut out, &EngineChoice::Modern(flat.params.clone()))?;
+    set_choice(&mut out, &choice)?;
     out.correction.apply_curves = Some(false);
     out.extra.remove(SHARPEN_KEY);
-    Ok(Some((out, flat)))
+    out.extra.remove(NOISE_KEY);
+    out.extra.remove(LUT_KEY);
+    Ok((out, flat))
 }
 
-/// The engine that renders a setting: [`pipeline::engine`], followed by the modern sharpener when
-/// a Print or Flat setting sharpens. `dpi` is the full scan's and `scale` the render's size over
-/// it: the classic sharpener's radius scales as FlexColor's preview does, the modern one is
-/// sized in microns on the film. Every develop, banded export and tile builds its engine here.
+/// The engine that renders a setting: [`pipeline::engine`], followed by the noise reduction, the
+/// modern sharpener and the `.cube` LUT when a Print or Flat setting has them. `dpi` is the full scan's and
+/// `scale` the render's size over it: the classic filters' radii scale as FlexColor's preview
+/// does, the modern ones are sized in microns on the film. Every develop, banded export and tile builds its engine here.
 pub fn render_engine(
     s: &ImageSetting,
     dark_std_dev: f32,
@@ -1238,27 +1601,35 @@ pub fn render_engine(
     scale: f32,
 ) -> Box<dyn pipeline::Engine> {
     let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), scale);
-    let modern = modern_sharpening(s).and_then(|m| ModernSharpen::new(&m, dpi * f64::from(scale)));
-    match modern {
+    let dpi = dpi * f64::from(scale);
+    let engine = match noise_reduction(s).and_then(|n| Denoise::new(&n, dpi)) {
+        Some(n) => Box::new(Denoised::new(engine, n)),
+        None => engine,
+    };
+    let modern = modern_sharpening(s).and_then(|m| ModernSharpen::new(&m, dpi));
+    let engine = match modern {
         Some(m) => Box::new(Sharpened::new(engine, m)),
         None => engine,
-    }
+    };
+    // Last, so that noise reduction and sharpening do the same with and without it.
+    cube_look::over(engine, s)
 }
 
 /// The per-pixel part of a setting's render: its engine at full size with the classic unsharp
-/// mask, color noise filter and modern sharpener off (they look at neighbors). Dust and grain repair and orientation
-/// are not in it either. Where the setting has none of those, `render` equals [`develop`]
+/// mask and color noise filter off, and no modern noise reduction or sharpener (they look at
+/// neighbors). Dust and grain repair and orientation are not in it either. Where the setting has none of those, `render` equals [`develop`]
 /// without orientation. What a look LUT samples (`lut` module).
 pub fn look_engine(s: &ImageSetting, dark_std_dev: f32) -> Box<dyn pipeline::Engine> {
     let mut c = s.correction.clone();
     c.apply_usm = Some(false);
     c.apply_color_noise = Some(false);
-    pipeline::engine(&choice(s), &c, dark_std_dev, gray_mix(s), 1.0)
+    let engine = pipeline::engine(&choice(s), &c, dark_std_dev, gray_mix(s), 1.0);
+    cube_look::over(engine, s)
 }
 
 /// A mask oriented like [`orient_image`].
-fn orient_mask(m: Mask, s: &ImageSetting) -> Mask {
-    image_mask(orient_image(mask_image(&m), s))
+fn orient_mask(m: Mask, s: &ImageSetting, scan: ScanSize) -> Mask {
+    image_mask(orient_image(mask_image(&m), s, scan))
 }
 
 /// A mask as an image to orient, its states in the first channel.
@@ -1284,9 +1655,14 @@ pub(crate) fn image_mask(img: Image) -> Mask {
     }
 }
 
-/// Straighten by the skew (when there is one), then mirror and rotate as the setting's
-/// ImageDescription asks.
-pub fn orient_image(img: Image, s: &ImageSetting) -> Image {
+/// Cut out the setting's crop, straighten that by the skew (when there is one), then mirror and
+/// rotate as the setting's ImageDescription asks. `scan` is the whole scan that `img` shows, at
+/// full size or smaller.
+pub fn orient_image(img: Image, s: &ImageSetting, scan: ScanSize) -> Image {
+    let img = match scan.crop_resized(s, img.width, img.height) {
+        Some(r) => img.cut(r),
+        None => img,
+    };
     let img = match skew(s) {
         d if straighten::is_skewed(d) => straighten::straighten(&img, d),
         _ => img,
@@ -1294,28 +1670,29 @@ pub fn orient_image(img: Image, s: &ImageSetting) -> Image {
     Orient::of_setting(s).image(img)
 }
 
-/// The point of a `width` x `height` scan (pixels, film orientation) shown at `view` (0..1
-/// across the developed image, oriented and straightened as the setting asks). Inverts
-/// [`orient_image`].
-pub fn scan_point(width: usize, height: usize, s: &ImageSetting, view: (f32, f32)) -> (f32, f32) {
+/// The point of a scan (pixels, film orientation) shown at `view` (0..1 across the developed
+/// image, cropped, oriented and straightened as the setting asks). Inverts [`orient_image`].
+pub fn scan_point(scan: ScanSize, s: &ImageSetting, view: (f32, f32)) -> (f32, f32) {
     let (x, y) = Orient::of_setting(s).inverse().point(view);
+    let (x0, y0, width, height) = scan.crop(s).unwrap_or((0, 0, scan.width, scan.height));
+    let (x0, y0) = (x0 as f32, y0 as f32);
     let deg = skew(s);
     if !straighten::is_skewed(deg) {
-        return (x * width as f32, y * height as f32);
+        return (x0 + x * width as f32, y0 + y * height as f32);
     }
     let deg = deg.clamp(-straighten::MAX_SKEW_DEG, straighten::MAX_SKEW_DEG);
     let (sw, sh) = straighten::straightened_size(width, height, deg);
     let (u, v) = ((x - 0.5) * sw as f32, (y - 0.5) * sh as f32);
     let (sn, cs) = deg.to_radians().sin_cos();
     (
-        width as f32 / 2.0 + u * cs - v * sn,
-        height as f32 / 2.0 + u * sn + v * cs,
+        x0 + width as f32 / 2.0 + u * cs - v * sn,
+        y0 + height as f32 / 2.0 + u * sn + v * cs,
     )
 }
 
-/// Size in pixels of a `width` x `height` scan once the setting's orientation (skew included)
-/// is applied.
-pub fn oriented_size(width: usize, height: usize, s: &ImageSetting) -> (usize, usize) {
+/// Size in pixels of a scan once the setting's crop and orientation (skew included) are applied.
+pub fn oriented_size(scan: ScanSize, s: &ImageSetting) -> (usize, usize) {
+    let (width, height) = scan.cropped(s);
     Orient::of_setting(s).size(straighten::straightened_size(width, height, skew(s)))
 }
 
@@ -1348,7 +1725,7 @@ fn develop_bands(
 
 /// [`develop`] at full resolution, oriented and converted by `conv` (skipped when it is the
 /// identity), handed to `sink` in bands of rows from the top: the export's pixels, streamed to a
-/// TIFF or collected into an image. The bands are identical to [`develop`] (see `develop_bands`).
+/// TIFF or collected into an image. An error when the setting's LUT is not on this computer. The bands are identical to [`develop`] (see `develop_bands`).
 pub fn converted_bands(
     linear: &Image,
     s: &ImageSetting,
@@ -1357,6 +1734,7 @@ pub fn converted_bands(
     conv: Option<&icc::Conversion>,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
+    cube_look::require(s).map_err(io::Error::other)?;
     match conv {
         Some(c) if !c.is_identity() => develop_bands(linear, s, dark_std_dev, dpi, &mut |b| {
             let mut b = b.clone();
@@ -1388,15 +1766,17 @@ fn develop_bands_of(
             bands(
                 linear,
                 s,
+                dpi,
                 engine.margin() + p.margin(),
                 rows,
-                &|b, y0| engine.render(&patch.apply(b, y0, &p)),
+                &|b, at| engine.render(&patch.apply_part(b, at, &p)),
                 sink,
             )
         }
         None => bands(
             linear,
             s,
+            dpi,
             engine.margin(),
             rows,
             &|b, _| engine.render(b),
@@ -1405,11 +1785,18 @@ fn develop_bands_of(
     }
 }
 
-/// The linear scan oriented as the setting asks, in bands like `develop_bands`.
-pub fn orient_bands(linear: &Image, s: &ImageSetting, sink: &mut BandSink<'_>) -> io::Result<()> {
+/// The linear scan, `dpi` its resolution, cropped and oriented as the setting asks, in bands like
+/// `develop_bands`.
+pub fn orient_bands(
+    linear: &Image,
+    s: &ImageSetting,
+    dpi: f64,
+    sink: &mut BandSink<'_>,
+) -> io::Result<()> {
     bands(
         linear,
         s,
+        dpi,
         0,
         band_rows(linear.width),
         &|b, _| b.clone(),
@@ -1417,20 +1804,30 @@ pub fn orient_bands(linear: &Image, s: &ImageSetting, sink: &mut BandSink<'_>) -
     )
 }
 
-/// Renders `linear` in bands of `rows` rows (each with `margin` rows of context), orients them like
-/// [`orient_image`] and hands the output to `sink` from the top. `render` gets each band with its
-/// context and the row of the scan the context starts at.
+/// Renders the crop of `linear` in bands of `rows` rows (each with `margin` pixels of context),
+/// orients them like [`orient_image`] and hands the output to `sink` from the top. `render` gets
+/// each band with its context and the column and row of the scan the context starts at.
 fn bands(
     linear: &Image,
     s: &ImageSetting,
+    dpi: f64,
     margin: usize,
     rows: usize,
-    render: &dyn Fn(&Image, usize) -> Image,
+    render: &dyn Fn(&Image, (usize, usize)) -> Image,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
+    let full = (linear.width, linear.height);
+    let crop = ScanSize::new(full.0, full.1, dpi).crop(s);
+    let (left, top, w, h) = crop.unwrap_or((0, 0, full.0, full.1));
     if straighten::is_skewed(skew(s)) {
         // Turning by a fine angle needs the whole render: build it, then hand it out in bands.
-        let out = orient_image(render(linear, 0), s);
+        let out = if crop.is_some() {
+            let ctx = tile::grow((left, top, w, h), margin, full);
+            render(&linear.cut(ctx), (ctx.0, ctx.1)).cut((left - ctx.0, top - ctx.1, w, h))
+        } else {
+            render(linear, (0, 0))
+        };
+        let out = Orient::of_setting(s).image(straighten::straighten(&out, skew(s)));
         let line = out.width * 3;
         for y0 in (0..out.height).step_by(rows.max(1)) {
             let y1 = (y0 + rows.max(1)).min(out.height);
@@ -1446,27 +1843,17 @@ fn bands(
         turns: quarter,
         mirror,
     } = Orient::of_setting(s);
-    let (w, h) = (linear.width, linear.height);
     let rows = rows.max(1);
-    let line = w * 3;
-    // Input rows y0..y0 + rows, rendered and mirrored.
+    // Rows y0..y0 + rows of the crop, rendered and mirrored.
+    let (x0, x1) = (left.saturating_sub(margin), (left + w + margin).min(full.0));
     let band = |y0: usize| {
         let y1 = (y0 + rows).min(h);
         // Every band but the last gets the same size, the first one its spare context below,
         // so the allocator reuses one band's buffers for the next.
-        let c0 = y0.saturating_sub(margin);
-        let c1 = (c0 + rows + 2 * margin).max(y1 + margin).min(h);
-        let ctx = Image {
-            width: w,
-            height: c1 - c0,
-            data: linear.data[c0 * line..c1 * line].to_vec(),
-        };
-        let out = render(&ctx, c0);
-        let out = Image {
-            width: w,
-            height: y1 - y0,
-            data: out.data[(y0 - c0) * line..(y1 - c0) * line].to_vec(),
-        };
+        let c0 = (top + y0).saturating_sub(margin);
+        let c1 = (c0 + rows + 2 * margin).max(top + y1 + margin).min(full.1);
+        let out = render(&linear.cut((x0, c0, x1 - x0, c1 - c0)), (x0, c0));
+        let out = out.cut((left - x0, top + y0 - c0, w, y1 - y0));
         if mirror { out.mirror() } else { out }
     };
     let starts = (0..h).step_by(rows);
@@ -1935,6 +2322,66 @@ mod tests {
         assert_eq!(film(&kept), Film::ColorNegative);
     }
 
+    /// A reset drops the edits and keeps the turn; an unedited strip stays equal, roll id
+    /// included, and a roll fit the user made stays.
+    #[test]
+    fn reset_drops_edits_and_keeps_the_frame() {
+        let scan = negative_scan();
+        let sample = FilmSample {
+            base: None,
+            pictures: vec![negative::pixels(&scan), negative::pixels(&scan)],
+        };
+        let hints = FitHints {
+            sample: Some(&sample),
+            ..FitHints::default()
+        };
+        let base = default_setting(Film::ColorNegative);
+        let fresh = || fit_with(base.clone(), EngineKind::Print, &scan, false, hints).unwrap();
+
+        let mut start = fresh();
+        start.description = Some(ImageDescription {
+            rotation: Some(1),
+            ..Default::default()
+        });
+        // Not the look: a reset leaves these.
+        start.extra.insert("Created".into(), "then".into());
+        start.info = Some(String::new());
+        start
+            .correction
+            .extra
+            .insert("InputProfile".into(), "Flextight Input".into());
+        assert_eq!(reset_to(&start, &fresh()), start);
+
+        let mut edited = start.clone();
+        assert!(set_saturation(&mut edited, 0.4));
+        set_crosstalk(&mut edited, 0.1);
+        let tone = PrintTone {
+            whites: -0.5,
+            ..PrintTone::default()
+        };
+        assert!(set_print_tone(&mut edited, tone));
+        assert_eq!(reset_to(&edited, &fresh()), start);
+
+        // The user's roll over a strip's fresh fit, and a batch's roll over a fit of one frame.
+        let one = fit(base.clone(), EngineKind::Print, &scan, false).unwrap();
+        assert_eq!(negative_params(&one).unwrap().roll, None);
+        let mut roll = negative_params(&start).unwrap();
+        roll.d_max[0] += 0.2;
+        for (explicit, fresh) in [(true, fresh()), (false, one)] {
+            let mut start = start.clone();
+            assert!(join_roll(&mut start, "mine", 5, &roll, explicit));
+            let mut edited = start.clone();
+            assert!(set_saturation(&mut edited, 0.4));
+            let mut p = negative_params(&edited).unwrap();
+            p.output = NegOutput::Print { contrast: 1.7 };
+            set_choice(&mut edited, &EngineChoice::Modern(p)).unwrap();
+            let p = negative_params(&reset_to(&edited, &fresh)).unwrap();
+            assert_eq!(p.saturation, 1.0);
+            assert_eq!(p.roll, negative_params(&start).unwrap().roll);
+            assert_eq!(p.d_max, roll.d_max);
+        }
+    }
+
     #[test]
     fn oriented_develop_equals_the_document_render() {
         let mut s = ImageSetting::new("x", ImageCorrection::positive());
@@ -1982,6 +2429,10 @@ mod tests {
     }
 
     /// A grainy 53 x 37 scan, so sharpening changes pixels near band edges.
+    fn size(img: &Image, dpi: f64) -> ScanSize {
+        ScanSize::new(img.width, img.height, dpi)
+    }
+
     fn grainy() -> Image {
         let mut img = Image::new(53, 37);
         let mut seed = 7u32;
@@ -2086,7 +2537,7 @@ mod tests {
                 ..Default::default()
             });
             set_skew(&mut s, deg);
-            let out = orient_image(scan.clone(), &s);
+            let out = orient_image(scan.clone(), &s, size(&scan, 0.0));
             let (bx, by) = (0..out.height)
                 .flat_map(|y| (0..out.width).map(move |x| (x, y)))
                 .max_by_key(|&(x, y)| out.data[(y * out.width + x) * 3])
@@ -2095,7 +2546,7 @@ mod tests {
                 (bx as f32 + 0.5) / out.width as f32,
                 (by as f32 + 0.5) / out.height as f32,
             );
-            let (x, y) = scan_point(w, h, &s, view);
+            let (x, y) = scan_point(size(&scan, 0.0), &s, view);
             assert!(
                 (x - 40.5).abs() < 1.0 && (y - 13.5).abs() < 1.0,
                 "r{rotation} m{mirror} {deg}: {x} {y}"
@@ -2396,6 +2847,39 @@ mod tests {
         };
         set_dust(&mut s, &d);
         assert_eq!(dust(&s), d);
+        // The grain filter works without the repair, but a file from when it did not keeps its
+        // look: `true` with the repair off is off.
+        let mut old = s.clone();
+        old.correction.apply_dust = Some(false);
+        assert!(!dust(&old).grain);
+        assert!(repair_params(&old, 3200.0).is_none());
+        // It waits for the repair through other changes, and comes back with it.
+        let level = Dust {
+            level: 30,
+            ..dust(&old)
+        };
+        set_dust(&mut old, &level);
+        assert_eq!(dust(&old), level);
+        set_dust(&mut old, &Dust { on: true, ..level });
+        assert!(dust(&old).grain);
+        old.correction.apply_dust = Some(false);
+        let alone = Dust { on: false, ..d };
+        set_dust(&mut old, &alone);
+        assert_eq!(dust(&old), alone);
+        assert!(!flexcolor_setting(&old).extra.contains_key(GRAIN_KEY));
+        let scan = grainy();
+        let (plain, grain) = (
+            develop(
+                &scan,
+                &default_setting(Film::ColorNegative),
+                2.0,
+                3200.0,
+                false,
+            ),
+            develop(&scan, &old, 2.0, 3200.0, false),
+        );
+        assert!(plain.image != grain.image);
+        assert_eq!(grain.dust.unwrap().marked(), 0);
         let fc = flexcolor_setting(&s);
         assert_eq!(
             (fc.correction.apply_dust, fc.correction.dust_level),
@@ -2441,7 +2925,12 @@ mod tests {
         // Off, or no resolution: the stage is skipped and no mask is reported.
         let scan = crate::repair::tests::grainy(40, 40, 1);
         assert!(develop(&scan, &s, 2.0, 0.0, false).dust.is_none());
-        set_dust(&mut s, &Dust { on: false, ..d });
+        let off = Dust {
+            on: false,
+            grain: false,
+            ..d
+        };
+        set_dust(&mut s, &off);
         assert!(develop(&scan, &s, 2.0, 3200.0, false).dust.is_none());
     }
 
@@ -2552,6 +3041,7 @@ mod tests {
                             bands(
                                 &scan,
                                 &s,
+                                0.0,
                                 engine.margin(),
                                 rows,
                                 &|b, _| engine.render(b),
@@ -2560,7 +3050,7 @@ mod tests {
                         });
                         assert_eq!(
                             (banded.width, banded.height),
-                            oriented_size(scan.width, scan.height, &s)
+                            oriented_size(size(&scan, 0.0), &s)
                         );
                         assert_eq!(
                             banded, whole,
@@ -2569,12 +3059,120 @@ mod tests {
                     }
                     assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, 0.0, k)), whole);
                     assert_eq!(
-                        collect(|k| orient_bands(&scan, &s, k)),
-                        orient_image(scan.clone(), &s)
+                        collect(|k| orient_bands(&scan, &s, 0.0, k)),
+                        orient_image(scan.clone(), &s, size(&scan, 0.0))
                     );
                 }
             }
         }
+    }
+
+    /// A crop cuts the render of the whole scan, before the straightening and the turns: the whole
+    /// render, the banded export, the raw export and the sizes agree, with every kind of repair.
+    #[test]
+    fn a_crop_cuts_every_render() {
+        use crate::repair::tests::{add_specks, grainy as film};
+        let dpi = 2400.0;
+        let mut scan = film(90, 120, 5);
+        add_specks(
+            &mut scan,
+            &[(12, 20, 2), (40, 41, 2), (60, 90, 3), (31, 70, 1)],
+        );
+        let full = size(&scan, dpi);
+        let mut base = default_setting(Film::Positive);
+        set_adjustments(
+            &mut base,
+            &Adjustments::Classic {
+                saturation: 0,
+                contrast: 0,
+                brightness: 0,
+                sharpen: Sharpening {
+                    usm: true,
+                    amount: 180,
+                    radius: 25,
+                    threshold: 4,
+                    color_noise: true,
+                    color_noise_radius: 15,
+                },
+            },
+        );
+        for (rect, rotation, mirror, deg, dust) in [
+            ((10, 15, 51, 80), 0, false, 0.0, false),
+            ((10, 15, 51, 80), 1, true, 0.0, true),
+            ((0, 40, 90, 60), 2, false, 0.0, true),
+            ((39, 0, 51, 120), 3, false, 0.0, false),
+            ((10, 15, 51, 80), 0, false, 2.5, true),
+            ((10, 15, 51, 80), 1, true, -4.0, false),
+        ] {
+            let what = format!("{rect:?} r{rotation} m{mirror} {deg} dust {dust}");
+            let mut s = base.clone();
+            set_dust(
+                &mut s,
+                &Dust {
+                    on: dust,
+                    level: 60,
+                    grain: dust,
+                    detector: DustDetector::Classic,
+                    fill: None,
+                },
+            );
+            let flat = develop(&scan, &s, 2.0, dpi, false).image;
+            s.description = Some(ImageDescription {
+                rotation: Some(rotation),
+                mirror: Some(mirror),
+                ..Default::default()
+            });
+            set_skew(&mut s, deg);
+            let turn = |img: Image| {
+                let img = straighten::straighten(&img.cut(rect), deg);
+                Orient::of_setting(&s).image(img)
+            };
+            let (want, raw) = (turn(flat), turn(scan.clone()));
+            assert!(full.set_crop(&mut s, rect));
+            assert_eq!(full.crop(&s), Some(rect), "{what}");
+            let whole = develop(&scan, &s, 2.0, dpi, true);
+            assert!(whole.image == want, "{what}");
+            assert_eq!(oriented_size(full, &s), (want.width, want.height), "{what}");
+            assert_eq!(whole.dust.is_some(), dust);
+            for rows in [1, 7, 33, 500] {
+                let b = collect(|k| develop_bands_of(&scan, &s, 2.0, dpi, rows, k));
+                assert!(b == want, "{what} rows {rows}");
+            }
+            assert!(
+                collect(|k| orient_bands(&scan, &s, dpi, k)) == raw,
+                "{what}"
+            );
+            // Not oriented is the whole scan, as the previews a 3F stores are.
+            let stored = develop(&scan, &s, 2.0, dpi, false).image;
+            assert_eq!((stored.width, stored.height), (90, 120));
+            // A copy at a third of the size is cut at the same place.
+            let small = develop_scaled(&scan.downscale_to(30, 40), &s, 2.0, dpi, true, 1.0 / 3.0);
+            assert!(small.image.width.abs_diff(want.width / 3) <= 1, "{what}");
+            assert!(small.image.height.abs_diff(want.height / 3) <= 1, "{what}");
+            // Clicks land on the scan pixel that shows there.
+            let (x, y) = scan_point(full, &s, (0.5, 0.5));
+            let mid = |a: usize, n: usize| a as f32 + n as f32 / 2.0;
+            assert!((x - mid(rect.0, rect.2)).abs() < 0.01, "{what}");
+            assert!((y - mid(rect.1, rect.3)).abs() < 0.01, "{what}");
+        }
+    }
+
+    /// The crop belongs to its scan: it stays under a pasted look, and a preset's never comes.
+    #[test]
+    fn a_crop_stays_with_its_scan() {
+        use crate::crop::crop_key;
+        let scan = ScanSize::new(400, 300, 2400.0);
+        let (mut mine, mut preset) = (
+            default_setting(Film::Positive),
+            default_setting(Film::Positive),
+        );
+        assert!(scan.set_crop(&mut preset, (10, 10, 50, 50)));
+        assert_eq!(crop_key(&keep_orientation(&mine, preset.clone())), None);
+        assert!(scan.set_crop(&mut mine, (20, 30, 100, 90)));
+        let kept = crop_key(&mine);
+        assert_eq!(crop_key(&keep_orientation(&mine, preset.clone())), kept);
+        assert_eq!(crop_key(&reset_to(&mine, &preset)), kept);
+        assert_eq!(crop_key(&flexcolor_setting(&mine)), kept);
     }
 
     /// A skew straightens every oriented output (whole, banded, size), is Flexdrum's own key,
@@ -2592,13 +3190,13 @@ mod tests {
         let whole = develop(&scan, &s, 2.0, 0.0, true).image;
         assert_eq!(
             (whole.width, whole.height),
-            oriented_size(scan.width, scan.height, &s)
+            oriented_size(size(&scan, 0.0), &s)
         );
         assert!(whole.width < scan.height && whole.height < scan.width);
         assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, 0.0, k)), whole);
         assert_eq!(
-            collect(|k| orient_bands(&scan, &s, k)),
-            orient_image(scan.clone(), &s)
+            collect(|k| orient_bands(&scan, &s, 0.0, k)),
+            orient_image(scan.clone(), &s, size(&scan, 0.0))
         );
         assert_eq!(skew(&flexcolor_setting(&s)), 0.0);
         let pasted = keep_orientation(&s, default_setting(Film::Positive));
@@ -2710,6 +3308,62 @@ mod tests {
         set_choice(&mut s, &EngineChoice::Modern(p)).unwrap();
         let refit = negative_params(&auto_correct(&s, &scan, None, hints)).unwrap();
         assert_ne!(refit.roll.unwrap().id, "R1");
+    }
+
+    /// Auto on a roll frame gives it its own fit and keeps the way back; a conversion switch keeps
+    /// the roll's fit, or the frame's choice not to use it.
+    #[test]
+    fn auto_and_a_conversion_switch_keep_the_roll() {
+        let scan = negative_scan();
+        let hints = FitHints::default();
+        let fresh = |e| fit(default_setting(Film::ColorNegative), e, &scan, false).unwrap();
+        let mut s = fresh(EngineKind::Print);
+        let mut shared = negative_params(&s).unwrap();
+        shared.d_max = shared.d_max.map(|d| d + 0.2);
+        shared.base = shared.base.map(|b| b * 1.1);
+        assert!(join_roll(&mut s, "R1", 3, &shared, true));
+        set_crosstalk(&mut s, 0.4);
+        let on_roll = negative_params(&s).unwrap();
+
+        let auto = auto_correct_frame(&s, &scan, None, hints);
+        let p = negative_params(&auto).unwrap();
+        let own = fit_own(&s, &scan, hints).unwrap();
+        assert_eq!((p.base, p.d_max), (shared.base, own.d_max));
+        assert_ne!(p.d_max, shared.d_max);
+        assert_eq!(p.crosstalk, 0.4);
+        let roll = p.roll.clone().unwrap();
+        assert!(roll.id == "R1" && roll.explicit && !roll.follow);
+        assert_eq!(auto_correct_frame(&auto, &scan, None, hints), auto);
+        let mut back = auto.clone();
+        follow_roll(&mut back, true, &own);
+        assert_eq!(negative_params(&back).unwrap(), on_roll);
+        // Off a roll it is plain Auto, which leaves any roll.
+        let alone = auto_correct(&s, &scan, None, hints);
+        assert_eq!(negative_params(&alone).unwrap().roll, None);
+        assert_eq!(auto_correct_frame(&alone, &scan, None, hints), alone);
+
+        let mut flat = fresh(EngineKind::Flat);
+        rejoin_roll(&mut flat, on_roll.roll.clone().unwrap(), &scan, None, hints);
+        let f = negative_params(&flat).unwrap();
+        assert_eq!(
+            (f.output, f.roll.as_ref()),
+            (NegOutput::Flat, on_roll.roll.as_ref())
+        );
+        assert_eq!((f.base, f.d_max), (shared.base, shared.d_max));
+        let mut flat = fresh(EngineKind::Flat);
+        rejoin_roll(&mut flat, roll.clone(), &scan, None, hints);
+        let f = negative_params(&flat).unwrap();
+        assert_eq!((f.base, f.roll.as_ref()), (shared.base, Some(&roll)));
+        assert_ne!(f.d_max, shared.d_max);
+        // A new fit of the roll waits for a frame that opted out.
+        let mut newer = on_roll.roll.clone().unwrap();
+        newer.d_max[0] += 0.1;
+        let mut offered = auto.clone();
+        assert!(offer_roll(&mut offered, &newer));
+        let o = negative_params(&offered).unwrap();
+        assert_eq!((o.base, o.d_max), (p.base, p.d_max));
+        follow_roll(&mut offered, true, &own);
+        assert_eq!(negative_params(&offered).unwrap().d_max, newer.d_max);
     }
 
     /// `ALL` lists every engine once; the match has no wildcard, so a new engine fails to

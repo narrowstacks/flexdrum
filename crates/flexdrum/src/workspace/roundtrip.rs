@@ -357,8 +357,12 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return self.open_plain_source(path, link, cx);
         };
+        let Some(held) = self.read_file(&path, cx) else {
+            return;
+        };
         let at = crate::clock::now().timestamp();
         cx.spawn(async move |this, cx| {
+            let _held = held;
             let p = path.clone();
             let scan = cx
                 .background_executor()
@@ -374,8 +378,12 @@ impl Workspace {
 
     /// Opens a source scan without the library (none, or it would not take the file).
     fn open_plain_source(&mut self, path: PathBuf, link: ExportLink, cx: &mut Context<Self>) {
+        let Some(held) = self.read_file(&path, cx) else {
+            return;
+        };
         let side = self.settings.performance.working_side();
         cx.spawn(async move |this, cx| {
+            let _held = held;
             let p = path.clone();
             let loaded = cx
                 .background_executor()
@@ -493,7 +501,6 @@ impl Workspace {
 
     /// The sheet that asks before an update replaces a file changed in another program.
     pub(super) fn update_export_sheet(&self, cx: &mut Context<Self>) -> Div {
-        let p = palette(cx);
         let name = self
             .round
             .prompt
@@ -515,12 +522,6 @@ impl Workspace {
             .gap_2()
             .pt_2()
             .child(div().text_role(TextRole::Body, cx).child(text))
-            .child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .child(t!("roundtrip-save-new-note")),
-            )
             .child(
                 div()
                     .h_flex()

@@ -3,6 +3,9 @@
 # file question answered Not Now (issue 709).
 # env: FLEXDRUM_SKIP_ONBOARDING=0
 expect sheet: Some(Setup)
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
 click-id setup-choice-none
 expect-visible setup-fact-skip-0
 expect-visible setup-fact-skip-1

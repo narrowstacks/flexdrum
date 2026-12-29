@@ -11,7 +11,8 @@
 //!
 //! Each speck candidate that is denser than all around it and about neutral is then scored on
 //! cues that tell dust from picture detail without infrared ([`score`]): contrast against the
-//! film around it, the sharpness and profile of its edge, a flat core, length, and on
+//! film around it, how fast its density rises over its edge (the camera's lens blurred the picture,
+//! only the scanner's blurs dust: [`Candidate::rise_px`]), a flat core, length, and on
 //! black-and-white film a tint against the silver. The level sets the least score. Candidates
 //! and scratches on a frame or film edge, or outside the pictures frame detection finds, are
 //! left out.
@@ -20,13 +21,15 @@
 //! specular highlights, stars) can still look like dust, only less often.
 
 use crate::density::DensityScale;
-use crate::helpers::{Pages, box_pass, box_row, gaussian_blur, median_and_robust_sigma};
+use crate::helpers::{
+    Pages, box_pass, box_row, gaussian_blur, median_and_robust_sigma, median_high, percentile,
+};
 use crate::image::Image;
 use crate::repair::{Marks, Mask, state};
 
 mod lines;
 mod stream;
-pub use lines::{End, Line};
+pub use lines::{End, Line, Section};
 
 /// Speck densities are relative, so full scale serves.
 const SCALE: DensityScale = DensityScale::full_scale();
@@ -189,6 +192,7 @@ fn search_in(
     let levels = Levels::measure(linear, dpi);
     let m = margin(dpi);
     let mut cands = Vec::new();
+    let mut axis = Vec::new();
     for y0 in (0..h).step_by(BAND) {
         let y1 = (y0 + BAND).min(h);
         let (c0, c1) = (y0.saturating_sub(m), (y1 + m).min(h));
@@ -204,11 +208,15 @@ fn search_in(
                 || straight_edge(dens, w, hb, (x, y), dpi) > FRAME_STEP
         };
         let keep = (y0 - c0) * w..(y1 - c0) * w;
-        report.edge_lines += scratches(dens, &mut class, w, hb, dpi, on_edge, |i| {
-            if keep.contains(&i) {
-                scratch.push(c0 * w + i);
+        let (found, dropped) = scratches(dens, &mut class, w, hb, dpi, on_edge);
+        report.edge_lines += dropped;
+        axis.extend(found.into_iter().map(|mut s| {
+            s.core.retain(|i| keep.contains(i));
+            for i in s.core.iter_mut().chain(&mut s.pixels) {
+                *i += c0 * w;
             }
-        });
+            s
+        }));
         let rgb = &linear.data[c0 * w * 3..c1 * w * 3];
         let found = specks(dens, &mut class, rgb, w, hb, dpi, t, &levels);
         for f in found {
@@ -225,6 +233,10 @@ fn search_in(
                 Some(c) => cands.push(c.offset(c0 * w, w)),
             }
         }
+    }
+    let picture = picture_lines(&axis);
+    for (s, _) in axis.iter().zip(picture).filter(|(_, picture)| !picture) {
+        scratch.extend(&s.core);
     }
     let (found, dropped) = lines::search(
         linear,
@@ -244,7 +256,7 @@ fn search_in(
     for c in &mut cands {
         c.on_edge = film.outside(c.x, c.y) || c.step > FRAME_STEP;
         c.score = score(c, silver.as_ref());
-        c.kept = !c.on_edge && c.score >= cut;
+        c.kept = !c.on_edge && c.score >= cut && c.rise_px.is_none_or(|r| r <= PICTURE_RISE_PX);
         if c.on_edge {
             report.frame_edge += 1;
         } else if c.kept {
@@ -386,6 +398,15 @@ impl<'a> Dens<'a> {
         let j = (self.c0 * self.linear.width + i) * 3;
         let p = &self.linear.data[j..j + 3];
         px_density(self.lut, &[p[0], p[1], p[2]])
+    }
+
+    /// The densities of each channel at the pixel of the scan nearest `(x, y)`.
+    fn channels(&self, x: f32, y: f32) -> [f32; 3] {
+        let (w, h) = (self.linear.width, self.linear.height);
+        let x = (x.round().max(0.0) as usize).min(w - 1);
+        let y = (self.c0 + y.round().max(0.0) as usize).min(h - 1);
+        let j = (y * w + x) * 3;
+        [0, 1, 2].map(|c| self.lut[usize::from(self.linear.data[j + c].min(16383))])
     }
 }
 
@@ -593,8 +614,8 @@ fn specks(
             first: comp[0],
             too_big,
             measured: measured.map(|mut c| {
+                c.rise_px = c.rise_px.map(|r| r / fine(dpi));
                 c.step = straight_edge(d, w, h, (mx_px(&comp, w), my_px(&comp, w)), dpi);
-                c.pixels = comp;
                 c
             }),
         }
@@ -637,6 +658,11 @@ pub struct Candidate {
     /// Edge width over the radius at half its excess: about 1 for a blurred point (a star, a
     /// highlight), less for a blob with a plateau or a hard rim, more for a thin fiber.
     pub edge: f32,
+    /// How gradually its density rises over its edge: its excess over the slope there, pixels.
+    /// About 3 for anything on the film, imaged only by the scanner's lens; more for picture,
+    /// which the camera's lens blurred first. Pixels of 3200 dpi in a finer scan. None when it is
+    /// too small to tell.
+    pub rise_px: Option<f32>,
     /// Roughness of its core (above 80 % of its excess, less its rim): differences of
     /// neighboring pixels there against the same on the whole scan. None when the core is too
     /// small to tell.
@@ -855,10 +881,13 @@ fn measure(
         }
     }
     let sm = (sum.iter().sum::<f32>() / 3.0).max(1e-6);
+    let kernel = dense_core(d, w, comp, bg, c);
     Some(Candidate {
         x: mx,
         y: my,
         area: comp.len(),
+        rise_px: rise(d, w, h, &kernel),
+        pixels: kernel,
         contrast: (peak - around) / grain,
         texture,
         edge_px,
@@ -868,6 +897,109 @@ fn measure(
         chroma: [(sum[0] - sum[1]) / sm, (sum[2] - sum[1]) / sm],
         ..Candidate::default()
     })
+}
+
+/// The candidate's pixels that hold its excess density `c` over the film `bg`. A small speck on a
+/// faint dense patch (a ripple, a clump of grain) grows over the patch; when most of its pixels
+/// are that faint, only the speck is left, so the repair does not cover picture around it. A
+/// faint fiber with a dense knot stays whole: it is long for its width.
+fn dense_core(d: Dens, w: usize, comp: &[usize], bg: f32, c: f32) -> Vec<usize> {
+    /// Its diagonal over its mean width, from which it is a fiber. A real one with a knot had 11,
+    /// patches 4 to 7.
+    const LONG: usize = 8;
+    let core: Vec<usize> = comp
+        .iter()
+        .copied()
+        .filter(|&i| d.at(i) - bg > 0.3 * c)
+        .collect();
+    if core.is_empty() || 3 * core.len() >= comp.len() {
+        return comp.to_vec();
+    }
+    let (x0, x1, y0, y1) = comp.iter().fold((w, 0, usize::MAX, 0), |(a, b, c, d), &i| {
+        (a.min(i % w), b.max(i % w), c.min(i / w), d.max(i / w))
+    });
+    let long = (x1 - x0 + 1).pow(2) + (y1 - y0 + 1).pow(2) >= LONG * comp.len();
+    if long { comp.to_vec() } else { core }
+}
+
+/// Least pixels in a candidate for its edge's slope to tell dust from picture.
+const RISE_MIN: usize = 25;
+
+/// [`Candidate::rise_px`] of the pixels `comp`: the excess over the slope at each pixel of its
+/// edge (where the density crosses the middle of the excess), the lower quartile. Taken on a
+/// lightly smoothed copy.
+fn rise(d: Dens, w: usize, h: usize, comp: &[usize]) -> Option<f32> {
+    if comp.len() < RISE_MIN {
+        return None;
+    }
+    // Pixels this near the candidate hold its edge; a ring past them, the film.
+    const NEAR: usize = 2;
+    const RING: usize = 5;
+    let (x0, x1, y0, y1) = comp.iter().fold((w, 0, h, 0), |(a, b, c, d), &i| {
+        (a.min(i % w), b.max(i % w), c.min(i / w), d.max(i / w))
+    });
+    // The window also holds the smoothing's and the slope's neighbors.
+    let m = RING + 2;
+    if x0 < m || y0 < m || x1 + m >= w || y1 + m >= h {
+        return None;
+    }
+    let (ox, oy) = (x0 - m, y0 - m);
+    let (ww, wh) = (x1 - x0 + 1 + 2 * m, y1 - y0 + 1 + 2 * m);
+    let raw: Vec<f32> = (0..ww * wh)
+        .map(|i| d.at((oy + i / ww) * w + ox + i % ww))
+        .collect();
+    // 1 2 1 each way.
+    let mut s = raw.clone();
+    for y in 1..wh - 1 {
+        for x in 1..ww - 1 {
+            let row = |y: usize| raw[y * ww + x - 1] + 2.0 * raw[y * ww + x] + raw[y * ww + x + 1];
+            s[y * ww + x] = (row(y - 1) + 2.0 * row(y) + row(y + 1)) / 16.0;
+        }
+    }
+    let local = |i: usize| (i / w - oy) * ww + i % w - ox;
+    // 2 within `NEAR` of the candidate, 1 within `RING`.
+    let mut zone = vec![0u8; ww * wh];
+    for (r, v) in [(RING, 1), (NEAR, 2)] {
+        for &i in comp {
+            let i = local(i);
+            for y in i / ww - r..=i / ww + r {
+                zone[y * ww + i % ww - r..=y * ww + i % ww + r].fill(v);
+            }
+        }
+    }
+    let mut film: Vec<f32> = (0..s.len())
+        .filter(|&i| zone[i] == 1)
+        .map(|i| s[i])
+        .collect();
+    let bg = median_high(&mut film)?;
+    // The excess is each edge pixel's own, the densest within `REACH` of it: a fiber is not as
+    // dense all along, and its faint parts are as sharp.
+    const REACH: isize = 4;
+    let mut inside = vec![f32::MIN; s.len()];
+    for &i in comp {
+        inside[local(i)] = s[local(i)] - bg;
+    }
+    let mut rises: Vec<f32> = (0..s.len())
+        .filter(|&i| zone[i] == 2)
+        .filter_map(|i| {
+            let at = |dx: isize, dy: isize| (i as isize + dy * ww as isize + dx) as usize;
+            let c = (-REACH..=REACH)
+                .flat_map(|dy| (-REACH..=REACH).map(move |dx| (dx, dy)))
+                .map(|(dx, dy)| inside[at(dx, dy)])
+                .fold(0f32, f32::max);
+            if !(0.3 * c..0.8 * c).contains(&(s[i] - bg)) {
+                return None;
+            }
+            let side = |x: isize| s[at(x, -1)] + 2.0 * s[at(x, 0)] + s[at(x, 1)];
+            let level = |y: isize| s[at(-1, y)] + 2.0 * s[at(0, y)] + s[at(1, y)];
+            let slope = (side(1) - side(-1)).hypot(level(1) - level(-1)) / 8.0;
+            Some(c / slope.max(1e-6))
+        })
+        .collect();
+    if rises.len() < 6 {
+        return None;
+    }
+    percentile(&mut rises, 0.25)
 }
 
 /// Least density step of a straight edge next to a candidate for it to count as a frame or film
@@ -1082,6 +1214,19 @@ fn score_threshold(level: f64) -> f32 {
 /// a scan reduced after scanning has sharper edges in pixels, which only makes the cue milder.
 const SCANNER_EDGE_PX: f32 = 2.6;
 
+/// The most [`Candidate::rise_px`] of nearly all dust, and what only picture reaches: a candidate
+/// past the second is not dust at any level. On the owner's 848 scans at 3200 dpi (#219), nearly
+/// all dust and fibers had 2.7 to 3.6, and stage lights, lamps and reflections 4 to 10.
+const DUST_RISE_PX: f32 = 3.6;
+const PICTURE_RISE_PX: f32 = 4.5;
+
+/// How much finer than those scans one at `dpi` is, 1 for a coarser one. A finer scan spreads the
+/// same blur over more pixels, so rises are given in pixels of 3200 dpi. In a coarser one the
+/// pixels limit the sharpest edge, and dust rises over as many as at 3200.
+fn fine(dpi: f64) -> f32 {
+    (dpi / 3200.0).max(1.0) as f32
+}
+
 /// Edge width over the radius at half the excess of a blurred point (a Gaussian: 0.96; 0.9 to
 /// 1.15 counted in pixels). A
 /// defocused or opaque particle has a plateau or a hard rim (less), a fiber is thin (more).
@@ -1101,11 +1246,15 @@ fn score(c: &mut Candidate, silver: Option<&Silver>) -> f32 {
     let mut z = -0.3;
     z += 2.0 * (local / 4.5).ln().clamp(-2.0, 1.25);
     z -= 0.8 * c.texture.ln().clamp(0.0, 2.0);
-    // Wider than the scanner's spread: a little against it in general, and much if the profile
-    // is a blurred point's.
-    let wide = (c.edge_px - SCANNER_EDGE_PX).max(0.0);
-    let point = 1.0 - ((c.edge - POINT_EDGE).abs() / 0.25).min(1.0);
-    z -= (1.0 * wide).min(2.0) + point * (3.0 * wide).min(8.0);
+    // More blurred than the scanner's spread. A small candidate's edge is all there is to go by:
+    // a little against it in general, and much if the profile is a blurred point's.
+    if let Some(r) = c.rise_px {
+        z -= 4.0 * (r - DUST_RISE_PX).max(0.0);
+    } else {
+        let wide = (c.edge_px - SCANNER_EDGE_PX).max(0.0);
+        let point = 1.0 - ((c.edge - POINT_EDGE).abs() / 0.25).min(1.0);
+        z -= (1.0 * wide).min(2.0) + point * (3.0 * wide).min(8.0);
+    }
     if let Some(i) = c.interior {
         z -= (i - 1.0).clamp(-1.0, 2.0);
     }
@@ -1185,9 +1334,18 @@ fn along(ridge: &[f32], w: usize, h: usize, noise: f32, dpi: f64, vertical: bool
     )
 }
 
+/// A line along the rows or columns, as one band shows it.
+struct AxisLine {
+    vertical: bool,
+    pixels: Vec<usize>,
+    /// Those of its dense core: the box average smears the line along its length.
+    core: Vec<usize>,
+    section: Option<lines::Section>,
+}
+
 /// Thin dense lines along rows or columns, at least about a millimetre long ([`classify`]),
-/// except those whose middle (pixels) `on_edge` puts on a frame or film edge: `mark(i)` for each
-/// of their pixels. Returns how many it left out.
+/// except those whose middle (pixels) `on_edge` puts on a frame or film edge, and how many it
+/// left out there.
 fn scratches(
     d: Dens,
     class: &mut [u8],
@@ -1195,9 +1353,9 @@ fn scratches(
     h: usize,
     dpi: f64,
     on_edge: impl Fn(usize, usize) -> bool,
-    mut mark: impl FnMut(usize),
-) -> usize {
+) -> (Vec<AxisLine>, usize) {
     let len = line_len(dpi);
+    let mut found = Vec::new();
     let mut dropped = 0;
     for (at, vertical) in [(LINES_V, true), (LINES_H, false)] {
         for comp in components(class, w, h, at) {
@@ -1214,16 +1372,70 @@ fn scratches(
                     dropped += 1;
                     continue;
                 }
-                for i in comp {
-                    // Only the dense core: the box average smears the line along its length.
-                    if ridge_at(d, w, h, i, vertical) > 0.0 {
-                        mark(i);
-                    }
-                }
+                let core = |&i: &usize| ridge_at(d, w, h, i, vertical) > 0.0;
+                found.push(AxisLine {
+                    vertical,
+                    core: comp.iter().copied().filter(core).collect(),
+                    section: lines::section(d, 1.0, (w, h), &centre_line(&comp, w, vertical), dpi),
+                    pixels: comp,
+                });
             }
         }
     }
-    dropped
+    (found, dropped)
+}
+
+/// Which of `found` (pixels of the scan) are lines of the picture. The parts of one line that
+/// several bands show share pixels, and are judged together, so it is marked in all or in none.
+fn picture_lines(found: &[AxisLine]) -> Vec<bool> {
+    let mut group: Vec<usize> = (0..found.len()).collect();
+    let mut owner = std::collections::HashMap::new();
+    for (n, s) in found.iter().enumerate() {
+        for &i in &s.pixels {
+            let (a, b) = (*owner.entry((s.vertical, i)).or_insert(n), n);
+            let (a, b) = (group[a], group[b]);
+            if a != b {
+                group.iter_mut().filter(|g| **g == b).for_each(|g| *g = a);
+            }
+        }
+    }
+    // The mean of the parts' sections, by their pixels.
+    let mut sums = vec![(0f32, 0f32, 0f32); found.len()];
+    for (s, &g) in found.iter().zip(&group) {
+        if let Some(c) = s.section {
+            let n = s.pixels.len() as f32;
+            let (rise, tint, all) = &mut sums[g];
+            *rise += n * c.rise_px;
+            *tint += n * c.tint;
+            *all += n;
+        }
+    }
+    group
+        .iter()
+        .map(|&g| {
+            let (rise, tint, n) = sums[g];
+            let (rise_px, tint) = (rise / n, tint / n);
+            n > 0.0 && lines::Section { rise_px, tint }.is_picture(false)
+        })
+        .collect()
+}
+
+/// The middle of a line's pixels at each step along it.
+fn centre_line(comp: &[usize], w: usize, vertical: bool) -> Vec<(f32, f32)> {
+    let mut at = std::collections::BTreeMap::<usize, (usize, usize)>::new();
+    for &i in comp {
+        let (x, y) = (i % w, i / w);
+        let (along, across) = if vertical { (y, x) } else { (x, y) };
+        let (sum, n) = at.entry(along).or_default();
+        *sum += across;
+        *n += 1;
+    }
+    at.into_iter()
+        .map(|(along, (sum, n))| {
+            let (a, c) = (along as f32, sum as f32 / n as f32);
+            if vertical { (c, a) } else { (a, c) }
+        })
+        .collect()
 }
 
 /// [`ridge`] at pixel `i`.
@@ -1505,6 +1717,155 @@ mod tests {
             "too few look-alikes to test with"
         );
         assert!(2 * (stars.1 + specular.1) <= stars.0 + specular.0);
+    }
+
+    /// #219: things in the picture as small as dust but blurred by the camera's lens (a stage's
+    /// lamps, small bright reflections) are kept out at every level, while opaque dust as big,
+    /// and a long fiber fainter at one end, are marked. A speck on a faint dense patch is marked
+    /// without the patch.
+    /// A faint fiber (0.13 D) with a dense knot (0.6 D) is marked all along, not at the knot only.
+    #[test]
+    fn a_faint_fiber_is_marked_past_its_knot() {
+        let (w, h) = (500, 400);
+        let mut img = grainy(w, h, 29);
+        let at = |k: usize| {
+            let a = 0.45 + k as f64 / 80.0 * 0.65;
+            (200.0 + 60.0 * a.cos(), 170.0 + 60.0 * a.sin())
+        };
+        for y in 100..300 {
+            for x in 150..350 {
+                let to = |(cx, cy): (f64, f64)| (x as f64 - cx).hypot(y as f64 - cy);
+                let near = (0..=80).map(|k| to(at(k))).fold(f64::MAX, f64::min);
+                let line = 0.13 / (1.0 + ((near - 1.4) / 0.4).exp());
+                let dd = line.max(0.6 / (1.0 + ((to(at(40)) - 3.0) / 0.4).exp()));
+                for c in 0..3 {
+                    let v = &mut img.data[(y * w + x) * 3 + c];
+                    *v = (f64::from(*v) * 10f64.powf(-dd)) as u16;
+                }
+            }
+        }
+        let m = detect(&img, 3200.0, 0.8);
+        let marked = |k: &usize| {
+            let (x, y) = at(*k);
+            m.get(x.round() as usize, y.round() as usize) != 0
+        };
+        let on = (0..=80).filter(marked).count();
+        assert!(on >= 65, "{on} of 81 marked");
+    }
+
+    /// Dust of the same size and blur on the film spreads over more pixels at 8000 dpi.
+    #[test]
+    fn dust_in_a_finer_scan_is_still_dust() {
+        let (w, h) = (900, 400);
+        let mut img = grainy(w, h, 31);
+        let dust: Vec<(f64, f64)> = (0..6).map(|k| (150.0 + 110.0 * k as f64, 200.0)).collect();
+        for y in 100..300 {
+            for x in 60..840 {
+                let to = |(cx, cy): (f64, f64)| (x as f64 - cx).hypot(y as f64 - cy);
+                let near = dust.iter().map(|&p| to(p)).fold(f64::MAX, f64::min);
+                let dd = 0.6 / (1.0 + ((near - 14.0) / 1.5).exp());
+                for c in 0..3 {
+                    let v = &mut img.data[(y * w + x) * 3 + c];
+                    *v = (f64::from(*v) * 10f64.powf(-dd)) as u16;
+                }
+            }
+        }
+        let found = |dpi: f64| {
+            let m = detect(&img, dpi, 0.5);
+            let on = |p: &&(f64, f64)| m.get(p.0 as usize, p.1 as usize) != 0;
+            dust.iter().filter(on).count()
+        };
+        assert_eq!(found(8000.0), dust.len());
+    }
+
+    /// A long line that one band finds blurred and the next sharp is one line, judged once.
+    #[test]
+    fn a_line_across_bands_is_judged_once() {
+        let part = |rows: std::ops::Range<usize>, x: usize, rise_px: f32| AxisLine {
+            vertical: true,
+            pixels: rows.map(|y| y * 100 + x).collect(),
+            core: Vec::new(),
+            section: Some(lines::Section { rise_px, tint: 0.1 }),
+        };
+        let found = [
+            part(0..1100, 10, 4.2),
+            part(0..900, 50, 5.0),
+            part(1000..2100, 10, 3.0),
+            part(2000..2400, 10, 4.4),
+        ];
+        assert_eq!(picture_lines(&found), [false, true, false, false]);
+    }
+
+    #[test]
+    fn blurred_picture_as_small_as_dust_is_not_marked() {
+        let (w, h) = (900, 500);
+        let mut img = grainy(w, h, 19);
+        // How dense a disc with a blurred rim is at a distance from its center, 0 to 1.
+        let disc = |d: f64, r: f64, blur: f64| 1.0 / (1.0 + ((d - r) / (0.6 * blur)).exp());
+        let lamps: Vec<(f64, f64, f64)> = (0..6)
+            .map(|k| (100.0 + 60.0 * k as f64, 100.0, [17.0, 14.0, 8.0][k % 3]))
+            .collect();
+        let dust: Vec<(f64, f64, f64)> = (0..6)
+            .map(|k| (100.0 + 60.0 * k as f64, 220.0, [9.0, 6.0, 4.0][k % 3]))
+            .collect();
+        let patches: Vec<(f64, f64)> = (0..4).map(|k| (120.0 + 80.0 * k as f64, 340.0)).collect();
+        // The fiber: an arc from dense to a third as dense.
+        let fiber: Vec<(f64, f64, f64)> = (0..=60)
+            .map(|k| {
+                let a = k as f64 / 60.0 * 2.0;
+                (
+                    600.0 + 22.0 * a.cos(),
+                    220.0 + 22.0 * a.sin(),
+                    0.6 - 0.4 * k as f64 / 60.0,
+                )
+            })
+            .collect();
+        for y in 60..400 {
+            for x in 60..700 {
+                let to = |cx: f64, cy: f64| (x as f64 - cx).hypot(y as f64 - cy);
+                let mut dd = 0.0;
+                for &(cx, cy, r) in &lamps {
+                    dd += 0.3 * disc(to(cx, cy), r, 3.0);
+                }
+                for &(cx, cy, r) in &dust {
+                    dd += 0.6 * disc(to(cx, cy), r, 0.6);
+                }
+                for &(cx, cy) in &patches {
+                    let d = to(cx, cy);
+                    dd += 0.6 * disc(d, 1.5, 0.8) + 0.1 * (-d * d / 72.0).exp();
+                }
+                let on = fiber
+                    .iter()
+                    .map(|&(fx, fy, v)| v * (-to(fx, fy).powi(2) / 2.5).exp())
+                    .fold(0.0, f64::max);
+                dd += on;
+                let i = (y * w + x) * 3;
+                for v in &mut img.data[i..i + 3] {
+                    *v = (f64::from(*v) * 10f64.powf(-dd)) as u16;
+                }
+            }
+        }
+        for level in [0.3, 0.5, 1.0] {
+            let m = detect(&img, 3200.0, level);
+            let marked = |&(x, y, _): &(f64, f64, f64)| m.get(x as usize, y as usize) != 0;
+            for c in candidates(&img, 3200.0, level)
+                .iter()
+                .filter(|c| c.area > 24)
+            {
+                println!("{level}: {:.0} {:.0} {:?} {}", c.x, c.y, c.rise_px, c.kept);
+            }
+            assert_eq!(lamps.iter().filter(|p| marked(p)).count(), 0);
+            assert_eq!(dust.iter().filter(|p| marked(p)).count(), dust.len());
+            if level < 0.5 {
+                continue;
+            }
+            let on = fiber.iter().filter(|p| marked(p)).count();
+            assert!(on * 10 >= fiber.len() * 9, "{on} of the fiber");
+            for &(cx, cy) in &patches {
+                assert!(marked(&(cx, cy, 0.0)));
+                assert!(!marked(&(cx + 7.0, cy, 0.0)), "the patch is marked");
+            }
+        }
     }
 
     /// What the framed fixture holds: object centers by kind, and where the picture is.

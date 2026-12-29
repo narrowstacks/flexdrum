@@ -7,6 +7,7 @@ use flexdrum_imaging::catalog::{Catalog, Roll};
 use flexdrum_imaging::develop::Film;
 use flexdrum_imaging::document::{Flavor, ScanDocument, SourceInfo, flexdrum_metadata};
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::it8;
 use flexdrum_imaging::workflow;
 
 use crate::Result;
@@ -199,6 +200,24 @@ pub fn write_checker(path: &Path) -> Result<()> {
         SourceInfo::scanner_848(dpi, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
     )
     .save(path, Flavor::Flexdrum)?;
+    Ok(())
+}
+
+/// Writes a made-up IT8.7/1 target ([`it8::synthetic`]) to `dir`: its scan (`target.fff`) and its
+/// reference file (`target.txt`).
+pub fn write_target(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let (reference, img, _) = it8::synthetic(&it8::SYNTHETIC_SCANNER, 0.002, 7);
+    std::fs::write(dir.join("target.txt"), reference.to_cgats())?;
+    let dpi = 400.0;
+    ScanDocument::new(
+        img,
+        dpi,
+        workflow::default_setting(Film::Positive),
+        flexdrum_metadata(dpi, flexdrum_imaging::document::SOFTWARE),
+        SourceInfo::scanner_848(dpi, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
+    )
+    .save(&dir.join("target.fff"), Flavor::Flexdrum)?;
     Ok(())
 }
 

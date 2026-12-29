@@ -25,7 +25,7 @@ shot message-details-job.png
 click-id details-copy
 expect-clipboard Crop 1 (60x60-60x45 1) failed
 expect-clipboard Switch error (scanner error 0931).
-expect-clipboard Scanner: Imacon Flextight 848
+expect-clipboard Scanner: Imacon Flextight 848 <serial>
 expect-clipboard Flexdrum
 expect (copied)
 # Show log opens the queue's log tab beside the card.

@@ -8,6 +8,8 @@ use gpui_kit::*;
 
 use gpui_kit::component::GlobalState;
 
+use super::library::Move;
+use super::reset::Reset;
 use super::{Sheet, Workspace, shortcuts};
 use crate::session::{Command, Source};
 
@@ -64,6 +66,9 @@ declare_actions! {
     "Edit" PasteSettingsSelectively crate::t!("action-paste-settings-selectively");
     "Edit" SyncSettings crate::t!("action-sync-settings");
     "Edit" SelectAllDocs crate::t!("action-select-all-docs");
+    "Edit" FirstScan crate::t!("action-first-scan");
+    "Edit" LastScan crate::t!("action-last-scan");
+    "Edit" OpenScan crate::t!("action-open-scan");
     "Edit" SelectAllCrops crate::t!("action-select-all-crops");
     "Edit" DeleteCrop crate::t!("action-delete-crop");
     "Edit" ClearCrops crate::t!("action-clear-crops");
@@ -77,6 +82,7 @@ declare_actions! {
     "Edit" NudgeRightBig crate::t!("action-nudge-right-big");
     "Edit" NudgeUpBig crate::t!("action-nudge-up-big");
     "Edit" NudgeDownBig crate::t!("action-nudge-down-big");
+    "Edit" CropScan crate::t!("action-crop-scan");
     "Edit" CycleAspect crate::t!("action-cycle-aspect");
     "Edit" SwapCropOrientation crate::t!("action-swap-crop-orientation");
     "Scanner" UseSimulator crate::t!("action-use-simulator");
@@ -91,6 +97,7 @@ declare_actions! {
     "Scanner" ResolutionDown crate::t!("action-resolution-down");
     "Scanner" NewHolder crate::t!("action-new-holder");
     "Scanner" ImportHolders crate::t!("action-import-holders");
+    "Scanner" MakeScannerProfile crate::t!("action-make-scanner-profile");
     "Image" FilmPositive crate::t!("action-film-positive");
     "Image" FilmColorNeg crate::t!("action-film-color-neg");
     "Image" FilmBw crate::t!("action-film-bw");
@@ -100,6 +107,14 @@ declare_actions! {
     "Image" EnginePrint conversion_label(EngineKind::Print);
     "Image" EngineFlat conversion_label(EngineKind::Flat);
     "Image" AutoAdjust crate::t!("action-auto-adjust");
+    "Image" ResetEdits crate::t!("action-reset-edits");
+    "Image" ResetCrops crate::t!("action-reset-crops");
+    "Image" ResetRotation crate::t!("action-reset-rotation");
+    "Image" ResetFilmType crate::t!("action-reset-film-type");
+    "Image" ResetConversion crate::t!("action-reset-conversion");
+    "Image" ResetDustMarks crate::t!("action-reset-dust-marks");
+    "Image" ResetRollFit crate::t!("action-reset-roll-fit");
+    "Image" ResetEverything crate::t!("action-reset-everything");
     "Image" PickScan crate::t!("action-pick-scan");
     "Image" RejectScan crate::t!("action-reject-scan");
     "Image" UnflagScan crate::t!("action-unflag-scan");
@@ -134,6 +149,7 @@ declare_actions! {
     "View" ToggleFocusPeaking crate::t!("action-toggle-focus-peaking");
     "View" ToggleCropLabels crate::t!("action-toggle-crop-labels");
     "View" ToggleGrid crate::t!("action-toggle-grid");
+    "View" ToggleDensitometer crate::t!("viewer-densitometer");
     "View" ToggleLeftPanel crate::t!("action-toggle-left-panel");
     "View" ToggleRightPanel crate::t!("action-toggle-right-panel");
     "View" ToggleFilmstrip crate::t!("action-toggle-filmstrip");
@@ -206,7 +222,7 @@ fn item(name: &str, a: impl Action) -> MenuItem {
 }
 
 /// The action's label from [`ACTIONS`].
-fn label_of(a: &dyn Action) -> &'static str {
+pub(super) fn label_of(a: &dyn Action) -> &'static str {
     shortcuts::label(a.name().trim_start_matches("flexdrum::"))
 }
 
@@ -215,9 +231,14 @@ fn menu_item(a: impl Action) -> MenuItem {
     MenuItem::action(label_of(&a), a)
 }
 
-/// A menu item that opens a dialog or sheet: its label with the platform's "...".
+/// The label of an item that opens a dialog or sheet: with the platform's "...".
+pub(super) fn dialog_label(label: &str) -> String {
+    crate::t!("menu-dialog-item", label = label)
+}
+
+/// A menu item that opens a dialog or sheet.
 fn dialog_item(a: impl Action) -> MenuItem {
-    MenuItem::action(crate::t!("menu-dialog-item", label = label_of(&a)), a)
+    MenuItem::action(dialog_label(label_of(&a)), a)
 }
 
 /// The macOS menus laid out the Windows way: no application menu; Settings ends Edit, Exit
@@ -350,13 +371,19 @@ impl Workspace {
                     .disabled(self.clipboard.is_none() || self.marked.is_empty()),
                 menu_item(SyncSettings).disabled(self.marked.len() < 2),
                 MenuItem::separator(),
-                menu_item(SelectAllDocs).disabled(self.docs.is_empty()),
+                menu_item(SelectAllDocs).disabled(self.docs.is_empty() && !self.in_library()),
                 // Crops change only in Scan (issue 720).
                 menu_item(SelectAllCrops).disabled(self.picked_crops().is_empty()),
-                menu_item(DeleteCrop).disabled(self.crop_sel.is_none() || !self.crops_editable()),
+                // The Delete key also takes the densitometer's selected point.
+                menu_item(DeleteCrop).disabled(
+                    !self.spot_selected() && (self.crop_sel.is_none() || !self.crops_editable()),
+                ),
                 menu_item(ClearCrops).disabled(!preview || !self.crops_editable()),
                 menu_item(DetectFrames).disabled(!preview || !self.crops_editable()),
                 menu_item(AddDetectedFrames).disabled(!preview || !self.crops_editable()),
+                menu_item(CropScan)
+                    .checked(self.cropping())
+                    .disabled(!self.can_crop_scan()),
                 menu_item(CycleAspect),
                 menu_item(SwapCropOrientation),
             ],
@@ -380,6 +407,10 @@ impl Workspace {
                 MenuItem::separator(),
                 menu_item(NewHolder),
                 dialog_item(ImportHolders),
+                MenuItem::separator(),
+                menu_item(MakeScannerProfile)
+                    .checked(self.target_on())
+                    .disabled(!self.can_make_profile()),
             ],
         );
         let image = menu(
@@ -410,6 +441,22 @@ impl Workspace {
                     .disabled(!doc),
                 MenuItem::separator(),
                 menu_item(AutoAdjust).disabled(!doc),
+                MenuItem::submenu(Menu {
+                    name: crate::t!("adjust-reset").into(),
+                    items: vec![
+                        menu_item(ResetEdits),
+                        MenuItem::separator(),
+                        menu_item(ResetCrops),
+                        menu_item(ResetRotation),
+                        menu_item(ResetFilmType),
+                        menu_item(ResetConversion),
+                        menu_item(ResetDustMarks),
+                        menu_item(ResetRollFit),
+                        MenuItem::separator(),
+                        menu_item(ResetEverything),
+                    ],
+                    disabled: !doc || self.in_library(),
+                }),
                 MenuItem::separator(),
                 // Library only, as their keys (P, X, U) are; elsewhere they do nothing.
                 menu_item(PickScan),
@@ -470,6 +517,9 @@ impl Workspace {
                 menu_item(ToggleFocusPeaking).checked(self.focus_ui.peaking),
                 menu_item(ToggleCropLabels).checked(s.show_crop_labels),
                 menu_item(ToggleGrid).checked(s.show_grid).disabled(!doc),
+                menu_item(ToggleDensitometer)
+                    .checked(self.dens.on)
+                    .disabled(!doc),
                 MenuItem::separator(),
                 menu_item(ToggleLeftPanel)
                     .checked(self.holder_open)
@@ -579,8 +629,19 @@ impl Workspace {
         let d = on!(d, PasteSettingsSelectively, |this, window, cx| this
             .open_paste_sheet(window, cx));
         let d = on!(d, SyncSettings, |this, window, cx| this.sync_marked(cx));
-        let d = on!(d, SelectAllDocs, |this, window, cx| this
-            .select_all_docs(cx));
+        let d = on!(d, SelectAllDocs, |this, window, cx| if !this.in_library() {
+            this.select_all_docs(cx)
+        } else if !this.in_survey() {
+            this.select_all_scans(cx)
+        });
+        let d = on!(d, FirstScan, |this, window, cx| if !this.in_survey() {
+            this.move_library_selection(Move::First, false, cx);
+        });
+        let d = on!(d, LastScan, |this, window, cx| if !this.in_survey() {
+            this.move_library_selection(Move::Last, false, cx);
+        });
+        let d = on!(d, OpenScan, |this, window, cx| this
+            .open_library_selection(cx));
         let d = on!(d, SelectAllCrops, |this, window, cx| this
             .select_all_crops(cx));
         let d = on!(d, DeleteCrop, |this, window, cx| this.delete_crop(cx));
@@ -634,6 +695,8 @@ impl Workspace {
         });
         let d = on!(d, ToggleAutoDetect, |this, window, cx| this
             .toggle_auto_detect(cx));
+        let d = on!(d, MakeScannerProfile, |this, window, cx| this
+            .toggle_target(cx));
         let d = on!(d, NewHolder, |this, window, cx| this.new_holder(window, cx));
         let d = on!(d, ImportHolders, |this, window, cx| this.import_holders(cx));
         let d = on!(d, FilmPositive, |this, window, cx| this
@@ -653,6 +716,22 @@ impl Workspace {
         let d = on!(d, EngineFlat, |this, window, cx| this
             .set_engine(EngineKind::Flat, cx));
         let d = on!(d, AutoAdjust, |this, window, cx| this.auto_adjust(cx));
+        let d = on!(d, ResetEdits, |this, window, cx| this
+            .reset(Reset::Edits, cx));
+        let d = on!(d, ResetCrops, |this, window, cx| this
+            .reset(Reset::Crops, cx));
+        let d = on!(d, ResetRotation, |this, window, cx| this
+            .reset(Reset::Rotation, cx));
+        let d = on!(d, ResetFilmType, |this, window, cx| this
+            .reset(Reset::Film, cx));
+        let d = on!(d, ResetConversion, |this, window, cx| this
+            .reset(Reset::Conversion, cx));
+        let d = on!(d, ResetDustMarks, |this, window, cx| this
+            .reset(Reset::DustMarks, cx));
+        let d = on!(d, ResetRollFit, |this, window, cx| this
+            .reset(Reset::RollFit, cx));
+        let d = on!(d, ResetEverything, |this, window, cx| this
+            .reset(Reset::Everything, cx));
         let d = on!(d, PickScan, |this, window, cx| this
             .flag_library_scan(flexdrum_library::Flag::Picked, cx));
         let d = on!(d, RejectScan, |this, window, cx| this
@@ -686,6 +765,7 @@ impl Workspace {
             .step_resolution(true, cx));
         let d = on!(d, ResolutionDown, |this, window, cx| this
             .step_resolution(false, cx));
+        let d = on!(d, CropScan, |this, window, cx| this.toggle_cropping(cx));
         let d = on!(d, CycleAspect, |this, window, cx| this.cycle_aspect(cx));
         let d = on!(d, RateNone, |this, window, cx| this.rate_selection(0, cx));
         let d = on!(d, Rate1, |this, window, cx| this.rate_selection(1, cx));
@@ -727,6 +807,11 @@ impl Workspace {
         let d = on!(d, ToggleGrid, |this, window, cx| {
             this.settings.show_grid = !this.settings.show_grid;
             this.save_settings(cx)
+        });
+        let d = on!(d, ToggleDensitometer, |this, window, cx| {
+            if this.selected.is_some() && this.mode().shows_viewer() {
+                this.toggle_densitometer(cx)
+            }
         });
         let d = on!(d, OpenInApp, |this, window, cx| this
             .open_selected_in_app(cx));

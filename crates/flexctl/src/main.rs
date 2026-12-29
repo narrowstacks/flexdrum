@@ -21,6 +21,7 @@ mod library;
 mod names;
 mod negative;
 mod reference;
+mod resolve;
 mod roll;
 mod roundtrip;
 mod self_update;
@@ -38,17 +39,20 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use flexdrum_acquisition::FitRequest;
 use flexdrum_acquisition::report::ScannerReport;
 use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::crop::clear_crop;
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
 use flexdrum_imaging::dng::{DngContent, DngOptions};
 use flexdrum_imaging::document::{
     ExportOptions, Flavor, PixelEncoding, Rounding8, SaveOptions, ScanDocument,
 };
 use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
+use flexdrum_imaging::flexcolor_preview::{self, Comparison};
 use flexdrum_imaging::icc::{self, ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::lut::{self, LutOptions};
 use flexdrum_imaging::metadata::{Credit, parse_keywords};
 use flexdrum_imaging::settings::ImageSetting;
+use flexdrum_imaging::setups::{self, Setup};
 use flexdrum_imaging::workflow;
 use flexdrum_imaging::workflow::ScanDetails;
 use flexdrum_library::export::{self, ExportJob, ScanData, Source, Write};
@@ -221,11 +225,18 @@ struct Output {
     /// of the fitted restoration applies (1 for all of it).
     #[arg(long, value_name = "AMOUNT")]
     restore_fade: Option<f32>,
+    /// Recover the dense shadows of a slide (positive film, Print engine): 0 to 1, how far they
+    /// are lifted (1 for the most the scan's noise allows).
+    #[arg(long, value_name = "AMOUNT")]
+    dark_detail: Option<f32>,
     /// How the Flat and Print engines make gray for B&W film: luminance or one channel.
     #[arg(long, value_enum, default_value = "luminance")]
     gray_mix: GrayMixArg,
-    /// FlexColor preset (.xml) to start from instead of the defaults.
-    #[arg(long)]
+    /// FlexColor preset (.xml) to start from instead of the defaults, or the name of a setup:
+    /// Flexdrum's own ("Vivid") or one from the app, also with its folder
+    /// ("Film Specific/KODAK/Gold 100"). A setup gives its film type when --film does not; the
+    /// engine is always --engine.
+    #[arg(long, value_name = "FILE|SETUP")]
     preset: Option<PathBuf>,
     /// Write strict FlexColor 3F (opens in FlexColor 4.8 exactly as its own files) instead of
     /// the lossless format.
@@ -288,9 +299,9 @@ struct Output {
     /// the scan's resolution scaled with any resize.
     #[arg(long, requires = "export", value_parser = clap::value_parser!(u32).range(1..))]
     ppi: Option<u32>,
-    /// Make --export a flat positive for grading elsewhere: negatives through the Flat engine
-    /// with their ranges widened until nothing clips, no curves or sharpening, converted to
-    /// ProPhoto RGB (positives as developed). Use a 16-bit TIFF.
+    /// Make --export a flat positive for grading elsewhere: the Flat engine with its ranges
+    /// widened until nothing clips, no curves or sharpening, converted to ProPhoto RGB. Use a
+    /// 16-bit TIFF.
     #[arg(long, requires = "export")]
     flat: bool,
     /// Output sharpening of --export, after resizing. Default: the app's setting (off).
@@ -495,6 +506,8 @@ enum Cmd {
     Dx(detect::SourceArgs),
     /// Print a scan's focus map and warn when one side of the frame is softer than the rest.
     Focus(focus::FocusArgs),
+    /// Find the lowest dpi that still holds the detail of a scan. More dpi shows only more grain.
+    Resolve(resolve::ResolveArgs),
     /// Sweep the focus over a crop without scanning, as the app's Check focus, and print each
     /// sweep line's lens position and score and the correction autofocus would apply.
     CheckFocus {
@@ -665,6 +678,8 @@ struct ScanRun<'a> {
     dev: &'a DeviceArgs,
     spec: ScanSpec,
     out: &'a Output,
+    /// From `out`, read before the scan: a problem with it must not cost the scan.
+    base: Base,
     output: Option<&'a Path>,
     no_serial: bool,
     keep_partial: bool,
@@ -689,6 +704,7 @@ fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
         Err(e) => {
             return scan_failed(
                 e,
+                run.base.clone(),
                 run.keep_partial,
                 out,
                 run.output,
@@ -708,7 +724,13 @@ fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
     }
     let details = flexdrum_acquisition::scan_details(&scan.info, !run.no_serial);
     let frame = scan.info.frame.name;
-    let doc = scan_document(scan, &details, out, run.spec.preview.then_some(frame))?;
+    let doc = scan_document(
+        scan,
+        &details,
+        out,
+        run.base.clone(),
+        run.spec.preview.then_some(frame),
+    )?;
     if run.spec.frame.is_none() {
         eprintln!("frame {frame} (from the holder)");
     }
@@ -753,19 +775,14 @@ fn scan_document(
     scan: LinearScan,
     details: &ScanDetails,
     out: &Output,
+    base: Base,
     preview_frame: Option<&str>,
 ) -> Result<ScanDocument> {
     let mut data = scan.data;
     // The API hands 14-bit samples shifted to 16; the 3F keeps them as the scanner sent them.
     data.iter_mut().for_each(|v| *v >>= 2);
     let image = Image::from_interleaved(scan.width as usize, data);
-    let setting = fit_setting(
-        base_setting(out)?,
-        out,
-        &image,
-        Some(scan.dpi),
-        preview_frame,
-    )?;
+    let setting = fit_setting(base, out, &image, Some(scan.dpi), preview_frame)?;
     Ok(flexdrum_acquisition::finish_scan(
         image,
         details,
@@ -779,6 +796,7 @@ fn scan_document(
 /// with `json`, the error printed. Still a failure: returns the scan's error.
 fn scan_failed(
     e: api::ScanError,
+    base: Base,
     keep: bool,
     out: &Output,
     output: Option<&Path>,
@@ -802,7 +820,7 @@ fn scan_failed(
             dng: None,
             ..out.clone()
         };
-        let written = scan_document(p.scan, &details, out, None)
+        let written = scan_document(p.scan, &details, out, base, None)
             .and_then(|doc| write_outputs(&doc, &only_3f, output, frame, None));
         match written {
             Ok(w) => {
@@ -930,13 +948,42 @@ impl Observer for &Progress {
     }
 }
 
-fn base_setting(out: &Output) -> Result<ImageSetting> {
-    if let Some(p) = &out.preset {
-        return Ok(ImageSetting::load_preset(p)?);
+/// What a scan's setting is fitted from.
+#[derive(Clone, Debug)]
+enum Base {
+    /// The defaults of a film, or a preset file.
+    Setting(Box<ImageSetting>),
+    /// A setup on the defaults of a film, as the app starts new pictures.
+    Setup(develop::Film, Box<Setup>),
+}
+
+impl Base {
+    /// The setting before any fit.
+    fn unfitted(self) -> ImageSetting {
+        match self {
+            Base::Setting(s) => *s,
+            Base::Setup(film, _) => workflow::default_setting(film),
+        }
     }
-    Ok(workflow::default_setting(
-        out.film.map_or(develop::Film::Positive, Film::develop),
-    ))
+}
+
+/// The base `--preset` and `--film` ask for; `film` is the film type when neither gives one.
+fn base_setting(out: &Output, film: develop::Film) -> Result<Base> {
+    let given = out.film.map(Film::develop);
+    let Some(p) = &out.preset else {
+        let s = workflow::default_setting(given.unwrap_or(film));
+        return Ok(Base::Setting(Box::new(s)));
+    };
+    // A path, though the file is missing or cannot be read, is not a setup's name.
+    if p.exists() || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xml")) {
+        let mut s = ImageSetting::load_preset(p)?;
+        // The crop in a preset belongs to the scan the preset was made from.
+        clear_crop(&mut s);
+        return Ok(Base::Setting(Box::new(s)));
+    }
+    let setup = app::setup(&p.to_string_lossy())?;
+    let film = given.or(setup.film()).unwrap_or(film);
+    Ok(Base::Setup(film, Box::new(setup)))
 }
 
 impl Film {
@@ -959,17 +1006,32 @@ impl Film {
     }
 }
 
+/// The film to scan: `--film`, else the setup's, else positive.
+fn scan_film(out: &Output, base: &Base) -> api::Film {
+    match (out.film, base) {
+        (Some(f), _) => f.api(),
+        (None, Base::Setting(_)) => api::Film::Positive,
+        (None, Base::Setup(film, _)) => match film {
+            develop::Film::Positive => api::Film::Positive,
+            develop::Film::ColorNegative => api::Film::Negative,
+            develop::Film::BwNegative => api::Film::BwNegative,
+            develop::Film::BwPositive => api::Film::BwPositive,
+        },
+    }
+}
+
 /// The setting `convert` re-derives from: `--film` when given, else the film stored in the file
 /// (a warning and positive when the file stores none).
-fn convert_base_setting(out: &Output, doc: &ScanDocument, imported: bool) -> Result<ImageSetting> {
-    if out.film.is_some() || out.preset.is_some() {
-        return base_setting(out);
-    }
+fn convert_base_setting(out: &Output, doc: &ScanDocument, imported: bool) -> Result<Base> {
     if imported || doc.settings.current().is_none() {
-        eprintln!("warning: the file stores no film type; developing as positive (give --film)");
-        return base_setting(out);
+        if out.film.is_none() && out.preset.is_none() {
+            eprintln!(
+                "warning: the file stores no film type; developing as positive (give --film)"
+            );
+        }
+        return base_setting(out, develop::Film::Positive);
     }
-    Ok(workflow::default_setting(develop::film(&doc.current())))
+    base_setting(out, develop::film(&doc.current()))
 }
 
 /// Derives levels / negative parameters from the scan itself. With the scan's `dpi` the Print
@@ -977,7 +1039,7 @@ fn convert_base_setting(out: &Output, doc: &ScanDocument, imported: bool) -> Res
 /// the density ranges from the pictures (without it, both from the whole image, carrier and
 /// frame gaps included).
 fn fit_setting(
-    s: ImageSetting,
+    base: Base,
     out: &Output,
     image: &Image,
     dpi: Option<f32>,
@@ -994,8 +1056,10 @@ fn fit_setting(
         .map(|d| flexdrum_acquisition::finish::size_cm(image, d));
     let req = FitRequest {
         engine,
-        auto_levels: out.preset.is_none(),
+        // A preset file keeps its levels; a setup's levels are fitted again, as in the app.
+        auto_levels: out.preset.is_none() || matches!(base, Base::Setup(..)),
         restore_fade: out.restore_fade,
+        dark_detail: out.dark_detail,
         gray_mix: Some(match out.gray_mix {
             GrayMixArg::Luminance => GrayMix::Luminance,
             GrayMixArg::Red => GrayMix::Red,
@@ -1003,11 +1067,30 @@ fn fit_setting(
             GrayMixArg::Blue => GrayMix::Blue,
         }),
     };
-    let fitted = flexdrum_acquisition::finish::fit(s, image, size_cm, preview_frame, req)?;
-    for n in &fitted.notes {
-        eprintln!("note: {n}");
+    let fit = |s| -> Result<ImageSetting> {
+        let fitted = flexdrum_acquisition::finish::fit(s, image, size_cm, preview_frame, req)?;
+        for n in &fitted.notes {
+            eprintln!("note: {n}");
+        }
+        Ok(fitted.setting)
+    };
+    match base {
+        Base::Setting(s) => fit(*s),
+        Base::Setup(film, setup) => {
+            let mut failed = None;
+            let mut s = setups::start(Some(&setup), film, engine, |s| {
+                fit(s.clone()).unwrap_or_else(|e| {
+                    failed = Some(e);
+                    s
+                })
+            });
+            // The setup's own amount went over the one asked for.
+            if let Some(v) = out.dark_detail {
+                develop::set_shadow_recovery(&mut s, v);
+            }
+            failed.map_or(Ok(s), Err)
+        }
     }
-    Ok(fitted.setting)
 }
 
 /// A file `scan` or `convert` wrote, as `--json` reports it.
@@ -1454,60 +1537,17 @@ fn credit(out: &Output, base: &Credit) -> Credit {
     }
 }
 
-/// Our classic render against FlexColor's own preview stored in the file, with both written
-/// to `dir` as TIFFs.
-struct Comparison {
-    /// Mean absolute difference per channel, in 8-bit levels.
-    mean: [f64; 3],
-    /// Percent of samples differing by 0-1, 2-4, 5-10, 11-25 and more than 25 levels.
-    hist: [f64; 5],
-    /// Mean signed difference (ours - FlexColor) per channel, in 8-bit levels.
-    signed: [f64; 3],
-    /// Mean signed difference per channel for each eighth of FlexColor's value (0-31, 32-63,
-    /// ...), None where fewer than 50 samples fall: which tones and which way we are off.
-    by_tone: [[Option<f64>; 8]; 3],
-}
-
 fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comparison> {
     std::fs::create_dir_all(dir)?;
     let (theirs, uncorrected) =
         ScanDocument::read_previews(input).map_err(|e| format!("{}: {e}", input.display()))?;
-    let reproduced = flexdrum_imaging::flexcolor_preview::reproduce(doc, &uncorrected);
+    let reproduced = flexcolor_preview::reproduce(doc, &uncorrected);
     match &reproduced.note {
         Some(n) => eprintln!("FlexColor for {:?} preview, {n}", reproduced.flavor),
         None => eprintln!("FlexColor for {:?} preview", reproduced.flavor),
     }
     let ours = reproduced.image;
-    let mut sum = [0f64; 3];
-    let mut hist = [0usize; 5];
-    let mut signed = [0f64; 3];
-    let mut tone = [[(0f64, 0usize); 8]; 3];
-    for (a, b) in ours
-        .data
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .zip(theirs.data.as_chunks::<3>().0.iter())
-    {
-        for c in 0..3 {
-            let s = i32::from(a[c] >> 6) - i32::from(b[c] >> 6);
-            signed[c] += f64::from(s);
-            let bin = &mut tone[c][usize::from(b[c] >> 11)];
-            bin.0 += f64::from(s);
-            bin.1 += 1;
-            let d = s.abs();
-            sum[c] += f64::from(d);
-            hist[match d {
-                0..=1 => 0,
-                2..=4 => 1,
-                5..=10 => 2,
-                11..=25 => 3,
-                _ => 4,
-            }] += 1;
-        }
-    }
-    let n = (ours.data.len() / 3) as f64;
-    let t = n * 3.0;
+    let comparison = flexcolor_preview::compare(&ours, &theirs)?;
     flexdrum_imaging::document::write_plain(
         &dir.join("preview-flexcolor.tif"),
         &theirs,
@@ -1523,12 +1563,7 @@ fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comp
         0.0,
     )?;
     eprintln!("wrote previews to {}", dir.display());
-    Ok(Comparison {
-        mean: sum.map(|v| v / n),
-        hist: hist.map(|h| h as f64 * 100.0 / t),
-        signed: signed.map(|v| v / n),
-        by_tone: tone.map(|bins| bins.map(|(s, k)| (k >= 50).then(|| s / k as f64))),
-    })
+    Ok(comparison)
 }
 
 /// A number for JSON, rounded to 4 decimals (an f32 would print as 0.4112217426300049).
@@ -1546,6 +1581,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
     if cli.no_app_settings {
         app::ignore();
     }
+    // Part of a picture, as its curves are, so `--no-app-settings` does not turn it off.
+    flexdrum_imaging::cube_look::use_dir(&flexdrum_library::ConfigDir::resolve().luts());
     let progress = Progress::new(cli.progress);
     match cli.cmd {
         Cmd::List { sim } => {
@@ -1634,13 +1671,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             sim_fault,
             json,
         } => {
-            let film = out.film.map_or(api::Film::Positive, Film::api);
-            let spec = scan_spec(&geo, film, autofocus);
+            let base = base_setting(&out, develop::Film::Positive)?;
+            let spec = scan_spec(&geo, scan_film(&out, &base), autofocus);
             return run_scan(
                 &ScanRun {
                     dev: &dev,
                     spec,
                     out: &out,
+                    base,
                     output: output.as_deref(),
                     no_serial,
                     keep_partial,
@@ -1659,12 +1697,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             sim_fault,
             json,
         } => {
-            let spec = preview_spec(frame, out.film.map_or(api::Film::Positive, Film::api));
+            let base = base_setting(&out, develop::Film::Positive)?;
+            let spec = preview_spec(frame, scan_film(&out, &base));
             return run_scan(
                 &ScanRun {
                     dev: &dev,
                     spec,
                     out: &out,
+                    base,
                     output: output.as_deref(),
                     no_serial,
                     keep_partial: false,
@@ -1677,6 +1717,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Dx(args) => detect::run_dx(args)?,
         Cmd::Focus(args) => return focus::run(args),
+        Cmd::Resolve(args) => resolve::run(args)?,
         Cmd::CheckFocus {
             dev,
             geo,
@@ -1721,7 +1762,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             compare,
             json,
         } => {
-            let doc = open_doc(&input)?;
+            // Even --compare uses only the two preview images, never the full scan.
+            let doc = ScanDocument::open_unloaded(&input)
+                .map_err(|e| format!("{}: {e}", input.display()))?;
             let src = &doc.source;
             let compared = match &compare {
                 Some(dir) => Some(compare_previews(&input, &doc, dir)?),
@@ -1774,7 +1817,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "frame": catalog.as_ref().map(|c| &c.frame),
                     "provenance": doc.provenance().map(|p| p.lines()),
                     "compare": compared.as_ref().map(|c| serde_json::json!({
-                        "mean_difference": c.mean.map(num),
+                        "mean_difference": c.channels.map(|e| num(e.mean)),
+                        "p99_difference": c.channels.map(|e| e.p99),
+                        "max_difference": c.channels.map(|e| e.max),
                         "within_1_percent": num(c.hist[0]),
                         "within_2_to_4_percent": num(c.hist[1]),
                         "within_5_to_10_percent": num(c.hist[2]),
@@ -1856,7 +1901,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if let Some(c) = compared {
                 println!(
                     "compare   mean |ours - FlexColor| per channel (8-bit levels): R {:.2} G {:.2} B {:.2}",
-                    c.mean[0], c.mean[1], c.mean[2]
+                    c.channels[0].mean, c.channels[1].mean, c.channels[2].mean
                 );
                 println!(
                     "          samples within 1: {:.1}%, 2-4: {:.1}%, 5-10: {:.1}%, 11-25: {:.1}%, >25: {:.1}%",
@@ -1899,7 +1944,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     ScanDocument::import_tiff(
                         &input,
                         enc,
-                        base_setting(&out)?,
+                        base_setting(&out, develop::Film::Positive)?.unfitted(),
                         flexdrum_imaging::document::SOFTWARE,
                     )
                     .map_err(|e| format!("{}: {e}", input.display()))?
@@ -2097,6 +2142,25 @@ mod tests {
             (color.rgb, color.gray),
             (OutputSpace::Srgb, GrayOutput::Gamma18)
         );
+    }
+
+    /// `--preset` takes a setup by name: its values are on the fitted setting of either engine.
+    #[test]
+    fn a_preset_can_be_a_setup_by_name() {
+        let image = Image::from_interleaved(64, (0..64 * 48 * 3).map(|i| i as u16).collect());
+        let set = |args: &[&str]| {
+            let out = convert(args);
+            let base = base_setting(&out, develop::Film::ColorNegative)?;
+            fit_setting(base, &out, &image, None, None)
+        };
+        let s = set(&["--preset", "vivid"]).unwrap();
+        assert_eq!(develop::film(&s), develop::Film::ColorNegative);
+        assert_eq!(s.correction.saturation, Some(25));
+        let s = set(&["--preset", "Flexdrum/Vivid", "--engine", "print"]).unwrap();
+        assert!((develop::saturation(&s).unwrap() - 1.25).abs() < 1e-4);
+        let e = set(&["--preset", "no such setup"]).unwrap_err();
+        assert!(e.to_string().contains("no setup"), "{e}");
+        assert!(set(&["--preset", "missing.xml"]).is_err());
     }
 
     /// A preset replaces the app's export choices; its format wins over the extension, and

@@ -1,6 +1,6 @@
 # Archive fixity checks (done-partly)
 
-Status: done-partly (restore from backup deferred) | Size: S | Group: Library and workflow
+Status: done-partly (AC power and the interval setting deferred) | Size: S | Group: Library and workflow
 Depends on: library-management
 
 ## Goal
@@ -86,6 +86,22 @@ Implemented (2026-12-06):
   copies (good and damaged copy, cached hashes, folder removal), a version 1 database upgrading
   with its rows; UI `tests/ui/archive-fixity.txt`.
 
+Restore and the problems filter (2026-12-25, issue 593):
+
+- `crates/flexdrum-library/src/restore.rs`, `Library::restore_from_backup`: copies the backup to a
+  temporary file beside the scan while hashing it, reads the written file back and hashes it
+  again, and only when both match the recorded hash puts it in place. A copy that no longer
+  matches is passed over and the next one is tried. Works on damaged and changed files, not on
+  missing ones (relinking finds those).
+- The replaced file is never deleted: it stays beside the scan as `NAME.before-restore`. On any
+  error, or when the scan's file changed meanwhile, the file stays as it was.
+- The restored file gets its recorded modification time, and the cached view and focus map made
+  from the scan are dropped, because a file damaged in place kept the good file's cache key.
+- App: a restore button in the archive list and in the details of the selected scan, a sheet that
+  asks first, and a refusal while the scan is open. `flexctl library restore SCAN`.
+- `Filter::problems_only`: **Problems only** in the Library sidebar, `flexctl library list
+  --problems`.
+
 ## Decisions
 
 - Library hash of record instead of a separate `last_written_by_flexdrum` column: Flexdrum's
@@ -104,7 +120,5 @@ Implemented (2026-12-06):
 
 ## Follow-ups (deferred)
 
-- Restore from backup (copying the good copy over a damaged file after confirmation) and its
-  test: it is the only part that would write a scan file, so it deserves its own review.
 - Only run on AC power (needs a power-state API per platform).
-- A "problems only" filter for the grid and a settings control for the interval.
+- A settings control for the interval.

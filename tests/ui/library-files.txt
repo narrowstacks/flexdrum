@@ -1,0 +1,58 @@
+# The Library stays in step with the files (issue 592): it finds one missing file and those that
+# moved with it, removes scans, and follows the imported folder.
+library-fixture scans
+library-fixture-roll more 3
+click-id library
+library-import scans
+wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
+expect library folders: 1 watched=false
+# An open scan follows its file.
+click-id lib-scan-3
+click-id lib-open
+wait-for linked doc
+click-id library
+# The whole folder moves to a place that Flexdrum does not search by itself: a hidden folder.
+library-watch
+expect watched=true
+rename scans .archive/scans
+wait-for missing=6 shown
+click-id lib-scan-3
+scroll-to lib-remove
+expect-visible lib-locate
+shot library-missing.png
+# A different scan is refused.
+answer "out:more/2026-050 01.fff"
+click-id lib-locate
+wait-for is not the file of this scan
+expect missing=6 shown
+answer "out:.archive/scans/2026-041/2026-041 02.fff"
+click-id lib-locate
+wait-for Found 2026-041 02.fff and 5 more files
+wait-for missing=0 shown=6
+# A new file joins, and a renamed one keeps its scan.
+expect library folders: 1
+rename "more/2026-050 01.fff" ".archive/scans/new/2026-050 01.fff"
+wait-for Library: 1 new scan added
+wait-for scans=7
+rename .archive/scans/loose.fff .archive/scans/harbor.fff
+wait-for Library: found 1 moved file
+wait-for harbor | stock= film=Positive
+scroll-to lib-folders
+click-id lib-folders
+scroll-to lib-archive
+shot library-folders.png
+# Remove two scans: they stay out, the files stay.
+click-id lib-scan-0
+keys shift-right
+expect library selection: 2
+scroll-to lib-remove
+click-id lib-remove
+expect removing=2
+shot library-remove.png
+click-id remove-cancel
+expect scans=7
+click-id lib-remove
+click-id remove-scans
+wait-for scans=5
+expect 2 scans removed from the library
+expect-not library selection

@@ -2,7 +2,7 @@
 //! copied settings.
 
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix, Sharpening};
-use flexdrum_imaging::knobs::{KNOBS, KnobId, knob};
+use flexdrum_imaging::knobs::{KNOBS, KnobId, Section, knob};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
@@ -91,15 +91,28 @@ impl Workspace {
         ) {
             return self.apply_auto_knob(id, step, cx);
         }
+        if id == KnobId::MatchAmount {
+            return self.apply_match_amount(step, cx);
+        }
         let v = self.sliders[&id].read(cx).value().start();
-        let changed = self.edit_selected(step, cx, |s| knob(id).set(s, v));
+        // A slide saved before Dark detail existed has no measured noise yet.
+        let measured = (id == KnobId::DarkDetail)
+            .then(|| self.with_shadow_noise())
+            .flatten();
+        let changed = self.edit_selected(step, cx, |s| {
+            if let Some(m) = measured {
+                *s = m;
+            }
+            knob(id).set(s, v)
+        });
         // Temperature and tint are another view of the Red, Green and Blue balance: moving one
-        // moves the others' sliders.
+        // moves the others' sliders. A level of all channels moves those of each, and one end
+        // can move the other out of its way.
         if changed
-            && matches!(
+            && (matches!(
                 id,
                 KnobId::Temperature | KnobId::Tint | KnobId::Red | KnobId::Green | KnobId::Blue
-            )
+            ) || matches!(knob(id).section, Section::Levels | Section::OutputLevels))
         {
             self.pending_slider_sync = true;
         }
@@ -244,6 +257,9 @@ impl Workspace {
             self.fit_doc(self.engine, workflow::default_setting(self.film), i),
         );
         develop::set_gray_mix(&mut s, develop::gray_mix(&old));
+        if self.keep_roll(i, &old, &mut s) {
+            self.status = t!("status-roll-other-output");
+        }
         // Positives always use the classic engine; keep the panel in step with what was applied.
         self.engine = develop::engine(&s);
         self.edit_selected(Step::New, cx, |cur| {
@@ -382,9 +398,41 @@ impl Workspace {
         let s = self.docs[i].setting();
         self.engine = develop::engine(&s);
         self.film = develop::film(&s);
-        self.crop_sel = self.crop_sel.filter(|&c| c < self.docs[i].crops().len());
+        self.crop_sel = if self.docs[i].cropping() {
+            self.docs[i].scan_crop().map(|_| 0)
+        } else {
+            (self.crop_sel).filter(|&c| c < self.docs[i].crops().len())
+        };
         self.pending_slider_sync = true;
         self.ensure_render(i, cx);
+        cx.notify();
+    }
+
+    /// The documents that a setup or a reset applies to: the marked ones, else the selected one.
+    pub(super) fn apply_targets(&self) -> Vec<usize> {
+        let marked: Vec<usize> = (0..self.docs.len())
+            .filter(|&i| self.marked.contains(&self.docs[i].id))
+            .collect();
+        if marked.is_empty() {
+            self.selected.into_iter().collect()
+        } else {
+            marked
+        }
+    }
+
+    /// Settings of whole documents changed (a setup, a reset): the panel follows the selected
+    /// document's.
+    pub(super) fn looks_applied(&mut self, cx: &mut Context<Self>) {
+        if let Some(i) = self.selected {
+            let s = self.docs[i].setting();
+            self.engine = develop::engine(&s);
+            self.film = develop::film(&s);
+            if self.compare.is_some() {
+                self.ensure_before(i, cx);
+            }
+        }
+        self.pending_slider_sync = true;
+        self.refresh_menus(cx);
         cx.notify();
     }
 

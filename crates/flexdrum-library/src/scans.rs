@@ -1,5 +1,6 @@
 //! Scans: browsing with search and filters, ratings, thumbnails.
 
+use std::cmp::Ordering;
 use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
@@ -90,7 +91,69 @@ impl ScanRow {
     }
 }
 
-/// What to list. Empty fields do not filter.
+/// The order of a list of scans. Scans that are equal in it follow in the order of [`Sort::Roll`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Sort {
+    /// By roll (newest roll first), frame number, then name; scans without a roll last.
+    #[default]
+    Roll,
+    /// The latest scan first; scans with no scan date last.
+    Newest,
+    Oldest,
+    /// By file name, with the numbers in it as numbers ("scan 2" before "scan 10").
+    Name,
+    /// The highest rating first.
+    Rating,
+}
+
+impl Sort {
+    /// The ORDER BY terms.
+    fn terms(self) -> String {
+        let first = match self {
+            Sort::Roll => "",
+            Sort::Newest => "s.scanned IS NULL, s.scanned DESC, ",
+            Sort::Oldest => "s.scanned IS NULL, s.scanned, ",
+            Sort::Name => "s.name COLLATE numbered, ",
+            Sort::Rating => "COALESCE(s.rating, 0) DESC, ",
+        };
+        format!(
+            "{first}s.roll_id IS NULL, s.roll_id DESC, s.frame_sort, s.frame_no,
+             COALESCE(s.copy_of, s.id), s.copy_of IS NOT NULL, s.name, s.id"
+        )
+    }
+}
+
+/// Compares names without case and with each run of digits as one number. Names that differ only
+/// in case or leading zeros still have an order.
+pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let (mut x, mut y) = (a, b);
+    loop {
+        let (n, m) = (digits(x), digits(y));
+        let order = if n > 0 && m > 0 {
+            let (p, q) = (
+                x[..n].trim_start_matches('0'),
+                y[..m].trim_start_matches('0'),
+            );
+            (x, y) = (&x[n..], &y[m..]);
+            p.len().cmp(&q.len()).then_with(|| p.cmp(q))
+        } else {
+            let (mut p, mut q) = (x.chars(), y.chars());
+            match (p.next(), q.next()) {
+                (Some(c), Some(d)) => {
+                    (x, y) = (p.as_str(), q.as_str());
+                    c.to_lowercase().cmp(d.to_lowercase())
+                }
+                (c, d) => return c.cmp(&d).then_with(|| a.cmp(b)),
+            }
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+}
+
+/// What to list, and in which order. Empty fields do not filter.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Filter {
     /// Words, each of which must start a word of the scan's name, roll, stock, camera, lens,
@@ -108,9 +171,12 @@ pub struct Filter {
     /// Only scans with this flag.
     pub flag: Option<Flag>,
     pub missing_only: bool,
+    /// Only scans whose file is missing, damaged, or changed outside Flexdrum.
+    pub problems_only: bool,
     /// Leave out virtual copies.
     pub masters_only: bool,
     pub limit: Option<usize>,
+    pub sort: Sort,
 }
 
 pub(crate) const SELECT: &str = "SELECT s.id, s.file_id, f.path, f.missing, s.name, s.copy_of,
@@ -245,6 +311,9 @@ fn conditions(f: &Filter) -> (String, Vec<Box<dyn ToSql>>) {
     if f.missing_only {
         conds.push("f.missing = 1");
     }
+    if f.problems_only {
+        conds.push(crate::fixity::HAS_PROBLEM);
+    }
     if f.masters_only {
         conds.push("s.copy_of IS NULL");
     }
@@ -256,13 +325,11 @@ fn conditions(f: &Filter) -> (String, Vec<Box<dyn ToSql>>) {
 }
 
 impl Library {
-    /// Scans matching `f`: by roll (newest roll first), frame number, then name; scans without
-    /// a roll last, newest first.
+    /// Scans matching `f`, in its order.
     pub fn scans(&self, f: &Filter) -> Result<Vec<ScanRow>> {
         let (cond, args) = conditions(f);
         let mut sql = format!("{SELECT}{cond}");
-        sql += " ORDER BY s.roll_id IS NULL, s.roll_id DESC, s.frame_sort, s.frame_no,
-                 COALESCE(s.copy_of, s.id), s.copy_of IS NOT NULL, s.name, s.id";
+        sql += &format!(" ORDER BY {}", f.sort.terms());
         if let Some(n) = f.limit {
             sql += &format!(" LIMIT {n}");
         }
@@ -334,21 +401,29 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Sets (or with `None` clears) a scan's star rating, 0 to 5.
-    pub fn set_rating(&self, scan: i64, rating: Option<u8>) -> Result<()> {
-        self.db().execute(
-            "UPDATE scans SET rating = ?2, modified = ?3 WHERE id = ?1",
-            params![scan, rating.map(|r| i64::from(r.min(5))), now()],
-        )?;
-        Ok(())
+    /// Rates `scans` 0 to 5 stars, `None` for no rating: all of them or, on an error, none.
+    pub fn set_rating(&self, scans: &[i64], rating: Option<u8>) -> Result<()> {
+        let rating = rating.map(|r| i64::from(r.min(5)));
+        self.set_all(scans, "rating", &rating)
     }
 
-    /// Picks, rejects or clears the flag of `scan`.
-    pub fn set_flag(&self, scan: i64, flag: Flag) -> Result<()> {
-        self.db().execute(
-            "UPDATE scans SET flag = ?2, modified = ?3 WHERE id = ?1",
-            params![scan, flag.to_db(), now()],
-        )?;
+    /// Picks, rejects or clears the flag of `scans`: all of them or, on an error, none.
+    pub fn set_flag(&self, scans: &[i64], flag: Flag) -> Result<()> {
+        self.set_all(scans, "flag", &flag.to_db())
+    }
+
+    fn set_all(&self, scans: &[i64], column: &str, value: &dyn ToSql) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        {
+            let sql = format!("UPDATE scans SET {column} = ?2, modified = ?3 WHERE id = ?1");
+            let mut st = tx.prepare_cached(&sql)?;
+            let at = now();
+            for scan in scans {
+                st.execute(params![scan, value, at])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -399,32 +474,6 @@ impl Library {
         refresh_search(&db, scan)?;
         Ok(())
     }
-
-    /// Removes a scan (and its copies, history and thumbnail) from the library; the file stays.
-    pub fn remove_scan(&self, scan: i64) -> Result<()> {
-        let mut db = self.db();
-        let tx = db.transaction()?;
-        let file: Option<i64> = tx
-            .query_row("SELECT file_id FROM scans WHERE id = ?1", [scan], |r| {
-                r.get(0)
-            })
-            .optional()?;
-        tx.execute(
-            "DELETE FROM scans_fts WHERE rowid IN
-                (SELECT id FROM scans WHERE id = ?1 OR copy_of = ?1)",
-            [scan],
-        )?;
-        tx.execute("DELETE FROM scans WHERE id = ?1", [scan])?;
-        if let Some(f) = file {
-            tx.execute(
-                "DELETE FROM files WHERE id = ?1
-                 AND NOT EXISTS (SELECT 1 FROM scans WHERE file_id = ?1)",
-                [f],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -438,6 +487,20 @@ mod tests {
         assert_eq!(frame_sort(Some("00")), Some(0));
         assert_eq!(frame_sort(Some("X")), None);
         assert_eq!(frame_sort(None), None);
+    }
+
+    #[test]
+    fn names_sort_with_their_numbers_as_numbers() {
+        let mut names = [
+            "scan 10", "Scan 2", "b", "scan 002", "scan", "scan 2b", "A1",
+        ];
+        names.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(
+            names,
+            [
+                "A1", "b", "scan", "Scan 2", "scan 002", "scan 2b", "scan 10"
+            ]
+        );
     }
 
     #[test]

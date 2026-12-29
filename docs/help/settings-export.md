@@ -10,7 +10,7 @@ Go to **Settings > Export**.
 
 - **Folder**
 - **3F files**: Also writes the binary settings that FlexColor versions before 4.x read. This applies only to 3F files that you save for FlexColor.
-- **Serial number**: Exported TIFFs never contain the serial number.
+- **Serial number**: When this is on, each new 3F scan contains the serial number. Settings and the statistics also show it in full. Exported images never contain the serial number.
 
 ## File names
 
@@ -26,7 +26,7 @@ Go to **Settings > Export**.
 - **Negatives**: Scan writes the raw negative, for you to invert in a raw editor. Linear positive writes the inversion of the Print or Flat engine, before its tone curve. Slides always use Scan.
 - **Bit depth**
 - **Quality**
-- **Size by**: Flexdrum never makes a small image larger. Flexdrum resizes in linear light.
+- **Size by**: Flexdrum never makes a small image larger.
 - **Long edge**
 - **Long edge**
 - **Long edge**
@@ -35,8 +35,8 @@ Go to **Settings > Export**.
 - **Output sharpening**: Flexdrum sharpens each export for its own size, after the resize. This sharpening is separate from the sharpening of the image.
 - **TIFF compression**
 - **Location**: Every export gets the roll and frame details and the place names. GPS coordinates go into the export only when this is on.
-- **Round-trip editing**: When this is off, exports are plain files. When this is on, a TIFF, JPEG, PNG or WebP export holds a link to its scan and setting. An AVIF export gets the link in a small .xmp file next to it. Open a linked export in Flexdrum to get its scan back, then use Update Export to write it again. Exports that have a link keep it when you turn this off.
-- **Open exports in**: Finished exports open in this application. File > Open in App also uses it. If you select no application, the file opens in its default application.
+- **Round-trip editing**: A TIFF, JPEG, PNG or WebP export holds a link to its scan and setting. An AVIF export gets the link in a small .xmp file next to it. Open a linked export in Flexdrum to get its scan back, then use Update Export to write it again. Exports that have a link keep it when you turn this off.
+- **Open exports in**: File > Open in App uses this application. If After exporting is on, each finished export also opens in it.
 - **After exporting**
 
 ## Credit

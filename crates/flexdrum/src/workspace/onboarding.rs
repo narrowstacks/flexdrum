@@ -1,4 +1,4 @@
-//! The welcome guide asks one question at a time: where the scanner is, then firmware or pairing,
+//! The welcome guide starts with the beta notice, then asks one question at a time: where the scanner is, then firmware or pairing,
 //! the output folder, the 3F file default, the appearance, and a last page. This module holds which question
 //! shows and where Back and Skip go. Plain data, so it tests without GPUI; the sheet that draws
 //! it is `setup_sheet.rs`.
@@ -6,8 +6,10 @@
 /// One question of the welcome guide.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Question {
-    /// Where is the scanner?
+    /// The beta notice, before the numbered questions: the user agrees to it to go on.
     #[default]
+    Notice,
+    /// Where is the scanner?
     Connection,
     /// Local scanner: import the firmware and find the scanner.
     Firmware,
@@ -27,6 +29,7 @@ impl Question {
     /// The test id part for this question.
     pub(super) fn id(self) -> &'static str {
         match self {
+            Question::Notice => "notice",
             Question::Connection => "connection",
             Question::Firmware => "firmware",
             Question::Pairing => "pairing",
@@ -37,7 +40,7 @@ impl Question {
         }
     }
 
-    /// The step number in "Step N of 5", or `None` on the last page.
+    /// The step number in "Step N of 5", or `None` on the notice and the last page.
     pub(super) fn number(self) -> Option<usize> {
         match self {
             Question::Connection => Some(1),
@@ -45,12 +48,12 @@ impl Question {
             Question::Output => Some(3),
             Question::Files => Some(4),
             Question::Appearance => Some(5),
-            Question::Done => None,
+            Question::Notice | Question::Done => None,
         }
     }
 }
 
-/// The answer to the first question.
+/// The answer to the Connection question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Link {
     /// FireWire or SCSI on this computer.
@@ -81,7 +84,7 @@ impl SetupFlow {
         self.link
     }
 
-    /// The answer to the first question. No scanner skips step 2.
+    /// The answer to the Connection question. No scanner skips step 2.
     pub(super) fn choose(&mut self, link: Link) {
         self.link = Some(link);
         self.question = match link {
@@ -94,8 +97,9 @@ impl SetupFlow {
     /// The question after this one. Skip and each question's own buttons go here.
     pub(super) fn next(&mut self) {
         self.question = match self.question {
+            Question::Notice => Question::Connection,
             Question::Connection => {
-                // Skip on the first question: no scanner for now.
+                // Skip on the Connection question: no scanner for now.
                 self.link = Some(Link::NoScanner);
                 Question::Output
             }
@@ -110,7 +114,8 @@ impl SetupFlow {
 
     pub(super) fn back(&mut self) {
         self.question = match self.question {
-            Question::Connection | Question::Pairing => Question::Connection,
+            Question::Notice | Question::Connection => Question::Notice,
+            Question::Pairing => Question::Connection,
             Question::Firmware => match self.link {
                 Some(Link::Network) => Question::Pairing,
                 _ => Question::Connection,
@@ -125,14 +130,14 @@ impl SetupFlow {
         };
     }
 
-    /// Back shows on every question but the first and the last page.
+    /// Back shows on every page but the notice and the last page.
     pub(super) fn can_back(&self) -> bool {
-        !matches!(self.question, Question::Connection | Question::Done)
+        !matches!(self.question, Question::Notice | Question::Done)
     }
 
-    /// Skip shows on every question; the last page only closes.
+    /// Skip shows on every question. The notice needs its answer, and the last page only closes.
     pub(super) fn can_skip(&self) -> bool {
-        self.question != Question::Done
+        !matches!(self.question, Question::Notice | Question::Done)
     }
 
     /// No scanner: the guide has no step 2, so it counts one step less.
@@ -145,7 +150,7 @@ impl SetupFlow {
         if self.short() { STEPS - 1 } else { STEPS }
     }
 
-    /// The step number in "Step N of M" on this path, or `None` on the last page.
+    /// The step number in "Step N of M" on this path, or `None` on the notice and the last page.
     pub(super) fn number(&self) -> Option<usize> {
         let n = self.question.number()?;
         Some(if self.short() && n > 2 { n - 1 } else { n })
@@ -155,6 +160,9 @@ impl SetupFlow {
     /// to do.
     pub(super) fn segments(&self) -> Vec<Segment> {
         let steps = self.steps();
+        if self.question == Question::Notice {
+            return vec![Segment::ToDo; steps];
+        }
         let at = self.number().map_or(steps, |n| n - 1);
         (0..steps)
             .map(|i| match i.cmp(&at) {
@@ -177,6 +185,28 @@ pub(super) enum Segment {
 mod tests {
     use super::*;
 
+    /// The guide at its first question, after the notice.
+    fn at_connection() -> SetupFlow {
+        let mut f = SetupFlow::default();
+        f.next();
+        f
+    }
+
+    #[test]
+    fn the_notice_comes_first_and_has_no_skip() {
+        let mut f = SetupFlow::default();
+        assert_eq!(f.question(), Question::Notice);
+        assert_eq!((f.number(), f.steps()), (None, 5));
+        assert_eq!(f.segments(), [Segment::ToDo; STEPS]);
+        assert!(!f.can_skip() && !f.can_back());
+        f.next();
+        assert_eq!(f.question(), Question::Connection);
+        assert_eq!(f.link(), None);
+        assert!(f.can_skip() && f.can_back());
+        f.back();
+        assert_eq!(f.question(), Question::Notice);
+    }
+
     #[test]
     fn the_answer_selects_step_two() {
         for (link, q) in [
@@ -184,7 +214,7 @@ mod tests {
             (Link::Network, Question::Pairing),
             (Link::NoScanner, Question::Output),
         ] {
-            let mut f = SetupFlow::default();
+            let mut f = at_connection();
             f.choose(link);
             assert_eq!(f.question(), q);
             assert_eq!(f.link(), Some(link));
@@ -193,7 +223,7 @@ mod tests {
 
     #[test]
     fn next_walks_to_done_and_stops() {
-        let mut f = SetupFlow::default();
+        let mut f = at_connection();
         f.choose(Link::Local);
         let mut seen = vec![f.question()];
         for _ in 0..5 {
@@ -216,7 +246,7 @@ mod tests {
 
     #[test]
     fn skip_on_the_first_question_means_no_scanner() {
-        let mut f = SetupFlow::default();
+        let mut f = at_connection();
         f.next();
         assert_eq!(f.question(), Question::Output);
         assert_eq!(f.link(), Some(Link::NoScanner));
@@ -226,7 +256,7 @@ mod tests {
 
     #[test]
     fn back_returns_to_the_page_the_answer_selected() {
-        let mut f = SetupFlow::default();
+        let mut f = at_connection();
         f.choose(Link::Network);
         f.next();
         assert_eq!(f.question(), Question::Firmware);
@@ -238,13 +268,12 @@ mod tests {
         assert_eq!(f.question(), Question::Pairing);
         f.back();
         assert_eq!(f.question(), Question::Connection);
-        assert!(!f.can_back());
     }
 
     #[test]
     fn segments_follow_the_step_number() {
         use Segment::*;
-        let mut f = SetupFlow::default();
+        let mut f = at_connection();
         assert_eq!(f.segments(), [Current, ToDo, ToDo, ToDo, ToDo]);
         f.choose(Link::Local);
         assert_eq!(f.segments(), [Done, Current, ToDo, ToDo, ToDo]);
@@ -266,7 +295,7 @@ mod tests {
     #[test]
     fn no_scanner_counts_four_steps() {
         use Segment::*;
-        let mut f = SetupFlow::default();
+        let mut f = at_connection();
         assert_eq!((f.number(), f.steps()), (Some(1), 5));
         f.choose(Link::NoScanner);
         assert_eq!((f.number(), f.steps()), (Some(2), 4));
@@ -278,7 +307,7 @@ mod tests {
         f.next();
         assert_eq!((f.number(), f.segments()), (None, vec![Done; 4]));
         // Back to the first question and a scanner: five steps again.
-        let mut f = SetupFlow::default();
+        let mut f = at_connection();
         f.next();
         f.back();
         f.choose(Link::Local);

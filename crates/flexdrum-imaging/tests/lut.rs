@@ -130,15 +130,17 @@ fn luts_match_flexdrums_render() {
     ));
     let (pos, pos_cm) = scan("120,positive");
     let slide = fitted(Film::Positive, EngineKind::Classic, &pos, pos_cm);
+    let slide_print = fitted(Film::Positive, EngineKind::Print, &pos, pos_cm);
     let (bw, bw_cm) = scan("120,bw");
     let bw_print = fitted(Film::BwNegative, EngineKind::Print, &bw, bw_cm);
     assert!(develop::is_gray(&bw_print));
 
-    let cases: [(&str, &Image, &ImageSetting); 5] = [
+    let cases: [(&str, &Image, &ImageSetting); 6] = [
         ("color negative, Print, roll fit", &neg, &print),
         ("color negative, Print, adjusted", &neg, &adjusted),
         ("color negative, Flat", &neg, &flat),
         ("slide, Classic", &pos, &slide),
+        ("slide, Print", &pos, &slide_print),
         ("B&W negative, Print", &bw, &bw_print),
     ];
     let mut results = Vec::new();

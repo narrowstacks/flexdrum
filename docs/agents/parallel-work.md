@@ -14,15 +14,20 @@ edits.
 - When you add a new module, type, setting, helper or platform function: update your entry.
 - When your PR merges or closes: delete your entry.
 
+Cloud sessions can't see this file: the open PRs are the claims there, so open yours as a draft
+early.
+
 ## Before you build something new
 
 1. Search main: `rg` for the job, not just the name (for example "free space", "reserve name").
-2. Search open PRs: `gh pr list`, then `gh pr diff <n>` for likely ones.
-3. Read `CLAIMS.md`.
+2. Search open PRs: `gh pr list`, then `gh pr diff <n>` for likely ones. In a cloud session:
+   `gh api 'repos/{owner}/{repo}/pulls?state=open'`, then `.../pulls/<n>/files`.
+3. Read `CLAIMS.md`, on a computer.
 
 If an equivalent exists or is planned, reuse or extend it. If it is in another agent's unmerged
 branch, tell the coordinator instead of building a second one; the coordinator decides who owns
-it and may stack your branch on theirs.
+it and may stack your branch on theirs. A claim is a reason to look, not a veto: if it is stale or
+does a different job, say so and carry on.
 
 ## Coordinator
 

@@ -35,6 +35,9 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Paste Adjustments**: `⇧⌘V` on macOS, `Ctrl+Shift+V` on Windows and Linux
 - **Paste Some Adjustments**: `⌥⇧⌘V` on macOS, `Ctrl+Alt+Shift+V` on Windows and Linux
 - **Select All Documents**: `⌘A` on macOS, `Ctrl+A` on Windows and Linux
+- **First Scan in the Library**: `Home`
+- **Last Scan in the Library**: `End`
+- **Open the Selected Scan**: `↩` on macOS, `Enter` on Windows and Linux
 - **Select All Crops**: `⇧⌘A` on macOS, `Ctrl+Shift+A` on Windows and Linux
 - **Delete Crop**: `⌫` or `⌦` on macOS, `Backspace` or `Delete` on Windows and Linux
 - **Detect Frames**: `⇧⌘D` on macOS, `Ctrl+Shift+D` on Windows and Linux
@@ -46,6 +49,7 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Move Crop Right x10**: `⇧→` on macOS, `Shift+Right` on Windows and Linux
 - **Move Crop Up x10**: `⇧↑` on macOS, `Shift+Up` on Windows and Linux
 - **Move Crop Down x10**: `⇧↓` on macOS, `Shift+Down` on Windows and Linux
+- **Crop Scan**: `C`
 - **Next Crop Aspect**: `A`
 - **Swap Crop Orientation**: `X`
 
@@ -103,6 +107,7 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Clipping Overlays**: `J`
 - **Focus Map**: `F`
 - **Grid**: `⌘'` on macOS, `Ctrl+'` on Windows and Linux
+- **Densitometer**: `D`
 - **Holder List**: `⌥⌘L` on macOS, `Ctrl+Alt+L` on Windows and Linux
 - **Adjustments Panel**: `⌥⌘I` on macOS, `Ctrl+Alt+I` on Windows and Linux
 - **Filmstrip**: `⌥⌘F` on macOS, `Ctrl+Alt+F` on Windows and Linux

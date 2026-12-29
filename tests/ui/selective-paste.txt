@@ -34,7 +34,7 @@ expect paste: groups=[tone,color,sharpening,dust,orientation]
 shot paste-2-sheet.png
 click-id paste-apply
 expect sheet: None
-expect Pasted tone, color, sharpening, dust and grain, orientation to 2 documents
+expect Pasted tone, color, sharpening and noise, dust and grain, orientation to 2 documents
 expect film=ColorNegative engine=Print gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=2 redo=0 orient=r1
 # The paste is one undo step on scan 2: it goes back to unturned.
 click-id doc-2

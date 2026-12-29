@@ -78,10 +78,10 @@ expect dens pin 1:
 move 640 330
 shot color-info-loupe.png
 click-id mode-edit
-click-id tab-info
+click-id dens-options
 click-id dens-size-3x3
 expect size=3x3
 click-id dens-hide-points
 expect hide_points=true
-scroll-to dens-pin-out-1
+expect-visible dens-pin-1
 shot color-info-panel.png

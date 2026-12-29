@@ -1,7 +1,7 @@
 # Archive health in the Library: a check of every file finds nothing wrong, a backup folder gives
 # each scan a verified copy, one flipped bit (same size and modification time, as bit rot leaves
-# a file) shows as possibly damaged with its backup copy counted, and accepting the file as it is
-# clears it.
+# a file) shows as possibly damaged with its backup copy counted. Restore puts the copy back and
+# keeps the damaged file (issue 593), and accepting the file as it is clears the problem too.
 library-fixture scans
 click-id library
 library-import scans
@@ -30,6 +30,52 @@ expect archive problem: 2026-041 01.fff | damaged | copies=1
 expect-visible fix-reveal-0
 expect-visible fix-accept-0
 shot archive-damaged.png
+# Problems only leaves the damaged scan in the grid.
+click-id lib-problems
+wait-for shown=1
+click-id lib-scan-0
+expect fixity=damaged backups=1
+expect-visible lib-restore
+shot archive-problems-only.png
+# Not while the scan is open: the window has the damaged pixels.
+click-id lib-open
+wait-for Opened
+click-id library
+click-id fix-restore-0
+wait-for before you restore it
+click-id mode-edit
+keys secondary-w
+wait-for Closed
+expect-not doc 0:
+click-id library
+# The sheet names both files, and Cancel changes nothing.
+click-id fix-restore-0
+expect-visible restore-run
+shot archive-restore-sheet.png
+click-id restore-cancel
+expect archive: files=6 checked=6 ok=5 damaged=1
+click-id lib-restore
+expect-visible restore-run
+click-id restore-run
+wait-for Restored 2026-041 01.fff from its backup copy
+wait-for shown=0
+expect archive: files=6 checked=6 ok=6 damaged=0
+expect backups=0/6/0
+expect-file "scans/2026-041/2026-041 01.fff.before-restore"
+shot archive-restored.png
+click-id lib-problems
+wait-for shown=6
+# Damaged again, with a backup copy that rotted too: the file stays as it is.
+flip-byte "scans/2026-041/2026-041 01.fff" 1000
+flip-byte "backup/2026-041/2026-041 01.fff" 2000
+click-id fix-check
+wait-for Archive checked: 5 files correct, 1 with problems
+click-id fix-restore-0
+click-id restore-run
+wait-for no good backup copy
+wait-for damaged | copies=0
+expect-hidden fix-restore-0
+expect archive: files=6 checked=6 ok=5 damaged=1
 # Accepting the file as it is makes the flipped content the recorded one: no longer a verified
 # copy in the backup, and nothing to report.
 click-id fix-accept-0

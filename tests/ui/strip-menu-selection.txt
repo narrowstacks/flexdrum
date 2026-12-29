@@ -1,0 +1,18 @@
+# The filmstrip's right-click menu keeps to the picture it was opened on: the strip does not
+# scroll away under it.
+# env: FLEXDRUM_SIM_SPEED=16
+library-fixture-roll scans 30
+click-id library
+library-import scans
+wait-for Library: 30 added
+click-id mode-edit
+click-id strip-lib-20
+wait-for selected: Some(0)
+click-id strip-lib-21
+wait-for selected: Some(1)
+idle 30
+# Not selected and far along the strip: the menu shows where the pointer is.
+right-click-id doc-0
+expect selected: Some(0)
+expect-visible strip-rotate-left
+shot strip-menu-scrolled.png

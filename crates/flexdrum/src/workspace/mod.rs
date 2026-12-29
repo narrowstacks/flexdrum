@@ -15,7 +15,9 @@ mod batch_start;
 mod contact_sheet;
 mod crop_entry;
 mod crop_pick;
+mod cube_look;
 pub(crate) use library::cell_size::default as library_cell_default;
+mod best_dpi;
 mod debug_state;
 mod densitometer;
 mod detail;
@@ -63,6 +65,7 @@ mod names;
 mod nav_shortcuts;
 mod negative;
 mod network;
+mod noise;
 mod notifications;
 mod onboarding;
 mod one_preview;
@@ -78,24 +81,29 @@ mod recent;
 mod regions;
 mod rendering;
 mod rescan;
+mod reset;
 mod roll;
 mod roll_break;
 mod roundtrip;
 mod save_export;
 mod saved_scanners;
+mod scan_crop;
 mod scan_jobs;
 mod scan_progress;
 mod selective_color;
 mod session_events;
 mod settings_links;
+mod setup_preview;
 mod setup_sheet;
 mod setups;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
 mod stats;
+mod strip_menu;
 mod strip_view;
 mod survey;
+mod target;
 mod tasks;
 pub mod testid;
 mod tile_view;
@@ -118,6 +126,7 @@ use flexdrum_imaging::document::{Flavor, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
 use flexdrum_imaging::paste::PasteGroups;
+use flexdrum_imaging::reference::{Picture, Placement};
 use flexdrum_imaging::settings::ImageSetting;
 use flextight::frames::{FRAMES_848, Frame};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
@@ -147,6 +156,19 @@ enum SaveState {
     Failed(String),
 }
 
+/// What a "before" was rendered for: the choice, the film type its defaults were for, and the
+/// scan's crop ([`OpenDoc::shown_crop`]).
+#[derive(Clone, Copy, PartialEq)]
+struct BeforeOf {
+    kind: BeforeKind,
+    /// The reference's address, for [`BeforeKind::Reference`].
+    reference: Option<usize>,
+    film: Film,
+    crop: Option<([u64; 4], i64)>,
+    /// It renders without its LUT, which can be loaded later.
+    lut_missing: bool,
+}
+
 /// An open document as the window holds it: the document and its edit history, plus what the
 /// window renders and saves for it.
 struct Doc {
@@ -155,13 +177,20 @@ struct Doc {
     histogram: Option<Arc<Histogram>>,
     /// The rendered picture's subsample in the output space, for the histogram of a crop.
     output: Option<Arc<Image>>,
+    /// The picture before its curves, for the histogram behind the curve editor.
+    curve_ref: Option<rendering::CurveRef>,
+    rendering_curve_ref: bool,
     /// The last histogram of a crop or of raw data, with what it was counted from.
     hist_cache: RefCell<Option<(HistKey, Arc<Histogram>)>>,
     clipping: Option<render::Clipping>,
     dust: Option<render::DustOverlay>,
+    /// What `dust` was made for; a draft without dust repair keeps it while it still fits.
+    dust_for: Option<flexdrum_imaging::develop::MaskKey>,
     /// The scan's focus map and peaking, measured once when first needed.
     focus: Option<Arc<render::Focus>>,
     measuring_focus: bool,
+    /// The lowest dpi that holds the scan's detail, when it was asked for.
+    best_dpi: best_dpi::BestDpi,
     /// The full pixels are being read back from the file, or could not be (why).
     pixels: PixelLoad,
     /// When the document was last shown (or opened): the memory budget keeps recent scans.
@@ -182,9 +211,12 @@ struct Doc {
     rendered_key: u64,
     rendering: bool,
     before: Option<Arc<RenderImage>>,
-    /// What `before` shows: the choice and the film type its defaults were for.
-    before_for: Option<(BeforeKind, Film)>,
+    /// What `before` shows.
+    before_for: Option<BeforeOf>,
     rendering_before: bool,
+    /// The picture this was last matched to and where it lies on the scan, for before/after.
+    /// Kept until the document closes.
+    reference: Option<Arc<(Picture, Placement)>>,
     save: SaveState,
     /// The flavor of this session's last write of the document (any destination).
     written: Option<Flavor>,
@@ -257,11 +289,15 @@ impl Doc {
             rendered: None,
             histogram: None,
             output: None,
+            curve_ref: None,
+            rendering_curve_ref: false,
             hist_cache: RefCell::new(None),
             clipping: None,
             dust: None,
+            dust_for: None,
             focus: None,
             measuring_focus: false,
+            best_dpi: Default::default(),
             pixels: PixelLoad::Idle,
             seen: std::time::Instant::now(),
             focus_overlay: None,
@@ -276,6 +312,7 @@ impl Doc {
             before: None,
             before_for: None,
             rendering_before: false,
+            reference: None,
             save: SaveState::None,
             written: None,
             crop_thumbs: RefCell::new(Vec::new()),
@@ -475,6 +512,21 @@ enum Gesture {
     Split,
     /// Densitometer: a click pins a point, a drag measures an area (image coordinates, 0..1).
     Sample { anchor: (f32, f32), to: (f32, f32) },
+    /// Densitometer: moving a pinned point from `orig`, grabbed at `grab` (image coordinates,
+    /// 0..1). It stays in place until the pointer has `moved` further than a click does.
+    MovePoint {
+        index: usize,
+        grab: (f32, f32),
+        orig: (f32, f32),
+        moved: bool,
+    },
+    /// Moving mark `index` of the target grid from `orig`, grabbed at `grab` (image coordinates,
+    /// 0..1).
+    MoveMark {
+        index: usize,
+        grab: (f32, f32),
+        orig: (f32, f32),
+    },
     /// Dragging on the navigator: the view follows the pointer.
     Navigate,
     /// Painting a dust mask stroke (the points are in `DustUi::stroke`).
@@ -509,10 +561,14 @@ enum Sheet {
     DiskSpace,
     /// Quitting while background tasks run.
     QuitWhileBusy,
+    /// Taking the selected scans out of the library.
+    RemoveScans,
     /// The scanner host and this app cannot work together: which one to update, and how.
     HostCompat,
     /// Pairing with a scanner host found on the network, by the code that it shows.
     Pair,
+    /// Replacing a damaged scan with its backup copy.
+    RestoreScan,
 }
 
 impl Sheet {
@@ -528,9 +584,10 @@ impl Sheet {
             Sheet::PasteSelected => IconName::ClipboardPaste,
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
             Sheet::Contact => IconName::Grid3x3,
-            Sheet::DiskSpace => IconName::HardDriveDownload,
+            Sheet::DiskSpace | Sheet::RestoreScan => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
             Sheet::Pair => IconName::Wifi,
+            Sheet::RemoveScans => IconName::Trash,
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
             | Sheet::SourceMissing
@@ -750,6 +807,7 @@ pub struct Workspace {
     /// Screen pixels per point where the window is.
     screen_scale: f32,
     dens: densitometer::Densi,
+    target: target::TargetUi,
     dust_ui: dust::DustUi,
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
@@ -760,6 +818,7 @@ pub struct Workspace {
     library: library::LibraryUi,
     /// Named settings: the Setups section of the Develop tab.
     setups: setups::SetupsUi,
+    setup_preview: setup_preview::SetupPreview,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
     /// The application that opens 3F scans on a double-click (Settings > Export).
@@ -808,9 +867,11 @@ impl Workspace {
     /// True when no scan, render or save is in flight (used by the UI test harness).
     pub fn is_idle(&self) -> bool {
         !self.busy
+            && !self.setup_preview.busy()
             && self.docs.iter().all(|d| {
                 !d.rendering
                     && !d.rendering_before
+                    && !d.rendering_curve_ref
                     && d.rendered.is_some()
                     && d.save != SaveState::Saving
                     && !d.tiles.busy
@@ -851,6 +912,10 @@ impl Workspace {
             settings.negative_section_seen = true;
             settings.collapsed.push("Negative".into());
         }
+        if !settings.output_levels_section_seen {
+            settings.output_levels_section_seen = true;
+            settings.collapsed.push("OutputLevels".into());
+        }
         if !settings.section_defaults_v2 {
             settings.section_defaults_v2 = true;
             settings
@@ -870,6 +935,7 @@ impl Workspace {
             settings.section_defaults_v4 = true;
             settings.collapsed.push(inspector::SCAN_HISTOGRAM.into());
         }
+        flexdrum_imaging::cube_look::use_dir(&config_dir().luts());
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
         session.send(Command::SetStateBackups(Some(config_dir().scanners())));
@@ -1056,7 +1122,8 @@ impl Workspace {
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             theme_menu_lit: Rc::new(Cell::new(None)),
             screen_scale: 1.0,
-            dens: Default::default(),
+            dens: densitometer::Densi::load(),
+            target: Default::default(),
             dust_ui: Default::default(),
             focus_ui: Default::default(),
             neg_ui: Default::default(),
@@ -1066,6 +1133,7 @@ impl Workspace {
             open_app: Default::default(),
             library,
             setups: setups::SetupsUi::load(),
+            setup_preview: Default::default(),
             fw: firmware::FirmwareUi::load(),
             scan_default: Default::default(),
             setup: Default::default(),

@@ -309,7 +309,8 @@ fn perturbed(
         small.height() * 3 / 5,
         image::imageops::FilterType::Triangle,
     );
-    let r = Reference::open(&save(&small, &format!("{name}-turned.jpg"))).unwrap();
+    let path = save(&small, &format!("{name}-turned.jpg"));
+    let (r, picture) = Reference::open_to_show(&path, img.width.max(img.height)).unwrap();
     let m = check(
         &format!("{name}, cropped, turned, scaled, JPEG"),
         img,
@@ -320,6 +321,25 @@ fn perturbed(
     );
     assert_eq!(m.registration.quarter_turns, 3, "{:?}", m.registration);
     assert!(!m.registration.mirrored);
+    // Laid on the scan, it covers its own part and shows there what the target does.
+    let laid = picture.lay(&m.placement, img.width, img.height);
+    let covered = laid.covered.data.iter().filter(|&&v| v > 0).count() as f32;
+    let share = covered / laid.covered.data.len() as f32;
+    assert!((share - tight.2 * tight.3).abs() < 0.02, "covers {share}");
+    let px = laid.picture.data.iter().map(|&v| f32::from(v) / 16383.0);
+    let (w, h) = (img.width as u32, img.height as u32);
+    let laid = ImageBuffer::<Rgb<f32>, _>::from_raw(w, h, px.collect()).unwrap();
+    let inside = (
+        tight.0 + 0.02,
+        tight.1 + 0.02,
+        tight.2 - 0.04,
+        tight.3 - 0.04,
+    );
+    let de = delta_e(&DynamicImage::ImageRgb32F(laid), &target, inside);
+    assert!(
+        de < 4.0,
+        "{name}: laid reference to target: mean Delta E {de:.2}"
+    );
     assert_recovered(&m, colors);
     assert!(m.after.mean < 2.0, "{}", m.after);
 

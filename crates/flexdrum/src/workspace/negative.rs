@@ -8,11 +8,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::density::PixelRect;
 use flexdrum_imaging::detect;
-use flexdrum_imaging::develop::{self, Adjustments, FitHints};
+use flexdrum_imaging::develop::{self, Adjustments, Film, FitHints};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KnobId, knob};
+use flexdrum_imaging::negative::{NegOutput, Roll};
 use flexdrum_imaging::rebate::{self, FilmSample};
 use flexdrum_imaging::reference::Reference;
 use flexdrum_imaging::roll::{self, RollFrame};
@@ -21,11 +23,11 @@ use flexdrum_imaging::workflow::EngineKind;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
-use super::Workspace;
 use super::pick::{PickKind, pick_path};
 use super::tasks::Task;
 use super::testid::tid;
-use crate::doc::{Kind, Step};
+use super::{Doc, Workspace};
+use crate::doc::{BeforeKind, Kind, Step};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -45,8 +47,41 @@ pub(super) struct NegUi {
     pub match_roll: bool,
     /// A reference match is running.
     matching: bool,
+    /// The match strength a drag set, for the rest of the picture's roll on release, and the
+    /// picture's document id: another one can be selected by then.
+    roll_amount: Option<(u64, f32)>,
+    /// What before/after showed before "Compare with reference".
+    pub before_was: Option<BeforeKind>,
     /// The last reference match's result, by document id, for the Negative section's note.
     last_match: HashMap<u64, String>,
+    /// The roll and film type a picture had when it went to the FlexColor conversion, which has no
+    /// roll, by document id: it goes back on the roll with Print or Flat.
+    left_rolls: HashMap<u64, (Film, Roll)>,
+}
+
+/// The rolls a scan is on: its catalog roll and the roll of its fit.
+#[derive(Default)]
+struct RollIds {
+    catalog: Option<String>,
+    fit: Option<String>,
+}
+
+impl RollIds {
+    fn of(d: &Doc) -> RollIds {
+        RollIds {
+            catalog: d.doc().catalog().map(|c| c.roll.id),
+            fit: develop::negative_params(&d.setting()).and_then(|p| Some(p.roll?.id)),
+        }
+    }
+
+    /// Whether two scans are of one roll. The catalog decides for a scan that is in it: a scan
+    /// taken off its roll there can still have the roll's fit.
+    fn same_roll(&self, other: &RollIds) -> bool {
+        if self.catalog.is_some() || other.catalog.is_some() {
+            return self.catalog == other.catalog;
+        }
+        self.fit.is_some() && self.fit == other.fit
+    }
 }
 
 impl Workspace {
@@ -109,7 +144,7 @@ impl Workspace {
 
     /// Balances the Print or Flat engine so a film-space area of document `i` comes out
     /// neutral, as one undo step. `what` names the area in the status line: `measured` (the
-    /// densitometer's area) or `picked` (the picker's).
+    /// densitometer's area), `point` (its selected point) or `picked` (the picker's).
     pub(super) fn neutralize(
         &mut self,
         i: usize,
@@ -160,6 +195,7 @@ impl Workspace {
         self.neg_ui.picking = !self.neg_ui.picking;
         if self.neg_ui.picking {
             self.dens.on = false;
+            self.close_target();
             self.tone.tool = None;
             self.status = t!("status-pick-neutral");
         }
@@ -201,9 +237,113 @@ impl Workspace {
         self.neutralize(i, rect, "picked", cx);
     }
 
-    /// Roll fit: over the crops of the selected preview, or over the marked scans. Every frame
-    /// gets the same film base and ranges and keeps its own adjustments; one undo step each. Marked
-    /// scans of another film type than the selected one's stay out, because the fit depends on it.
+    /// Whether `roll` is only document `i`'s own automatic fit over the frames it shows: a
+    /// preview's, or a scan's of a piece of strip. Its next fit makes it again.
+    pub(super) fn own_roll(&self, i: usize, roll: &Roll) -> bool {
+        !roll.explicit
+            && (self.docs[i].is_preview() || {
+                let pictures = self.film_sample(i).pictures.len();
+                pictures > 1 && pictures == roll.frames as usize
+            })
+    }
+
+    /// Keeps document `i` on its roll in `s`, its new fit with another conversion: `old` is the
+    /// setting before. A new film type leaves the roll. Whether the roll's fit was made for the
+    /// other kind of output, so that Fit roll would make a better one.
+    pub(super) fn keep_roll(&mut self, i: usize, old: &ImageSetting, s: &mut ImageSetting) -> bool {
+        let id = self.docs[i].id;
+        let before = develop::negative_params(old);
+        let Some(p) = develop::negative_params(s) else {
+            // An undo can come back to the FlexColor conversion, so the entry stays when it is
+            // read, and each change to that conversion writes it.
+            if let Some(p) = before {
+                match p.roll.filter(|r| !self.own_roll(i, r)) {
+                    Some(r) => self.neg_ui.left_rolls.insert(id, (develop::film(old), r)),
+                    None => self.neg_ui.left_rolls.remove(&id),
+                };
+            }
+            return false;
+        };
+        let film = develop::film(s);
+        let (roll, other_output) = match before {
+            Some(b) => {
+                let kind = std::mem::discriminant::<NegOutput>;
+                let roll = b.roll.filter(|_| develop::film(old) == film);
+                (roll, kind(&b.output) != kind(&p.output))
+            }
+            None => {
+                let left = self.neg_ui.left_rolls.get(&id);
+                (left.filter(|l| l.0 == film).map(|l| l.1.clone()), false)
+            }
+        };
+        let Some(roll) = roll.filter(|r| !self.own_roll(i, r)) else {
+            return false;
+        };
+        let follow = roll.follow;
+        let sample = self.film_sample(i);
+        let hints = FitHints {
+            sample: Some(&sample),
+            ..FitHints::default()
+        };
+        develop::rejoin_roll(s, roll, self.docs[i].view(), self.auto_region(i), hints);
+        follow && other_output
+    }
+
+    /// The scans that Fit roll fits with the selected scan `sel`, and whether they are its whole
+    /// roll: the marked scans when there are two or more, else the open scans of its roll that
+    /// did not opt out of the roll's fit. Scans of another film type or on the FlexColor
+    /// conversion stay out.
+    fn roll_fit_members(&self, sel: usize) -> (Vec<usize>, bool) {
+        let film = develop::film(&self.docs[sel].setting());
+        let scans = || (0..self.docs.len()).filter(|&i| !self.docs[i].is_preview());
+        let marked = |i: usize| self.marked.contains(&self.docs[i].id);
+        let by_mark = scans().filter(|&i| marked(i)).count() > 1;
+        let ids = RollIds::of(&self.docs[sel]);
+        let members = scans()
+            .filter(|&i| {
+                let s = self.docs[i].setting();
+                let Some(p) = develop::negative_params(&s) else {
+                    return false;
+                };
+                let takes = if by_mark {
+                    marked(i)
+                } else {
+                    p.roll.is_none_or(|r| r.follow) && ids.same_roll(&RollIds::of(&self.docs[i]))
+                };
+                develop::film(&s) == film && (i == sel || takes)
+            })
+            .collect();
+        (members, !by_mark)
+    }
+
+    /// The rolls of document `i`, also while it is on the FlexColor conversion.
+    fn roll_ids(&self, i: usize) -> RollIds {
+        let mut ids = RollIds::of(&self.docs[i]);
+        if ids.fit.is_none() {
+            let left = self.neg_ui.left_rolls.get(&self.docs[i].id);
+            ids.fit = left.map(|(_, r)| r.id.clone());
+        }
+        ids
+    }
+
+    /// Gives the new fit `roll` to the open scans `rest` of the roll that did not take it, for
+    /// when they go back to the roll's fit.
+    fn offer_roll(&mut self, rest: &[usize], roll: &Roll, cx: &mut Context<Self>) {
+        self.edit_docs(rest, Step::New, cx, |s| develop::offer_roll(s, roll));
+        for &i in rest {
+            if let Some((_, left)) = self.neg_ui.left_rolls.get_mut(&self.docs[i].id) {
+                let follow = left.follow;
+                *left = Roll {
+                    follow,
+                    ..roll.clone()
+                };
+            }
+        }
+    }
+
+    /// Roll fit: over the crops of the selected preview, or over scans
+    /// ([`Self::roll_fit_members`]). Every frame gets the same film base and ranges and keeps its
+    /// own adjustments; one undo step each.
     fn fit_roll(&mut self, cx: &mut Context<Self>) {
         let Some(sel) = self.selected else { return };
         let setting = self.docs[sel].setting();
@@ -213,6 +353,8 @@ impl Workspace {
         let (film, output) = (develop::film(&setting), p.output);
         let mut crops = self.docs[sel].crops().to_vec();
         crops.retain(|c| c.look.film.is_none_or(|f| f == film));
+        // The roll's other open scans, which keep their look.
+        let mut rest = Vec::new();
         let (members, fit) = if self.docs[sel].is_preview() {
             if crops.is_empty() {
                 self.status = t!("status-roll-fit-no-crops");
@@ -230,15 +372,7 @@ impl Workspace {
                 .collect();
             (vec![sel], roll::fit(&frames, film, output))
         } else {
-            let members: Vec<usize> = (0..self.docs.len())
-                .filter(|&i| {
-                    let setting = self.docs[i].setting();
-                    (i == sel || self.marked.contains(&self.docs[i].id))
-                        && !self.docs[i].is_preview()
-                        && develop::negative_params(&setting).is_some()
-                        && develop::film(&setting) == film
-                })
-                .collect();
+            let (members, whole_roll) = self.roll_fit_members(sel);
             if members.len() < 2 {
                 self.status = t!("status-roll-fit-mark");
                 return cx.notify();
@@ -249,6 +383,14 @@ impl Workspace {
                 .collect();
             let scans: Vec<(&Image, (f32, f32))> =
                 views.iter().map(|(v, cm)| (v.as_ref(), *cm)).collect();
+            if whole_roll {
+                let ids = RollIds::of(&self.docs[sel]);
+                rest = (0..self.docs.len())
+                    .filter(|i| !members.contains(i) && !self.docs[*i].is_preview())
+                    .filter(|&i| develop::film(&self.docs[i].setting()) == film)
+                    .filter(|&i| ids.same_roll(&self.roll_ids(i)))
+                    .collect();
+            }
             // The selected scan's output, as for a preview's crops (#442).
             let fit = roll::fit_scans(&scans, film, output);
             (members, fit)
@@ -263,6 +405,10 @@ impl Workspace {
         self.edit_docs(&members, Step::New, cx, |s| {
             develop::join_roll(s, &id, n, &fit, true)
         });
+        if let Some(roll) = develop::negative_params(&self.docs[sel].setting()).and_then(|p| p.roll)
+        {
+            self.offer_roll(&rest, &roll, cx);
+        }
         self.status = t!(
             "status-roll-fit",
             roll = id.clone(),
@@ -279,14 +425,15 @@ impl Workspace {
     /// Opts the selected frame in or out of its roll's fit.
     fn follow_roll(&mut self, follow: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let (cm, nominal) = self.film_size(i);
+        let sample = self.film_sample(i);
         let hints = FitHints {
-            size_cm: Some(cm),
-            nominal_cm: nominal,
-            sample: None,
+            sample: Some(&sample),
+            ..FitHints::default()
         };
-        let Some(own) = develop::fit_own(&self.docs[i].setting(), self.docs[i].view(), hints)
-        else {
+        // Its own fit is the one Auto makes, of the crop when there is one.
+        let (s, area) = (self.docs[i].setting(), self.auto_region(i));
+        let own = develop::auto_correct_frame(&s, self.docs[i].view(), area, hints);
+        let Some(own) = develop::negative_params(&own) else {
             return;
         };
         self.edit_selected(Step::New, cx, |s| {
@@ -326,13 +473,16 @@ impl Workspace {
             task,
             cx,
             move || {
-                let reference = Reference::open(&path)?;
-                develop::match_reference(&setting, &view, &reference)
+                let side = view.width.max(view.height);
+                let (reference, picture) = Reference::open_to_show(&path, side)?;
+                let m = develop::match_reference(&setting, &view, &reference)?;
+                let placement = m.placement;
+                Ok((m, Arc::new((picture, placement))))
             },
-            move |w, result, cx| {
+            move |w, result: flexdrum_imaging::Result<_>, cx| {
                 w.neg_ui.matching = false;
-                let m = match result {
-                    Ok(m) => m,
+                let (m, reference) = match result {
+                    Ok(r) => r,
                     Err(e) => {
                         w.status = t!(
                             "status-match-failed",
@@ -345,24 +495,17 @@ impl Workspace {
                 let Some(i) = w.docs.iter().position(|d| d.id == id) else {
                     return;
                 };
-                let roll = before
-                    .roll
-                    .as_ref()
-                    .filter(|r| r.follow && w.neg_ui.match_roll);
-                let members: Vec<usize> = match roll {
-                    Some(r) => (0..w.docs.len())
-                        .filter(|&j| {
-                            j == i
-                                || develop::negative_params(&w.docs[j].setting()).is_some_and(|p| {
-                                    p.roll.is_some_and(|q| q.follow && q.id == r.id)
-                                })
-                        })
-                        .collect(),
-                    None => vec![i],
-                };
+                w.docs[i].reference = Some(reference);
+                w.docs[i].before = None;
+                let members = w.match_members(i);
                 w.edit_docs(&members, Step::New, cx, |s| {
-                    develop::take_look(s, &before, &m.params, 1.0)
+                    // The fit is of the picture without a LUT, so a LUT would undo the match.
+                    let off = develop::set_creative_lut(s, None);
+                    develop::take_look(s, &before, &m.params, 1.0) || off
                 });
+                if w.compare.is_some() && w.selected == Some(i) {
+                    w.ensure_before(i, cx);
+                }
                 let (before, after) = (
                     crate::i18n::decimal(f64::from(m.before.mean), 1),
                     crate::i18n::decimal(f64::from(m.after.mean), 1),
@@ -397,6 +540,84 @@ impl Workspace {
                 w.pending_slider_sync = true;
             },
         );
+    }
+
+    /// The documents a match of document `i` applies to: with "Apply to roll", every open frame
+    /// that follows its roll.
+    fn match_members(&self, i: usize) -> Vec<usize> {
+        let follows = |j: usize| {
+            let roll = develop::negative_params(&self.docs[j].setting())?.roll?;
+            roll.follow.then_some(roll.id)
+        };
+        match follows(i).filter(|_| self.neg_ui.match_roll) {
+            Some(id) => (0..self.docs.len())
+                .filter(|&j| j == i || follows(j).as_ref() == Some(&id))
+                .collect(),
+            None => vec![i],
+        }
+    }
+
+    /// Puts the strength slider's value into the match of the selected document, and of its roll
+    /// with "Apply to roll".
+    pub(super) fn apply_match_amount(&mut self, step: Step, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let k = knob(KnobId::MatchAmount);
+        let v = self.sliders[&k.id].read(cx).value().start();
+        // The values the match is made of move with it. During a drag only the shown picture
+        // renders; the roll follows on release.
+        self.pending_slider_sync |= self.edit_docs(&[i], step, cx, |s| k.set(s, v));
+        let id = self.docs[i].id;
+        self.neg_ui.roll_amount = Some((id, v));
+        if step == Step::New {
+            self.match_amount_to_roll(cx);
+        }
+    }
+
+    /// Ends a drag of the match strength when another document is selected during it. The slider
+    /// may be gone then (no match there), and with it the release.
+    pub(super) fn match_amount_left(&mut self, cx: &mut Context<Self>) {
+        let shown = self.selected.map(|i| self.docs[i].id);
+        if (self.neg_ui.roll_amount).is_some_and(|(id, _)| Some(id) != shown) {
+            self.match_amount_to_roll(cx);
+        }
+    }
+
+    /// With "Apply to roll", gives the match strength last set on a document to the other matched
+    /// frames of its roll.
+    pub(super) fn match_amount_to_roll(&mut self, cx: &mut Context<Self>) {
+        let Some((id, v)) = self.neg_ui.roll_amount.take() else {
+            return;
+        };
+        let Some(i) = self.docs.iter().position(|d| d.id == id) else {
+            return;
+        };
+        let mut others = self.match_members(i);
+        others.retain(|&j| j != i);
+        self.edit_docs(&others, Step::New, cx, |s| {
+            knob(KnobId::MatchAmount).set(s, v)
+        });
+    }
+
+    /// Whether before/after shows the selected document's reference.
+    fn comparing_reference(&self) -> bool {
+        self.compare.is_some()
+            && (self.selected).is_some_and(|i| self.before_kind_of(i) == BeforeKind::Reference)
+    }
+
+    /// Shows the reference next to the selected document in before/after, or closes that.
+    fn toggle_compare_reference(&mut self, cx: &mut Context<Self>) {
+        if self.comparing_reference() {
+            return self.toggle_compare(cx);
+        }
+        let was = self.before_kind;
+        self.set_before_kind(BeforeKind::Reference, cx);
+        // Closing before/after goes back to the choice from before the button.
+        if was != BeforeKind::Reference {
+            self.neg_ui.before_was = Some(was);
+        }
+        if self.compare.is_none() {
+            self.toggle_compare(cx);
+        }
     }
 
     /// The white balance picker button, for the Adjust section's balance rows.
@@ -516,7 +737,24 @@ impl Workspace {
                     })),
             ));
         }
-        panel = panel.child(row).children(
+        panel = panel.child(row);
+        if let Some(row) = self.knob_row(KnobId::MatchAmount, &setting, cx) {
+            panel = panel.child(div().pt_1().child(row));
+        }
+        if self.docs[i].reference.is_some() {
+            panel = panel.child(
+                div().h_flex().pt_1().child(tid(
+                    "ref-compare",
+                    button("ref-compare", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::Columns2))
+                        .label(t!("negative-compare"))
+                        .tooltip(t!("negative-compare-tip"))
+                        .toggle_on(self.comparing_reference(), IconName::Columns2, cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_compare_reference(cx))),
+                )),
+            );
+        }
+        panel = panel.children(
             self.neg_ui
                 .last_match
                 .get(&self.docs[i].id)
@@ -566,7 +804,7 @@ impl Workspace {
         };
         format!(
             "negative: crosstalk={:.2} base={} roll={} picking={} balance={:+.3?} \
-             exposure={:+.2} match_roll={} matching={} saturation={:.2}\n",
+             exposure={:+.2} match={} match_roll={} matching={} saturation={:.2} tone={:+.2?}\n",
             p.crosstalk,
             if p.rebate_base { "rebate" } else { "estimate" },
             p.roll.as_ref().map_or("none".into(), |r| format!(
@@ -578,9 +816,17 @@ impl Workspace {
             self.neg_ui.picking,
             p.balance,
             p.exposure,
+            p.reference_match
+                .map_or("none".into(), |m| format!("{:.0}%", m.amount * 100.0)),
             self.neg_ui.match_roll,
             self.neg_ui.matching,
             p.saturation,
+            [
+                p.tone.highlights,
+                p.tone.shadows,
+                p.tone.whites,
+                p.tone.blacks
+            ],
         )
     }
 }

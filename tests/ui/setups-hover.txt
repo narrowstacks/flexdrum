@@ -1,0 +1,56 @@
+# Pointing at a setup shows the selected picture with it (issue 274): no undo step, the picture's
+# own look comes back when the pointer leaves, and Apply keeps the setup.
+# env: FLEXDRUM_UITEST_ANIMATE=1
+sim
+idle 60
+click-id mode-edit
+click-id setups-toggle
+expect setup preview: -
+hover-id setup-flexdrum-muted
+idle 60
+expect setup preview: Muted color
+expect-visible setup-preview
+expect saturation=1.00
+shot setups-hover.png
+# The next row takes over.
+hover-id setup-flexdrum-vivid
+idle 60
+expect setup preview: Vivid
+hover-id setup-search
+idle 60
+expect setup preview: -
+expect-hidden setup-preview
+expect saturation=1.00
+shot setups-hover-off.png
+# Apply shows it too; once applied, the picture itself has the look.
+click-id setup-flexdrum-vivid
+hover-id setup-apply
+idle 60
+expect setup preview: Vivid
+click-id setup-apply
+idle 60
+expect saturation=1.25
+expect setup preview: -
+# A key press ends a hover, so undo shows the picture's own look.
+keys secondary-z
+idle 60
+expect saturation=1.00
+expect setup preview: -
+# A list that closes under the pointer ends it.
+hover-id setup-flexdrum-muted
+idle 60
+expect setup preview: Muted color
+click-id setups-toggle
+expect setup preview: -
+# So does Tab, which hides the list; it does not come back with the list.
+click-id setups-toggle
+hover-id setup-flexdrum-muted
+idle 60
+expect setup preview: Muted color
+keys tab
+expect setup preview: -
+move 500 400
+keys tab
+idle 60
+expect-visible setup-flexdrum-muted
+expect setup preview: -

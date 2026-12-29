@@ -36,8 +36,10 @@ overlay or the slow-frame log is on; off, the check is one atomic load per viewe
 ## Log
 
 The log file is `Logs/flexdrum.log` in the config folder
-(`~/Library/Application Support/Flexdrum` on macOS). It rotates at 5 MB and keeps three older
-files (`flexdrum.1.log` newest). Show log in Finder and Open log open it.
+(`~/Library/Application Support/Flexdrum` on macOS, `~/.config/Flexdrum` on Linux,
+`%APPDATA%\Flexdrum` on Windows). It rotates at 5 MB and keeps three older
+files (`flexdrum.1.log` newest). Show log in Finder (Show log in folder on Windows
+and Linux) and Open log open it.
 
 - **Level**: Error, Warn (default), Info, Debug or Trace, applied at once.
 - **Detail for**: areas that get the chosen level: scanner and transport (`flextight*`),
@@ -56,9 +58,12 @@ files (`flexdrum.1.log` newest). Show log in Finder and Open log open it.
   architecture, the connected scanner and its firmware revision, the settings that change
   behavior, and the last 40 lines of the log.
 - **Save diagnostics bundle** asks for a place and writes a folder with the report (500 log
-  lines), `settings.json` and every log file.
-- **Privacy**, on by default: the home folder becomes `~`, the user name `<user>`, and the
-  scanner's serial number is left out of the report.
+  lines), `settings.json` and every log file. A network secret in `settings.json` is always
+  written as `<removed>`, and a `settings.json` that is not valid JSON is left out.
+- **Privacy**, on by default: the home folder becomes `~`, the user name `<user>`, and the serial
+  number of each scanner this computer has used `<serial>`, in every file of the bundle and in
+  **Copy details**. The serial numbers come from the connected scanner, the statistics and the
+  state backups.
 
 No image data is ever included.
 

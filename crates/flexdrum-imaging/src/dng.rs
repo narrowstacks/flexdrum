@@ -38,6 +38,7 @@ use crate::icc::{self, InputProfile, LinearMatrix, SRGB_TO_XYZ_D50};
 use crate::image::Image;
 use crate::metadata::{self, ExportMeta};
 use crate::negative::{NegOutput, NegativeParams};
+use crate::provenance::ProfileUsed;
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, TiffKind, ty};
 use crate::{Error, Result};
 
@@ -169,6 +170,8 @@ struct Plan {
     forward: [[f64; 3]; 3],
     profile_name: String,
     notes: Vec<String>,
+    /// The scanner profile the color matrices come from.
+    input: Option<ProfileUsed>,
 }
 
 fn gray_weights(mix: GrayMix) -> [f32; 3] {
@@ -269,6 +272,7 @@ fn plan(doc: &ScanDocument, opts: &DngOptions) -> Result<Plan> {
                 forward: to_xyz,
                 profile_name,
                 notes,
+                input: Some(input.used()),
             }
         }
         DngContent::LinearPositive => {
@@ -297,6 +301,7 @@ fn plan(doc: &ScanDocument, opts: &DngOptions) -> Result<Plan> {
                 forward: SRGB_TO_XYZ_D50,
                 profile_name: "Flexdrum linear positive (sRGB primaries)".into(),
                 notes,
+                input: None,
             }
         }
     })
@@ -318,9 +323,9 @@ pub fn export_linear_tiff(
         return Ok(p.notes);
     }
     let setting = doc.current();
-    let size = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
+    let size = develop::oriented_size(doc.scan_size(), &setting);
     let icc = icc::linear_srgb_icc()?;
-    let json = crate::document::provenance_json(doc);
+    let json = crate::document::provenance_json(doc, None);
     let plain = crate::document::PlainTiff {
         dpi: doc.dpi,
         enc16: |v| v,
@@ -332,10 +337,10 @@ pub fn export_linear_tiff(
         },
         meta: None,
     };
-    let image = doc.image.load()?;
+    let (image, dpi) = (doc.image.load()?, doc.dpi);
     let samples = p.samples;
     let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
-        develop::orient_bands(&image, &setting, &mut |band: &Image| {
+        develop::orient_bands(&image, &setting, dpi, &mut |band: &Image| {
             sink(&samples.image(band))
         })
     });
@@ -409,13 +414,14 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     let o = ByteOrder::Little;
     let setting = doc.current();
     let p = plan(doc, opts)?;
-    let (w, h) = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
+    let (w, h) = develop::oriented_size(doc.scan_size(), &setting);
 
     // "Imacon Flextight 848" from the scanner's inquiry data: the maker goes in Make. The
     // scanner stays the camera of a DNG (raw editors key profiles on it); the roll's camera goes
     // to XMP (`metadata`).
     let (_, model) = metadata::scanner_make_model(doc);
     let meta = ExportMeta::credited(ExportMeta::of(doc, opts.gps), doc, opts.gps, &opts.credit);
+    let meta = meta.map(|m| m.with_input(doc, p.input.as_ref()));
 
     // Raw IFD.
     let mut raw_entries = vec![
@@ -425,14 +431,14 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
         Entry::longs(o, tag::WHITE_LEVEL, &[p.white; 3]),
     ];
     raw_entries.extend(resolution(o, doc.dpi));
-    let pixels = doc.image.load()?;
+    let (pixels, dpi) = (doc.image.load()?, doc.dpi);
     let image: &Image = &pixels;
     let samples = &p.samples;
     let setting_ref = &setting;
     let raw_pixels: tiff::PixelWriter = Box::new(move |wr: &mut dyn Write| {
         let mut buf = Vec::with_capacity(w * 6);
         let mut row = vec![0u16; w * 3];
-        develop::orient_bands(image, setting_ref, &mut |band: &Image| {
+        develop::orient_bands(image, setting_ref, dpi, &mut |band: &Image| {
             for y in 0..band.height {
                 for (s, d) in band
                     .row(y)
@@ -472,7 +478,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     }
 
     // Preview and camera tags in IFD0.
-    let small = develop::orient_image(pixels.downscale(PREVIEW_SIDE), &setting);
+    let small = develop::orient_image(pixels.downscale(PREVIEW_SIDE), &setting, doc.scan_size());
     let preview = render_srgb8(&p.samples.image(&small), &p);
     let color_matrix = invert(&p.forward);
     let mut ifd0 = vec![
@@ -501,7 +507,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
             children = child;
         }
         None => {
-            if let Some(json) = doc.provenance().map(|p| p.export_json()) {
+            if let Some(json) = crate::document::provenance_json(doc, p.input.as_ref()) {
                 ifd0.push(Entry::ascii(tiff::tag::IMAGE_DESCRIPTION, &json));
             }
         }

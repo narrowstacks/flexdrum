@@ -89,8 +89,8 @@ Done (2026-12-05), the FlexColor port: `crates/flexdrum-imaging/src/sharpen.rs`.
 UI (2026-12-05): a collapsed "Sharpening" section above Info in the right panel, classic engine
 only (the Print and Flat engines show a note that they have no sharpener yet). It has the USM
 toggle (`ApplyUSM`), Amount (`USMAmount`, -100 to 500 %), Radius (`USMRadius`, 0.1 to 5.0 px),
-Threshold (`USMNoiseLimit`, 0 to 255), the color noise filter toggle (`ApplyColorNoise`) and its
-strength (`ColorNoiseRadius`, 0.0 to 4.0 px). The values are `develop::Sharpening` inside
+Threshold (`USMNoiseLimit`, 0 to 255), the color noise filter toggle (`ApplyCNFilter`) and its
+strength (`ColorNoiseRadius`, 0.0 to 5.0 px). The values are `develop::Sharpening` inside
 `Adjustments::Classic`, so they are part of edit history (a drag is one undo step), copy/paste
 adjustments and saves, in FlexColor's own keys. Viewer cost on a 2400 x 1800 view (debug build,
 imaging at opt-level 3): 11 ms without USM, 42 ms with it; the color noise filter adds nothing in
@@ -118,6 +118,24 @@ Print and Flat engines only, so the classic engine (FlexColor mode) renders exac
   for develop, banded exports and viewer tiles; `look_engine` (LUTs, per-pixel) leaves it out.
 - UI: the Sharpening section shows Amount, Radius and Grain limit for Print and Flat.
 - Speed: 7992 x 7992 in 0.7 s (sigma 1 or 2.5 px, imaging at opt-level 3, all cores).
+
+## Modern noise reduction (Print and Flat)
+
+`crates/flexdrum-imaging/src/noise.rs`, stored under `FlexdrumNoise`, runs after the engine and
+before the modern sharpener.
+
+- The encoded picture is split into luminance and two color differences, and each into up to five
+  bands of detail (undecimated B3 spline wavelets). Per pixel, detail with local energy E keeps
+  E² / (E² + T⁴) of itself: noise fades, detail stays, with no hard step. The two color
+  differences share one energy.
+- T falls with the size of the band (grain averages out over area). On three of Aaron's scans at
+  3200 dpi, the grain's deviation fell by about 0.56 per band, and 70% took out most of it.
+- Sizes are in microns on the film. In a fit view the pixels are larger than the grain, so the
+  filter is not built at all.
+- Keep detail lowers the share that goes where the smoothed luminance slopes. Highlights /
+  Shadows scales T with the tone.
+- Nothing is measured from the whole picture, so bands and tiles match a whole render.
+- FlexColor's color noise filter in a tool setup becomes the color half, at twice its radius.
 
 Follow-ups:
 

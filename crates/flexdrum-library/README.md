@@ -18,6 +18,7 @@ outside the lock. WAL mode lets the app and `flexctl` use the file at the same t
 | history, scan_history | Settings history, named snapshots and virtual copies |
 | `export` | The one export path for the app's single and batch exports and `flexctl`: it links, records and verifies |
 | fixity | Re-hashes library files and tells damage from outside edits |
+| restore | Replaces a damaged file with a verified backup copy and keeps the old file |
 | roundtrip | Finds the source scan and setting of an export |
 | contact_sheet, `exposure`, `stats` | Contact sheets, roll exposure reports and scanner usage statistics |
 | `fixtures` | Small made-up 3F files for tests, the benchmark and the UI harness |

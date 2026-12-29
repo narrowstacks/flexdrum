@@ -21,6 +21,7 @@ use crate::gray_axis::GrayAxis;
 use crate::helpers::{BLOCK, interpolate, look_up, percentile_rank_pct, round14};
 use crate::image::Image;
 use crate::pipeline::{Engine, band_rows, par_bands};
+use crate::print_tone::PrintTone;
 use crate::rebate;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -70,6 +71,13 @@ pub struct NegativeParams {
     /// keeps the film's colors, 0 is gray, up to [`MAX_SATURATION`]. Neutrals stay neutral.
     #[serde(rename = "Saturation", default = "one", skip_serializing_if = "is_one")]
     pub saturation: f32,
+    /// The Print engine's tone sliders; Flat ignores them.
+    #[serde(
+        rename = "Tone",
+        default,
+        skip_serializing_if = "PrintTone::is_neutral"
+    )]
+    pub tone: PrintTone,
     /// The film base was sampled from the rebate (clear film between or around the frames),
     /// not estimated from the clearest pixels.
     #[serde(rename = "BaseFromRebate", default)]
@@ -85,6 +93,42 @@ pub struct NegativeParams {
     /// The roll this frame's fit is shared with, when it came from a roll fit.
     #[serde(rename = "Roll", default, skip_serializing_if = "Option::is_none")]
     pub roll: Option<Roll>,
+    /// The match to a reference picture in the values above, for its strength slider.
+    #[serde(
+        rename = "ReferenceMatch",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reference_match: Option<ReferenceMatch>,
+}
+
+/// What a match to a reference picture changed ([`NegativeParams::take_look`]), so that its
+/// strength can change later: edits made after the match stay. A new fit of the density ranges
+/// ends it, because the match is part of those.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReferenceMatch {
+    /// How much of the match is in the values: 0 none, 1 all.
+    #[serde(rename = "Amount")]
+    pub amount: f32,
+    /// What all of the match adds to the exposure, balance, crosstalk and Print contrast.
+    #[serde(rename = "Exposure")]
+    pub exposure: f32,
+    #[serde(rename = "Balance")]
+    pub balance: [f32; 3],
+    #[serde(rename = "Crosstalk")]
+    pub crosstalk: f32,
+    #[serde(rename = "Contrast")]
+    pub contrast: f32,
+    /// What all of it multiplies each channel's density range by.
+    #[serde(rename = "Ranges")]
+    pub ranges: [f32; 3],
+    /// What all of it adds to the tone sliders: a roll's frame takes those of the matched one.
+    #[serde(
+        rename = "Tone",
+        default,
+        skip_serializing_if = "PrintTone::is_neutral"
+    )]
+    pub tone: PrintTone,
 }
 
 /// A roll fit: film base and density ranges fitted over every frame of a strip or of several
@@ -125,6 +169,23 @@ pub struct Roll {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub explicit: bool,
+}
+
+impl ReferenceMatch {
+    /// What the match multiplies each density range by at its amount.
+    fn range_scale(&self) -> [f32; 3] {
+        self.ranges.map(|r| 1.0 + (r - 1.0) * self.amount)
+    }
+}
+
+/// `a` plus `t` times `b`.
+fn add_tone(a: PrintTone, b: PrintTone, t: f32) -> PrintTone {
+    PrintTone {
+        highlights: a.highlights + b.highlights * t,
+        shadows: a.shadows + b.shadows * t,
+        whites: a.whites + b.whites * t,
+        blacks: a.blacks + b.blacks * t,
+    }
 }
 
 fn one() -> f32 {
@@ -331,9 +392,11 @@ impl NegativeParams {
             balance: [0.0; 3],
             crosstalk: 0.0,
             saturation: 1.0,
+            tone: PrintTone::default(),
             rebate_base: false,
             gray_line: false,
             roll: None,
+            reference_match: None,
         }
     }
 
@@ -365,7 +428,8 @@ impl NegativeParams {
     /// Takes other density ranges. When one of the two fits follows the gray line and the other
     /// does not, a balance set over the old ranges also holds the cast that only they had, so it
     /// is converted: the film density that came out as a middle gray still does. No balance stays
-    /// none, and between fits of one kind it stays as it is.
+    /// none, and between fits of one kind it stays as it is. A match to a reference is part of
+    /// the ranges it was made on, so it ends here: its strength cannot change any more.
     pub(crate) fn take_ranges(&mut self, d_min: [f32; 3], d_max: [f32; 3], gray_line: bool) {
         if self.gray_line != gray_line && self.balance.iter().any(|&b| b != 0.0) {
             let gray: [f32; 3] =
@@ -378,6 +442,7 @@ impl NegativeParams {
         self.d_min = d_min;
         self.d_max = d_max;
         self.gray_line = gray_line;
+        self.reference_match = None;
     }
 
     /// Film base estimated from pixels: the clearest part of the negative, per channel. The
@@ -536,34 +601,74 @@ impl NegativeParams {
         }
     }
 
-    /// Takes the look of `matched` (a fit of this frame's `before` to a reference): its
-    /// exposure, balance, contrast and crosstalk, and each channel's density range scaled as the
-    /// fit scaled `before`'s. `amount` 0..1 goes part of the way. A frame that follows a roll
-    /// stores the new ranges as the roll's too.
+    /// Takes the look of `matched` (a fit of `before`, this frame or one of its roll, to a
+    /// reference): its exposure, balance, contrast, crosstalk and tone, and each channel's density
+    /// range scaled as the fit scaled `before`'s. `amount` 0..1 goes part of the way from this
+    /// frame's own values, and [`Self::set_match_amount`] changes it later. A frame that follows a
+    /// roll stores the new ranges as the roll's too.
     pub fn take_look(&mut self, before: &NegativeParams, matched: &NegativeParams, amount: f32) {
+        // An earlier match is taken out first, so that 0 is the frame without any.
+        let earlier = self.reference_match.map_or([1.0; 3], |m| m.range_scale());
+        self.set_match_amount(0.0);
+        let (contrast, tone) = match (before.output, matched.output, self.output) {
+            (
+                NegOutput::Print { .. },
+                NegOutput::Print { contrast: to },
+                NegOutput::Print { contrast: own },
+            ) => {
+                // The match was fitted around these tone sliders, so a roll's other frames need
+                // them.
+                (to - own, add_tone(matched.tone, self.tone, -1.0))
+            }
+            _ => (0.0, PrintTone::default()),
+        };
+        self.reference_match = Some(ReferenceMatch {
+            amount: 0.0,
+            exposure: matched.exposure - self.exposure,
+            balance: std::array::from_fn(|c| matched.balance[c] - self.balance[c]),
+            crosstalk: matched.crosstalk - self.crosstalk,
+            contrast,
+            ranges: std::array::from_fn(|c| {
+                earlier[c] * (matched.d_max[c] - matched.d_min[c])
+                    / (before.d_max[c] - before.d_min[c])
+            }),
+            tone,
+        });
+        self.set_match_amount(amount);
+    }
+
+    /// Changes how much of the last match to a reference applies, 0..1. Changes made after the
+    /// match stay on top of it. False when there is no match, or it is at `amount` already.
+    /// A value can go past its slider's end (the render limits it), so that it comes back as it
+    /// was.
+    pub fn set_match_amount(&mut self, amount: f32) -> bool {
         let t = amount.clamp(0.0, 1.0);
-        let mix = |a: f32, b: f32| a + (b - a) * t;
-        self.exposure = mix(before.exposure, matched.exposure);
-        self.balance = std::array::from_fn(|c| mix(before.balance[c], matched.balance[c]));
-        self.crosstalk = mix(before.crosstalk, matched.crosstalk);
-        if let (NegOutput::Print { contrast: a }, NegOutput::Print { contrast: b }, true) = (
-            before.output,
-            matched.output,
-            matches!(self.output, NegOutput::Print { .. }),
-        ) {
-            self.output = NegOutput::Print {
-                contrast: mix(a, b),
-            };
+        let Some(m) = self.reference_match.as_mut() else {
+            return false;
+        };
+        if m.amount == t {
+            return false;
         }
+        let was = m.range_scale();
+        let old = std::mem::replace(&mut m.amount, t);
+        let (m, scale) = (*m, m.range_scale());
+        let step = t - old;
+        self.exposure += m.exposure * step;
         for c in 0..3 {
-            let scale = (matched.d_max[c] - matched.d_min[c]) / (before.d_max[c] - before.d_min[c]);
-            let range = (self.d_max[c] - self.d_min[c]) * mix(1.0, scale);
-            self.d_max[c] = self.d_min[c] + range.max(0.05);
+            self.balance[c] += m.balance[c] * step;
+            let range = (self.d_max[c] - self.d_min[c]) * scale[c] / was[c];
+            self.d_max[c] = self.d_min[c] + range;
+        }
+        self.crosstalk += m.crosstalk * step;
+        self.tone = add_tone(self.tone, m.tone, step);
+        if let NegOutput::Print { contrast } = &mut self.output {
+            *contrast += m.contrast * step;
         }
         if let Some(roll) = self.roll.as_mut().filter(|r| r.follow) {
             roll.d_min = self.d_min;
             roll.d_max = self.d_max;
         }
+        true
     }
 
     /// The output curve: positive value 0..1 for a place in the density range. The same for
@@ -574,7 +679,7 @@ impl NegativeParams {
             NegOutput::Print { contrast } => {
                 let k = contrast.max(0.1) * 2.5;
                 let s = |x: f32| (k * (x - 0.5)).tanh();
-                (0.5 + 0.5 * s(n) / s(1.0)).clamp(0.0, 1.0)
+                (0.5 + 0.5 * s(self.tone.apply(n)) / s(1.0)).clamp(0.0, 1.0)
             }
         }
     }
@@ -587,12 +692,10 @@ pub const FLAT_HEADROOM: f32 = 0.04 / 0.92;
 /// Share of samples a flat positive may clip at 0 or full scale (0.01 %).
 pub const FLAT_CLIP_SHARE: f64 = 1e-4;
 
-/// [`NegativeParams::flat_unclipped`]'s result.
+/// What [`NegativeParams::flat_unclipped`] or [`crate::slide::SlideParams::flat_unclipped`] did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlatFit {
-    /// Flat output, the density ranges widened about their middles by `widened`.
-    pub params: NegativeParams,
-    /// 1 when the ranges were kept.
+    /// How much wider the ranges are; 1 when they were kept.
     pub widened: f32,
     /// Share of samples that would clip with the ranges as they were.
     pub clipped_before: f64,
@@ -613,7 +716,7 @@ impl NegativeParams {
     /// linear data): the density ranges are widened about their middles, the same for each
     /// channel so neutrals stay neutral, until no more than [`FLAT_CLIP_SHARE`] of samples
     /// would clip at either end.
-    pub fn flat_unclipped(&self, linear: &Image) -> FlatFit {
+    pub fn flat_unclipped(&self, linear: &Image) -> (NegativeParams, FlatFit) {
         let mut p = NegativeParams {
             output: NegOutput::Flat,
             ..self.clone()
@@ -672,19 +775,22 @@ impl NegativeParams {
         let first = hist.iter().position(|&n| n > 0).unwrap_or(0);
         let last = hist.iter().rposition(|&n| n > 0).unwrap_or(0);
         let out = |i: usize| p.curve(0.5 + (value(i) - 0.5) / k);
-        FlatFit {
+        let fit = FlatFit {
             widened: k,
             clipped_before,
             clipped: clipped(k),
             min: out(first),
             max: out(last),
-            params: p,
-        }
+        };
+        (p, fit)
     }
 }
 
 /// The first bin, walking `bins` in order, past which more than `allowed` samples were seen.
-fn tail_bin<'a>(bins: impl Iterator<Item = (usize, &'a u64)>, allowed: u64) -> Option<usize> {
+pub(crate) fn tail_bin<'a>(
+    bins: impl Iterator<Item = (usize, &'a u64)>,
+    allowed: u64,
+) -> Option<usize> {
     let mut seen = 0;
     for (i, n) in bins {
         seen += n;
@@ -779,7 +885,7 @@ const CACHED_PATHS: usize = 16;
 
 /// Every parameter the tables depend on, as exact bits.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct PathKey([u32; 17]);
+struct PathKey([u32; 21]);
 
 impl PathKey {
     fn of(p: &NegativeParams) -> PathKey {
@@ -787,10 +893,12 @@ impl PathKey {
             NegOutput::Flat => (0, 0.0),
             NegOutput::Print { contrast } => (1, contrast),
         };
-        let mut k = [print; 17];
+        let mut k = [print; 21];
         let values = [p.base, p.d_min, p.d_max, p.balance];
         let values = values.iter().flatten();
         let values = values.chain([&p.exposure, &contrast, &p.crosstalk, &p.saturation]);
+        let t = &p.tone;
+        let values = values.chain([&t.highlights, &t.shadows, &t.whites, &t.blacks]);
         for (k, v) in k.iter_mut().zip(values) {
             *k = v.to_bits();
         }
@@ -1011,10 +1119,10 @@ mod tests {
     fn flat_unclipped_widens_only_as_far_as_needed() {
         let neg = negative();
         let fit = NegativeParams::analyze(&neg, None, NegOutput::Flat, 0.1);
-        let once = fit.flat_unclipped(&neg).params;
-        let kept = once.flat_unclipped(&neg);
+        let (once, _) = fit.flat_unclipped(&neg);
+        let (same, kept) = once.flat_unclipped(&neg);
         assert_eq!(kept.widened, 1.0);
-        assert_eq!(kept.params, once);
+        assert_eq!(same, once);
         assert_eq!(kept.clipped, 0.0);
         // Ranges a third as wide as the film's: most of the scan falls outside them.
         let mut tight = fit.clone();
@@ -1025,20 +1133,20 @@ mod tests {
             tight.d_max[c] = mid + half;
         }
         tight.crosstalk = 0.5;
-        let f = tight.flat_unclipped(&neg);
+        let (p, f) = tight.flat_unclipped(&neg);
         assert!(f.clipped_before > 0.3, "{}", f.clipped_before);
         assert!(f.widened > 2.0, "{}", f.widened);
         assert!(f.clipped <= FLAT_CLIP_SHARE, "{}", f.clipped);
         assert!(f.min >= 0.0 && f.max <= 1.0 && f.min < 0.1 && f.max > 0.9);
         let ratio: Vec<f32> = (0..3)
-            .map(|c| (f.params.d_max[c] - f.params.d_min[c]) / (tight.d_max[c] - tight.d_min[c]))
+            .map(|c| (p.d_max[c] - p.d_min[c]) / (tight.d_max[c] - tight.d_min[c]))
             .collect();
         assert!(
             ratio.iter().all(|r| (r - f.widened).abs() < 1e-3),
             "{ratio:?}"
         );
         // The render clips no more than that.
-        let out = Modern::new(f.params, None).render(&neg);
+        let out = Modern::new(p, None).render(&neg);
         let clipped = out.data.iter().filter(|&&v| v == 0 || v == 16383).count();
         assert!(clipped as f64 <= out.data.len() as f64 * FLAT_CLIP_SHARE);
     }
@@ -1470,9 +1578,11 @@ mod tests {
         frame.exposure = -0.5;
         frame.join_roll("R1", 3, &fit, true);
         frame.take_look(&fit, &matched, 1.0);
-        assert_eq!(frame.exposure, 0.4);
-        assert_eq!(frame.balance, matched.balance);
-        assert_eq!(frame.crosstalk, 1.2);
+        assert!((frame.exposure - 0.4).abs() < 1e-6);
+        for (a, b) in frame.balance.iter().zip(matched.balance) {
+            assert!((a - b).abs() < 1e-6);
+        }
+        assert!((frame.crosstalk - 1.2).abs() < 1e-6);
         assert_eq!(frame.output, NegOutput::Print { contrast: 1.5 });
         assert!((frame.d_max[0] - matched.d_max[0]).abs() < 1e-5);
         assert_eq!(frame.d_max[1], fit.d_max[1]);
@@ -1484,6 +1594,7 @@ mod tests {
         assert!((half.exposure - 0.2).abs() < 1e-6 && (half.crosstalk - 0.6).abs() < 1e-6);
         let mut none = fit.clone();
         none.take_look(&fit, &matched, 0.0);
+        assert_eq!(none.reference_match.take().unwrap().amount, 0.0);
         assert_eq!(none, fit);
         // A Flat frame keeps its output.
         let mut flat = NegativeParams {
@@ -1492,6 +1603,87 @@ mod tests {
         };
         flat.take_look(&fit, &matched, 1.0);
         assert_eq!(flat.output, NegOutput::Flat);
+        // The tone sliders go with a Print match, and a Flat one leaves a Print frame's alone.
+        matched.tone.shadows = 0.4;
+        let mut print = fit.clone();
+        print.take_look(&fit, &matched, 1.0);
+        assert_eq!(print.tone, matched.tone);
+        let flat_fit = NegativeParams {
+            output: NegOutput::Flat,
+            ..fit.clone()
+        };
+        let mut print = fit.clone();
+        print.tone.shadows = 0.2;
+        print.take_look(&flat_fit, &flat_fit, 1.0);
+        assert_eq!(print.tone.shadows, 0.2);
+    }
+
+    #[test]
+    fn the_strength_of_a_match_changes_later() {
+        let near = |a: &NegativeParams, b: &NegativeParams| {
+            let v = |p: &NegativeParams| {
+                let NegOutput::Print { contrast } = p.output else {
+                    panic!("Print")
+                };
+                let mut v = vec![p.exposure, p.crosstalk, contrast];
+                v.extend(p.balance.iter().chain(&p.d_min).chain(&p.d_max));
+                v
+            };
+            for (a, b) in v(a).into_iter().zip(v(b)) {
+                assert!((a - b).abs() < 1e-5, "{a} {b}");
+            }
+        };
+        let fit =
+            NegativeParams::analyze(&negative(), None, NegOutput::Print { contrast: 1.0 }, 0.1);
+        let mut matched = fit.clone();
+        matched.exposure = 0.4;
+        matched.balance = [0.03, 0.0, -0.02];
+        matched.crosstalk = 1.2;
+        matched.output = NegOutput::Print { contrast: 1.5 };
+        matched.d_max[0] = fit.d_min[0] + (fit.d_max[0] - fit.d_min[0]) * 1.2;
+        let mut p = fit.clone();
+        assert!(!p.set_match_amount(0.5), "no match yet");
+        p.take_look(&fit, &matched, 1.0);
+        near(&p, &matched);
+        assert!(!p.set_match_amount(1.0), "already 100 %");
+        // Down in steps is the same as half of the match at once, and 0 is the start.
+        assert!(p.set_match_amount(0.8) && p.set_match_amount(0.5));
+        let mut half = fit.clone();
+        half.take_look(&fit, &matched, 0.5);
+        near(&p, &half);
+        assert!(p.set_match_amount(0.0));
+        near(&p, &fit);
+        // An edit made after the match stays on top of it.
+        assert!(p.set_match_amount(1.0));
+        p.exposure += 0.25;
+        p.set_match_amount(0.0);
+        assert!((p.exposure - fit.exposure - 0.25).abs() < 1e-5);
+        // Also an edit that the match, taken out, would push past the slider's end.
+        p.set_match_amount(1.0);
+        p.crosstalk = 0.1;
+        p.set_match_amount(0.0);
+        p.set_match_amount(1.0);
+        assert!((p.crosstalk - 0.1).abs() < 1e-5, "{}", p.crosstalk);
+        // A second match replaces the first: 0 is the frame before both.
+        let mut twice = fit.clone();
+        twice.take_look(&fit, &matched, 0.7);
+        let first = twice.clone();
+        twice.take_look(&first, &matched, 1.0);
+        near(&twice, &matched);
+        twice.set_match_amount(0.0);
+        near(&twice, &fit);
+        // A roll's frame gets its own tone sliders back.
+        let mut frame = fit.clone();
+        frame.tone.highlights = -0.4;
+        frame.take_look(&fit, &matched, 1.0);
+        assert_eq!(frame.tone.highlights, 0.0);
+        frame.set_match_amount(0.0);
+        assert!((frame.tone.highlights + 0.4).abs() < 1e-6);
+        // It is stored with the setting, and other ranges end it.
+        let back: NegativeParams = plist::from_value(&plist::to_value(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+        p.take_ranges(fit.d_min, fit.d_max, fit.gray_line);
+        assert_eq!(p.reference_match, None);
     }
 
     #[test]
@@ -1554,6 +1746,22 @@ mod tests {
     }
 
     const PRINT: NegOutput = NegOutput::Print { contrast: 1.0 };
+
+    /// Whites down brings back film denser than the fit's white, which Print clips.
+    #[test]
+    fn whites_down_recovers_clipped_highlights() {
+        let mut p = NegativeParams::analyze(&negative(), None, PRINT, 0.1);
+        assert_eq!((p.curve(1.05), p.curve(1.2)), (1.0, 1.0));
+        p.tone.whites = -1.0;
+        assert!(p.curve(1.05) < p.curve(1.2) && p.curve(1.2) < 1.0);
+        // Flat has no tone sliders.
+        p.output = NegOutput::Flat;
+        let plain = NegativeParams {
+            tone: PrintTone::default(),
+            ..p.clone()
+        };
+        assert_eq!(p.curve(0.9), plain.curve(0.9));
+    }
     const MIDDLE_GRAY: [f32; 3] = [0.54, 0.60, 0.65];
 
     #[test]

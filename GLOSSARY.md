@@ -10,6 +10,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   retried.
 - **Crop**: a rectangle on a preview, stored as fractions (0 to 1) of the preview in film
   orientation, plus the quarter turns and mirror of the scan it makes (its output orientation).
+- **Scan crop**: the part of a saved scan that shows and exports, stored in the scan's setting in
+  FlexColor's keys (cm of the stored image, `fff_format::crop`). At most one; the file keeps the
+  whole scan. Made in Edit with **Crop Scan**.
 - **Crop look**: a crop's own film type and conversion in a batch ("Crop N develops as"); "As
   batch" takes the preview's. Only the setting saved with the scan changes, never the 3F's pixels.
 - **Aspect preset**: the width to height a crop is held to while drawing and resizing (Free,
@@ -34,7 +37,7 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   as Normal (the export settings), Preview (a 2048 px JPEG) or DNG, beside the scanner queue.
 - **Checked export**: an export read back after writing: its header parses, it names a picture,
   and its data is all inside the file. Only a checked export lets batch export move its source
-  3F to the Trash (opt-in per batch, never a delete).
+  3F to the Trash or Recycle Bin (opt-in per batch, never a delete).
 - **Film base margin**: how much film base (rebate) Detect Frames keeps around each picture, mm;
   below zero trims into the picture.
 - **Display orientation**: how a preview is turned on screen only; Flexdrum state, never written
@@ -67,7 +70,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Setup**: FlexColor's name for a named setting to start from or apply. A **full setup** is a
   whole setting whose paste groups are applied; a **tool setup** holds one tool's keys
   (sharpening, a curve, slider values) and sets only those. The **default** setups for positive
-  and negative film are what new previews start from, with the film and engine picked for them.
+  and negative film are what new previews, and scans of crops with their own film type or
+  conversion, start from, with the film and engine picked for them. A **film stock's setup**
+  replaces the default for pictures on that stock.
 - **Gradation curves**: FlexColor's seven tone curves (RGB, R, G, B, C, M, Y; up to 10 points,
   0 to 255), stored in the Gradations key for every engine. Print and Flat apply them after
   their develop.
@@ -93,6 +98,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Look LUT**: a develop's per-pixel color and tone (engine, adjustments, output space) as a
   `.cube` 3D LUT for other apps. Sharpening, dust repair and orientation are not in it. A
   **roll look** is one made from a frame that follows its roll fit.
+- **Creative LUT**: a `.cube` 3D LUT from elsewhere, laid over the finished Print or Flat picture of a
+  color negative (the LUT section). Its input is sRGB, unlike a look LUT's.
 - **Log TIFF**: a look LUT's input: the uncorrected scan as a 16-bit TIFF with each linear
   sample v stored as `ln(v) / ln(16383)`.
 - **Raw histogram**: the histogram of the linear scan data before development (shown beside the
@@ -209,7 +216,7 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Focus peaking**: crisp edges tinted in the densitometer's loupe.
 - **Job notification**: a text-only message about an unattended batch (done, failed, stalled,
   scanner disconnected), shown by the OS or only recorded in the UI harness. The rules live in
-  `flexdrum::notify`; nothing leaves the Mac.
+  `flexdrum::notify`; nothing leaves the computer.
 - **Batch log**: `flexcolor-log.jsonl` in the output folder, one JSON line per job that ended
   (saved, failed, canceled, removed), shown in the queue popover's Log tab and used to estimate
   how long a job at a given dpi takes.
@@ -290,8 +297,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Performance profile**: Settings > Performance: Auto, Full or Reduced, and the settings it
   sets (working size, zoom tiles, scan memory, threads, live scan rate, animation, JPEG tables,
   effects quality, scan line glow, preview color accuracy), each still changeable. Full is the
-  app as it always ran; Reduced makes each lighter for older and low-end Macs; Auto picks Reduced
-  on an Intel machine with 8 GB or less, or 4 cores or fewer. Changing one of its settings shows
+  app as it always ran; Reduced makes each lighter for older and low-end computers; Auto picks
+  Reduced on an Intel machine with 8 GB or less, or 4 cores or fewer. Changing one of its settings shows
   the profile as **Custom**. Not the ICC profiles above.
 - **Performance overlay**: frame rate, a frame time graph and the work behind the viewer's
   frames, in the viewer's corner (Off, FPS, Graph, Full).

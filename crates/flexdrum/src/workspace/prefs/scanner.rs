@@ -54,7 +54,7 @@ fn period_name(p: Period) -> String {
     }
 }
 
-/// A statistics period inside a sentence ("3 calibrations in 30 days").
+/// A statistics period inside a sentence ("3 calibrations in the last 30 days").
 fn period_lower(p: Period) -> String {
     match p {
         Period::Day => t!("prefs-scanner-period-day-lower"),

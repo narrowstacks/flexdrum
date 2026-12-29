@@ -150,12 +150,13 @@ impl Workspace {
     }
 
     fn copy_details(&mut self, cx: &mut Context<Self>) {
+        let redact = self.redaction();
         let Some(d) = self.details.as_mut() else {
             return;
         };
         let mut text = copy_text(d, &about());
-        if self.settings.dev.redact_paths {
-            text = crate::diagnostics::redact_text(&text);
+        if let Some(r) = redact {
+            text = r.apply(&text);
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         d.copied = true;

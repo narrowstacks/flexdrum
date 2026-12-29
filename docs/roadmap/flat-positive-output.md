@@ -46,14 +46,17 @@ Done (2026-12-08, #207):
 - `ExportSpec::flat` and `develop::flat_positive`: the export path renders a negative through
   the Flat engine with its fit, exposure, balance and crosstalk (a classic-engine negative is
   fitted afresh), no curves or modern sharpening (they belong to the editor), dust repair and
-  orientation kept, converted to ProPhoto RGB (gamma 1.8) whatever the output space. Positives
-  have no Flat engine and go out as developed, in ProPhoto. The document's own setting is not
+  orientation kept, converted to ProPhoto RGB (gamma 1.8) whatever the output space. The document's own setting is not
   changed, and a linked export records the flat spec, so updating it renders flat again.
 - No clipping: `NegativeParams::flat_unclipped` histograms every sample of the scan through the
   Flat path (places, crosstalk) and widens all channels' density ranges about their middles by
   one factor (neutrals stay neutral) until at most 0.01 % of samples fall outside the curve's
   headroom. The export logs the factor, the clipped share before and after, and the output's
   min and max.
+- Slides (#315): `SlideParams::flat_unclipped` lowers each channel's black and raises the white,
+  the same for all channels, until at most 0.01 % of the pixels clip at each end. Samples that the
+  sensor clipped (clear film, open light) do not count. A slide on the classic engine is fitted
+  afresh, like a negative.
 - Batch: File > Export Marked has a "Flat positive" preset: full-size 16-bit TIFF, no resize or
   output sharpening, file names with a `-flat` suffix. `flexctl --export x.tif --flat` does the
   same from the command line.

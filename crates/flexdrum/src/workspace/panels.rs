@@ -48,7 +48,9 @@ impl Render for Workspace {
         self.ensure_clip_overlays(cx);
         self.ensure_pixels(cx);
         self.ensure_focus(cx);
+        self.ensure_best_dpi(cx);
         self.settle_hidden_panels(cx);
+        self.end_unseen_setup_preview();
         if !self.settings.show_right {
             // Closed another way than by History, so History has no inspector to hide again.
             self.before_history.inspector = true;
@@ -68,6 +70,7 @@ impl Render for Workspace {
         self.sync_crop_inputs(window, cx);
         self.library_frame(window, cx);
         self.setups_frame(window, cx);
+        self.target_frame(window, cx);
         // Shortcuts need focus inside the window; nothing focused (at start, or after a field
         // went away) means the workspace takes it.
         if window.focused(cx).is_none() {

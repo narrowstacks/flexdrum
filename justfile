@@ -37,9 +37,14 @@ fmt:
 # ---------------------------------------------------------------------------------------------
 # Check
 
-# Everything a commit must pass (CLAUDE.md): format, clippy and the UI text checks.
+# Everything a commit must pass (CLAUDE.md): em dashes, format, clippy and the UI text checks.
 [group('check')]
-check: fmt-check clippy ui-text
+check: check-em-dash fmt-check clippy ui-text
+
+# Fail if any text file has an em dash.
+[group('check')]
+check-em-dash:
+    tools/check-em-dash.sh
 
 # The fast checks on what this branch changed (the Stop hook in cloud sessions runs it).
 [group('check')]
@@ -113,7 +118,7 @@ themes:
 universal *packages:
     tools/build-universal.sh "$@"
 
-# macOS: Flexdrum.app for this Mac only, in dist/dev/ (dev profile; `just dev-build --release`).
+# macOS: Flexdrum.app for the host architecture only, in dist/dev/ (dev profile; `just dev-build --release`).
 [group('platform')]
 dev-build *args:
     tools/dev-build.sh "$@"

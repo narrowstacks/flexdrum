@@ -29,41 +29,24 @@ just ui-test /tmp/shot.txt --size 1440x900
 ```
 
 `shot` writes under `out/ui-shots/` (git-ignored). For a before image, run the same script on
-`origin/main` in a second worktree. On Linux the harness needs a headless GPU: see the cloud setup
-in `docs/perf/` (`apt-get install libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers`).
+`origin/main` in a second worktree. On Linux the harness needs a Vulkan driver, and
+Mesa's software one will do: `just linux-deps`, then `apt-get install -y mesa-vulkan-drivers`.
 
 Crop to the part that changed when the whole window adds nothing, and keep the full window when
 the place on screen matters.
 
 ## Putting them in the PR or issue
 
-- **In the browser**: drag the image into the GitHub text box.
-- **From the command line or a local agent**: `gh --attach` (gh 2.99 or later) uploads the images
-  and rewrites `![alt](./after.png)` in the body to the uploaded URL. The `github-attach` skill
-  (`.claude/skills/github-attach/SKILL.md`) has the commands. Uploads cannot be deleted, so check
-  first before you upload anything sensitive.
-- **From a Claude Code cloud session**: `gh pr` and `gh issue` don't work there (GitHub's GraphQL
-  API is blocked), so `--attach` is not available. Push the images to the `screenshots` branch and
-  link the raw file instead. That branch holds only images and never merges.
+Use the `uploading-attachments` skill (`.claude/skills/uploading-attachments/SKILL.md`): `gh
+--attach` on a computer, and the `screenshots` branch in a cloud session. In the browser, drag the
+image into the GitHub text box.
 
-```sh
-git worktree add --detach /tmp/shots && cd /tmp/shots
-if git fetch origin screenshots; then git checkout -B screenshots FETCH_HEAD
-else git checkout --orphan screenshots && git rm -rqf .; fi   # first use only
-mkdir -p <your-branch-name> && cp <repo>/out/ui-shots/*.png <your-branch-name>/
-git add -A && git commit -m "screenshots: <your-branch-name>"
-git push origin screenshots
-```
-
-Then in the PR or issue body:
+Put a before and an after side by side:
 
 ```md
 | Before | After |
 | --- | --- |
-| ![Export sheet before](https://raw.githubusercontent.com/narrowstacks/flexdrum/screenshots/<your-branch-name>/before.png) | ![Export sheet after](https://raw.githubusercontent.com/narrowstacks/flexdrum/screenshots/<your-branch-name>/after.png) |
+| ![Export sheet before](before-url) | ![Export sheet after](after-url) |
 ```
 
-Give each image alt text that says what it shows. If the push to `screenshots` is refused, attach
-the images to your reply to the person instead and say in the PR that they are there.
-
-Never commit screenshots to your PR branch: they would end up in `main`.
+Give each image alt text that says what it shows.

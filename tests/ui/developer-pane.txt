@@ -66,7 +66,8 @@ click-id pref-diag-copy
 expect-clipboard serial
 click-id pref-diag-redact
 expect redact=true
-# The bundle: the report, the settings file and the log.
+# The bundle: the report, the settings file and the log, none with the serial number (issue 859).
+log warn scanner_id SIM0000848 in-the-log
 answer out:diag
 click-id pref-diag-save
 wait-for status: Diagnostics saved
@@ -74,6 +75,9 @@ expect-file diag/diagnostics.txt
 expect-file-has diag/diagnostics.txt commit:
 expect-file-has diag/settings.json "perf_overlay": "Graph"
 expect-file-has diag/flexdrum.log after-info-level
+expect-file-has diag/flexdrum.log scanner_id <serial> in-the-log
+expect-file-lacks diag/flexdrum.log SIM0000848
+expect-file-lacks diag/diagnostics.txt SIM0000848
 # Everything chosen here is kept.
 restart
 expect developer: overlay=Graph tile_bounds=true flash=false slow_frames=true log=Info transport=true imaging=true batch=true ui=true scsi=true redact=true

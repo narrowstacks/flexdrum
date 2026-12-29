@@ -9,6 +9,7 @@
 //! history back; the file is only rewritten by an explicit save.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +29,7 @@ use gpui_kit::*;
 
 use super::pick::{PickKind, pick_path, pick_paths};
 use super::prefs::config_dir;
+use super::strip_menu::StripCell;
 use super::tasks::Task;
 use super::testid::tid;
 use super::{Doc, Workspace, shortcuts};
@@ -40,25 +42,29 @@ use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::tone::{row_muted, selection_fill, selection_ring};
 use crate::widgets::{
-    ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, lazy_cell, section_header,
-    segment, segmented, stacked_height,
+    ButtonKind, ButtonSize, GridPlace, SelectionExt, Unavailable, badge, button, lazy_cell,
+    lazy_grid, section_header, segment, segmented, stacked_height,
 };
 use flexdrum_imaging::ScanDocumentExt;
 
 pub(super) mod cell_size;
+mod files;
+mod load;
+mod restore;
 mod roll_report;
 mod selection;
 mod stack;
+mod thumbs;
 
-/// Scans the grid shows at most; the count above it says how many matched.
-const SHOWN: usize = 500;
+pub(super) use selection::Move;
+
 /// Scans of the Library's set the Edit mode's filmstrip shows at most.
 const STRIP_SHOWN: usize = 200;
 /// Width of a cell of the filmstrip's Library part and height of its picture, points.
 const STRIP_CELL_W: f32 = 148.0;
 const STRIP_PIC_H: f32 = 78.0;
-/// Room the paper edges of a stack take right of and below its cell, points.
-const STACK_EDGES: f32 = 8.0;
+/// Between the cells of the grid; a stack's paper edges show in it.
+const GRID_GAP: Pixels = px(12.);
 /// History steps listed in the History section (newest first).
 const STEPS_SHOWN: usize = 30;
 
@@ -70,20 +76,36 @@ fn one_line(s: impl Into<String>) -> String {
 
 pub(super) struct LibraryUi {
     pub(super) lib: Option<Arc<Library>>,
+    /// The same library on a connection of its own, for the list and the thumbnails that load
+    /// in the background: a click or a key never waits for them.
+    reader: Option<Arc<Library>>,
+    /// Scans being opened, with the export each is opened from: a second Enter or click while
+    /// the file loads must not open it twice.
+    opening: HashMap<i64, Option<super::roundtrip::ExportLink>>,
     /// The cache folder (scans' views and focus maps; see `scan_cache`).
     pub(super) cache: Arc<flexdrum_library::Cache>,
     /// Why the library could not be opened (rolls then stay in JSON files).
     error: Option<String>,
     pub(super) filter: Filter,
+    /// Every scan that matches the filter, in the chosen order.
     results: Vec<ScanRow>,
-    pub(super) total: usize,
+    /// The grid's cells of `results`.
+    cells: Vec<stack::Cell>,
+    refresh: load::Refresh,
+    /// The library was read once: until then an empty list says nothing.
+    loaded: bool,
+    /// Scroll to the current scan when the next refresh is done.
+    reveal: bool,
+    /// The grid's scroll position and rows, and those of the open stack.
+    grid: GridPlace,
+    stack_grid: GridPlace,
     counts: (i64, i64, i64),
     pub(super) rolls: Vec<(String, String, i64)>,
     stocks: Vec<String>,
-    thumbs: HashMap<i64, Arc<RenderImage>>,
-    /// Thumbnails asked for (loaded, loading, or none stored).
-    requested: HashSet<i64>,
+    thumbs: thumbs::Thumbs,
     selected: Option<i64>,
+    /// Where a selection that Shift and the arrow keys extend started.
+    anchor: Option<i64>,
     /// The scans selected together with it, itself included; empty or one while only one is.
     picked: HashSet<i64>,
     /// The scans shown side by side, while the survey is open.
@@ -103,11 +125,14 @@ pub(super) struct LibraryUi {
     /// The archive's details show under its line in the sidebar. Closed at start.
     archive_open: bool,
     backups: Vec<PathBuf>,
-    /// Set while an archive check runs; setting it stops the check.
+    /// Set while an archive check or a restore runs; setting it stops it.
     check_cancel: Option<Arc<AtomicBool>>,
+    restore: restore::RestoreUi,
     /// The Contact sheet section's choices.
     pub(super) sheet: super::contact_sheet::SheetUi,
     report: roll_report::RollReportUi,
+    /// The imported folders, which it follows, and the scans to remove.
+    files: files::FilesUi,
     /// The open stack and the unstacked scans.
     pub(super) stack: stack::StackUi,
     /// The document selected in Scan, and in Edit and Library, while the other mode is shown:
@@ -155,19 +180,35 @@ impl LibraryUi {
                 (None, Some(e.to_string()))
             }
         };
+        let reader = lib.as_ref().map(|lib: &Arc<Library>| {
+            Library::open(&config.library()).map_or_else(
+                |e| {
+                    log::warn!("no second connection to the library: {e}");
+                    lib.clone()
+                },
+                Arc::new,
+            )
+        });
         LibraryUi {
             lib,
+            reader,
+            opening: HashMap::new(),
             cache: Arc::new(flexdrum_library::Cache::new(config.cache(), cache_cap)),
             error,
             filter: Filter::default(),
             results: Vec::new(),
-            total: 0,
+            cells: Vec::new(),
+            refresh: Default::default(),
+            loaded: false,
+            reveal: false,
+            grid: Default::default(),
+            stack_grid: Default::default(),
             counts: (0, 0, 0),
             rolls: Vec::new(),
             stocks: Vec::new(),
-            thumbs: HashMap::new(),
-            requested: HashSet::new(),
+            thumbs: Default::default(),
             selected: None,
+            anchor: None,
             picked: HashSet::new(),
             survey: None,
             search: None,
@@ -181,8 +222,10 @@ impl LibraryUi {
             archive_open: false,
             backups: Vec::new(),
             check_cancel: None,
+            restore: Default::default(),
             sheet: Default::default(),
             report: Default::default(),
+            files: Default::default(),
             stack: Default::default(),
             scan_pick: None,
             edit_pick: None,
@@ -197,9 +240,24 @@ impl LibraryUi {
         }
     }
 
+    /// The files that are read in the background, which a restore leaves alone.
+    pub(super) fn files(&self) -> restore::FileUse {
+        self.restore.files.clone()
+    }
+
+    /// Whether a saved scan is being added to the library.
+    pub(super) fn linking(&self) -> bool {
+        !self.linking.is_empty()
+    }
+
     /// The document's edits are kept in the library (closing it loses nothing).
     pub fn is_linked(&self, doc: u64) -> bool {
         self.linked.contains_key(&doc)
+    }
+
+    /// The library, when it keeps the document's edits.
+    pub(super) fn library_of(&self, doc: u64) -> Option<Arc<Library>> {
+        self.lib.clone().filter(|_| self.is_linked(doc))
     }
 
     /// The library scan a document is linked to.
@@ -207,9 +265,13 @@ impl LibraryUi {
         self.linked.get(&doc).map(ScanHistory::scan)
     }
 
+    /// Scans that match the filter.
+    pub(super) fn total(&self) -> usize {
+        self.results.len()
+    }
+
     fn forget_thumb(&mut self, scan: i64) {
-        self.thumbs.remove(&scan);
-        self.requested.remove(&scan);
+        self.thumbs.forget(scan);
         if let Some(s) = &mut self.survey {
             s.forget(scan);
         }
@@ -292,6 +354,7 @@ impl Workspace {
             return;
         }
         self.close_survey(cx);
+        self.end_cropping(cx);
         let was_scan = self.settings.mode == super::Mode::Scan;
         self.settings.mode = mode;
         let to_scan = mode == super::Mode::Scan;
@@ -351,11 +414,15 @@ impl Workspace {
         self.settings.mode == super::Mode::Library
     }
 
-    /// At launch: finds files that moved since the last run near where they were.
+    /// At launch: reads what the Library and the filmstrip show, when the window opens in one
+    /// of their modes, and finds files that moved since the last run near where they were.
     pub(super) fn library_startup(&mut self, cx: &mut Context<Self>) {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
+        if self.mode() != super::Mode::Scan {
+            self.refresh_library(cx);
+        }
         let at = clock::now().timestamp();
         cx.spawn(async move |this, cx| {
             let rep = cx
@@ -365,98 +432,29 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| match rep {
                 Ok(r) if !r.relinked.is_empty() => {
                     w.status = t!("status-library-relinked", count = r.relinked.len());
+                    w.library_files_moved(&r.relinked, cx);
                     w.refresh_library(cx);
                 }
                 Ok(_) => {}
                 Err(e) => log::warn!("relinking: {e}"),
             });
+            // Scripts of the UI test harness move files on their own and ask for the watcher
+            // when they test it.
+            if !cfg!(feature = "ui-test") {
+                let _ = this.update(cx, |w, cx| w.watch_library_folders(cx));
+            }
         })
         .detach();
-    }
-
-    /// Runs the filter again and loads the thumbnails it needs.
-    pub(super) fn refresh_library(&mut self, cx: &mut Context<Self>) {
-        let Some(lib) = self.library.lib.clone() else {
-            return;
-        };
-        let survey_before = (self.in_survey(), self.survey_offered());
-        let ui = &mut self.library;
-        let f = Filter {
-            limit: Some(SHOWN),
-            ..ui.filter.clone()
-        };
-        match lib.scans(&f) {
-            Ok(r) => ui.results = r,
-            Err(e) => self.status = t!("status-library-error", error = e.to_string()),
-        }
-        let ui = &mut self.library;
-        ui.total = lib.count(&ui.filter).unwrap_or(ui.results.len());
-        ui.counts = lib.counts().unwrap_or_default();
-        ui.rolls = lib.roll_counts().unwrap_or_default();
-        ui.stocks = lib.stocks().unwrap_or_default();
-        ui.fixity = lib.fixity_summary().unwrap_or_default();
-        ui.problems = lib.fixity_problems().unwrap_or_default();
-        ui.backups = lib.backup_folders();
-        if ui
-            .selected
-            .is_some_and(|s| !ui.results.iter().any(|r| r.id == s))
-        {
-            ui.selected = None;
-        }
-        ui.keep_shown();
-        if ui.survey.as_mut().is_some_and(|s| !s.refresh(&lib)) {
-            ui.survey = None;
-        }
-        if let Some(s) = ui.selected {
-            ui.snapshots.insert(s, lib.snapshots(s).unwrap_or_default());
-        }
-        if survey_before != (self.in_survey(), self.survey_offered()) {
-            self.refresh_menus(cx);
-        }
-        self.load_thumbs(cx);
-        cx.notify();
-    }
-
-    fn load_thumbs(&mut self, cx: &mut Context<Self>) {
-        let Some(lib) = self.library.lib.clone() else {
-            return;
-        };
-        let want: Vec<i64> = self
-            .library
-            .results
-            .iter()
-            .map(|r| r.id)
-            .filter(|id| !self.library.requested.contains(id))
-            .collect();
-        if want.is_empty() {
-            return;
-        }
-        self.library.requested.extend(&want);
-        cx.spawn(async move |this, cx| {
-            let loaded = cx
-                .background_executor()
-                .spawn(async move {
-                    want.into_iter()
-                        .filter_map(|id| Some((id, thumb_image(&lib.thumbnail(id).ok()??))))
-                        .collect::<Vec<_>>()
-                })
-                .await;
-            let _ = this.update(cx, |w, cx| {
-                w.library.thumbs.extend(loaded);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn set_library_filter(&mut self, f: impl FnOnce(&mut Filter), cx: &mut Context<Self>) {
-        f(&mut self.library.filter);
-        self.refresh_library(cx);
-        self.roll_report_follow(cx);
     }
 
     /// Imports files and folders of scans in the background.
     pub fn library_import(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        // It would record what it reads of the damaged file.
+        if self.restoring() {
+            self.status = t!("status-library-import-wait");
+            cx.notify();
+            return;
+        }
         let Some(lib) = self.library.lib.clone() else {
             self.status = t!(
                 "status-library-unavailable",
@@ -520,6 +518,7 @@ impl Workspace {
                     }
                     Err(e) => t!("status-library-import-failed", error = e.to_string()),
                 };
+                w.follow_library_folders();
                 w.refresh_library(cx);
             });
         })
@@ -559,11 +558,15 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 w.library.busy = None;
                 w.status = match rep {
-                    Ok(r) => t!(
-                        "status-library-relinked-missing",
-                        count = r.relinked.len(),
-                        missing = r.still_missing
-                    ),
+                    Ok(r) => {
+                        w.library_files_moved(&r.relinked, cx);
+                        w.follow_library_folders();
+                        t!(
+                            "status-library-relinked-missing",
+                            count = r.relinked.len(),
+                            missing = r.still_missing
+                        )
+                    }
                     Err(e) => t!("status-library-relink-failed", error = e.to_string()),
                 };
                 w.refresh_library(cx);
@@ -707,15 +710,19 @@ impl Workspace {
     }
 
     /// Accepts a changed file as it is now (reads it again; the file is not written).
-    fn accept_changed_file(&mut self, file: i64, cx: &mut Context<Self>) {
+    fn accept_changed_file(&mut self, file: i64, path: &std::path::Path, cx: &mut Context<Self>) {
         let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        let Some(held) = self.read_file(path, cx) else {
             return;
         };
         self.run_task(
             Task::new("Library", t!("library-accepting-change")),
             cx,
             move || lib.accept_current(file),
-            |w, r, cx| {
+            move |w, r, cx| {
+                drop(held);
                 if let Err(e) = r {
                     w.status = t!("status-library-error", error = e.to_string());
                 }
@@ -728,6 +735,7 @@ impl Workspace {
         let several = self.library.picked.len() > 1;
         self.library.picked.clear();
         self.library.keep_selected(scan);
+        self.library.anchor = Some(scan);
         if several {
             self.refresh_menus(cx);
         }
@@ -737,12 +745,19 @@ impl Workspace {
         cx.notify();
     }
 
-    fn rate_library_scan(&mut self, scan: i64, stars: u8, cx: &mut Context<Self>) {
+    pub(super) fn rate_library_scan(&mut self, scan: i64, stars: u8, cx: &mut Context<Self>) {
         let Some(lib) = &self.library.lib else { return };
-        if let Err(e) = lib.set_rating(scan, (stars > 0).then_some(stars)) {
+        if let Err(e) = lib.set_rating(&[scan], (stars > 0).then_some(stars)) {
             self.status = t!("status-library-error", error = e.to_string());
         }
         self.refresh_library(cx);
+    }
+
+    /// Puts a file's path on the clipboard as text.
+    pub(super) fn copy_path(&mut self, path: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(path));
+        self.status = t!("status-path-copied");
+        cx.notify();
     }
 
     /// P, X and U: picks, rejects or clears the flag of the selected scans (issue 757). Only in
@@ -756,7 +771,7 @@ impl Workspace {
             return;
         };
         let count = scans.len();
-        self.status = match scans.iter().try_for_each(|&s| lib.set_flag(s, flag)) {
+        self.status = match lib.set_flag(&scans, flag) {
             Ok(()) => match flag {
                 Flag::Picked => t!("status-flag-picked", count = count),
                 Flag::Rejected => t!("status-flag-rejected", count = count),
@@ -770,7 +785,7 @@ impl Workspace {
     /// The library scans that 0 to 5 rate (issue 730) and P, X and U flag: in a survey the
     /// outlined scan; in Library the selected scans; in Edit
     /// the picked pictures in the filmstrip, or the selected one, that are in the library.
-    fn rating_targets(&self) -> Vec<i64> {
+    pub(super) fn rating_targets(&self) -> Vec<i64> {
         if let Some(s) = &self.library.survey {
             return s.outlined().into_iter().collect();
         }
@@ -809,11 +824,9 @@ impl Workspace {
             }
             return;
         }
-        for &scan in &scans {
-            if let Err(e) = lib.set_rating(scan, (stars > 0).then_some(stars)) {
-                self.status = t!("status-library-error", error = e.to_string());
-                return self.refresh_library(cx);
-            }
+        if let Err(e) = lib.set_rating(&scans, (stars > 0).then_some(stars)) {
+            self.status = t!("status-library-error", error = e.to_string());
+            return self.refresh_library(cx);
         }
         self.status = if stars == 0 {
             t!("status-rating-cleared", count = scans.len())
@@ -832,6 +845,7 @@ impl Workspace {
             Ok(id) => {
                 self.status = t!("status-library-copy-made", n = n);
                 self.library.selected = Some(id);
+                self.library.anchor = Some(id);
                 self.library.picked.clear();
                 self.refresh_library(cx);
             }
@@ -880,6 +894,16 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let Some(held) = self.read_file(&row.path, cx) else {
+            return;
+        };
+        if let Some(waiting) = self.library.opening.get_mut(&scan) {
+            if link.is_some() {
+                *waiting = link;
+            }
+            return;
+        }
+        self.library.opening.insert(scan, link);
         let task =
             Task::new("Opening", row.title()).status(t!("library-opening", name = row.title()));
         let path = row.path.clone();
@@ -895,28 +919,32 @@ impl Workspace {
                     .map_err(|e| flexdrum_imaging::Error::Format(e.to_string()))?;
                 Ok::<_, flexdrum_imaging::Error>((shown, history))
             },
-            move |w, loaded, cx| match loaded {
-                Ok((shown, history)) => {
-                    let id = w.alloc_doc();
-                    let mut d = Doc::scan(id, row.title(), row.path.clone(), shown);
-                    d.opened = true;
-                    w.docs.push(d);
-                    let i = w.docs.len() - 1;
-                    w.link_doc(i, scan, history, &row);
-                    w.set_mode(super::mode::OPENED, cx);
-                    w.select(Some(i), cx);
-                    w.status = t!("status-library-opened", name = row.title());
-                    w.remember_recent(row.path.clone(), cx);
-                    if let Some(l) = link {
-                        w.attach_export(id, l, cx);
+            move |w, loaded, cx| {
+                let _held = held;
+                let link = w.library.opening.remove(&scan).flatten();
+                match loaded {
+                    Ok((shown, history)) => {
+                        let id = w.alloc_doc();
+                        let mut d = Doc::scan(id, row.title(), row.path.clone(), shown);
+                        d.opened = true;
+                        w.docs.push(d);
+                        let i = w.docs.len() - 1;
+                        w.link_doc(i, scan, history, &row);
+                        w.set_mode(super::mode::OPENED, cx);
+                        w.select(Some(i), cx);
+                        w.status = t!("status-library-opened", name = row.title());
+                        w.remember_recent(row.path.clone(), cx);
+                        if let Some(l) = link {
+                            w.attach_export(id, l, cx);
+                        }
                     }
-                }
-                Err(e) => {
-                    w.status = t!(
-                        "status-library-open-failed",
-                        path = row.path.display().to_string(),
-                        error = e.to_string()
-                    )
+                    Err(e) => {
+                        w.status = t!(
+                            "status-library-open-failed",
+                            path = row.path.display().to_string(),
+                            error = e.to_string()
+                        )
+                    }
                 }
             },
         );
@@ -937,6 +965,7 @@ impl Workspace {
             return;
         };
         self.library.linking.insert(doc);
+        let held = self.library.restore.files.read(&path);
         // Once the file is hashed, its view and focus map go into the cache.
         let store = self.library.scan_store();
         let side = self.settings.performance.working_side();
@@ -949,6 +978,7 @@ impl Workspace {
             let got = cx
                 .background_executor()
                 .spawn(async move {
+                    let _held = held;
                     let id = lib.register_file(&path, now.timestamp(), hashes.as_ref())?;
                     if let (Some(store), Some((view, focus))) = (store, shown) {
                         store.keep(&path, side, &view, focus.as_deref());
@@ -1003,8 +1033,10 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
+        let held = self.library.restore.files.read(&path);
         cx.background_executor()
             .spawn(async move {
+                let _held = held;
                 if let Err(e) = lib.refresh_file(&path, now.timestamp(), Some(&hashes)) {
                     log::warn!("library: {e}");
                 }
@@ -1017,7 +1049,13 @@ impl Workspace {
     /// keeps them: its queued events (edits made while the link was pending) are written on the
     /// next frame.
     fn link_doc(&mut self, i: usize, scan: i64, h: History, row: &ScanRow) {
+        if row.copy_of.is_some() {
+            self.dens.is_copy(self.docs[i].id, scan);
+        }
         let d = &mut self.docs[i];
+        if let Some(first) = h.steps.first() {
+            d.set_start(first.setting.clone());
+        }
         if d.history_len() == (0, 0)
             && let Some(cur) = h.current_step()
         {
@@ -1061,22 +1099,33 @@ impl Workspace {
                 let doc = d.doc();
                 let view = d.view().clone();
                 let dpi = doc.dpi_resized(doc.image.width(), view.width);
-                changed.push((scan, view, doc.dark_std_dev(), dpi, d.setting()));
+                let size = doc.scan_size();
+                changed.push((scan, view, doc.dark_std_dev(), dpi, size, d.setting()));
             }
         }
         let Some(lib) = lib else { return };
-        for (scan, view, dark, dpi, setting) in changed {
+        for (scan, view, dark, dpi, size, setting) in changed {
             self.library.forget_thumb(scan);
             let lib = lib.clone();
-            cx.background_executor()
-                .spawn(async move {
-                    let small = view.downscale(flexdrum_library::THUMB_SIDE * 2);
-                    let dev = develop::develop(&small, &setting, dark, dpi, true);
-                    if let Err(e) = lib.set_thumbnail(scan, &Thumb::from_developed(&dev.image)) {
-                        log::warn!("library thumbnail: {e}");
+            let saved = cx.background_executor().spawn(async move {
+                let small = view.downscale(flexdrum_library::THUMB_SIDE * 2);
+                let dev = develop::develop(&small, &setting, dark, dpi, false);
+                let shown = develop::orient_image(dev.image, &setting, size);
+                if let Err(e) = lib.set_thumbnail(scan, &Thumb::from_developed(&shown)) {
+                    log::warn!("library thumbnail: {e}");
+                }
+            });
+            cx.spawn(async move |this, cx| {
+                saved.await;
+                // The old one may have loaded again before the new one was stored.
+                let _ = this.update(cx, |w, cx| {
+                    w.library.thumbs.forget(scan);
+                    if w.in_library() {
+                        cx.notify();
                     }
-                })
-                .detach();
+                });
+            })
+            .detach();
         }
     }
 
@@ -1612,18 +1661,33 @@ impl Workspace {
                 );
         }
         side = side.child(flags);
-        let missing_only = f.missing_only;
+        let (missing_only, problems_only) = (f.missing_only, f.problems_only);
         side = side.child(
-            div().pt_2().child(tid(
-                "lib-missing",
-                button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                    .icon(icon(IconName::TriangleAlert))
-                    .toggle_on(missing_only, IconName::TriangleAlert, cx)
-                    .label(t!("library-missing-only"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_library_filter(|f| f.missing_only = !missing_only, cx)
-                    })),
-            )),
+            div()
+                .v_flex()
+                .items_start()
+                .pt_2()
+                .child(tid(
+                    "lib-missing",
+                    button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::TriangleAlert))
+                        .toggle_on(missing_only, IconName::TriangleAlert, cx)
+                        .label(t!("library-missing-only"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_library_filter(|f| f.missing_only = !missing_only, cx)
+                        })),
+                ))
+                .child(tid(
+                    "lib-problems",
+                    button("lib-problems", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::TriangleAlert))
+                        .toggle_on(problems_only, IconName::TriangleAlert, cx)
+                        .label(t!("library-problems-only"))
+                        .tooltip(t!("library-problems-only-tip"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_library_filter(|f| f.problems_only = !problems_only, cx)
+                        })),
+                )),
         );
         side.child(
             div()
@@ -1633,6 +1697,7 @@ impl Workspace {
                 .border_color(p.border)
                 .child(self.contact_sheet_button(cx)),
         )
+        .child(self.followed_folders(cx))
         .child(self.archive_health(cx))
     }
 
@@ -1681,21 +1746,23 @@ impl Workspace {
                 .text_color(p.muted)
                 .child(text)
         };
-        sec = sec.child(caption(match s.oldest_verified {
-            _ if s.files == 0 => t!("library-health-no-files"),
-            _ if s.never_checked == s.files => t!("library-health-not-checked"),
-            Some(at) => t!(
-                "library-health-checked-oldest",
-                verified = checked,
-                files = s.files,
-                oldest = when(at, clock::now())
-            ),
-            None => t!(
-                "library-health-checked",
-                verified = checked,
-                files = s.files
-            ),
-        }));
+        // With no file checked, the header line above says so.
+        let any_checked = s.never_checked < s.files;
+        if any_checked {
+            sec = sec.child(caption(match s.oldest_verified {
+                Some(at) => t!(
+                    "library-health-checked-oldest",
+                    verified = checked,
+                    files = s.files,
+                    oldest = when(at, clock::now())
+                ),
+                None => t!(
+                    "library-health-checked",
+                    verified = checked,
+                    files = s.files
+                ),
+            }));
+        }
         if let Some(at) = s.last_run {
             sec = sec.child(caption(t!(
                 "library-health-last-run",
@@ -1708,16 +1775,18 @@ impl Workspace {
             one = s.one_backup,
             more = s.many_backups
         )));
-        sec = sec.child(
-            div()
-                .text_role(TextRole::Caption, cx)
-                .text_color(if bad > 0 { p.danger } else { p.muted })
-                .child(if bad == 0 {
-                    t!("library-health-fine")
-                } else {
-                    t!("library-health-problems", count = bad)
-                }),
-        );
+        if bad > 0 || any_checked {
+            sec = sec.child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(if bad > 0 { p.danger } else { p.muted })
+                    .child(if bad == 0 {
+                        t!("library-health-fine")
+                    } else {
+                        t!("library-health-problems", count = bad)
+                    }),
+            );
+        }
         for (k, pr) in ui.problems.iter().enumerate().take(8) {
             let name = pr
                 .path
@@ -1725,58 +1794,66 @@ impl Workspace {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let path = pr.path.clone();
+            let accepted = pr.path.clone();
             let file = pr.file_id;
             let accept = !matches!(pr.status, FixityStatus::Missing);
             let danger = matches!(pr.status, FixityStatus::Damaged | FixityStatus::Missing);
-            sec =
-                sec.child(
-                    div()
-                        .h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            div()
-                                .v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .text_role(TextRole::Caption, cx)
-                                .child(div().truncate().child(name))
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_color(if danger { p.danger } else { p.warn })
-                                        .child(crate::labels::fixity(pr.status)),
-                                ),
+            sec = sec.child(
+                div()
+                    .h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        div()
+                            .v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .text_role(TextRole::Caption, cx)
+                            .child(div().truncate().child(name))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_color(if danger { p.danger } else { p.warn })
+                                    .child(crate::labels::fixity(pr.status)),
+                            ),
+                    )
+                    .child(tid(
+                        format_args!("fix-reveal-{k}"),
+                        button(
+                            SharedString::from(format!("fix-reveal-{k}")),
+                            ButtonKind::Ghost,
+                            ButtonSize::XSmall,
+                            cx,
                         )
-                        .child(tid(
-                            format_args!("fix-reveal-{k}"),
+                        .icon(icon(IconName::FolderOpen))
+                        .tooltip(crate::i18n::reveal_label())
+                        .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                    ))
+                    .children(self.restore_button(
+                        format!("fix-restore-{k}").into(),
+                        file,
+                        pr.status,
+                        pr.backup_copies,
+                        true,
+                        cx,
+                    ))
+                    .when(accept, |d| {
+                        d.child(tid(
+                            format_args!("fix-accept-{k}"),
                             button(
-                                SharedString::from(format!("fix-reveal-{k}")),
+                                SharedString::from(format!("fix-accept-{k}")),
                                 ButtonKind::Ghost,
                                 ButtonSize::XSmall,
                                 cx,
                             )
-                            .icon(icon(IconName::FolderOpen))
-                            .tooltip(crate::i18n::reveal_label())
-                            .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                            .icon(icon(IconName::Check))
+                            .tooltip(t!("library-accept-tip"))
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| this.accept_changed_file(file, &accepted, cx),
+                            )),
                         ))
-                        .when(accept, |d| {
-                            d.child(tid(
-                                format_args!("fix-accept-{k}"),
-                                button(
-                                    SharedString::from(format!("fix-accept-{k}")),
-                                    ButtonKind::Ghost,
-                                    ButtonSize::XSmall,
-                                    cx,
-                                )
-                                .icon(icon(IconName::Check))
-                                .tooltip(t!("library-accept-tip"))
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| this.accept_changed_file(file, cx),
-                                )),
-                            ))
-                        }),
-                );
+                    }),
+            );
         }
         if bad > 8 {
             let more = bad - 8;
@@ -1922,6 +1999,7 @@ impl Workspace {
                 },
                 move |_, cx| {
                     ws.update(cx, |this, cx| {
+                        this.want_thumbs(&[scan], cx);
                         let r = this.library.results.iter().find(|r| r.id == scan)?;
                         Some(this.strip_scan_cell(k, r, cx))
                     })
@@ -1940,7 +2018,7 @@ impl Workspace {
         let p = palette(cx);
         let ui = &self.library;
         let scan = r.id;
-        let pic = match ui.thumbs.get(&r.id) {
+        let pic = match ui.thumbs.get(r.id) {
             Some(t) => div().size_full().child(
                 img(ImageSource::Render(t.clone()))
                     .size_full()
@@ -1984,7 +2062,7 @@ impl Workspace {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join(" · ");
-        div()
+        let cell = div()
             .id(("strip-lib", k))
             .v_flex()
             .gap_0p5()
@@ -2009,7 +2087,8 @@ impl Workspace {
                     .text_color(row_muted(&p))
                     .truncate()
                     .child(one_line(sub)),
-            )
+            );
+        self.with_strip_menu(cell, StripCell::Scan(scan), cx)
             .into_any_element()
     }
 
@@ -2017,53 +2096,43 @@ impl Workspace {
         let p = palette(cx);
         let ui = &self.library;
         if ui.counts.1 == 0 {
+            if !ui.loaded {
+                return div().id("lib-grid-area").flex_1().h_full().bg(p.app);
+            }
             return self.library_empty(cx);
         }
-        let shown = ui.results.len();
-        let (cell_w, pic_h) = cell_size::size(self.settings.library_cell);
-        let caption = p.type_scale.size(TextRole::Caption);
-        let mut grid = div().h_flex().flex_wrap().gap_3().p_3();
-        for c in stack::cells(&ui.results, &ui.stack.unstacked) {
-            let (k, copies) = match &c {
-                stack::Cell::Scan(k) => (*k, 0),
-                stack::Cell::Stack { master, copies } => (*master, copies.len()),
-            };
-            // Built only when it shows: the grid has up to `SHOWN` cells.
-            let ws = cx.weak_entity();
-            let edges = if copies > 0 { STACK_EDGES } else { 0. };
-            let cell = lazy_cell(
-                px(cell_w + edges),
-                move |window| {
-                    let rem = f32::from(window.rem_size());
-                    let (pad, gap) = (0.375 * rem, 0.25 * rem); // `p_1p5`, `gap_1`
-                    let parts = [pad, pad, 1., 1., pic_h, gap, gap, edges];
-                    stacked_height(window, &parts, 2., caption)
-                },
-                move |_, cx| {
-                    ws.update(cx, |this, cx| {
-                        let r = this.library.results.get(k)?;
-                        Some(this.scan_cell(r, ("lib-scan", k).into(), copies, cx))
-                    })
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| div().into_any_element())
-                },
-            );
-            grid = grid.child(tid(format_args!("lib-scan-{k}"), cell));
-        }
+        let (ws, seen) = (cx.weak_entity(), cx.weak_entity());
+        let grid = lazy_grid(
+            ui.cells.len(),
+            GRID_GAP,
+            &ui.grid,
+            self.scan_cell_size(cx),
+            move |i, _, cx| {
+                ws.update(cx, |this, cx| {
+                    let c = this.library.cells.get(i)?;
+                    let k = c.row();
+                    let r = this.library.results.get(k)?;
+                    let cell = this.scan_cell(r, ("lib-scan", k).into(), c.copies(), cx);
+                    Some(tid(format_args!("lib-scan-{k}"), div().child(cell)).into_any_element())
+                })
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| div().into_any_element())
+            },
+            move |cells, again, _, cx| {
+                let _ = seen.update(cx, |this, cx| this.library_grid_drawn(cells, again, cx));
+            },
+        );
         let head = div()
             .h_flex()
             .justify_between()
+            .flex_shrink_0()
             .px_3()
             .pt_3()
             .text_role(TextRole::Caption, cx)
             .numeric()
             .text_color(p.muted)
-            .child(if ui.total > shown {
-                t!("library-showing", shown = shown, total = ui.total)
-            } else {
-                t!("library-scan-count", count = ui.total)
-            })
+            .child(t!("library-scan-count", count = ui.total()))
             .child(
                 div()
                     .h_flex()
@@ -2075,6 +2144,7 @@ impl Workspace {
                             .then(|| self.survey_button(cx))
                             .flatten(),
                     )
+                    .child(self.sort_menu(cx))
                     .child(self.cell_size_buttons(cx))
                     .children(self.roll_report_button(cx)),
             );
@@ -2087,21 +2157,56 @@ impl Workspace {
         });
         let scroll = div()
             .id("lib-grid")
-            .size_full()
-            .v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .overflow_y_scroll()
-            .bg(p.app)
-            .child(head)
+            .track_scroll(&ui.grid.scroll)
             .children(empty)
-            .child(grid);
+            .child(div().p_3().child(grid));
         div()
             .id("lib-grid-area")
             .relative()
             .flex_1()
             .min_w_0()
             .h_full()
+            .v_flex()
+            .bg(p.app)
+            .child(head)
             .child(scroll)
             .children(self.stack_panel(cx))
+    }
+
+    /// The size of a scan's cell in the grid.
+    fn scan_cell_size(&self, cx: &App) -> impl Fn(&Window) -> Size<Pixels> + use<> {
+        let (cell_w, pic_h) = cell_size::size(self.settings.library_cell);
+        let caption = palette(cx).type_scale.size(TextRole::Caption);
+        move |window| {
+            let rem = f32::from(window.rem_size());
+            let (pad, gap) = (0.375 * rem, 0.25 * rem); // `p_1p5`, `gap_1`
+            let parts = [pad, pad, 1., 1., pic_h, gap, gap];
+            size(px(cell_w), stacked_height(window, &parts, 2., caption))
+        }
+    }
+
+    /// The grid was drawn with `cells` in view: loads their thumbnails, and those of half a
+    /// screen above and below, which show next.
+    fn library_grid_drawn(&mut self, cells: Range<usize>, again: bool, cx: &mut Context<Self>) {
+        let ui = &mut self.library;
+        let near = cells.len() / 2;
+        let end = (cells.end + near).min(ui.cells.len());
+        let row = |c: &stack::Cell| ui.results[c.row()].id;
+        let above = ui.cells[cells.start.saturating_sub(near)..cells.start].iter();
+        let mut scans: Vec<i64> = ui.selected.into_iter().collect();
+        scans.extend(ui.cells[cells.start..end].iter().chain(above).map(row));
+        ui.thumbs.next_view();
+        self.want_thumbs(&scans, cx);
+        if again {
+            let ws = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = ws.update(cx, |_, cx| cx.notify());
+            });
+        }
     }
 
     /// One scan's cell in the grid or in an open stack; `copies` > 0 draws it as a stack whose
@@ -2118,7 +2223,7 @@ impl Workspace {
         let selected = ui.is_selected(r.id);
         let scan = r.id;
         let (cell_w, pic_h) = cell_size::size(self.settings.library_cell);
-        let pic = match ui.thumbs.get(&r.id) {
+        let pic = match ui.thumbs.get(r.id) {
             Some(t) => div().size_full().child(
                 img(ImageSource::Render(t.clone()))
                     .size_full()
@@ -2150,7 +2255,9 @@ impl Workspace {
             .when(selected, |d| d.bg(selection_fill(&p)))
             .cursor_pointer()
             .hover(|d| d.bg(p.hover))
-            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                // The keys go to the grid, not on to the search field.
+                window.focus(&this.focus, cx);
                 if this.extend_library_selection(scan, ev.modifiers(), cx) {
                     return;
                 }
@@ -2233,7 +2340,8 @@ impl Workspace {
         if copies == 0 {
             return cell.into_any_element();
         }
-        // Paper edges: two cards under the cell, a little lower and to the right.
+        // Paper edges: two cards under the cell, a little lower and to the right, in the gap
+        // between the cells.
         let edge = |n: f32| {
             div()
                 .absolute()
@@ -2247,9 +2355,10 @@ impl Workspace {
                 .bg(p.raised)
         };
         div()
-            .pr(px(STACK_EDGES))
-            .pb(px(STACK_EDGES))
-            .child(div().relative().child(edge(2.)).child(edge(1.)).child(cell))
+            .relative()
+            .child(edge(2.))
+            .child(edge(1.))
+            .child(cell)
             .into_any_element()
     }
 
@@ -2296,7 +2405,7 @@ impl Workspace {
                     .rounded(px(4.))
                     .overflow_hidden()
                     .bg(p.viewer)
-                    .children(ui.thumbs.get(&scan).map(|t| {
+                    .children(ui.thumbs.get(scan).map(|t| {
                         img(ImageSource::Render(t.clone()))
                             .size_full()
                             .object_fit(ObjectFit::Contain)
@@ -2358,6 +2467,12 @@ impl Workspace {
                 t!("library-field-backups"),
                 t!("library-backup-copies", count = r.backup_copies),
             ));
+        if let Some(b) = status.filter(|_| !r.missing).and_then(|st| {
+            let id = "lib-restore".into();
+            self.restore_button(id, r.file_id, st, r.backup_copies, false, cx)
+        }) {
+            panel = panel.child(div().h_flex().child(b));
+        }
         // The whole path, wrapped, so the file can be found on disk, with buttons to show it
         // in the file manager and to copy it (issue 732).
         let path = r.path.clone();
@@ -2402,20 +2517,13 @@ impl Workspace {
                     button("lib-copy-path", ButtonKind::Ghost, ButtonSize::Small, cx)
                         .icon(icon(IconName::Copy))
                         .label(t!("library-copy-path"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(shown.clone()));
-                            this.status = t!("status-path-copied");
-                            cx.notify();
-                        })),
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.copy_path(shown.clone(), cx)),
+                        ),
                 )),
         );
         if r.missing {
-            panel = panel.child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.danger)
-                    .child(t!("library-file-missing")),
-            );
+            panel = panel.child(self.missing_file(scan, cx));
         }
         let mut stars = div().h_flex().gap(px(2.)).pt_1();
         let rating = r.rating.unwrap_or(0);
@@ -2473,6 +2581,7 @@ impl Workspace {
                         ),
                 )),
         );
+        panel = panel.child(self.remove_button(cx));
         if let Some(snaps) = ui.snapshots.get(&scan).filter(|s| !s.is_empty()) {
             panel = panel.child(section_header(
                 "lib-snaps",
@@ -2516,10 +2625,16 @@ impl Workspace {
             ui.counts.0,
             ui.counts.2,
             ui.results.len(),
-            ui.total,
+            ui.total(),
             ui.selected,
             self.settings.library_cell,
         );
+        out += &format!(
+            "library grid: sort={:?} drawn={:?}\n",
+            self.settings.library_sort,
+            ui.grid.drawn()
+        );
+        out += &self.library_files_state();
         if ui.picked.len() > 1 {
             out += &format!("library selection: {}\n", self.library_selection().len());
         }
@@ -2562,7 +2677,7 @@ impl Workspace {
                 r.rating.unwrap_or(0),
                 r.steps,
                 r.missing,
-                ui.thumbs.contains_key(&r.id),
+                ui.thumbs.get(r.id).is_some(),
                 r.fixity.as_deref().unwrap_or("-"),
                 r.backup_copies,
                 r.flag,

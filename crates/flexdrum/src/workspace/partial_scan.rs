@@ -2,7 +2,7 @@
 //! user saves them as a 3F marked partial, never saved by themselves. Past a memory bound they
 //! wait in a spill file, as the scanner host keeps scans (see [`crate::session::spill`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use flexdrum_acquisition::{ScanLook, partial_details};
@@ -55,6 +55,8 @@ pub(super) enum PartialState {
 /// Failed jobs' partial scans, by job, and where their rows go past the memory bound.
 pub(super) struct Partials {
     states: HashMap<u64, PartialState>,
+    /// Jobs whose rows are on their way to a 3F, also once the job has left the queue.
+    saving: HashSet<u64>,
     spill: Spill,
 }
 
@@ -71,12 +73,18 @@ impl Partials {
         spill.remove_stale();
         Partials {
             states: HashMap::new(),
+            saving: HashSet::new(),
             spill,
         }
     }
 
     pub(super) fn get(&self, job: u64) -> Option<&PartialState> {
         self.states.get(&job)
+    }
+
+    /// How many partial scans are being saved.
+    pub(super) fn saving(&self) -> usize {
+        self.saving.len()
     }
 
     /// Lets go of job `job`'s partial scan: the scanner host handed over the whole scan.
@@ -118,6 +126,7 @@ impl Partials {
         let (rows, planned) = (h.lost.rows, h.lost.info.plan.lines);
         self.states
             .insert(job, PartialState::Saving { rows, planned });
+        self.saving.insert(job);
         Some(*h)
     }
 
@@ -278,6 +287,7 @@ impl Workspace {
         result: Result<PathBuf, String>,
         now: crate::clock::Now,
     ) {
+        self.partials.saving.remove(&job);
         let Some(PartialState::Saving { rows, planned }) = self.partials.get(job) else {
             return;
         };
@@ -430,6 +440,9 @@ mod tests {
         assert_eq!(a, b, "byte-identical 3F files");
         assert!(!spilled.exists(), "read back to save: the file goes");
         assert_eq!(file.get(1).unwrap().line(), "saving the partial scan");
+        // Clearing the failed job does not end its save: quitting still waits for it.
+        file.keep_only(|_| false);
+        assert_eq!(file.saving(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -82,6 +82,11 @@ impl ConfigDir {
         self.root.join("settings.json")
     }
 
+    /// The densitometer's sample size and the points of each picture.
+    pub fn densitometer(&self) -> PathBuf {
+        self.root.join("densitometer.json")
+    }
+
     /// The app's log files (Settings > Developer).
     pub fn logs(&self) -> PathBuf {
         self.root.join("Logs")
@@ -148,9 +153,19 @@ impl ConfigDir {
         self.root.join("Themes")
     }
 
+    /// The `.cube` LUTs the user loaded ([`flexdrum_imaging::cube_look`]).
+    pub fn luts(&self) -> PathBuf {
+        self.root.join("LUTs")
+    }
+
     /// The scanner input profile the user chose in Settings.
     pub fn input_profile(&self) -> PathBuf {
         self.root.join("Profiles").join("Scanner input.icc")
+    }
+
+    /// The scanner profiles made from target scans, one file each.
+    pub fn scanner_profiles(&self) -> PathBuf {
+        self.root.join("Profiles").join("Scanner")
     }
 
     /// The RGB or gray output profile the user chose in Settings.

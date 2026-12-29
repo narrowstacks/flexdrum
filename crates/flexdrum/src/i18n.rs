@@ -309,9 +309,9 @@ mod tests {
                 errors_shown = "2",
                 focus = 1200,
                 focus_shown = "1,200",
-                period = "30 days"
+                period = "in the last 30 days"
             ),
-            "1 failed pass, 0 lost connections, 2 errors, 1,200 focus warnings in 30 days"
+            "1 failed pass, 0 lost connections, 2 errors, 1,200 focus warnings in the last 30 days"
         );
         assert_eq!(
             t!(

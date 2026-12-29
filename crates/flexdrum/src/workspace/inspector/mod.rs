@@ -158,9 +158,12 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Conversion" => crate::t!("section-conversion"),
         "Adjust" => crate::t!("section-adjust"),
         "Levels" => crate::t!("section-levels"),
+        "OutputLevels" => crate::t!("section-output-levels"),
         "Curves" => crate::t!("section-curves"),
         "Color" => crate::t!("section-color"),
         "Negative" => crate::t!("section-negative"),
+        "Lut" => crate::t!("section-lut"),
+        "Noise" => crate::t!("section-noise"),
         "Sharpening" => crate::t!("section-sharpening"),
         "Dust" => crate::t!("section-dust"),
         "History" => crate::t!("section-history"),
@@ -168,6 +171,7 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Densitometer" => crate::t!("section-densitometer"),
         "Info" => crate::t!("section-info"),
         "Roll" => crate::t!("section-roll"),
+        "Resolution" => crate::t!("section-resolution"),
         other => other.to_string(),
     }
 }
@@ -360,13 +364,23 @@ impl Workspace {
                 Some((t!("hue-blue"), t!("hue-yellow"))),
                 Some((ink(2), ink(5))),
             ),
+            KnobId::NoiseShadows => (
+                Some((t!("noise-light-tones"), t!("noise-dark-tones"))),
+                None,
+            ),
             KnobId::Temperature => (None, Some((ink(2), rgba(WARM_INK).into()))),
             KnobId::Tint => (None, Some((ink(1), ink(4)))),
             _ => (None, None),
         };
+        // Under the "Auto %" caption, these need only the end they are for.
+        let short = match id {
+            KnobId::AutoShadow => Some(t!("levels-cast-shadow")),
+            KnobId::AutoHighlight => Some(t!("levels-cast-highlight")),
+            _ => None,
+        };
         let lead = match &ends {
             Some((low, high)) => widgets::Lead::Ends(low, high),
-            None => widgets::Lead::Label(k.label),
+            None => widgets::Lead::Label(short.as_deref().unwrap_or(k.label)),
         };
         Some(slider_row(
             k.test_id, lead, tint, value, s, k.neutral, fill, reset, cx,
@@ -476,13 +490,16 @@ impl Workspace {
                 }
                 DevelopGroup::Tone => {
                     let panel = self.levels_section(panel, cx);
+                    let panel = self.output_levels_section(panel, cx);
                     self.curves_section(panel, cx)
                 }
                 DevelopGroup::Color => {
                     let panel = self.color_section(panel, cx);
-                    self.negative_section(panel, cx)
+                    let panel = self.negative_section(panel, cx);
+                    self.lut_section(panel, cx)
                 }
                 DevelopGroup::Detail => {
+                    let panel = self.noise_section(panel, cx);
                     let panel = self.sharpening_section(panel, cx);
                     self.dust_section(panel, cx)
                 }
@@ -492,6 +509,7 @@ impl Workspace {
                 let panel = self.linked_export_section(panel, cx);
                 let panel = self.densitometer_section(panel, cx);
                 let panel = self.info_section(panel, cx);
+                let panel = self.best_dpi_section(panel, cx);
                 self.roll_section(panel, cx)
             }
             InspectorTab::History => panel.child(tid(
@@ -532,6 +550,17 @@ impl Workspace {
                     help_id("develop-shelf", self.develop_shelf(cx)),
                 ))
             })
+    }
+
+    /// Whether the Tone group's curve editor is in the inspector now (it can be scrolled away).
+    pub(in crate::workspace) fn curves_shown(&self) -> bool {
+        let mode = self.mode();
+        self.settings.show_right
+            && !mode.inspector_tabs().is_empty()
+            && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::Develop
+            && !self.setups_shelf_open()
+            && self.settings.develop_group == DevelopGroup::Tone
+            && !self.collapsed.contains(fold_key("Curves", mode))
     }
 
     /// The selected document's histogram, pinned above the tabs so every tab shows it. With
