@@ -93,6 +93,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- With the **Privacy** option on, the diagnostics bundle, **Copy diagnostics** and **Copy details** no longer contain the serial number of your scanner. The bundle never contains a network secret ([#859](https://github.com/narrowstacks/flexdrum/issues/859)).
 - When you quit Flexdrum in **Library** or **Edit**, the scans of the library show again when you start it. Before, the Library looked empty until you changed the mode ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).
 - **Print** keeps the color of bright, strong colors on slides, such as yellow in sunlight. Before, they became almost white ([#838](https://github.com/narrowstacks/flexdrum/issues/838)).
 - A crop with a fine rotation now gives a scan with the aspect ratio that you select ([#833](https://github.com/narrowstacks/flexdrum/issues/833)).

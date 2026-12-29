@@ -56,9 +56,12 @@ files (`flexdrum.1.log` newest). Show log in Finder and Open log open it.
   architecture, the connected scanner and its firmware revision, the settings that change
   behavior, and the last 40 lines of the log.
 - **Save diagnostics bundle** asks for a place and writes a folder with the report (500 log
-  lines), `settings.json` and every log file.
-- **Privacy**, on by default: the home folder becomes `~`, the user name `<user>`, and the
-  scanner's serial number is left out of the report.
+  lines), `settings.json` and every log file. A network secret in `settings.json` is always
+  written as `<removed>`, and a `settings.json` that is not valid JSON is left out.
+- **Privacy**, on by default: the home folder becomes `~`, the user name `<user>`, and the serial
+  number of each scanner this computer has used `<serial>`, in every file of the bundle and in
+  **Copy details**. The serial numbers come from the connected scanner, the statistics and the
+  state backups.
 
 No image data is ever included.
 
