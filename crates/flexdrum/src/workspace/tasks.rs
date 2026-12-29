@@ -40,7 +40,7 @@ fn task_kind_name(kind: &str) -> String {
 /// library to note a saved scan.
 const QUIT_GRACE: Duration = Duration::from_secs(10);
 
-/// Whether Quit Anyway may quit after `waited`. Saves have no time limit: the pixels of a scan
+/// Whether Quit Anyway may quit, `waited` after the last save. Saves have no time limit: the pixels of a scan
 /// that is not saved yet are nowhere else, and a large one takes longer than [`QUIT_GRACE`].
 fn may_quit(saving: bool, stopping: bool, waited: Duration) -> bool {
     !saving && (!stopping || waited > QUIT_GRACE)
@@ -272,8 +272,7 @@ impl Workspace {
     /// have a document, until they are saved or the save failed.
     fn scans_saving(&self) -> usize {
         let jobs = self.queue.iter();
-        jobs.filter(|q| matches!(q.state, JobState::Saving) || self.partials.saving(q.id))
-            .count()
+        jobs.filter(|q| matches!(q.state, JobState::Saving)).count() + self.partials.saving()
     }
 
     /// Whether a scan or a document is being written.
@@ -299,14 +298,20 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closing the window: allowed unless tasks run, in which case the quit sheet asks.
+    /// Closing the window: allowed unless tasks run, in which case the quit sheet asks. After
+    /// Quit Anyway only saves hold it.
     fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.guarding_tasks(cx) == 0 || self.tasks.quitting {
+        if self.guarding_tasks(cx) == 0 || (self.tasks.quitting && !self.saving()) {
             return true;
         }
         self.sheet = Some(Sheet::QuitWhileBusy);
         cx.notify();
         false
+    }
+
+    /// The quit sheet closed without quitting: a wait after Quit Anyway ends.
+    pub(super) fn keep_running(&mut self) {
+        self.tasks.quitting = false;
     }
 
     /// Quit Anyway: cancels the scan and a restore, gives them a moment to stop, lets saves
@@ -319,17 +324,26 @@ impl Workspace {
         }
         self.stop_restore();
         cx.notify();
-        let start = Instant::now();
+        // Since the last save ended: the library notes a scan only after that.
+        let mut since = Instant::now();
         cx.spawn(async move |this, cx| {
             loop {
-                let ready = this
-                    .update(cx, |w, _| {
-                        let stopping = w.busy || w.restoring() || w.library.linking();
-                        may_quit(w.saving(), stopping, start.elapsed())
-                    })
-                    .unwrap_or(true);
-                if ready {
-                    break;
+                let ready = this.update(cx, |w, _| {
+                    // Keep Running: stay open.
+                    if !w.tasks.quitting {
+                        return None;
+                    }
+                    let saving = w.saving();
+                    if saving {
+                        since = Instant::now();
+                    }
+                    let stopping = w.busy || w.restoring() || w.library.linking();
+                    Some(may_quit(saving, stopping, since.elapsed()))
+                });
+                match ready {
+                    Ok(None) => return,
+                    Ok(Some(false)) => {}
+                    Ok(Some(true)) | Err(_) => break,
                 }
                 cx.background_executor()
                     .timer(Duration::from_millis(100))

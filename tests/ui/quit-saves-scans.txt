@@ -18,6 +18,13 @@ expect sheet: Some(QuitWhileBusy)
 click-id quit-anyway
 idle 60
 expect quit: waiting
+# Keep Running ends the wait.
+click-id quit-keep
+expect quit: no
+keys secondary-q
+click-id quit-anyway
+idle 60
+expect quit: waiting
 shot quit-saves-scans.png
 task-release
 wait-for quit: done

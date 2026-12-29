@@ -83,7 +83,9 @@ impl Workspace {
     }
 
     pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.sheet = None;
+        if self.sheet.take() == Some(Sheet::QuitWhileBusy) {
+            self.keep_running();
+        }
         clear_hit(cx);
         self.close_pending.clear();
         self.round.clear_prompts();
