@@ -9,7 +9,7 @@ pub use flexdrum_imaging::orient::Orient;
 use flextight::frames::Frame;
 use flextight::model::f848;
 use flextight::optics::Calibration;
-use flextight::scanner::{ScanPlan, ScanRequest, plan_scan};
+use flextight::scanner::{ScanPlan, ScanRequest, plan_scan, resolutions};
 
 /// Smallest crop edge sent to the scanner, in cm.
 const MIN_CROP_CM: f32 = 0.1;
@@ -400,27 +400,34 @@ pub fn plan_crop(
         Resolution::Dpi(d) => Some(d),
     };
     req.zoom_to_crop = opts.zoom;
+    // A share of native: of what this crop scans at natively, zoomed or not. Native itself may
+    // have too many lines for the scanner.
+    let share = |req: &mut ScanRequest| {
+        if let Resolution::Percent(_) = opts.resolution
+            && let Some(native) = resolutions(req, cal).ok().and_then(|r| r.first().copied())
+        {
+            req.dpi = Some(opts.resolution.dpi(native));
+        }
+    };
+    share(&mut req);
     let mut note = None;
     if req.zoom_to_crop && plan_scan(&req, cal).is_err() {
         req.zoom_to_crop = false;
         note = Some("not centered, scanned without zoom");
-    }
-    // A share of native: of what this crop scans at natively, zoomed or not.
-    if let Resolution::Percent(_) = opts.resolution
-        && let Ok(native) = plan_scan(&req, cal)
-    {
-        req.dpi = Some(opts.resolution.dpi(native.dpi));
+        share(&mut req);
     }
     let mut limited = false;
     if let Some(max) = opts.max_bytes {
         // FlexColor scales the dpi by the square root of the overshoot and resamples; scans
-        // here are taken at the scanner's own steps (takes), so step to coarser takes until the
-        // file fits, or the coarsest is reached.
-        while let Ok(p) = plan_scan(&req, cal)
-            && bytes_3f(p.width, p.lines) > max
-            && let Some(&next) = cal.model.takes().iter().find(|&&t| t > p.take)
-        {
-            req.dpi = Some(p.take_one_dpi / f32::from(next));
+        // here are taken at the scanner's own steps, so step to coarser ones until the file fits,
+        // or the coarsest is reached. A step the scanner refuses as too long does not fit either.
+        let wanted = req.dpi.unwrap_or(f32::INFINITY);
+        let steps = resolutions(&req, cal).unwrap_or_default();
+        for dpi in steps.into_iter().skip(1).filter(|d| *d < wanted - 0.5) {
+            if plan_scan(&req, cal).is_ok_and(|p| bytes_3f(p.width, p.lines) <= max) {
+                break;
+            }
+            req.dpi = Some(dpi);
             limited = true;
         }
     }
@@ -1431,6 +1438,39 @@ mod estimate_tests {
         );
         assert!(!roomy.limited);
         assert_eq!(roomy.plan.unwrap().dpi, free.plan.unwrap().dpi);
+    }
+
+    #[test]
+    fn a_size_limit_and_a_share_work_on_the_other_scanners() {
+        use flextight::model::Model;
+        let job = |model, name, resolution, max_bytes| {
+            let f = flextight::frames::by_name(model, name).unwrap();
+            let o = ScanOptions {
+                resolution,
+                zoom: false,
+                max_bytes,
+            };
+            let cal = Calibration::for_model(model);
+            plan_crop(f, (f.width_mode1, f.height), Crop::WHOLE, &o, &cal)
+        };
+        // The X5 has one step for a 4x5: a limit it cannot reach ends the search.
+        for model in [Model::F949, Model::X5] {
+            assert!(job(model, "4x5", Resolution::Native, Some(1)).plan.is_ok());
+        }
+        // A strip is too long for the 646 at native resolution, and not at less.
+        for model in [Model::F646, Model::X1] {
+            assert!(
+                job(model, "24x36x6", Resolution::Native, None)
+                    .plan
+                    .is_err()
+            );
+            let half = job(model, "24x36x6", Resolution::Percent(50), None);
+            assert_eq!(half.plan.unwrap().take, 2);
+            assert!(!half.limited);
+            let lowered = job(model, "24x36x6", Resolution::Native, Some(u64::MAX));
+            assert_eq!(lowered.plan.unwrap().take, 2);
+            assert!(lowered.limited);
+        }
     }
 
     /// A skewed crop scans its whole box (same request) and comes out the size of the

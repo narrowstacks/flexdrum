@@ -220,6 +220,11 @@ pub struct HostFirmware {
     /// The host takes firmware from its clients (`flexctl serve` without
     /// `--no-remote-firmware`).
     pub accepts: bool,
+    /// The model ([`Model::key`]) of the real scanner the host found when a client last connected.
+    /// An older scanner that was just turned on needs its firmware before it can connect, so
+    /// this is all a client learns about it. None before that, and from an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scanner: Option<String>,
 }
 
 impl HostFirmware {

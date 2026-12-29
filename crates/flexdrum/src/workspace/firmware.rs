@@ -93,6 +93,12 @@ impl FirmwareUi {
         }
     }
 
+    /// The scanner a host found, as far as it says: an older one without firmware cannot connect,
+    /// so its model is known from here only.
+    fn host_scanner(&self) -> Option<Model> {
+        Model::from_key(self.host.as_ref()?.scanner.as_deref()?)
+    }
+
     /// The host has no set for `model`, takes one, and this computer has one to send.
     pub fn can_send(&self, model: Model) -> bool {
         self.usable(false, model)
@@ -179,13 +185,28 @@ impl Workspace {
         self.fw.missing(&self.settings.scanner_models()).is_empty()
     }
 
+    /// The model whose firmware matters: the connected scanner's, else the one a scanner host
+    /// found and cannot connect yet, else the one the app plans for.
+    pub(super) fn firmware_model(&self) -> Model {
+        if self.connected.is_none()
+            && self.session.is_remote()
+            && let Some(model) = self.fw.host_scanner()
+        {
+            return model;
+        }
+        self.model()
+    }
+
     /// The scanner in use has the firmware it needs. The simulator needs none.
     pub(super) fn firmware_usable(&self) -> bool {
-        self.simulated || self.fw.usable(self.session.is_remote(), self.model())
+        self.simulated
+            || self
+                .fw
+                .usable(self.session.is_remote(), self.firmware_model())
     }
 
     pub(super) fn can_send_firmware(&self) -> bool {
-        self.fw.can_send(self.model())
+        self.fw.can_send(self.firmware_model())
     }
 
     /// Connects a real scanner, or asks for the firmware first when none is stored.
@@ -216,20 +237,26 @@ impl Workspace {
     /// What the scanner host says about its firmware. On the host's first report for a real
     /// scanner without firmware, the firmware sheet opens (see [`Self::host_firmware_needed`]).
     pub(super) fn host_firmware(&mut self, f: HostFirmware) {
-        if std::mem::take(&mut self.fw.sending) {
-            self.status = match (&f.error, f.set(Kit::of(self.model()))) {
+        let answer = std::mem::take(&mut self.fw.sending);
+        if answer {
+            self.status = match (&f.error, f.set(Kit::of(self.firmware_model()))) {
                 (Some(e), _) => t!("firmware-host-refused", error = e.clone()),
                 (None, Some(m)) => t!("status-firmware-sent", status = m.status()),
                 (None, None) => t!("firmware-host-none"),
             };
         }
         self.fw.host = Some(f);
+        // An older scanner cannot connect before it has its firmware.
+        if !answer && self.connected.is_none() && self.fw.host_scanner().is_some() {
+            self.simulated = false;
+            self.host_firmware_needed();
+        }
     }
 
-    /// After a host's real scanner connects: when the host has no firmware, say so and open the
-    /// firmware sheet, where the user sends this computer's set (or imports one first).
+    /// A host's real scanner connects, or the host found one: when the host has no firmware for
+    /// it, say so and open the firmware sheet, where the user sends this computer's set (or imports one first).
     pub(super) fn host_firmware_needed(&mut self) {
-        let needed = !self.fw.usable(true, self.model());
+        let needed = !self.fw.usable(true, self.firmware_model());
         if !needed || self.simulated || !self.session.is_remote() {
             return;
         }
@@ -247,7 +274,7 @@ impl Workspace {
 
     /// Sends the stored set to the scanner host, which checks and keeps it.
     pub fn send_firmware_to_host(&mut self, cx: &mut Context<Self>) {
-        let Some(inst) = self.fw.set(Kit::of(self.model())).cloned() else {
+        let Some(inst) = self.fw.set(Kit::of(self.firmware_model())).cloned() else {
             return;
         };
         match import::installed_files(&inst) {
@@ -270,7 +297,7 @@ impl Workspace {
         let (name, color, text) = if self.fw.sending {
             (IconName::LoaderCircle, p.muted, t!("firmware-sending"))
         } else {
-            match h.set(Kit::of(self.model())) {
+            match h.set(Kit::of(self.firmware_model())) {
                 Some(m) => {
                     let files: Vec<String> = m
                         .files
@@ -286,7 +313,7 @@ impl Workspace {
                         if m.verified() { p.ok } else { p.warn },
                         t!(
                             "firmware-host-installed",
-                            scanner = self.model().name(),
+                            scanner = self.firmware_model().name(),
                             status = m.status().to_lowercase(),
                             files = files.join(", ")
                         ),
@@ -583,7 +610,7 @@ impl Workspace {
                 d.child(step(
                     "3",
                     &t!("firmware-host-step"),
-                    &if self.fw.usable(true, self.model()) {
+                    &if self.fw.usable(true, self.firmware_model()) {
                         t!("firmware-host-note-done")
                     } else if accepts {
                         t!("firmware-host-note")

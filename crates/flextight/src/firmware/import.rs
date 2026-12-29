@@ -32,7 +32,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{CCD_FPGA, Kit, MAIN_FPGA, MICROCODE_LEN, OS_CODE, os_code_version};
+use super::{
+    CCD_FPGA, CCD_FPGA_949, Kit, MAIN_FPGA, MAIN_FPGA_949, MICROCODE_LEN, OS_CODE, os_code_version,
+};
 use crate::model::Model;
 use crate::{Error, Result};
 
@@ -86,8 +88,8 @@ impl Role {
             Role::OsCode => &[OS_CODE],
             Role::MainFpga => &[MAIN_FPGA],
             Role::CcdFpga => &[CCD_FPGA],
-            Role::MainFpga949 => &["949Main.bit", "main.bit"],
-            Role::CcdFpga949 => &["949CCD.bit", "ccd.bit"],
+            Role::MainFpga949 => &[MAIN_FPGA_949, "main.bit"],
+            Role::CcdFpga949 => &[CCD_FPGA_949, "ccd.bit"],
             Role::MicrocodePhoto => &["microcod.dtp"],
             Role::MicrocodePrecision => &["MICROCOD.3XX"],
             Role::MicrocodeProgression => &["Microcod.a3"],
@@ -485,6 +487,19 @@ fn best_file(role: Role, found: &[Found]) -> std::result::Result<(FileRecord, &[
             .iter()
             .find(|k| k.role == role && k.sha256 == sha)
             .map(|k| k.release.to_string());
+        // A scanner is only sent a file that FlexColor ships, so another one is of no use and must
+        // not take the place of a good set. Simulators and tests have their own, made-up file.
+        let microcode = matches!(
+            role,
+            Role::MicrocodePhoto | Role::MicrocodePrecision | Role::MicrocodeProgression
+        );
+        if microcode && release.is_none() && f.data != synthetic_microcode(microcode_kit(role)) {
+            rejected.push(format!(
+                "{}: it is damaged, or from a FlexColor version that Flexdrum does not know",
+                f.origin
+            ));
+            continue;
+        }
         // Known files first, then the newest version.
         let rank = u8::from(release.is_some());
         let num = version_number(&version);
@@ -1429,6 +1444,26 @@ mod tests {
     }
 
     #[test]
+    fn unknown_protocol_1_firmware_does_not_replace_a_good_set() {
+        let (src, root) = (tmp("unknown-src"), tmp("unknown-root"));
+        let file = src.join(Role::MicrocodePhoto.file_name());
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(&file, synthetic_microcode(Kit::Photo)).unwrap();
+        import(&src, &root, &[Model::Photo], &mut quiet()).unwrap();
+        let good = installed(&root, Kit::Photo).unwrap().unwrap();
+        // It names the right scanner, but one byte of the code is another.
+        let mut code = synthetic_microcode(Kit::Photo);
+        code[MICROCODE_LEN - 1] ^= 1;
+        std::fs::write(&file, code).unwrap();
+        let e = import(&src, &root, &[Model::Photo], &mut quiet()).unwrap_err();
+        assert!(e.to_string().contains("does not know"), "{e}");
+        let kept = installed(&root, Kit::Photo).unwrap().unwrap();
+        assert_eq!(kept.manifest, good.manifest);
+        let _ = std::fs::remove_dir_all(&src);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn one_import_stores_what_the_chosen_models_need() {
         let (src, root) = (tmp("kits-src"), tmp("kits-root"));
         write_synthetic_all(&src, 185).unwrap();
@@ -1542,7 +1577,7 @@ mod tests {
             .remove(0);
         let inst = installed(&root, Kit::P3).unwrap().unwrap();
         assert_eq!(inst.manifest, m);
-        let set = crate::firmware::FirmwareSet::load(&inst.dir).unwrap();
+        let set = crate::firmware::FirmwareSet::load(&inst.dir, Kit::P3).unwrap();
         assert_eq!(set.os_version(), Some(185));
         // Importing again replaces the set.
         import(&src, &root, &[Model::F848], &mut quiet()).unwrap();
