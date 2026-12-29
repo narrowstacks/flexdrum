@@ -423,7 +423,7 @@ scan-unavailable-host-firmware-send = Not available: the scanner host has no fir
 scan-unavailable-host-firmware = Not available: the scanner host has no firmware. Import the firmware from { -flexcolor }, then send it to the host.
 scan-unavailable-host-firmware-refused = Not available: the scanner host has no firmware. On the scanner host, run flexctl firmware import.
 scan-unavailable-no-preview = Not available: make a preview first.
-scan-preview-and-scan-tooltip = Make a preview, then scan immediately. { -app-name } scans the frames that it detects after the preview, or the full frame.
+scan-preview-and-scan-tooltip = Make a preview, then scan immediately. This scans the full frame, or each frame if Detect frames after each preview is on.
 scan-size-limit-none = No size limit
 # $size: the largest 3F a scan may write, formatted (500 MB).
 scan-size-limit = Size limit: { $size }
@@ -865,7 +865,7 @@ prefs-output-location = Location
     .info = Every export gets the roll and frame details and the place names. GPS coordinates go into the export only when this is on.
 prefs-output-gps = Write GPS coordinates
 prefs-output-round-trip-editing = Round-trip editing
-    .info = Each export holds a link to its scan and setting. An AVIF export gets the link in a small .xmp file next to it. DNG exports get no link. Open a linked export in { -app-name } to get its scan back, then use Update Export to write it again. Exports that have a link keep it when you turn this off.
+    .info = A TIFF, JPEG, PNG or WebP export holds a link to its scan and setting. An AVIF export gets the link in a small .xmp file next to it. Open a linked export in { -app-name } to get its scan back, then use Update Export to write it again. Exports that have a link keep it when you turn this off.
 prefs-output-link-exports = Link exports to their scan
 prefs-output-open-exports-in = Open exports in
     .info = File > Open in App uses this application. If After exporting is on, each finished export also opens in it.

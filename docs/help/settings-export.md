@@ -35,7 +35,7 @@ Go to **Settings > Export**.
 - **Output sharpening**: Flexdrum sharpens each export for its own size, after the resize. This sharpening is separate from the sharpening of the image.
 - **TIFF compression**
 - **Location**: Every export gets the roll and frame details and the place names. GPS coordinates go into the export only when this is on.
-- **Round-trip editing**: Each export holds a link to its scan and setting. An AVIF export gets the link in a small .xmp file next to it. DNG exports get no link. Open a linked export in Flexdrum to get its scan back, then use Update Export to write it again. Exports that have a link keep it when you turn this off.
+- **Round-trip editing**: A TIFF, JPEG, PNG or WebP export holds a link to its scan and setting. An AVIF export gets the link in a small .xmp file next to it. Open a linked export in Flexdrum to get its scan back, then use Update Export to write it again. Exports that have a link keep it when you turn this off.
 - **Open exports in**: File > Open in App uses this application. If After exporting is on, each finished export also opens in it.
 - **After exporting**
 
