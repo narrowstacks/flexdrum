@@ -1,0 +1,29 @@
+# Someone who saw the welcome guide in an earlier version gets the beta notice alone, at each
+# launch until they agree. Then nothing opens by itself, and Help still has the whole guide.
+# env: FLEXDRUM_SKIP_ONBOARDING=0 FLEXDRUM_UITEST_GUIDE_SEEN=1
+expect sheet: Some(Setup)
+expect-visible setup-agree-0
+expect-whole setup-agree-1
+expect-whole setup-issues
+expect-hidden setup-status
+shot beta-notice-update.png
+click-id setup-notice-continue
+expect sheet: Some(Setup)
+keys escape
+expect sheet: None
+restart
+expect sheet: Some(Setup)
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
+expect sheet: None
+restart
+expect sheet: None
+keys secondary-,
+click-id pref-pane-application
+scroll-to pref-welcome-guide
+click-id pref-welcome-guide
+expect sheet: Some(Setup)
+expect-visible setup-status
+click-id setup-notice-continue
+expect-visible setup-choice-local

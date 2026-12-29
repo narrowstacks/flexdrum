@@ -1749,6 +1749,18 @@ setup-kicker = Step { $step } of { $steps } · { $name ->
    *[files] Files
 }
 setup-kicker-done = Done
+setup-kicker-notice = Before you start
+setup-notice-title = { -app-name } is beta software.
+setup-notice-beta = Not finished
+    .note = { -app-name } can have errors, and parts of it can change. Keep a copy of files that you cannot replace.
+setup-notice-unofficial = Not official software
+    .note = { -app-name } is an independent project. Hasselblad did not make or approve it.
+setup-notice-risk = No warranty
+    .note = As far as the law permits, the people who make { -app-name } are not responsible for damage to your scanner, film, files or computer.
+setup-notice-report = If you find a problem, report it on GitHub.
+setup-notice-issues = Open GitHub Issues
+setup-agree-beta = I agree that { -app-name } is beta software and is not official.
+setup-agree-risk = I agree that I use { -app-name } at my own risk.
 setup-status = Status
 setup-again-note = Help > Welcome Guide opens this again.
 setup-back = Back
