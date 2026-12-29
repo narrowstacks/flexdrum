@@ -37,7 +37,7 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   as Normal (the export settings), Preview (a 2048 px JPEG) or DNG, beside the scanner queue.
 - **Checked export**: an export read back after writing: its header parses, it names a picture,
   and its data is all inside the file. Only a checked export lets batch export move its source
-  3F to the Trash (opt-in per batch, never a delete).
+  3F to the Trash or Recycle Bin (opt-in per batch, never a delete).
 - **Film base margin**: how much film base (rebate) Detect Frames keeps around each picture, mm;
   below zero trims into the picture.
 - **Display orientation**: how a preview is turned on screen only; Flexdrum state, never written
@@ -216,7 +216,7 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Focus peaking**: crisp edges tinted in the densitometer's loupe.
 - **Job notification**: a text-only message about an unattended batch (done, failed, stalled,
   scanner disconnected), shown by the OS or only recorded in the UI harness. The rules live in
-  `flexdrum::notify`; nothing leaves the Mac.
+  `flexdrum::notify`; nothing leaves the computer.
 - **Batch log**: `flexcolor-log.jsonl` in the output folder, one JSON line per job that ended
   (saved, failed, canceled, removed), shown in the queue popover's Log tab and used to estimate
   how long a job at a given dpi takes.
@@ -297,8 +297,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Performance profile**: Settings > Performance: Auto, Full or Reduced, and the settings it
   sets (working size, zoom tiles, scan memory, threads, live scan rate, animation, JPEG tables,
   effects quality, scan line glow, preview color accuracy), each still changeable. Full is the
-  app as it always ran; Reduced makes each lighter for older and low-end Macs; Auto picks Reduced
-  on an Intel machine with 8 GB or less, or 4 cores or fewer. Changing one of its settings shows
+  app as it always ran; Reduced makes each lighter for older and low-end computers; Auto picks
+  Reduced on an Intel machine with 8 GB or less, or 4 cores or fewer. Changing one of its settings shows
   the profile as **Custom**. Not the ICC profiles above.
 - **Performance overlay**: frame rate, a frame time graph and the work behind the viewer's
   frames, in the viewer's corner (Off, FPS, Graph, Full).

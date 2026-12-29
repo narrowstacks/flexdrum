@@ -65,7 +65,7 @@ four whole-frame 689 MB scans, sim speed 4):
 | Footprint after the 4th scan's save lands | 3.18 GB, never falls | 3.15 GB | **2.44 GB**: the oldest scan's 689 MB left memory the moment the 4th save pushed the four past the 2 GB budget |
 | Peak footprint (`time -l`) | 3.33 GB | 3.31 GB | 3.30 GB |
 
-The peak does not move: pixels leave only once their save lands, so the fourth scan's rows arrive while the first three are still held (3 x 689 MB is just under this Mac's 2 GB budget). On an 8 GB Mac the budget is 1 GB, so each saved scan beyond one leaves as the next save lands. Steady state stays near the budget plus the window's own 300 to 400 MB.
+The peak does not move: pixels leave only once their save lands, so the fourth scan's rows arrive while the first three are still held (3 x 689 MB is just under the test Mac's 2 GB budget). On an 8 GB Mac the budget is 1 GB, so each saved scan beyond one leaves as the next save lands. Steady state stays near the budget plus the window's own 300 to 400 MB.
 
 ## One memory budget (#374)
 

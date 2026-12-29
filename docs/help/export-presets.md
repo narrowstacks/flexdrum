@@ -33,7 +33,7 @@ One export can write more than one file, for example a full TIFF and a web JPEG.
 
 With linked exports, **Update Export** writes only the last of these files again. To update the others, export again.
 
-**File > Export Marked** also has a checkbox for each preset. If you move the 3F files to the Trash, each 3F moves only after all its exports are complete.
+**File > Export Marked** also has a checkbox for each preset. If you move the 3F files to the Trash (the Recycle Bin on Windows), each 3F moves only after all its exports are complete.
 
 A 3F file is exported alone, so its presets have no checkbox.
 
