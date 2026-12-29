@@ -237,6 +237,10 @@ Each crate has its own README.
 The original FlexColor installers and anything extracted from them stay local in git-ignored
 folders (`vendor/`, `re/`). They are never committed.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose a change and send pull requests.
+
 ## License
 
 The Flexdrum app and its image, library and command-line crates are licensed under the GNU
