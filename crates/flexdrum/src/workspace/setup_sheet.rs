@@ -1,4 +1,4 @@
-//! The welcome guide sheet: one question at a time, with what is running under the question and
+//! The welcome guide sheet: the beta notice, then one question at a time, with what is running under the question and
 //! a Status panel beside it. It opens on the first launch without firmware and from Help and
 //! Settings. Which question shows is `onboarding.rs`; the work behind each answer reuses the
 //! firmware import, network pairing, output folder, 3F default and appearance code.
@@ -18,13 +18,18 @@ use crate::platform;
 use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, UserThemes, icon, palette};
-use crate::widgets::{BusySpinner, ButtonKind, ButtonSize, Unavailable, button, switch};
+use crate::widgets::{BusySpinner, ButtonKind, ButtonSize, Unavailable, button, checkbox, switch};
 use flexdrum_session::remote::discovery::FoundHost;
+
+/// Where people report problems.
+const ISSUES_PAGE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
 
 /// The guide's state while the sheet is open.
 #[derive(Default)]
 pub(super) struct SetupUi {
     flow: SetupFlow,
+    /// The notice's two boxes: beta and unofficial, and own risk.
+    agreed: [bool; 2],
     /// The guide asked for a scanner search that has not answered yet.
     looking: bool,
     /// The user accepted the output folder.
@@ -49,9 +54,12 @@ struct Fact {
 }
 
 impl Workspace {
-    /// Opens the welcome guide at its first question.
+    /// Opens the welcome guide at its notice, with the boxes checked if the user agreed before.
     pub(super) fn open_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.setup = SetupUi::default();
+        self.setup = SetupUi {
+            agreed: [self.settings.beta_notice_agreed; 2],
+            ..Default::default()
+        };
         self.check_scan_default(cx);
         self.open_sheet(Sheet::Setup, window, cx);
     }
@@ -72,7 +80,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The answer to the first question.
+    /// The answer to the Connection question.
     fn setup_choose(&mut self, link: Link, window: &mut Window, cx: &mut Context<Self>) {
         self.setup.flow.choose(link);
         match link {
@@ -240,6 +248,7 @@ impl Workspace {
                 steps = flow.steps(),
                 name = q.id()
             ),
+            None if q == Question::Notice => t!("setup-kicker-notice"),
             None => t!("setup-kicker-done"),
         };
         let bars = div()
@@ -280,6 +289,7 @@ impl Workspace {
             )
         });
         let page = match q {
+            Question::Notice => self.setup_notice(cx),
             Question::Connection => self.setup_connection(cx),
             Question::Firmware => self.setup_firmware(cx),
             Question::Pairing => self.setup_pairing(cx),
@@ -330,6 +340,9 @@ impl Workspace {
                         .label(t!("setup-skip"))
                         .on_click(cx.listener(|this, _, _, cx| this.setup_flow(|f| f.next(), cx))),
                 ))
+            })
+            .when(q == Question::Notice, |d| {
+                d.child(self.setup_notice_continue(cx))
             })
             .when(q == Question::Output, |d| {
                 d.child(Self::setup_folder_use(cx))
@@ -471,6 +484,127 @@ impl Workspace {
                         .child(body),
                 )
             })
+    }
+
+    /// What the user agrees to before the first question, and where to report problems.
+    fn setup_notice(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let point = |glyph: IconName, title: String, body: String| {
+            div()
+                .h_flex()
+                .items_start()
+                .gap_3()
+                .child(
+                    div()
+                        .mt(px(1.))
+                        .flex_shrink_0()
+                        .child(icon(glyph).text_color(p.accent_text)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .v_flex()
+                        .child(div().text_role(TextRole::Label, cx).child(title))
+                        .child(
+                            div()
+                                .text_role(TextRole::Body, cx)
+                                .text_color(p.muted)
+                                .child(body),
+                        ),
+                )
+        };
+        let points = div()
+            .v_flex()
+            .gap_3()
+            .child(point(
+                IconName::TriangleAlert,
+                t!("setup-notice-beta"),
+                t!("setup-notice-beta", "note"),
+            ))
+            .child(point(
+                IconName::Info,
+                t!("setup-notice-unofficial"),
+                t!("setup-notice-unofficial", "note"),
+            ))
+            .child(point(
+                IconName::Scan,
+                t!("setup-notice-risk"),
+                t!("setup-notice-risk", "note"),
+            ));
+        let agree = |n: usize, label: String, on: bool, cx: &mut Context<Self>| {
+            let id = SharedString::from(format!("setup-agree-{n}"));
+            tid(
+                id.clone(),
+                checkbox(id).label(label).checked(on).on_click(cx.listener(
+                    move |this, on: &bool, _, cx| {
+                        this.setup.agreed[n] = *on;
+                        cx.notify();
+                    },
+                )),
+            )
+        };
+        let [beta, risk] = self.setup.agreed;
+        let boxes = div()
+            .v_flex()
+            .gap_2()
+            .p_3()
+            .rounded(px(8.))
+            .bg(p.raised)
+            .child(agree(0, t!("setup-agree-beta"), beta, cx))
+            .child(agree(1, t!("setup-agree-risk"), risk, cx));
+        let report = div()
+            .h_flex()
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .min_w_0()
+                    .text_role(TextRole::Body, cx)
+                    .text_color(p.muted)
+                    .child(t!("setup-notice-report")),
+            )
+            .child(tid(
+                "setup-issues",
+                button("setup-issues", ButtonKind::Secondary, ButtonSize::Small, cx)
+                    .icon(icon(IconName::ExternalLink))
+                    .label(t!("setup-notice-issues"))
+                    .tooltip(ISSUES_PAGE)
+                    .on_click(cx.listener(|_, _, _, cx| cx.open_url(ISSUES_PAGE))),
+            ));
+        div()
+            .v_flex()
+            .gap_4()
+            .child(Self::setup_title(t!("setup-notice-title"), None, cx))
+            .child(points)
+            .child(report)
+            .child(boxes)
+    }
+
+    /// The notice's Continue, dim until both boxes are checked. It keeps the answer, so the guide
+    /// does not open by itself again.
+    fn setup_notice_continue(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let agreed = self.setup.agreed == [true; 2];
+        tid(
+            "setup-notice-continue",
+            button(
+                "setup-notice-continue",
+                ButtonKind::Primary,
+                ButtonSize::Small,
+                cx,
+            )
+            .label(t!("setup-continue"))
+            .unavailable(!agreed)
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.setup.agreed != [true; 2] {
+                    return;
+                }
+                this.settings.beta_notice_agreed = true;
+                this.settings.firmware_intro_seen = true;
+                this.save_settings(cx);
+                this.setup_flow(|f| f.next(), cx)
+            })),
+        )
     }
 
     fn setup_connection(&mut self, cx: &mut Context<Self>) -> Div {

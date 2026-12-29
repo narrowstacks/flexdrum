@@ -327,9 +327,12 @@ pub struct AppSettings {
     pub include_serial: bool,
     /// A scanner on another machine (Settings > Connect > Network scanner).
     pub network: NetworkSettings,
-    /// The scanner firmware sheet was shown on a first launch.
+    /// The welcome guide does not open by itself any more: the user agreed to its notice, or an
+    /// earlier version showed the guide or the firmware sheet on a first launch.
     #[serde(default)]
     pub firmware_intro_seen: bool,
+    /// The user agreed to the beta notice at the start of the welcome guide.
+    pub beta_notice_agreed: bool,
     /// The Info section starts collapsed once; after that the user's choice is kept.
     #[serde(default)]
     pub info_section_seen: bool,
@@ -757,6 +760,7 @@ impl Default for AppSettings {
             include_serial: true,
             network: NetworkSettings::default(),
             firmware_intro_seen: false,
+            beta_notice_agreed: false,
             info_section_seen: true,
             live_effect: LiveEffect::default(),
             glow_line: true,

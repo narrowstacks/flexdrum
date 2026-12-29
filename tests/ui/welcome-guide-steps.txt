@@ -3,6 +3,9 @@
 # at the bottom right: Use This Folder on Output, Continue on the others (issue 710).
 # env: FLEXDRUM_SKIP_ONBOARDING=0
 expect sheet: Some(Setup)
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
 expect setup: q=Connection step=Some(1) of 5
 click-id setup-choice-local
 expect setup: q=Firmware step=Some(2) of 5
