@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{CCD_FPGA, FirmwareSet, MAIN_FPGA, OS_CODE, os_code_version};
+use super::{CCD_FPGA, FirmwareSet, Kit, MAIN_FPGA, OS_CODE, os_code_version};
 use crate::{Error, Result};
 
 /// Hasselblad's downloads page, where FlexColor (Mac and Windows) is offered. Vendor pages move:
@@ -477,7 +477,7 @@ pub fn installed(root: &Path) -> Result<Option<Installed>> {
 pub fn load_installed(root: &Path) -> Result<FirmwareSet> {
     let inst = installed(root)?
         .ok_or_else(|| Error::Firmware("no firmware imported; import FlexColor first".into()))?;
-    FirmwareSet::load(&inst.dir)
+    FirmwareSet::load(&inst.dir, Kit::P3)
 }
 
 /// The files of a stored set, in [`Role::ALL`] order, after checking that they still match its

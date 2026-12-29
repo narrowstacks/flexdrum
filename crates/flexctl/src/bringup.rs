@@ -17,8 +17,8 @@ use flexdrum_imaging::image::Image;
 use flexdrum_imaging::workflow;
 use flexdrum_library::ConfigDir;
 use flextight::bringup::{self, FirmwareFiles, Operator, Options, PreviewSink, Scripted, Setup};
-use flextight::firmware::FirmwareSet;
-use flextight::firmware::import;
+use flextight::firmware::{FirmwareSet, Kit, import};
+use flextight::model::{Model, Protocol};
 use flextight::scanner::Acquired;
 use flextight::state;
 use flextight::trace::Recorder;
@@ -124,13 +124,14 @@ impl BringupCmd {
 
 /// Opens the device itself (not a [`flextight::scanner::Scanner`]), so the recorder can sit
 /// under the driver: the simulator, or the first OS SCSI target whose INQUIRY names a
-/// Flextight (or the one `--device` names).
-fn open_raw(dev: &DeviceArgs) -> Result<(Box<dyn ScsiDevice>, String)> {
+/// Flextight (or the one `--device` names). With its device id and model.
+fn open_raw(dev: &DeviceArgs) -> Result<(Box<dyn ScsiDevice>, String, Model)> {
     if dev.sim {
         let config = sim_source(dev).config;
         return Ok((
             config.device()?,
             flextight::discovery::SimSource::id(config.model),
+            config.model,
         ));
     }
     let mut errors = Vec::new();
@@ -140,7 +141,7 @@ fn open_raw(dev: &DeviceArgs) -> Result<(Box<dyn ScsiDevice>, String)> {
         }
         match transport::open(&info) {
             Ok(mut d) => match flextight::discovery::probe(d.as_mut()) {
-                Ok(Some(_)) => return Ok((d, info.id)),
+                Ok(Some((model, _))) => return Ok((d, info.id, model)),
                 Ok(None) => {}
                 Err(e) => errors.push(format!("{} {}: {e}", info.id, info.product)),
             },
@@ -234,7 +235,7 @@ impl PreviewSink for Previews {
 
 fn run_session(args: RunArgs) -> Result<ExitCode> {
     let dir = args.dir();
-    let (dev, id) = open_raw(&args.dev)?;
+    let (dev, id, model) = open_raw(&args.dev)?;
     let scripted = args.holders.as_ref().map(|list| {
         let mut answers = Vec::new();
         for label in list.split(',').map(str::trim).filter(|l| !l.is_empty()) {
@@ -258,7 +259,7 @@ fn run_session(args: RunArgs) -> Result<ExitCode> {
         options: Options {
             previews,
             extra_probes: args.extra_probes,
-            firmware_files: firmware_files(args.firmware.as_deref())?,
+            firmware_files: firmware_files(args.firmware.as_deref(), model)?,
             ignore_firmware: args.ignore_firmware,
         },
         clock: None,
@@ -292,19 +293,24 @@ fn run_session(args: RunArgs) -> Result<ExitCode> {
     })
 }
 
-/// The versions of the firmware files: `--firmware`, else the imported set, else unknown.
-fn firmware_files(dir: Option<&Path>) -> Result<Option<FirmwareFiles>> {
+/// The versions of the firmware files for `model`: `--firmware`, else the imported set, else
+/// unknown. An older scanner keeps no firmware to compare them with.
+fn firmware_files(dir: Option<&Path>, model: Model) -> Result<Option<FirmwareFiles>> {
+    if model.protocol() == Protocol::One {
+        return Ok(None);
+    }
+    let kit = Kit::of(model);
     let dir = match dir {
         Some(d) => d.to_path_buf(),
         None => match import::installed(&ConfigDir::resolve().firmware_root()) {
-            Ok(Some(inst)) => inst.dir,
+            Ok(Some(inst)) if kit == Kit::P3 => inst.dir,
             _ => {
                 println!("No firmware files to compare with (see `flexctl firmware import`).");
                 return Ok(None);
             }
         },
     };
-    let set = FirmwareSet::load(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let set = FirmwareSet::load(&dir, kit).map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok(Some(FirmwareFiles::of(&set)))
 }
 
@@ -337,7 +343,7 @@ fn usage(bundle: &Path, dev: &DeviceArgs, label: &str) -> Result<()> {
     if !bundle.join(bringup::MANIFEST).is_file() {
         return Err(format!("{} is not a bring-up bundle", bundle.display()).into());
     }
-    let (raw, _) = open_raw(dev)?;
+    let (raw, ..) = open_raw(dev)?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let sub = bundle.join(format!("usage-{stamp}"));
     std::fs::create_dir_all(&sub)?;

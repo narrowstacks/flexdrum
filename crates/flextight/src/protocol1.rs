@@ -615,7 +615,7 @@ impl Scanner {
 
     /// Why a READ was refused with sense `code`. The running firmware does that only after the
     /// scanner's button ended the scan (dtp 17d2, 1d55). A scanner that restarted has lost its
-    /// firmware, and its boot loader knows no READ.
+    /// firmware, and its boot loader knows no READ: a new connection sends the firmware again.
     fn read_refused(&mut self, code: u16) -> Error {
         info!("a line was refused, sense {code:04x}");
         match self.exec(&cdb::inquiry(), None, TIMEOUT) {
@@ -625,7 +625,7 @@ impl Scanner {
                     return Error::Canceled;
                 }
                 self.inquiry = inquiry;
-                Error::Firmware(format!(
+                Error::Disconnected(format!(
                     "the {} restarted during the scan and lost its firmware",
                     self.model.name()
                 ))
