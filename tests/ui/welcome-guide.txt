@@ -2,6 +2,20 @@
 # beside it. A local scanner gets the firmware step; a network scanner gets pairing first.
 # env: FLEXDRUM_SKIP_ONBOARDING=0
 expect sheet: Some(Setup)
+# The notice comes first: Continue does nothing until both boxes are checked.
+expect setup: q=Notice step=None of 5
+expect-whole setup-agree-1
+expect-whole setup-issues
+expect-hidden setup-skip
+shot welcome-guide-notice.png
+click-id setup-notice-continue
+expect setup: q=Notice step=None of 5
+click-id setup-agree-0
+click-id setup-notice-continue
+expect setup: q=Notice step=None of 5
+click-id setup-agree-1
+shot welcome-guide-notice-agreed.png
+click-id setup-notice-continue
 expect-visible setup-choice-local
 expect-visible setup-choice-network
 expect-visible setup-choice-none
@@ -58,12 +72,14 @@ shot welcome-guide-done.png
 # Back on the last page is not there; Esc closes the guide.
 keys escape
 expect sheet: None
-# Help > Welcome Guide and Settings open it again at the first question.
+# Help > Welcome Guide and Settings open it again at the notice, with the boxes still checked.
 keys secondary-,
 click-id pref-pane-application
 scroll-to pref-welcome-guide
 click-id pref-welcome-guide
 expect sheet: Some(Setup)
+expect setup: q=Notice step=None of 5
+click-id setup-notice-continue
 expect-visible setup-choice-network
 # On Another Computer: pairing first, then the host's firmware.
 host-start TEST1-SECRT-FOR22-THE33-HOST4 pair=24681357

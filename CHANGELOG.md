@@ -49,7 +49,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
-- The bar in the viewer has the buttons **Fit** and **100%**, to see all of the picture or its actual pixels with one click ([#896](https://github.com/narrowstacks/flexdrum/pull/896)).
+- The Welcome Guide starts with a notice: Flexdrum is beta software, it is not official Hasselblad software, and you use it at your own risk. Two boxes let you agree, and a button opens the GitHub page where you can report problems. If you used an earlier version, only the notice shows, one time ([#894](https://github.com/narrowstacks/flexdrum/pull/894)).
 - The Library stays in step with the files: while Flexdrum runs, new 3F files in the folders that you imported join the Library, and renamed or moved scans keep their edits. For a missing file, **Locate...** lets you select the file at its new place, and **Remove from library...** removes scans from the Library but not from the disk ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).
 - When the archive check in the Library finds a damaged or changed scan, **Restore from Backup...** replaces it with a good copy from a backup folder and keeps the old file. **Problems only** shows just the scans with a problem. In `flexctl`, use `library restore` and `library list --problems` ([#593](https://github.com/narrowstacks/flexdrum/issues/593)).
 - The Library shows all your scans, not only the first 500. A new menu above the thumbnails sorts them by roll, scan date, file name or rating. The arrow keys, **Home** and **End** move through the scans, Shift with an arrow key selects a range, **Select All** selects all of them and **Enter** opens a scan ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).
@@ -92,6 +92,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - The Scan panel has a **Roll** row that shows the roll new scans go on, with its film, camera and next frame number. **Change...** opens the roll fields in Scan, so you do not have to go to **Edit > Info** before you scan ([#752](https://github.com/narrowstacks/flexdrum/issues/752)).
 - A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 - **Best resolution** in the **Info** tab measures a scan and tells you the lowest dpi that keeps all its detail, so you can scan the other frames of that film faster and with smaller files. `flexctl resolve` does the same ([#571](https://github.com/narrowstacks/flexdrum/issues/571)).
+- The bar in the viewer has the buttons **Fit** and **100%**, to see all of the picture or its actual pixels with one click ([#896](https://github.com/narrowstacks/flexdrum/pull/896)).
 
 ### Fixed
 

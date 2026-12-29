@@ -8,6 +8,9 @@ expect firmware: none
 expect real scanner: needs firmware
 # No scanner now: the guide goes to the output folder and the appearance, then ends with the
 # simulator.
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
 click-id setup-choice-none
 click-id setup-folder-use
 click-id setup-files-no
