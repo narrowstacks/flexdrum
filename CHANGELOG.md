@@ -83,7 +83,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - When **Check focus**, **Scan detail**, **Preview and scan** or **Paste** is not available, it is clearly dimmer, and its tooltip tells you why ([#713](https://github.com/narrowstacks/flexdrum/issues/713)).
 - The smaller, less sharp picture that shows while you move a slider has no dust repair now, so fine detail no longer goes away and comes back. You can see dust in it until you release the slider ([#823](https://github.com/narrowstacks/flexdrum/pull/823)).
 - Text across the app is shorter and clearer. Warnings about files, exports and linked scans say what you can lose, and errors say what to do next ([#858](https://github.com/narrowstacks/flexdrum/pull/858)).
-- `flexctl inspect` reads only the file information and the previews it needs, so it checks large 3F files faster ([#577](https://github.com/narrowstacks/flexdrum/issues/577)).
+- `flexctl inspect` reads only the file information and the previews it needs, so it checks large 3F files faster ([#577](https://github.com/narrowstacks/flexdrum/issues/577), [#852](https://github.com/narrowstacks/flexdrum/pull/852) by [@AngelaDMerkel](https://github.com/AngelaDMerkel)).
 
 ### Fixed
 
