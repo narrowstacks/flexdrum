@@ -62,8 +62,12 @@ impl Workspace {
         }
         self.access.missing = missing;
         self.access.copied = false;
-        if !missing && self.connected.is_none() {
-            self.status = t!("scanner-access-done");
+        // A search that runs, or that found a scanner, has its own message.
+        if !missing && !self.search.looking && self.devices.is_empty() {
+            self.search.ended = Some(t!("scanner-access-done"));
+            if self.connected.is_none() {
+                self.status = t!("scanner-access-done");
+            }
         }
         cx.notify();
     }

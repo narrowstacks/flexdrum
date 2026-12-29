@@ -26,7 +26,7 @@ pub(super) struct ScannerSearch {
     /// The person asked for a search, and it runs.
     pub(super) looking: bool,
     /// How the last search ended, for the pages with a Find Scanners button.
-    ended: Option<String>,
+    pub(super) ended: Option<String>,
     /// A scanner on this computer connects: nothing else may talk to it, because an older one
     /// takes its firmware now.
     pub(super) connecting: bool,

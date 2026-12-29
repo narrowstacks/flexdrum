@@ -33,6 +33,8 @@ shot scanner-access-settings.png
 scanner-access ok
 expect-hidden pref-access
 expect status: Scanner access is set up
+scroll-to pref-find-scanners
+shot scanner-access-done.png
 # A scanner that opens without the rule needs none.
 scanner-access missing
 plug-in x5
