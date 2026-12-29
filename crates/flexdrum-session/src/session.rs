@@ -15,7 +15,7 @@ use flextight::discovery::{Candidate, ScsiSource, SimSource};
 use flextight::firmware::{Kit, import};
 use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
-use flextight::model::Model;
+use flextight::model::{Model, Protocol};
 use flextight::scanner::{Acquired, Observer, ScanFailure, ScanInfo, ScanRequest, Scanner};
 use flextight::sim::{SimConfig, SimFaults, SimImage, SimSpeed};
 
@@ -911,6 +911,8 @@ impl Worker {
         let Some(found) = w.poll_once(&self.sim_faults) else {
             return;
         };
+        // The cancel of an earlier scan does not stop this.
+        self.links.cancel.store(false, Ordering::Relaxed);
         match self.open(&found) {
             Ok(s) => self.attach(s, found, true),
             // Still starting up (a scanner can drop off the bus once after power on); the next
@@ -1235,16 +1237,24 @@ fn find_again(lost: &Source, faults: &SimFaults) -> Option<Source> {
 }
 
 /// The candidate that is `lost` again: the same device id, else the only one with its name (a
-/// power cycle can give the device a new id).
+/// power cycle can give the device a new id). An older scanner has another name until it gets its
+/// firmware, so it is also the only one of its family.
 fn same_scanner(lost: &Candidate, found: &[Candidate]) -> Option<Candidate> {
     if let Some(c) = found.iter().find(|c| c.id == lost.id) {
         return Some(c.clone());
     }
-    let mut named = found.iter().filter(|c| c.name == lost.name);
-    match (named.next(), named.next()) {
-        (Some(c), None) => Some(c.clone()),
-        _ => None,
+    let only = |same: &dyn Fn(&Candidate) -> bool| {
+        let mut same = found.iter().filter(|c| same(c));
+        match (same.next(), same.next()) {
+            (Some(c), None) => Some(c.clone()),
+            _ => None,
+        }
+    };
+    let named = only(&|c| c.name == lost.name);
+    if named.is_some() || lost.model.protocol() != Protocol::One {
+        return named;
     }
+    only(&|c| Kit::of(c.model) == Kit::of(lost.model))
 }
 
 /// Acquires while sending the rows as throttled [`Event::Rows`] bands.
@@ -1957,6 +1967,21 @@ mod tests {
     }
 
     #[test]
+    fn a_canceled_scan_does_not_stop_the_firmware_of_the_next_connection() {
+        let (mut w, events) = bare_worker();
+        let source = Source::Simulator(Model::Photo);
+        w.links.cancel.store(true, Ordering::Relaxed);
+        w.watch = Some(Watch {
+            source,
+            gone: true,
+            back: 0,
+        });
+        w.poll_watch();
+        assert!(w.scanner.is_some());
+        assert_eq!(next_named(&events), "reconnected");
+    }
+
+    #[test]
     fn reconnect_while_still_unplugged_says_so_and_keeps_waiting() {
         let (session, events) = Session::start_with(SimSpeed::default());
         session.send(Command::Reconnect);
@@ -2126,6 +2151,20 @@ mod tests {
             ]),
             Some("0x10".into())
         );
+        // An older scanner that was turned off and on says only its family.
+        let old = |model, name: &str, id: &str| {
+            Candidate::new(model, name, id, false, || Err(flextight::Error::Canceled))
+        };
+        let lost_old = old(Model::Precision2, "Imacon Flextight II", "0x10");
+        let loader = |id| old(Model::Precision, "Imacon SCSI Loader", id);
+        let photo = old(Model::Photo, "Imacon SCSI Loader", "0x30");
+        let pick_old = |found: &[Candidate]| same_scanner(&lost_old, found).map(|c| c.id);
+        assert_eq!(
+            pick_old(&[photo.clone(), loader("0x22")]),
+            Some("0x22".into())
+        );
+        assert_eq!(pick_old(&[loader("0x22"), loader("0x23")]), None);
+        assert_eq!(pick_old(&[photo]), None);
         // Two others with its name: not guessed.
         assert_eq!(
             pick(&[

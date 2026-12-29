@@ -104,7 +104,7 @@ impl Workspace {
                 crate::t!("scan-unavailable-firmware")
             } else if host_refuses {
                 crate::t!("scan-unavailable-host-firmware-refused")
-            } else if self.fw.set(Kit::of(self.model())).is_some() {
+            } else if self.fw.set(Kit::of(self.firmware_model())).is_some() {
                 crate::t!("scan-unavailable-host-firmware-send")
             } else {
                 crate::t!("scan-unavailable-host-firmware")
