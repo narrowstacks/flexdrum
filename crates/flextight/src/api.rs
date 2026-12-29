@@ -39,12 +39,12 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use crate::discovery::{Candidate, ScannerSource, ScsiSource, SimSource, discover};
-use crate::firmware::FirmwareSet;
+use crate::firmware::{FirmwareSet, Kit};
 use crate::frames::{self, Frame};
 use crate::holders;
 use crate::model::{Model, f848};
 use crate::optics::Calibration;
-use crate::scanner::{ScanRequest, Scanner, plan_scan};
+use crate::scanner::{ScanRequest, Scanner, plan_scan, resolutions};
 use crate::sim::{SimConfig, SimSpeed};
 
 pub use crate::holders::Detection;
@@ -213,24 +213,27 @@ pub struct FrameInfo {
     pub height_mm: f32,
     /// Scanned in reflected light (the reflective holder).
     pub reflective: bool,
-    /// The resolutions a scan of this frame delivers without zoom, highest (the native optical
-    /// resolution) first. A requested dpi is served by the lowest of these that reaches it.
+    /// The resolutions a scan of this whole frame delivers without zoom, highest first: the native
+    /// optical resolution, unless the frame is too long for the scanner at it. A requested dpi is served by the lowest of these that reaches it.
     pub dpis: Vec<f32>,
 }
 
 impl FrameInfo {
     fn new(model: Model, f: &Frame) -> Option<FrameInfo> {
         let cal = Calibration::for_model(model);
-        let native = plan_scan(&ScanRequest::whole_frame(*f), &cal).ok()?;
-        let dpis = model
-            .takes_at(native.take_one_dpi, f.reflective)
-            .iter()
-            .filter_map(|&t| {
-                let mut req = ScanRequest::whole_frame(*f);
-                req.dpi = Some(native.dpi / f32::from(t));
-                plan_scan(&req, &cal).ok().map(|p| p.dpi)
+        let mut req = ScanRequest::whole_frame(*f);
+        // Without those at which the whole frame has too many lines for the scanner.
+        let dpis: Vec<f32> = resolutions(&req, &cal)
+            .ok()?
+            .into_iter()
+            .filter(|&dpi| {
+                req.dpi = Some(dpi);
+                plan_scan(&req, &cal).is_ok()
             })
             .collect();
+        if dpis.is_empty() {
+            return None;
+        }
         Some(FrameInfo {
             name: f.name.to_owned(),
             group: frames::format_group(f).to_owned(),
@@ -702,17 +705,18 @@ impl Session {
     }
 
     /// Compares the scanner's FPGAs and OS code against the firmware files in `dir` (FlexColor's
-    /// `OSCode.BIN`, `P3Main.bit`, `P3CCD.bit`, which this project cannot ship). When
+    /// `OSCode.BIN`, `P3Main.bit`, `P3CCD.bit`, or the 949's and X5's own FPGA files, which this project cannot ship). When
     /// [`FirmwareState::up_to_date`] is false, call [`Session::load_firmware`] before scanning.
     pub fn firmware_state(&mut self, dir: &Path) -> Result<FirmwareState> {
-        self.scanner.firmware_state(&FirmwareSet::load(dir)?)
+        let set = FirmwareSet::load(dir, Kit::of(self.scanner.model))?;
+        self.scanner.firmware_state(&set)
     }
 
     /// Loads the FPGA bitstreams from `dir` when the scanner's are older, as FlexColor does on
     /// connecting, and returns the state after. A newer OS code ([`FirmwareState::os_needed`])
     /// is not downloaded here: that reboots the scanner (`flexctl` does it).
     pub fn load_firmware(&mut self, dir: &Path, obs: &mut dyn Observer) -> Result<FirmwareState> {
-        let set = FirmwareSet::load(dir)?;
+        let set = FirmwareSet::load(dir, Kit::of(self.scanner.model))?;
         self.scanner.update_fpgas(&set, obs)?;
         self.scanner.firmware_state(&set)
     }
@@ -810,6 +814,18 @@ mod tests {
 
     fn frame(name: &str) -> Frame {
         frames::by_name(Model::F848, name).unwrap()
+    }
+
+    #[test]
+    fn a_frame_too_long_at_native_offers_the_coarser_resolutions() {
+        for model in [Model::F646, Model::X1] {
+            let caps = Capabilities::of(model).unwrap();
+            let f = frames::by_name(model, "24x36x6").unwrap();
+            let native = plan_scan(&ScanRequest::whole_frame(f), &Calibration::for_model(model));
+            assert!(native.is_err(), "{model:?}");
+            let long = caps.frames.iter().find(|i| i.name == "24x36x6").unwrap();
+            assert!((3000.0..3300.0).contains(&long.dpis[0]), "{:?}", long.dpis);
+        }
     }
 
     #[test]

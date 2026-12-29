@@ -16,7 +16,7 @@ use crate::calib_cache::{
 };
 use crate::calibration::{self, DarkRange, DarkVerdict, Gains, HolderLight, HolderVerdict};
 use crate::cdb::{self, Cdb, Dir, Window};
-use crate::firmware::{self, FirmwareSet, Target};
+use crate::firmware::{self, FirmwareSet, Kit, Target};
 use crate::focus::{self, FocusUse};
 use crate::frames::Frame;
 use crate::holders::{Detection, decode_strip};
@@ -611,8 +611,20 @@ impl Scanner {
         self.model.protocol() == Protocol::One && self.inquiry.runs_boot_loader()
     }
 
+    /// Refuses a set of another family of scanners: its FPGA files are not for this one.
+    fn check_kit(&self, set: &FirmwareSet) -> Result<()> {
+        if set.kit == Kit::of(self.model) {
+            return Ok(());
+        }
+        Err(Error::Firmware(format!(
+            "these firmware files are not for the {}",
+            self.model.name()
+        )))
+    }
+
     /// Compares the scanner against the firmware files (`CheckFirmware` 0x3ac6f0, `CheckFPGA` 0x3a8232).
     pub fn firmware_state(&mut self, set: &FirmwareSet) -> Result<FirmwareState> {
+        self.check_kit(set)?;
         // FlexColor reads ExtConf until two consecutive reads agree (at most 10).
         let mut prev = self.ext_conf()?;
         for _ in 0..9 {
@@ -686,6 +698,7 @@ impl Scanner {
     /// Sends the OS code and reboots the scanner (`DownloadFirmware` 0x3a8b48, R >= 130 path).
     /// The device disappears; reconnect after about 30 s and open a new `Scanner`.
     pub fn download_os(mut self, set: &FirmwareSet, obs: &mut dyn Observer) -> Result<()> {
+        self.check_kit(set)?;
         match self.inquiry.firmware_version() {
             Some(v) if v >= 130 => {}
             other => {
@@ -1897,8 +1910,8 @@ pub fn scan_buffer(width: u32, lines: u32) -> Result<Vec<u16>> {
     }
 }
 
-/// Scan geometry, separated from I/O for testing.
-pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
+/// The width of the field `req` scans, in cm, and its resolution at take 1.
+fn field(req: &ScanRequest, cal: &Calibration) -> Result<(f32, f32)> {
     let model = cal.model;
     let ccd = model.ccd();
     let frame = &req.frame;
@@ -1910,7 +1923,6 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
             cal.model.name()
         )));
     }
-    let traits = cal.model.scan_traits();
     let field_w = match req.field_cm {
         _ if !model.zooms_to_crop() => frame_w,
         Some(f) if !req.preview => optics::clamp_field_width(cal.model, f.min(frame_w)),
@@ -1930,6 +1942,25 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
             model.name()
         )));
     }
+    Ok((field_w, dpi1))
+}
+
+/// The resolutions the scanner has for the field of `req`, native first. A long scan may have
+/// too many lines for the first ones; [`plan_scan`] refuses those.
+pub fn resolutions(req: &ScanRequest, cal: &Calibration) -> Result<Vec<f32>> {
+    let (_, dpi1) = field(req, cal)?;
+    let takes = cal.model.takes_at(dpi1, req.frame.reflective);
+    Ok(takes.iter().map(|&t| dpi1 / f32::from(t)).collect())
+}
+
+/// Scan geometry, separated from I/O for testing.
+pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
+    let model = cal.model;
+    let ccd = model.ccd();
+    let frame = &req.frame;
+    let frame_w = frame.width_mode1;
+    let (field_w, dpi1) = field(req, cal)?;
+    let traits = model.scan_traits();
     let takes = model.takes_at(dpi1, frame.reflective);
     let take = if req.preview {
         takes.iter().copied().filter(|&t| t <= 4).max().unwrap_or(4)
@@ -2007,6 +2038,35 @@ mod tests {
 
     fn frame(name: &str) -> Frame {
         *FRAMES_848.iter().find(|f| f.name == name).unwrap()
+    }
+
+    #[test]
+    fn firmware_files_of_another_scanner_are_never_sent() {
+        let set = |kit| FirmwareSet {
+            kit,
+            os_code: Vec::new(),
+            main_fpga: vec![0xFF; 64],
+            ccd_fpga: vec![0xFF; 64],
+        };
+        let open = |model| {
+            crate::SimSource::new(crate::sim::SimConfig {
+                model,
+                ..Default::default()
+            })
+            .candidate()
+            .open()
+            .unwrap()
+        };
+        for (model, own, other) in [
+            (Model::X5, Kit::P949, Kit::P3),
+            (Model::F848, Kit::P3, Kit::P949),
+        ] {
+            let mut s = open(model);
+            assert!(s.firmware_state(&set(own)).is_ok(), "{model:?}");
+            let e = s.update_fpgas(&set(other), &mut ()).unwrap_err();
+            assert!(e.to_string().contains("are not for the"), "{e}");
+            assert!(s.download_os(&set(other), &mut ()).is_err());
+        }
     }
 
     #[test]

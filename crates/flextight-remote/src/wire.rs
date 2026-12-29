@@ -1807,6 +1807,7 @@ mod tests {
             kits: Vec::new(),
             error: Some("damaged".into()),
             accepts: true,
+            scanner: Some("photo".into()),
         };
         let welcome = ToClient::Welcome {
             host: "scanpc".into(),
