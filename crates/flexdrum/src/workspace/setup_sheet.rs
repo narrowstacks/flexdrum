@@ -1,5 +1,5 @@
 //! The welcome guide sheet: the beta notice, then one question at a time, with what is running under the question and
-//! a Status panel beside it. It opens on the first launch without firmware and from Help and
+//! a Status panel beside it. It opens at launch until the user agrees, and from Help and
 //! Settings. Which question shows is `onboarding.rs`; the work behind each answer reuses the
 //! firmware import, network pairing, output folder, 3F default and appearance code.
 

@@ -13,7 +13,7 @@ The Welcome Guide shows when you open Flexdrum for the first time. It starts wit
 
 Flexdrum is beta software: it can have errors, and parts of it can change. It is an independent project. Hasselblad did not make or approve it. It has no warranty, and you use it at your own risk.
 
-To continue, read the notice and select the two **I agree** boxes. If you close the guide before you agree, and Flexdrum has no scanner firmware, the guide opens again at the next start.
+To continue, read the notice and select the two **I agree** boxes. If you close the guide before you agree, it opens again at the next start.
 
 If you find a problem, click **Open GitHub Issues** and [report it](https://github.com/narrowstacks/flexdrum/issues).
 
