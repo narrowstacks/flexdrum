@@ -125,6 +125,7 @@ impl Workspace {
             return;
         }
         self.search.looking = true;
+        self.check_scanner_access(cx);
         if self.connected.is_none() {
             self.status = t!("scanner-looking");
         }
@@ -142,6 +143,7 @@ impl Workspace {
 
     /// Looks for scanners once, without the person's asking ([`Self::look`]).
     pub(super) fn discover_devices(&self, rescan: Option<Prompt>, cx: &mut Context<Self>) {
+        self.check_scanner_access(cx);
         let look = self.look(rescan, cx);
         cx.spawn(async move |this, cx| {
             let found = look.await;

@@ -23,6 +23,10 @@ Flexdrum for Linux is in development. The scanner connection on Linux is tested 
 
 With Homebrew 6.0 or later, type `brew install --cask narrowstacks/flexdrum/flexdrum`. Homebrew installs the AppImage.
 
+## Permission to use the scanner
+
+The .deb package lets your user account use a scanner that is connected to this computer. After a different installation, Flexdrum shows a command that you run one time in a terminal. See [problems and solutions](help:troubleshooting).
+
 ## Next
 
 - [The Welcome Guide](help:welcome-guide)

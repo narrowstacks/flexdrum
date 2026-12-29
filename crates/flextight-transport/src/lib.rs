@@ -152,6 +152,15 @@ pub fn rescan(prompt: Prompt) -> Rescan {
     }
 }
 
+/// Whether nothing on this computer gives a user the right to open a Flextight: Linux without a
+/// udev rule for one. Reads only the rule files, so it needs no scanner. Always false elsewhere.
+pub fn access_rule_missing() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux_rescan::access_rule_missing();
+    #[allow(unreachable_code)]
+    false
+}
+
 /// Opens a device for exclusive use.
 pub fn open(info: &DeviceInfo) -> Result<Box<dyn ScsiDevice>> {
     #[cfg(target_os = "macos")]

@@ -2846,6 +2846,13 @@ scanner-none = No scanner found. Connect a scanner and turn it on, or use the si
 scanner-none-late = No scanner found. If you turned on a SCSI scanner after the computer, see "Problems and solutions" in Help.
 # Linux: the scanner is there, but the user may not use it.
 scanner-none-access = A scanner is connected, but your user account has no permission to use it. See "Problems and solutions" in Help.
+# Linux: nothing gives the user permission to use a scanner on this computer. A title and a button.
+scanner-access-title = Set up scanner access
+scanner-access-body = Linux does not let your user account use a scanner that is connected to this computer. To change this, run this command one time in a terminal. The command asks for your password. Then click Find Scanners.
+# Takes the reminder out of the toolbar.
+scanner-access-hide = Hide
+    .tooltip = Settings > Connect continues to show this command.
+scanner-access-done = Scanner access is set up. Click Find Scanners.
 scanner-none-error = No scanner found ({ $error }). Check the scanner and its connection, or use the simulator.
 scanner-found = { $count ->
     [one] { $count } scanner found.
