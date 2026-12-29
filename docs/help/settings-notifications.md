@@ -20,7 +20,7 @@ Go to **Settings > Notifications**.
 - **Window**
 - **Sound**
 - **When a batch ends**: This sound plays also when the batch notification is off. When both are on, this sound replaces the sound of the notification.
-- **Dock icon**
+- **Dock icon** (macOS only)
 
 ## Status
 

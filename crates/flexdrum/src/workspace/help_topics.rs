@@ -32,7 +32,7 @@ mod generate {
     use crate::i18n::LOADER;
     use crate::workspace::menus::menu_title;
     use crate::workspace::prefs::SettingsPane;
-    use crate::workspace::prefs::search::{INDEX, Kind};
+    use crate::workspace::prefs::search::{INDEX, Kind, MACOS_ONLY};
     use crate::workspace::shortcuts::{self, GROUPS};
 
     /// Every generated topic: (file name without `.md`, the file's text).
@@ -179,9 +179,14 @@ mod generate {
             match kind {
                 Kind::Group => s += &format!("\n## {label}\n\n"),
                 Kind::Row => {
+                    let only = if MACOS_ONLY.contains(id) {
+                        " (macOS only)"
+                    } else {
+                        ""
+                    };
                     s += &match info(id) {
-                        Some(text) => format!("- **{label}**: {text}\n"),
-                        None => format!("- **{label}**\n"),
+                        Some(text) => format!("- **{label}**{only}: {text}\n"),
+                        None => format!("- **{label}**{only}\n"),
                     }
                 }
             }
