@@ -574,6 +574,8 @@ impl Workspace {
                         .child(
                             div()
                                 .flex_1()
+                                // Wraps, so a long reason never pushes the buttons out.
+                                .min_w_0()
                                 .text_role(TextRole::Caption, cx)
                                 .text_color(p.warn)
                                 .child(msg.join(" ")),
