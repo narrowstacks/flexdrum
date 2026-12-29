@@ -334,6 +334,11 @@ impl Doc {
         }
     }
 
+    /// The save of this scan failed and no other file has it: its pixels are only in memory.
+    fn unwritten(&self) -> bool {
+        matches!(self.save, SaveState::Failed(_)) && self.written.is_none()
+    }
+
     /// What the memory budget needs to know of this document; `selected` always stays.
     fn held(&self, selected: bool) -> crate::memory_budget::Held {
         let px = &self.doc().image;
@@ -1199,6 +1204,16 @@ pub(crate) fn film_name(f: Film) -> String {
     }
 }
 
+/// Document names for a sheet: the first six, and how many more there are.
+fn names_shown<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
+    let more = names.len().saturating_sub(6);
+    let shown = names.take(6).collect::<Vec<_>>().join(", ");
+    match more {
+        0 => shown,
+        _ => crate::t!("names-and-more", names = shown, more = more),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the GPUI prelude's `test` attribute would shadow the standard one.
@@ -1229,6 +1244,10 @@ mod tests {
         // The save failed: they stay, whatever the budget.
         d.save = SaveState::Failed("disk full".into());
         assert!(!d.held(false).may_unload);
+        assert!(d.unwritten());
+        // Save As put it in another file: nothing is lost without the window.
+        d.written = Some(Flavor::Flexdrum);
+        assert!(!d.unwritten());
         // Saved: they may go, unless the scan is selected.
         d.doc().save(&path, Flavor::Flexdrum).unwrap();
         d.save = SaveState::Saved;

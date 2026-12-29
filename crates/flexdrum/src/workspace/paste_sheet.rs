@@ -180,19 +180,15 @@ impl Workspace {
     /// The unsaved-changes sheet: one question for every document the close would drop.
     pub(super) fn close_unsaved_sheet(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let names: Vec<String> = self
+        let names: Vec<&str> = self
             .docs
             .iter()
-            .filter(|d| self.close_pending.contains(&d.id) && d.is_dirty())
-            .map(|d| d.name.clone())
+            .filter(|d| self.close_pending.contains(&d.id) && (d.is_dirty() || d.unwritten()))
+            .map(|d| d.name.as_str())
             .collect();
         let n = self.unsaved_among(&self.close_pending);
         let total = self.close_pending.len();
-        let mut shown = names.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
-        if names.len() > 6 {
-            let more = names.len() - 6;
-            shown = t!("names-and-more", names = shown, more = more);
-        }
+        let shown = super::names_shown(names.into_iter());
         div()
             .v_flex()
             .gap_2()

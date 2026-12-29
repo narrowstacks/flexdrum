@@ -3169,6 +3169,11 @@ task-count =
 quit-stopping = { -app-name } quits after the scanner stops and the scans are saved.
 quit-all-done = All tasks are complete.
 quit-tasks-running = If you quit, these tasks stop. A scan in progress is canceled, and the other frames of the batch are not scanned.
+quit-not-saved = { $count ->
+    [one] A scan could not be saved. If you quit, you lose it. To save it to a different folder, select Keep Running, then use Save As 3F.
+   *[other] { $count } scans could not be saved. If you quit, you lose them. To save them to a different folder, select Keep Running, then use Save As 3F for each one.
+}
+quit-without-saving = Quit Without Saving
 quit-keep = Keep Running
 quit-quit = Quit
 quit-stop-and-quit = Stop and Quit
