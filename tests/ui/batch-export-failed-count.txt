@@ -1,0 +1,29 @@
+# The "N failed" status after a batch export counts that batch only, not the failures of
+# earlier ones that the queue still lists (issue 865).
+open tests/ui/fixtures/dusty.tif
+idle 30
+keys secondary-,
+click-id pref-pane-export
+click-id name-new
+click-id name-use-exports
+click-id name-conflict-skip
+expect conflict=skip
+keys escape
+# The first batch writes the file, the second skips it: one failure stays in the list.
+keys shift-secondary-e
+click-id bx-start
+idle 60
+expect export 1: dusty Done
+keys shift-secondary-e
+click-id bx-start
+idle 60
+expect export 2: dusty Failed
+# The next batch works, so its end reports no failure.
+keys shift-secondary-e
+click-id bx-preset-web-jpeg
+click-id bx-preset-settings
+click-id bx-start
+idle 60
+expect export 3: dusty Done
+expect status: Exported
+expect-not status: Batch export complete

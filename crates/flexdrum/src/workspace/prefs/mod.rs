@@ -280,6 +280,11 @@ impl Workspace {
                 scrolled(self.source_missing_sheet(cx)),
                 460.,
             ),
+            Sheet::OtherScan => (
+                t!("sheet-other-scan"),
+                scrolled(self.other_scan_sheet(cx)),
+                460.,
+            ),
             // The preset list beside the settings, each scrolling on its own.
             Sheet::Export => (
                 t!("sheet-export"),

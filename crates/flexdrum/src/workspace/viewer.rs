@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use flexdrum_imaging::crop::{ScanSize, clear_crop};
 use flexdrum_imaging::develop;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -1669,6 +1670,45 @@ impl Workspace {
         )
     }
 
+    /// Fit and 100%, next to the zoom steps. 100% is off when it would be smaller than the fit,
+    /// which is as far out as the viewer zooms.
+    fn zoom_presets(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let has_doc = self.selected.is_some();
+        let fitted = has_doc && self.view_zoom == 1.0;
+        let actual = self.zoom_percent().is_some_and(|z| (z - 100.0).abs() < 0.5);
+        let reachable = actual || self.actual_zoom().is_some_and(|z| z >= 1.0);
+        let fit_tip = shortcuts::with_hint(&t!("viewer-zoom-fit-tip"), "ZoomFit", cx);
+        let actual_tip = shortcuts::with_hint(&t!("viewer-zoom-actual-tip"), "ZoomActual", cx);
+        segmented(cx)
+            .ml_1()
+            .child(
+                segment(
+                    "zoom-fit",
+                    &t!("viewer-zoom-fit"),
+                    None,
+                    fitted,
+                    !has_doc,
+                    cx,
+                )
+                .tooltip(move |window, cx| Tooltip::new(fit_tip.clone()).build(window, cx))
+                .on_click(cx.listener(|this, _, _, cx| this.zoom_fit(cx))),
+            )
+            .child(
+                segment(
+                    "zoom-actual",
+                    &t!("viewer-zoom-actual"),
+                    None,
+                    actual,
+                    !reachable,
+                    cx,
+                )
+                .tooltip(move |window, cx| Tooltip::new(actual_tip.clone()).build(window, cx))
+                .when(reachable, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.zoom_actual(cx)))
+                }),
+            )
+    }
+
     /// The docked bar of view tools at the bottom left of the viewer: zoom, rotate, flip,
     /// before/after and clipping. The tools used less are in its More menu ([`super::view_more`]).
     /// While a scan is cropped, the crop's tools are there instead ([`super::scan_crop`]).
@@ -1728,17 +1768,7 @@ impl Workspace {
                 .xsmall()
                 .on_click(cx.listener(|this, _, _, cx| this.zoom_by(2f32.sqrt(), None, cx))),
             ))
-            .child(tid(
-                "zoom-fit",
-                tool_button(
-                    "zoom-fit",
-                    IconName::Maximize2,
-                    shortcuts::with_hint(&t!("viewer-zoom-fit"), "ZoomFit", cx),
-                )
-                .xsmall()
-                .toggle_on(self.view_zoom == 1.0, IconName::Maximize2, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.zoom_fit(cx))),
-            ))
+            .child(self.zoom_presets(cx))
             .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border));
         if self.cropping() {
             return bar.child(self.crop_tools(cx));

@@ -1,0 +1,12 @@
+# Detect Frames on a preview with no pictures leaves the crops alone (issue 861).
+# env: FLEXDRUM_SIM_STRIP=35mm,blank=0,blank=1,blank=2,blank=3,blank=4,blank=5
+sim
+idle 60
+expect crops=[]
+drag 500 200 600 330
+expect-not crops=[]
+expect undo=1 redo=0
+click-id detect-frames
+expect No frames found on the preview
+expect-not crops=[]
+expect undo=1 redo=0

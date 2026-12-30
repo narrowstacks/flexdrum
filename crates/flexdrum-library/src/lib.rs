@@ -52,7 +52,7 @@ pub use import::{
 };
 pub use restore::Restored;
 pub use rolls::{RollMigration, Rolls};
-pub use roundtrip::{ExportRecord, ExportState, SourceLookup, source_ref_of};
+pub use roundtrip::{ExportRecord, ExportState, SourceLookup, is_source, source_ref_of};
 pub use scan_history::{HistoryEvent, ScanHistory};
 pub use scans::{Filter, Flag, ScanRow, Sort};
 pub use schema::SCHEMA_VERSION;

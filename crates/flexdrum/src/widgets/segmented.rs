@@ -21,6 +21,7 @@ pub fn segmented(_cx: &App) -> Div {
 
 /// One option of a [`segmented`] control: a 1 px border ring and muted text; selected, a 1.5 px
 /// accent ring, accent text (4.5:1 on the tint) and a 10% accent fill; disabled, a fainter ring and disabled text.
+/// `disabled` changes only the look: give a disabled option no `on_click`.
 pub fn segment(
     id: impl Into<ElementId>,
     label: &str,
