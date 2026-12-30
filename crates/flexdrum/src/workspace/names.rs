@@ -408,9 +408,13 @@ impl Workspace {
 
     /// The name document `i` exports with: the exports' preset, the counters' next values.
     pub(super) fn export_name(&self, i: usize, now: Now) -> (Expansion, Conflict) {
+        self.export_name_of(self.doc_fields(i, now))
+    }
+
+    fn export_name_of(&self, fields: NameFields) -> (Expansion, Conflict) {
         let p = self.presets().export_preset();
         let t = parse_or_default(&p.template);
-        let e = peek_name(&counters_path(), &t, self.doc_fields(i, now));
+        let e = peek_name(&counters_path(), &t, fields);
         (e, p.conflict)
     }
 
@@ -435,7 +439,7 @@ impl Workspace {
         let ext = self.settings.export.format.extension();
         let p = self.presets().export_preset();
         let dir = self.output_dir();
-        match self.export_target(i, ext, "", clock::now()) {
+        match self.export_target(self.doc_fields(i, clock::now()), ext, "") {
             Ok(Target::Skipped(path)) => {
                 self.status = t!(
                     "status-names-skipped",
@@ -458,14 +462,13 @@ impl Workspace {
         }
     }
 
-    /// Where document `i` exports to in the output folder with extension `ext`: named by the
-    /// exports' preset (then `suffix`) and its conflict policy, counters advanced.
-    pub(super) fn export_target(
+    /// Where a document named from `fields` exports to in the output folder with extension `ext`:
+    /// named by the exports' preset (then `suffix`) and its conflict policy, counters advanced.
+    fn export_target(
         &self,
-        i: usize,
+        fields: NameFields,
         ext: &str,
         suffix: &str,
-        now: Now,
     ) -> std::io::Result<Target> {
         let p = self.presets().export_preset();
         let t = parse_or_default(&format!("{}{suffix}", p.template));
@@ -477,24 +480,23 @@ impl Workspace {
             policy: p.conflict,
             protected: &open,
         };
-        reserve_named(&counters_path(), &t, self.doc_fields(i, now), None, &place).map(|(t, _)| t)
+        reserve_named(&counters_path(), &t, fields, None, &place).map(|(t, _)| t)
     }
 
-    /// Where document `i` exports to for each of `presets`, all with the same name but for the
+    /// Where a document named from `fields` exports to for each of `presets`, all with the same name but for the
     /// presets' suffixes and extensions, so the counters advance once. In `place` (a folder and
     /// a file stem) when the export sheet set one, else like [`Self::export_target`].
     pub(super) fn export_targets(
         &self,
-        i: usize,
+        fields: &NameFields,
         presets: &[flexdrum_library::presets::ExportPreset],
         place: Option<&(PathBuf, String)>,
-        now: Now,
     ) -> Vec<std::io::Result<Target>> {
         let conflict = self.presets().export_preset().conflict;
         let open = |p: &Path| self.is_open(p);
         let (dir, stem) = place.cloned().unwrap_or_else(|| {
-            // The same `now` as the first file, for a name with the time in it.
-            let (e, _) = self.export_name(i, now);
+            // The same time as the first file, for a name with the time in it.
+            let (e, _) = self.export_name_of(fields.clone());
             (self.output_dir().join(e.folder()), e.stem().to_string())
         });
         let mut counted = false;
@@ -506,7 +508,7 @@ impl Workspace {
                 let target = if counted {
                     reserve(&dir, &Expansion::plain(&name), ext, conflict, &open)
                 } else if place.is_none() {
-                    self.export_target(i, ext, &p.suffix, now)
+                    self.export_target(fields.clone(), ext, &p.suffix)
                 } else {
                     let set = self.presets();
                     let place = Place {
@@ -518,7 +520,7 @@ impl Workspace {
                     reserve_named(
                         &counters_path(),
                         &parse_or_default(&set.export_preset().template),
-                        self.doc_fields(i, now),
+                        fields.clone(),
                         Some(&name),
                         &place,
                     )

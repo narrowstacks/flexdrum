@@ -292,7 +292,11 @@ impl Workspace {
                 800.,
             ),
             Sheet::BatchExport => (
-                t!("sheet-export-marked"),
+                if self.bx.scans.is_some() {
+                    t!("sheet-export")
+                } else {
+                    t!("sheet-export-marked")
+                },
                 scrolled(self.batch_export_sheet(cx)),
                 480.,
             ),

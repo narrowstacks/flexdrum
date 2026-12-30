@@ -48,6 +48,7 @@ use crate::widgets::{
 use flexdrum_imaging::ScanDocumentExt;
 
 pub(super) mod cell_size;
+mod export;
 mod files;
 mod load;
 mod menu;
@@ -58,6 +59,7 @@ mod stack;
 mod thumbs;
 
 pub(super) use menu::ScanTarget;
+pub(super) use restore::InUse;
 pub(super) use selection::Move;
 
 /// Scans of the Library's set the Edit mode's filmstrip shows at most.
