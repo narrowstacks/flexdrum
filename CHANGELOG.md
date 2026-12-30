@@ -6,7 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- The **Flat positive** export of a negative is no longer much too flat when the scan shows the holder. Negatives that use the **FlexColor** conversion no longer get a blue cast in it. In **Flat**, the clear film around the picture now stays lighter than black. Pictures that you already have keep their **Flat** look until you click **Auto** ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- The **Flat positive** export of a negative is no longer much too flat when the scan shows the holder. Negatives that use the **FlexColor** conversion no longer get a blue cast in it. In **Flat**, the clear film around the picture now stays lighter than black. Pictures that you already have keep their **Flat** look until you click **Auto** ([#917](https://github.com/narrowstacks/flexdrum/pull/917)).
 - **Print** no longer gives color negatives with low contrast too much contrast and color. Pictures that you already have keep their look until you click **Auto** ([#913](https://github.com/narrowstacks/flexdrum/pull/913)).
 - When a preview of a negative has only one crop, with **Print** or **Flat**, its scan keeps the automatic color fit of the preview. Before, it got a new fit from the crop alone and could look cooler or darker than the preview ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - Text across the app is shorter and clearer. Warnings about files, exports and linked scans say what you can lose, and errors say what to do next ([#858](https://github.com/narrowstacks/flexdrum/pull/858)).
