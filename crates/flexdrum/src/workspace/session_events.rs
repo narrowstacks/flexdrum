@@ -414,7 +414,10 @@ impl Workspace {
     /// The look job `job`'s scan starts from.
     pub(super) fn scan_look(&self, job: u64) -> ScanLook {
         match self.job_look(job) {
-            (Some(base), _, _) => ScanLook::Shared(base),
+            (Some(base), _, _) => {
+                let single = (self.queue.iter()).any(|q| q.id == job && q.again.single);
+                ScanLook::of_preview(base, single)
+            }
             (None, film, engine) => ScanLook::Own {
                 film,
                 engine,

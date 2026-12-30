@@ -455,7 +455,7 @@ fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> (Option<Vec<[u16; 3]>
                 return None;
             }
         }
-        (n * 4 >= count * 3).then(|| sum / n as f32 * weight)
+        (n * 4 >= count * 3).then_some(sum / n as f32 * weight)
     };
     let try_at = |dx: isize, dy: isize, sub: usize, best: &mut Option<(f32, isize, isize)>| {
         let b = best.map_or(f32::MAX, |b| b.0);
