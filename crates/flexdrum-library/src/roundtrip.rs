@@ -47,7 +47,7 @@ pub enum ExportState {
 }
 
 /// Whether the file at `path` is the scan an export was made from: the same file, or, when `lib`
-/// has the scan, the same scan data with settings saved since. An export with no recorded hash
+/// has that file on record, the same scan data with other settings. An export with no recorded hash
 /// has nothing to compare, so any file passes. Reads the whole file.
 pub fn is_source(lib: Option<&Library>, src: &SourceRef, path: &Path) -> Result<bool> {
     let Some(want) = &src.hash else {
@@ -58,7 +58,10 @@ pub fn is_source(lib: Option<&Library>, src: &SourceRef, path: &Path) -> Result<
     if now.content == *want {
         return Ok(true);
     }
-    let known = lib.map(|l| l.source_scan_data(src)).transpose()?.flatten();
+    let known = lib
+        .map(|l| l.scan_data_of_content(want))
+        .transpose()?
+        .flatten();
     Ok(known.is_some() && known == now.scan_data)
 }
 
@@ -128,20 +131,18 @@ impl Library {
         Ok(SourceLookup::Missing)
     }
 
-    /// The hash of the scan data of the scan an export was made from, when the library has it.
-    fn source_scan_data(&self, src: &SourceRef) -> Result<Option<String>> {
-        let SourceLookup::Found(row) = self.find_source(src)? else {
-            return Ok(None);
-        };
+    /// The hash of the scan data in the file with this content hash, when the library still has
+    /// that exact file on record. A file that was replaced or saved since says nothing about it.
+    fn scan_data_of_content(&self, content: &str) -> Result<Option<String>> {
         Ok(self
             .db()
             .query_row(
-                "SELECT scan_data_hash FROM files WHERE id = ?1",
-                [row.file_id],
+                "SELECT scan_data_hash FROM files
+                 WHERE content_hash = ?1 AND scan_data_hash IS NOT NULL LIMIT 1",
+                [content],
                 |r| r.get(0),
             )
-            .optional()?
-            .flatten())
+            .optional()?)
     }
 
     /// Records that Flexdrum wrote the export at `path`, with its image data hash and choices.

@@ -492,8 +492,12 @@ impl Workspace {
                                 name = file_name(&path),
                                 export = file_name(&link.export)
                             );
-                            w.round.other = Some((link, path));
-                            w.sheet = Some(Sheet::OtherScan);
+                            // A sheet opened during the check stays: nothing is linked, and
+                            // the status says why.
+                            if w.sheet.is_none() {
+                                w.round.other = Some((link, path));
+                                w.sheet = Some(Sheet::OtherScan);
+                            }
                             cx.notify();
                         }
                         Err(e) => {

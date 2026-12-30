@@ -104,6 +104,11 @@ fn a_located_file_is_the_source_only_with_the_same_picture() {
     doc.save(&saved, Flavor::Flexdrum).unwrap();
     assert!(is_source(Some(&lib), &src, &saved).unwrap());
     assert!(!is_source(None, &src, &saved).unwrap());
+    // Another picture was scanned over the source, so the library's record of that path is of the
+    // new picture: it does not vouch for a copy of it.
+    std::fs::copy(&other.path, &row.path).unwrap();
+    lib.refresh_file(&row.path, 1_796_600_100, None).unwrap();
+    assert!(!is_source(Some(&lib), &src, &row.path).unwrap());
     // Nothing recorded, nothing to compare; a file that is not there is an error, not a "no".
     let bare = SourceRef {
         hash: None,
