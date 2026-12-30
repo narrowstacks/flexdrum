@@ -109,6 +109,11 @@ Flexdrum, and we have not tested them.
 - [X5 Crop](https://github.com/rrriiicccooo/X5-Crop): cuts TIFF scans of whole film holders from the
   Flextight X5 into single pictures.
 
+## Credits
+
+The optional AI dust detector is [film-dust](https://github.com/gradusnikov/film-dust) by gradusnikov,
+under the MIT license. Flexdrum downloads it only when you ask for it.
+
 ## License
 
 The app is free software under the [GNU General Public License](LICENSE), version 3 or later. The
