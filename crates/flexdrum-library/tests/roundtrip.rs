@@ -3,10 +3,11 @@
 
 use std::path::PathBuf;
 
-use flexdrum_imaging::document::ExportOptions;
+use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::document::{ExportOptions, Flavor};
 use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_imaging::roundtrip::{Render, SourceRef, export_with_origin, read_origin};
-use flexdrum_library::{ExportState, Filter, Library, SourceLookup, fixtures};
+use flexdrum_library::{ExportState, Filter, Library, SourceLookup, fixtures, is_source};
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir =
@@ -79,6 +80,42 @@ fn a_source_is_found_by_id_then_hash_then_path() {
     std::fs::remove_file(&loose).unwrap();
     assert_eq!(lib.find_source(&nothing).unwrap(), SourceLookup::Missing);
     let _ = scans;
+}
+
+#[test]
+fn a_located_file_is_the_source_only_with_the_same_picture() {
+    let (dir, lib, _) = setup("located");
+    let mut rows = lib.scans(&Filter::default()).unwrap();
+    let (row, other) = (rows.remove(0), rows.remove(0));
+    let src = lib.source_ref(row.id).unwrap().unwrap();
+    // The source moved: the same file at another path, with and without a library.
+    let moved = dir.join("moved.fff");
+    std::fs::rename(&row.path, &moved).unwrap();
+    lib.verify().unwrap();
+    assert!(is_source(Some(&lib), &src, &moved).unwrap());
+    assert!(is_source(None, &src, &moved).unwrap());
+    // Another scan is not the source.
+    assert!(!is_source(Some(&lib), &src, &other.path).unwrap());
+    assert!(!is_source(None, &src, &other.path).unwrap());
+    // The same scan with a setting saved since: only the library can tell.
+    let saved = dir.join("saved.fff");
+    let mut doc = flexdrum_imaging::workflow::open_scan_file(&moved).unwrap();
+    doc.settings.current_mut().unwrap().name = Some("Saved later".into());
+    doc.save(&saved, Flavor::Flexdrum).unwrap();
+    assert!(is_source(Some(&lib), &src, &saved).unwrap());
+    assert!(!is_source(None, &src, &saved).unwrap());
+    // Another picture was scanned over the source, so the library's record of that path is of the
+    // new picture: it does not vouch for a copy of it.
+    std::fs::copy(&other.path, &row.path).unwrap();
+    lib.refresh_file(&row.path, 1_796_600_100, None).unwrap();
+    assert!(!is_source(Some(&lib), &src, &row.path).unwrap());
+    // Nothing recorded, nothing to compare; a file that is not there is an error, not a "no".
+    let bare = SourceRef {
+        hash: None,
+        ..src.clone()
+    };
+    assert!(is_source(Some(&lib), &bare, &other.path).unwrap());
+    assert!(is_source(Some(&lib), &src, &dir.join("nowhere.fff")).is_err());
 }
 
 #[test]

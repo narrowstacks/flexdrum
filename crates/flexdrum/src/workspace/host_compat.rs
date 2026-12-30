@@ -143,7 +143,8 @@ impl Workspace {
             Advice::HostApp => t!("host-compat-how-host-app"),
             Advice::HostPackage => t!("host-compat-how-package"),
             Advice::HostUnknown => t!("host-compat-how-unknown"),
-            Advice::ThisApp => t!("host-compat-how-this-app"),
+            Advice::ThisApp if self.updates_available() => t!("host-compat-how-this-app"),
+            Advice::ThisApp => t!("host-compat-how-this-build"),
         };
         let mut buttons = div().h_flex().justify_end().gap_2().pt_2();
         if let Advice::Command { command, .. } = advice {

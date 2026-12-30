@@ -572,6 +572,7 @@ sheet-unsaved-changes = Unsaved Changes
 sheet-update-export = Update Export
 sheet-remove-scans = Remove from Library
 sheet-source-missing = Source Scan Not Found
+sheet-other-scan = Different Scan File
 sheet-export = Export
 sheet-export-marked = Export Marked
 sheet-disk-space = Not Enough Disk Space
@@ -1253,6 +1254,13 @@ status-library-checked = Archive checked: { $ok ->
    *[other] { $ok } files correct
 }, { $problems } with problems, { $skipped } skipped
 status-library-backups-looked = Search for backup copies complete
+status-library-backups-stopped = Search for backup copies stopped before the end
+status-library-backups-partly = Search for backup copies not complete
+# $result: one of the archive messages above. $folders: paths, separated by commas.
+status-library-backups-missing = { $result }. { $count ->
+    [one] Backup folder not available: { $folders }
+   *[other] Backup folders not available: { $folders }
+}
 status-library-check-failed = Archive check failed: { $error }
 library-stopping = Stopping...
 # Confirm button of the folder picker for a backup folder.
@@ -1653,6 +1661,10 @@ close-unsaved = { $total ->
        *[other] have
     } changes that are not saved. If you close them, the changes are lost.
 }
+close-not-saved = { $count ->
+    [one] A scan could not be saved. If you close it, you lose the scan. To save it to a different folder, select Keep Open, then use Save As 3F.
+   *[other] { $count } scans could not be saved. If you close them, you lose the scans. To save them to a different folder, select Keep Open, then use Save As 3F for each one.
+}
 close-keep-open = Keep Open
 close-discard = Close Without Saving
 status-disk-short = Not enough disk space: about { $need } necessary, { $free } free
@@ -1707,6 +1719,11 @@ roundtrip-source-missing = { $name } comes from a scan that is not available: { 
 roundtrip-source-missing-help = If the scan is on a drive that is not connected, connect the drive and open the export again. After Find Moved Files, also open the export again.
 roundtrip-find-moved = Find Moved Files...
 roundtrip-locate = Locate Scan...
+# $name: the file that the user selected. $export: the file name of the export.
+status-roundtrip-other-scan = { $name } is not the recorded scan of { $export }
+roundtrip-other-scan = { $name } is not the file that { $export } comes from. It can be a different scan, or the same scan with settings that were saved later.
+roundtrip-other-scan-help = If you use a different scan, Update Export replaces the picture in the export with that scan.
+roundtrip-use-anyway = Use Anyway
 roundtrip-unlink-tip = Stop the link to this export. The file stays on the disk.
 roundtrip-linked-note = { $format } export. Update Export renders this scan again into the file and keeps its keywords and ratings.
 
@@ -1734,6 +1751,8 @@ firmware-import = Import the download
 firmware-import-note = Select the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed { -flexcolor }.app or { -flexcolor } folder.
 firmware-import-again = Import again...
 firmware-choose-installer = Select installer...
+# Beside "Select installer...", on Windows and Linux.
+firmware-choose-folder = Select folder...
 firmware-simulator-note = No scanner? The simulator works without firmware.
 firmware-use-simulator = Use simulator
 firmware-done = Done
@@ -1799,7 +1818,7 @@ setup-scanners-body = Select each scanner that you plan to use. If a scanner is 
 setup-fw-title = Add the scanner firmware.
 setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for your scanners from it and checks each file.
 setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
-setup-fw-select = Select File...
+setup-fw-select = Select file...
 setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.
 # $step: what the import does now.
 setup-busy-firmware = { -app-name } reads the installer: { $step }...
@@ -2012,6 +2031,10 @@ viewer-zoom-out = Zoom out
 # $key: the zoom in shortcut; $modifier: Cmd or Ctrl.
 viewer-zoom-in = Zoom in ({ $key }, or { $modifier } + scroll)
 viewer-zoom-fit = Fit
+viewer-zoom-fit-tip = Fit to view
+# The button that shows the picture at its own pixels.
+viewer-zoom-actual = 100%
+viewer-zoom-actual-tip = Actual pixels
 viewer-compare = Before / after (\)
 viewer-clip-shadows = Show clipped shadows in blue (J: both)
 viewer-clip-highlights = Show clipped highlights in red (J: both)
@@ -2886,6 +2909,10 @@ scan-collected-list =
        *[other] {" "}Scans { $jobs } { $collected }.
     }
 scan-cannot-write = cannot write to { $dir }: { $error }
+scan-batch-stopped = { $count ->
+    [one] The last scan of the batch did not start.
+   *[other] The other { $count } scans of the batch did not start.
+}
 # $what: scan or partial.
 scan-status =
     { $what ->
@@ -3019,7 +3046,7 @@ network-address-placeholder = scanpc.local or 192.168.1.20
 network-type-code = Type the { $digits }-digit code that the scanner host shows.
 network-pick-host = Select a scanner host or type its address first.
 network-pairing-with = Pairing with { $address }...
-network-secret-not-saved = {" "}The secret is not saved. See the note at Secret.
+network-secret-not-saved = {" "}The secret is not saved. See the note at Secret in Settings.
 network-none-found = No hosts found. On the host, run `flexctl serve --lan`.
 network-pairing = Pairing...
 network-pair = Pair
@@ -3079,6 +3106,7 @@ host-compat-how-host-app = On the scanner host, open { -app-name } and click Che
 host-compat-how-package = On the scanner host, install the new package from the releases page. Then start flexctl serve again.
 host-compat-how-unknown = On the scanner host, install the new flexctl from the releases page. Then start flexctl serve again.
 host-compat-how-this-app = Click Check for Updates to update { -app-name }.
+host-compat-how-this-build = This build does not update automatically. Install a new version of { -app-name }.
 host-compat-copy = Copy Command
 host-compat-copied = Command copied
 host-compat-releases = Open Releases Page
@@ -3209,6 +3237,11 @@ task-count =
 quit-stopping = { -app-name } quits after the scanner stops and the scans are saved.
 quit-all-done = All tasks are complete.
 quit-tasks-running = If you quit, these tasks stop. A scan in progress is canceled, and the other frames of the batch are not scanned.
+quit-not-saved = { $count ->
+    [one] A scan could not be saved. If you quit, you lose it. To save it to a different folder, select Keep Running, then use Save As 3F.
+   *[other] { $count } scans could not be saved. If you quit, you lose them. To save them to a different folder, select Keep Running, then use Save As 3F for each one.
+}
+quit-without-saving = Quit Without Saving
 quit-keep = Keep Running
 quit-quit = Quit
 quit-stop-and-quit = Stop and Quit
@@ -3298,7 +3331,7 @@ focusmap-measuring = Measuring focus...
 focusmap-no-texture = Focus map: not enough texture to measure
 focusmap-even = Focus map: the same across the frame
 help-topics = Help topics
-help-close = Close help (F1)
+help-close = Close help
 help-search-placeholder = Search help
 help-search-none = No topic contains these words.
 help-open-web = Open on the Website

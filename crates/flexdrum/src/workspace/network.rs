@@ -49,6 +49,9 @@ pub(in crate::workspace) struct NetworkInputs {
     pair_error: Option<String>,
     /// Why the last save of the secret to the credential store failed (None when it worked).
     secret_note: Option<String>,
+    /// The host just paired connects now and its secret is not saved: the connected status,
+    /// which replaces the pairing's, says so too.
+    say_unsaved: bool,
     _watch: Task<()>,
 }
 
@@ -334,6 +337,7 @@ impl Workspace {
             pair_with: None,
             pair_error: None,
             secret_note: None,
+            say_unsaved: false,
             _watch: watch,
         });
     }
@@ -508,7 +512,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.status = paired_status(address, &r);
-        let mut connect_now = false;
+        let (mut connect_now, mut unsaved) = (false, false);
         if let Some(n) = &mut self.network_inputs {
             n.pairing = false;
             if let Err(e) = &r
@@ -540,7 +544,8 @@ impl Workspace {
                     &saved,
                     crate::platform::secret_store_state,
                 );
-                if saved.is_err() {
+                unsaved = saved.is_err();
+                if unsaved {
                     self.status.push_str(&t!("network-secret-not-saved"));
                 }
                 n.code.update(cx, |st, cx| st.set_value("", window, cx));
@@ -562,6 +567,9 @@ impl Workspace {
                 self.close_sheet(window, cx);
             }
             self.connect_network(cx);
+            if let Some(n) = &mut self.network_inputs {
+                n.say_unsaved = unsaved;
+            }
         }
         self.setup_paired(connect_now, cx);
         cx.notify();
@@ -1108,6 +1116,9 @@ impl Workspace {
 
     /// Connects the scanner used last.
     pub(in crate::workspace) fn connect_network(&mut self, cx: &mut Context<Self>) {
+        if let Some(n) = &mut self.network_inputs {
+            n.say_unsaved = false;
+        }
         match remote_host(&self.settings.network) {
             Some(Ok(host)) => {
                 self.status = t!("network-connecting", address = host.address.as_str());
@@ -1133,6 +1144,14 @@ impl Workspace {
         } else {
             String::new()
         }
+    }
+
+    /// "The secret is not saved", once, for the connection that follows a pairing whose secret
+    /// the credential store refused.
+    pub(in crate::workspace) fn take_unsaved_note(&mut self) -> Option<String> {
+        let n = self.network_inputs.as_mut()?;
+        (std::mem::take(&mut n.say_unsaved) && self.session.is_remote())
+            .then(|| t!("network-secret-not-saved"))
     }
 
     /// Test hook: sets the address of the scanner used last, saving one if there is none (the

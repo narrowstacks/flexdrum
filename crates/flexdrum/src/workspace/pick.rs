@@ -17,6 +17,17 @@ pub(super) enum PickKind {
     FilesOrFolders,
 }
 
+/// Whether one prompt can offer files and folders together. The dialogs of Windows and Linux show
+/// one or the other, and [`PickKind::FilesOrFolders`] shows folders only there.
+pub(super) fn mixes_files_and_folders(cx: &App) -> bool {
+    // The UI scripts have no real dialog; this one stands for those of Windows and Linux.
+    #[cfg(feature = "ui-test")]
+    if std::env::var_os("FLEXDRUM_TEST_SPLIT_DIALOGS").is_some() {
+        return false;
+    }
+    cx.can_select_mixed_files_and_dirs()
+}
+
 /// Asks for one or more paths.
 pub(super) fn pick_paths(
     cx: &mut Context<Workspace>,

@@ -83,3 +83,18 @@ wait-for damaged=0
 expect archive: files=6 checked=6 ok=6 damaged=0
 expect backups=1/5/0
 expect-not archive problem
+# A backup folder that is not there: the status names it, also after a full check (issue 863).
+rename backup unplugged
+click-id fix-check
+wait-for Archive checked: 6 files correct, 0 with problems
+expect Backup folder not available:
+shot archive-backup-missing.png
+# Another folder is searched, but the search is not complete.
+copy-tree scans backup2
+answer out:backup2
+click-id fix-backup-add
+wait-for Search for backup copies not complete. Backup folder not available:
+rename unplugged backup
+click-id fix-check
+wait-for status: Archive checked: 6 files correct, 0 with problems, 0 skipped
+expect-not Backup folder not available

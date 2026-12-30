@@ -2,6 +2,7 @@
 //! the queue.
 
 use flextight::firmware::Kit;
+use flextight::frames::Frame;
 use flextight::optics;
 use gpui_kit::*;
 
@@ -18,10 +19,12 @@ impl Workspace {
     // ---- scanning ------------------------------------------------------------------------
 
     /// The preview that Scan works from: the selected one if it shows the chosen frame, otherwise
-    /// the newest preview of that frame.
+    /// the newest preview of that frame. A frame has another size on another model, and a preview
+    /// from there does not fit.
     pub(super) fn target_preview(&self) -> Option<usize> {
-        let cur = self.frame.id;
-        let shows = |i: usize| matches!(self.docs[i].kind(), Kind::Preview { frame, .. } if frame.id == cur);
+        let size = |f: &Frame| (f.id, f.width_mode1, f.height, f.aux[1]);
+        let cur = size(&self.frame);
+        let shows = |i: usize| matches!(self.docs[i].kind(), Kind::Preview { frame, .. } if size(frame) == cur);
         self.selected
             .filter(|&i| shows(i))
             .or_else(|| (0..self.docs.len()).find(|&i| shows(i)))
@@ -43,10 +46,7 @@ impl Workspace {
 
     /// dpi of the selected frame's whole field at take 1: what Native scans at without zoom.
     pub(super) fn native_dpi(&self) -> f32 {
-        optics::take_one_dpi(optics::clamp_field_width(
-            self.model(),
-            self.frame.width_mode1,
-        ))
+        optics::native_dpi(self.model(), self.frame.width_mode1)
     }
 
     pub(crate) fn set_resolution(&mut self, r: Resolution, cx: &mut Context<Self>) {
@@ -359,6 +359,20 @@ impl Workspace {
         self.set_job(job, JobState::Removed, crate::clock::now());
         self.drain_notifications(cx);
         cx.notify();
+    }
+
+    /// Has the session skip the jobs that the scanner has not started; it reports each as
+    /// removed, and their crops stay ready to scan. Gives their ids: the scanner can have
+    /// started the first one already.
+    pub(super) fn skip_waiting_jobs(&self) -> Vec<u64> {
+        let waiting: Vec<u64> = (self.queue.iter())
+            .filter(|q| matches!(q.state, JobState::Waiting))
+            .map(|q| q.id)
+            .collect();
+        for &job in &waiting {
+            self.session.skip(job);
+        }
+        waiting
     }
 
     pub(super) fn clear_finished_jobs(&mut self, cx: &mut Context<Self>) {

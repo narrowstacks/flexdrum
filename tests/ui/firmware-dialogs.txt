@@ -1,0 +1,24 @@
+# Windows and Linux file dialogs show either files or folders, so there the firmware import has a
+# button for each (#889). On a Mac one button does both (firmware-onboarding.txt).
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+# env: FLEXDRUM_TEST_SPLIT_DIALOGS=1
+expect sheet: Some(Setup)
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
+click-id setup-choice-local
+click-id scanner-model-photo
+click-id setup-continue
+expect-whole setup-fw-choose
+expect-whole setup-fw-choose-folder
+expect-whole setup-fw-download
+shot firmware-dialogs-guide.png
+keys escape
+keys secondary-,
+click-id pref-pane-connect
+scroll-to pref-fw-import
+click-id pref-fw-import
+expect sheet: Some(Firmware)
+expect-whole fw-choose
+expect-whole fw-choose-folder
+shot firmware-dialogs-sheet.png
