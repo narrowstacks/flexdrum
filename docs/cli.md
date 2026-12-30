@@ -717,7 +717,8 @@ updated web.jpg (976 x 1200 px) from /Users/me/scans/neg.fff
 
 When the source cannot be found it exits 1 and suggests connecting the drive, `library relink`
 or `--source`. When `--source` names a different scan, or the same scan with settings saved since, it
-exits 1 and leaves the export as it is; `--any-source` uses the file anyway.
+exits 1 and leaves the export as it is; `--any-source` uses the file anyway. The file that the command finds without `--source`
+is not compared, so naming it gives the same result as leaving `--source` out.
 
 ## Rolls and names
 
