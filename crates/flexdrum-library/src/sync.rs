@@ -138,6 +138,14 @@ fn folder_after_move(root: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
         .then(|| now.to_path_buf())
 }
 
+/// The folders above `folder`, which are gone too, were moved or deleted (#907), and it is not
+/// their disk that is away: that can leave its mount point as an empty folder.
+fn went_with_its_parent(folder: &Path) -> bool {
+    let above = folder.ancestors().skip(1).find(|d| d.is_dir());
+    let empty = |d: &Path| std::fs::read_dir(d).is_ok_and(|mut e| e.next().is_none());
+    crate::import::disk_is_there(folder) && above.is_some_and(|d| !empty(d))
+}
+
 /// Where the files that were next to the missing `old` may be, now that it was found at `new`:
 /// `other` with the part of the path that changed replaced.
 fn same_move(old: &Path, new: &Path, other: &Path) -> Option<PathBuf> {
@@ -445,9 +453,8 @@ impl Library {
             else {
                 continue;
             };
-            // On a drive that is not connected the folder can come back. The folders above it can
-            // be gone too when one of those was moved or deleted (#907).
-            if f.parent().is_some_and(Path::is_dir) || crate::import::disk_is_there(f) {
+            // On a drive that is not connected the folder can come back.
+            if f.parent().is_some_and(Path::is_dir) || went_with_its_parent(f) {
                 all.retain(|d| d != f);
             }
             if !all.contains(&to) {

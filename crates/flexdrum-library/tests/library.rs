@@ -644,22 +644,49 @@ fn a_missing_file_is_located_with_those_that_moved_with_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_folder_that_went_with_the_folder_above_it_is_followed_once() {
+/// Imports `<top>/<above>/scans`, moves the folder `above` to `<top>/<to>` and locates a scan
+/// there. The database stays outside: Windows does not move a folder with an open file.
+/// Returns the test's folder and the followed folders.
+fn locate_after_moving_the_folder_above(
+    tag: &str,
+    above: &str,
+    to: &str,
+) -> (PathBuf, Vec<PathBuf>) {
     use flexdrum_library::Located;
-    // Two levels down: a folder whose disk may be away has at most a top folder above it.
-    let (_, scans, lib) = synced("locate-above/disk/photos");
-    let photos = scans.parent().unwrap().to_path_buf();
-    let moved = photos.with_file_name(format!("archive-{}", std::process::id()));
-    std::fs::rename(&photos, &moved).unwrap();
+    let dir = temp_dir(tag);
+    let top = flexdrum_library::paths::canonical(&dir);
+    let (above, to) = (top.join(above), top.join(to));
+    fixtures::write_folder(&above.join("scans")).unwrap();
+    let lib = Library::open(&top.join("library.sqlite")).unwrap();
+    import(&lib, &above.join("scans"));
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    std::fs::rename(&above, &to).unwrap();
     let first = lib.scans(&Filter::default()).unwrap().remove(0);
-    let at = moved.join(first.path.strip_prefix(&photos).unwrap());
+    let at = to.join(first.path.strip_prefix(&above).unwrap());
     let Located::Found(found) = lib.locate_file(first.id, &at, NOW).unwrap() else {
         panic!("not found");
     };
     assert_eq!(found.len(), 6);
-    assert_eq!(lib.folders(), [moved.join("scans")]);
-    let _ = std::fs::remove_dir_all(&moved);
+    (top, lib.folders())
+}
+
+#[test]
+fn a_folder_that_went_with_the_folder_above_it_is_followed_once() {
+    let (top, folders) =
+        locate_after_moving_the_folder_above("locate-above", "disk/photos", "disk/archive");
+    assert_eq!(folders, [top.join("disk/archive/scans")]);
+    let _ = std::fs::remove_dir_all(&top);
+}
+
+#[test]
+fn a_folder_on_a_disk_that_left_an_empty_mount_point_is_kept() {
+    let (top, folders) =
+        locate_after_moving_the_folder_above("locate-mount", "mnt/nas/film", "copy/film");
+    assert_eq!(
+        folders,
+        [top.join("copy/film/scans"), top.join("mnt/nas/film/scans")]
+    );
+    let _ = std::fs::remove_dir_all(&top);
 }
 
 #[test]
