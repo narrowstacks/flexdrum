@@ -302,8 +302,8 @@ fn firmware_files(dir: Option<&Path>, model: Model) -> Result<Option<FirmwareFil
     let kit = Kit::of(model);
     let dir = match dir {
         Some(d) => d.to_path_buf(),
-        None => match import::installed(&ConfigDir::resolve().firmware_root()) {
-            Ok(Some(inst)) if kit == Kit::P3 => inst.dir,
+        None => match import::installed(&ConfigDir::resolve().firmware_root(), kit) {
+            Ok(Some(inst)) => inst.dir,
             _ => {
                 println!("No firmware files to compare with (see `flexctl firmware import`).");
                 return Ok(None);

@@ -18,12 +18,24 @@ Flexdrum never writes to the flash memory of the scanner.
 
 Flexdrum copies only the firmware files, checks each file and keeps a copy on this computer. You do this one time.
 
+## Files for each scanner
+
+Flexdrum imports the files for the scanners that you selected in **Settings > Connect**. If you select another scanner later, Flexdrum tells you when you must import its files too. One FlexColor download has the files for all scanners:
+
+- Flextight 343, 646, 848, 2848 and X1: `OSCode.BIN`, `P3Main.bit` and `P3CCD.bit`
+- Flextight 949, RF and X5: `OSCode.BIN`, `949Main.bit` and `949CCD.bit`
+- Flextight Photo: `microcod.dtp`
+- Flextight Precision, Precision II and Precision III: `MICROCOD.3XX`
+- Flextight Progression and Progression III: `Microcod.a3`
+
+The Photo, Precision and Progression keep no firmware when they are off. Flexdrum sends the file to the memory of the scanner after each start.
+
 ## Network scanners
 
 A scanner host also needs the firmware. If the host has no firmware, Flexdrum can send its copy to the host. See [send firmware to the scanner host](help:network-host).
 
 ## On the command line
 
-`flexctl firmware import <download>` does the same import. `flexctl firmware show` shows the imported files.
+`flexctl firmware import <download>` does the same import for the Flextight 848. For another scanner, add its name, for example `--model photo`. `flexctl firmware show` shows the imported files.
 
 The simulator works without firmware.

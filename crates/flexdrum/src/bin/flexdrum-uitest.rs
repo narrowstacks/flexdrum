@@ -99,7 +99,7 @@
 //!   import-firmware PATH   import scanner firmware from PATH (relative: in the output folder) as
 //!                          if picked in the firmware sheet;
 //!                          `wait-for firmware: Checked` (or `Verified`) for the result
-//!   firmware-fixture DIR   write made-up 848 firmware files to DIR (relative: in the output
+//!   firmware-fixture DIR   write made-up firmware files for every model to DIR (relative: in the output
 //!                          folder) that pass the structural
 //!                          checks (not real firmware), for import-firmware
 //!   export PATH            export the selected document to PATH as if picked in the Export
@@ -1649,7 +1649,7 @@ impl Harness {
                 self.pump(50);
             }
             "firmware-fixture" => {
-                flextight::firmware::import::write_synthetic_848(&output_path(&unquote(rest)), 185)
+                flextight::firmware::import::write_synthetic_all(&output_path(&unquote(rest)), 185)
                     .map_err(|e| format!("firmware-fixture: {e}"))?;
             }
             "export" => {

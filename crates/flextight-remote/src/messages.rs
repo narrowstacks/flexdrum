@@ -6,10 +6,12 @@
 use fff_format::image::Image;
 use flextight::calib_cache::CalPolicy;
 use flextight::discovery::Candidate;
+use flextight::firmware::Kit;
 use flextight::firmware::import::Manifest;
 use flextight::focus::Sweep;
 use flextight::frames::Frame;
 use flextight::holders::Detection;
+use flextight::model::Model;
 use flextight::scanner::{ScanInfo, ScanRequest};
 use flextight::usage::Usage;
 use serde::{Deserialize, Serialize};
@@ -18,7 +20,8 @@ use crate::RemoteHost;
 
 #[derive(Clone, Debug)]
 pub enum Source {
-    Simulator,
+    /// The simulator of a model.
+    Simulator(Model),
     Device(Candidate),
     /// A scanner on another machine, served by a scanner host (see [`crate::client`]).
     Remote(RemoteHost),
@@ -66,6 +69,10 @@ pub enum Command {
     /// the config folder's `Scanners`. None (the default) keeps none. Applies to this
     /// machine's own scanner only: never sent to a scanner host.
     SetStateBackups(Option<std::path::PathBuf>),
+    /// The folder with the imported scanner firmware, for the older scanners that take it at each
+    /// power-on. None (the default) has none. Applies to this machine's own scanner only: never
+    /// sent to a scanner host, which has its own.
+    SetFirmwareRoot(Option<std::path::PathBuf>),
 }
 
 /// What a band of live rows belongs to.
@@ -202,19 +209,36 @@ pub enum Event {
 /// A scanner host's scanner firmware, as it reports it ([`Event::HostFirmware`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HostFirmware {
-    /// The set the host keeps; None when it has none (or it is damaged: see `error`).
+    /// The 848's set ([`Kit::P3`]); None when the host has none (or it is damaged: see
+    /// `error`).
     pub installed: Option<Manifest>,
+    /// The sets of the other kits the host keeps ([`crate::compat::FIRMWARE_KITS`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kits: Vec<Manifest>,
     /// Why the stored set cannot be used, or why the firmware sent last was refused.
     pub error: Option<String>,
     /// The host takes firmware from its clients (`flexctl serve` without
     /// `--no-remote-firmware`).
     pub accepts: bool,
+    /// The model ([`Model::key`]) of the real scanner the host found when a client last connected.
+    /// An older scanner that was just turned on needs its firmware before it can connect, so
+    /// this is all a client learns about it. None before that, and from an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scanner: Option<String>,
 }
 
 impl HostFirmware {
-    /// The host has a checked set, so a real scanner there may be used.
-    pub fn ready(&self) -> bool {
-        self.installed.is_some()
+    /// The set of `kit` the host keeps.
+    pub fn set(&self, kit: Kit) -> Option<&Manifest> {
+        match kit {
+            Kit::P3 => self.installed.as_ref(),
+            kit => self.kits.iter().find(|m| m.kit() == Some(kit)),
+        }
+    }
+
+    /// The host has a checked set of `kit`, so a real scanner there that uses it may be used.
+    pub fn ready(&self, kit: Kit) -> bool {
+        self.set(kit).is_some()
     }
 }
 

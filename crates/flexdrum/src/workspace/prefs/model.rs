@@ -327,6 +327,9 @@ pub struct AppSettings {
     pub include_serial: bool,
     /// A scanner on another machine (Settings > Connect > Network scanner).
     pub network: NetworkSettings,
+    /// The Flextights the person plans to use, as `Model::key`s in the order chosen. Empty until
+    /// they answer; see `workspace/scanner_models.rs`.
+    pub scanners: Vec<String>,
     /// The user went through the start of the welcome guide, or an earlier version showed the
     /// guide or the firmware sheet on a first launch.
     #[serde(default)]
@@ -759,6 +762,7 @@ impl Default for AppSettings {
             idle_minutes: 10,
             include_serial: true,
             network: NetworkSettings::default(),
+            scanners: Vec::new(),
             firmware_intro_seen: false,
             beta_notice_agreed: false,
             info_section_seen: true,
@@ -811,9 +815,13 @@ impl AppSettings {
         let unprofiled = value
             .as_ref()
             .is_some_and(|v| v.get("performance").is_none());
+        let not_asked = value.as_ref().is_some_and(before_scanner_question);
         let mut s: AppSettings = value
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
+        if not_asked {
+            s.scanners = vec![flextight::model::Model::F848.key().into()];
+        }
         if unprofiled {
             crate::performance::migrate(&mut s);
         }
@@ -830,6 +838,12 @@ impl AppSettings {
             let _ = std::fs::write(Self::path(), j);
         }
     }
+}
+
+/// A settings file from before the app asked for the scanner. The app knew only the 848, so that
+/// is the scanner its user has.
+fn before_scanner_question(file: &serde_json::Value) -> bool {
+    file.get("scanners").is_none()
 }
 
 /// Cache sizes offered in Settings, GB.
@@ -869,6 +883,15 @@ mod tests {
         let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert!(back.calibrate_every_scan && !back.include_serial);
         assert_eq!(back.cal_policy().idle_limit, Duration::from_secs(25 * 60));
+    }
+
+    #[test]
+    fn only_a_file_without_the_scanner_question_gets_the_848() {
+        let old = serde_json::json!({ "collapsed": [] });
+        assert!(super::before_scanner_question(&old));
+        // Asked and not answered yet stays so.
+        let new = serde_json::to_value(AppSettings::default()).unwrap();
+        assert!(!super::before_scanner_question(&new));
     }
 
     #[test]

@@ -90,6 +90,7 @@ mod saved_scanners;
 mod scan_crop;
 mod scan_jobs;
 mod scan_progress;
+mod scanner_models;
 mod selective_color;
 mod session_events;
 mod settings_links;
@@ -128,7 +129,7 @@ use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
 use flexdrum_imaging::paste::PasteGroups;
 use flexdrum_imaging::reference::{Picture, Placement};
 use flexdrum_imaging::settings::ImageSetting;
-use flextight::frames::{FRAMES_848, Frame};
+use flextight::frames::Frame;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 
@@ -137,7 +138,7 @@ pub(crate) use crate::doc::Aspect;
 use crate::doc::{BeforeKind, Clip, Kind, OpenDoc, Step};
 use crate::holder_editor::{HolderEditor, Profiles};
 use crate::render::{self, HistSource, Histogram};
-use crate::session::{Command, Session, Source};
+use crate::session::{Command, Session};
 
 pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
@@ -881,14 +882,6 @@ fn knob_slider(k: &Knob, cx: &mut App) -> Entity<SliderState> {
     })
 }
 
-fn standard_frame(id: i32) -> Frame {
-    FRAMES_848
-        .iter()
-        .find(|f| f.id == id)
-        .copied()
-        .unwrap_or(FRAMES_848[0])
-}
-
 impl Workspace {
     /// True when no scan, render or save is in flight (used by the UI test harness).
     pub fn is_idle(&self) -> bool {
@@ -908,8 +901,11 @@ impl Workspace {
 
     /// Connects the simulator and takes a preview, for trying the app without a scanner.
     pub fn demo(&mut self, cx: &mut Context<Self>) {
-        self.session.send(Command::Connect(Source::Simulator));
-        self.start_preview(cx);
+        let model = self.connect_simulator();
+        // The preview is asked for before the connection says which scanner it is.
+        self.set_frame_model(model);
+        let detect = self.settings.auto_detect_holder && model.reads_holder_code();
+        self.preview_frame(detect, cx);
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Workspace {
@@ -965,6 +961,7 @@ impl Workspace {
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
         session.send(Command::SetStateBackups(Some(config_dir().scanners())));
+        session.send(Command::SetFirmwareRoot(Some(firmware::firmware_root())));
         let profiles = cx.new(|_| Profiles::load(config_dir().holders()));
         let profiles_watch = cx.observe(&profiles, |_, _, cx| cx.notify());
         let focus = cx.focus_handle();
@@ -1054,7 +1051,7 @@ impl Workspace {
             panels_status: None,
             updates: Default::default(),
             devices: Vec::new(),
-            frame: standard_frame(1),
+            frame: scanner_models::first_frame(flextight::model::Model::F848),
             profiles,
             settings,
             input_profile: Arc::new(prefs::load_input_profile()),

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use fff_format::image::Image;
 use flextight::calib_cache::CalPolicy;
+use flextight::firmware::Kit;
 use flextight::firmware::import::Role;
 use flextight::focus::Sweep;
 use flextight::frames::Frame;
@@ -690,7 +691,15 @@ impl ToHost {
             | ToHost::Skip(_)
             | ToHost::Reorder(_)
             | ToHost::Ping => None,
-            ToHost::SendFirmware { .. } => Some(compat::FIRMWARE),
+            // A host from before the other kits still takes the 848's.
+            ToHost::SendFirmware { files, .. } => {
+                let p3 = files.iter().all(|f| Kit::P3.roles().contains(&f.role));
+                Some(if p3 {
+                    compat::FIRMWARE
+                } else {
+                    compat::FIRMWARE_KITS
+                })
+            }
         }
     }
 
@@ -706,7 +715,7 @@ impl ToHost {
             Command::CheckFocus(r) => ToHost::CheckFocus(r),
             Command::Detail(r) => ToHost::Detail(r),
             // The session keeps it on this machine (see `Command::SetStateBackups`).
-            Command::SetStateBackups(_) => ToHost::Ping,
+            Command::SetStateBackups(_) | Command::SetFirmwareRoot(_) => ToHost::Ping,
         }
     }
 }
@@ -1774,11 +1783,31 @@ mod tests {
     }
 
     #[test]
+    fn firmware_an_older_host_does_not_know_needs_its_own_feature() {
+        for kit in Kit::ALL {
+            let files: Vec<_> = kit.roles().iter().map(|&r| (r, vec![1u8])).collect();
+            let want = match kit {
+                Kit::P3 => compat::FIRMWARE,
+                _ => compat::FIRMWARE_KITS,
+            };
+            let (msg, _) = send_firmware("Mac", &files);
+            assert_eq!(msg.feature(), Some(want), "{kit:?}");
+        }
+        // The report of a host that has only the 848's set reads as before, both ways.
+        let older = r#"{"installed":null,"error":null,"accepts":true}"#;
+        let report: HostFirmware = serde_json::from_str(older).unwrap();
+        assert!(report.kits.is_empty());
+        assert_eq!(serde_json::to_string(&report).unwrap(), older);
+    }
+
+    #[test]
     fn an_older_client_reads_a_welcome_with_firmware() {
         let report = HostFirmware {
             installed: None,
+            kits: Vec::new(),
             error: Some("damaged".into()),
             accepts: true,
+            scanner: Some("photo".into()),
         };
         let welcome = ToClient::Welcome {
             host: "scanpc".into(),

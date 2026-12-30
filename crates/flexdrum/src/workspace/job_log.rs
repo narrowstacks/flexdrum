@@ -312,7 +312,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         for j in &mut jobs {
-            j.check_holder = self.settings.check_holder;
+            j.check_holder = self.settings.check_holder && self.model().reads_holder_code();
         }
         self.holder_note = None;
         self.scan_run = Some(scan_progress::ScanRun::new(first..self.next_job));

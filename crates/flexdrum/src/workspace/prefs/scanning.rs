@@ -85,37 +85,43 @@ impl Workspace {
             );
         }
 
+        // Some scanners cannot read the holder.
+        let reads = self.model().reads_holder_code();
         div()
             .v_flex()
             .child(Self::pref_group(
                 &t!("prefs-scanning-group-new-documents"),
                 cx,
             ))
-            .child(Self::pref_row(
-                &t!("prefs-scanning-holder"),
-                Self::pref_check(
-                    "pref-detect",
-                    t!("prefs-scanning-detect"),
-                    s.auto_detect_holder,
-                    |s| s.auto_detect_holder = !s.auto_detect_holder,
+            .when(reads, |d| {
+                d.child(Self::pref_row(
+                    &t!("prefs-scanning-holder"),
+                    Self::pref_check(
+                        "pref-detect",
+                        t!("prefs-scanning-detect"),
+                        s.auto_detect_holder,
+                        |s| s.auto_detect_holder = !s.auto_detect_holder,
+                        cx,
+                    ),
+                    None,
                     cx,
-                ),
-                None,
-                cx,
-            ))
-            .child(Self::pref_row_info(
-                &t!("prefs-scanning-batch"),
-                Some(t!("prefs-scanning-batch", "info")),
-                Self::pref_check(
-                    "pref-check-holder",
-                    t!("prefs-scanning-check-holder"),
-                    s.check_holder,
-                    |s| s.check_holder = !s.check_holder,
+                ))
+            })
+            .when(reads, |d| {
+                d.child(Self::pref_row_info(
+                    &t!("prefs-scanning-batch"),
+                    Some(t!("prefs-scanning-batch", "info")),
+                    Self::pref_check(
+                        "pref-check-holder",
+                        t!("prefs-scanning-check-holder"),
+                        s.check_holder,
+                        |s| s.check_holder = !s.check_holder,
+                        cx,
+                    ),
+                    None,
                     cx,
-                ),
-                None,
-                cx,
-            ))
+                ))
+            })
             .child(Self::pref_row(
                 &t!("prefs-scanning-film-type"),
                 film,

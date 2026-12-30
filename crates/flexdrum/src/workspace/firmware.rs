@@ -6,7 +6,9 @@
 
 use std::path::PathBuf;
 
-use flextight::firmware::import::{self, Installed};
+use flextight::firmware::Kit;
+use flextight::firmware::import::{self, Installed, Role, model_names};
+use flextight::model::Model;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -35,8 +37,9 @@ fn skip_onboarding() -> bool {
 /// What the app knows about the stored firmware and a running import.
 #[derive(Default)]
 pub(super) struct FirmwareUi {
-    pub installed: Option<Installed>,
-    /// The stored set is damaged, or the last import failed.
+    /// The stored sets, one for each kit, in [`Kit::ALL`] order.
+    pub sets: Vec<(Kit, Installed)>,
+    /// A stored set is damaged, or the last import failed.
     pub error: Option<String>,
     /// What a running import is reading.
     pub importing: Option<String>,
@@ -55,47 +58,84 @@ impl FirmwareUi {
     }
 
     fn reload(&mut self) {
-        match import::installed(&firmware_root()) {
-            Ok(i) => {
-                self.installed = i;
-                self.error = None;
-            }
-            Err(e) => {
-                self.installed = None;
-                self.error = Some(t!("firmware-damaged", error = e.to_string()));
+        self.sets.clear();
+        self.error = None;
+        let root = firmware_root();
+        for kit in Kit::ALL {
+            match import::installed(&root, kit) {
+                Ok(i) => self.sets.extend(i.map(|i| (kit, i))),
+                Err(e) => self.error = Some(t!("firmware-damaged", error = e.to_string())),
             }
         }
     }
 
-    /// A checked set is stored, so a real scanner may connect.
-    pub fn ready(&self) -> bool {
-        self.installed.is_some()
+    /// The stored set of `kit`.
+    pub fn set(&self, kit: Kit) -> Option<&Installed> {
+        self.sets.iter().find(|(k, _)| *k == kit).map(|(_, i)| i)
     }
 
-    /// Whether a real scanner may scan: the host's set when a host is the scanner (`remote`),
-    /// else this computer's. A host that says nothing about its firmware is trusted.
-    pub fn usable(&self, remote: bool) -> bool {
+    /// The kits `models` need that are not stored.
+    pub fn missing(&self, models: &[Model]) -> Vec<Kit> {
+        let mut kits = Kit::for_models(models);
+        kits.retain(|k| self.set(*k).is_none());
+        kits
+    }
+
+    /// Whether a real scanner of `model` may scan: with the host's set when a host is the
+    /// scanner (`remote`), else with this computer's. A host that says nothing about its
+    /// firmware is trusted.
+    pub fn usable(&self, remote: bool, model: Model) -> bool {
+        let kit = Kit::of(model);
         if remote {
-            self.host.as_ref().is_none_or(HostFirmware::ready)
+            self.host.as_ref().is_none_or(|h| h.ready(kit))
         } else {
-            self.ready()
+            self.set(kit).is_some()
         }
     }
 
-    /// The host has no set, takes one, and this computer has one to send.
-    pub fn can_send(&self) -> bool {
-        self.ready() && !self.sending && self.host.as_ref().is_some_and(|h| h.accepts && !h.ready())
+    /// The scanner a host found, as far as it says: an older one without firmware cannot connect,
+    /// so its model is known from here only.
+    fn host_scanner(&self) -> Option<Model> {
+        Model::from_key(self.host.as_ref()?.scanner.as_deref()?)
+    }
+
+    /// The host has no set for `model`, takes one, and this computer has one to send.
+    pub fn can_send(&self, model: Model) -> bool {
+        self.usable(false, model)
+            && !self.sending
+            && !self.usable(true, model)
+            && self.host.as_ref().is_some_and(|h| h.accepts)
+    }
+
+    /// "Verified" when the sets of all `models` are, else what the first other one is. None when
+    /// one is not stored.
+    pub fn status(&self, models: &[Model]) -> Option<&'static str> {
+        let sets: Vec<&Installed> = Kit::for_models(models)
+            .into_iter()
+            .map(|k| self.set(k))
+            .collect::<Option<_>>()?;
+        sets.iter()
+            .find(|i| !i.manifest.verified())
+            .or(sets.first())
+            .map(|i| i.manifest.status())
     }
 
     /// One line for the harness's state text.
-    pub fn debug_line(&self) -> String {
-        let set = match &self.installed {
-            Some(i) => {
-                let m = &i.manifest;
-                let versions: Vec<&str> = m.files.iter().map(|f| f.version.as_str()).collect();
-                format!("{} {}", m.status(), versions.join(" "))
-            }
-            None => "none".into(),
+    pub fn debug_line(&self, models: &[Model]) -> String {
+        let mut sets: Vec<String> = Vec::new();
+        for (kit, i) in &self.sets {
+            let m = &i.manifest;
+            let versions: Vec<&str> = m.files.iter().map(|f| f.version.as_str()).collect();
+            let set = format!("{} {}", m.status(), versions.join(" "));
+            sets.push(match kit {
+                Kit::P3 => set,
+                kit => format!("{} {set}", kit.folder()),
+            });
+        }
+        let set = if sets.is_empty() {
+            "none".into()
+        } else {
+            sets.join("; ")
         };
         let host = match &self.host {
             Some(h) => format!(
@@ -111,7 +151,7 @@ impl FirmwareUi {
              host firmware: {host}\nhost firmware sending: {}\n",
             self.importing,
             self.error,
-            if self.ready() {
+            if self.missing(models).is_empty() {
                 "enabled"
             } else {
                 "needs firmware"
@@ -134,10 +174,39 @@ impl Workspace {
         if self.settings.beta_notice_agreed || skip_onboarding() {
             return;
         }
-        if self.settings.firmware_intro_seen || self.fw.ready() {
+        if self.settings.firmware_intro_seen || !self.fw.sets.is_empty() {
             self.setup.show_notice_alone();
         }
         self.sheet = Some(Sheet::Setup);
+    }
+
+    /// The firmware of every scanner the person plans to use is stored.
+    pub(super) fn firmware_ready(&self) -> bool {
+        self.fw.missing(&self.settings.scanner_models()).is_empty()
+    }
+
+    /// The model whose firmware matters: the connected scanner's, else the one a scanner host
+    /// found and cannot connect yet, else the one the app plans for.
+    pub(super) fn firmware_model(&self) -> Model {
+        if self.connected.is_none()
+            && self.session.is_remote()
+            && let Some(model) = self.fw.host_scanner()
+        {
+            return model;
+        }
+        self.model()
+    }
+
+    /// The scanner in use has the firmware it needs. The simulator needs none.
+    pub(super) fn firmware_usable(&self) -> bool {
+        self.simulated
+            || self
+                .fw
+                .usable(self.session.is_remote(), self.firmware_model())
+    }
+
+    pub(super) fn can_send_firmware(&self) -> bool {
+        self.fw.can_send(self.firmware_model())
     }
 
     /// Connects a real scanner, or asks for the firmware first when none is stored.
@@ -147,7 +216,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.fw.ready() {
+        // It is the person's scanner from here on, so an import copies its firmware too.
+        self.use_scanner(scanner.model, cx);
+        if self.fw.usable(false, scanner.model) {
             self.session.send(Command::Connect(Source::Device(scanner)));
         } else {
             self.status = t!("status-firmware-needed");
@@ -166,20 +237,26 @@ impl Workspace {
     /// What the scanner host says about its firmware. On the host's first report for a real
     /// scanner without firmware, the firmware sheet opens (see [`Self::host_firmware_needed`]).
     pub(super) fn host_firmware(&mut self, f: HostFirmware) {
-        if std::mem::take(&mut self.fw.sending) {
-            self.status = match (&f.error, &f.installed) {
+        let answer = std::mem::take(&mut self.fw.sending);
+        if answer {
+            self.status = match (&f.error, f.set(Kit::of(self.firmware_model()))) {
                 (Some(e), _) => t!("firmware-host-refused", error = e.clone()),
                 (None, Some(m)) => t!("status-firmware-sent", status = m.status()),
                 (None, None) => t!("firmware-host-none"),
             };
         }
         self.fw.host = Some(f);
+        // An older scanner cannot connect before it has its firmware.
+        if !answer && self.connected.is_none() && self.fw.host_scanner().is_some() {
+            self.simulated = false;
+            self.host_firmware_needed();
+        }
     }
 
-    /// After a host's real scanner connects: when the host has no firmware, say so and open the
-    /// firmware sheet, where the user sends this computer's set (or imports one first).
+    /// A host's real scanner connects, or the host found one: when the host has no firmware for
+    /// it, say so and open the firmware sheet, where the user sends this computer's set (or imports one first).
     pub(super) fn host_firmware_needed(&mut self) {
-        let needed = self.fw.host.as_ref().is_some_and(|h| !h.ready());
+        let needed = !self.fw.usable(true, self.firmware_model());
         if !needed || self.simulated || !self.session.is_remote() {
             return;
         }
@@ -197,7 +274,7 @@ impl Workspace {
 
     /// Sends the stored set to the scanner host, which checks and keeps it.
     pub fn send_firmware_to_host(&mut self, cx: &mut Context<Self>) {
-        let Some(inst) = self.fw.installed.clone() else {
+        let Some(inst) = self.fw.set(Kit::of(self.firmware_model())).cloned() else {
             return;
         };
         match import::installed_files(&inst) {
@@ -220,7 +297,7 @@ impl Workspace {
         let (name, color, text) = if self.fw.sending {
             (IconName::LoaderCircle, p.muted, t!("firmware-sending"))
         } else {
-            match &h.installed {
+            match h.set(Kit::of(self.firmware_model())) {
                 Some(m) => {
                     let files: Vec<String> = m
                         .files
@@ -236,6 +313,7 @@ impl Workspace {
                         if m.verified() { p.ok } else { p.warn },
                         t!(
                             "firmware-host-installed",
+                            scanner = self.firmware_model().name(),
                             status = m.status().to_lowercase(),
                             files = files.join(", ")
                         ),
@@ -280,7 +358,7 @@ impl Workspace {
             button(id, ButtonKind::Primary, ButtonSize::Small, cx)
                 .icon(icon(IconName::ArrowUpToLine))
                 .label(t!("firmware-send-to-host"))
-                .unavailable(!self.fw.can_send())
+                .unavailable(!self.can_send_firmware())
                 .on_click(cx.listener(|this, _, _, cx| this.send_firmware_to_host(cx))),
         )
     }
@@ -303,9 +381,10 @@ impl Workspace {
         self.fw.error = None;
         let (tx, rx) = async_channel::unbounded();
         let root = firmware_root();
+        let models = self.settings.scanner_models();
         cx.background_executor()
             .spawn(async move {
-                let done = import::import(&path, &root, &mut |m: &str| {
+                let done = import::import(&path, &root, &models, &mut |m: &str| {
                     let _ = tx.send_blocking(Msg::Progress(m.into()));
                 })
                 .map(|_| ())
@@ -323,10 +402,9 @@ impl Workspace {
                             w.fw.reload();
                             match result {
                                 Ok(()) => {
-                                    w.status = match &w.fw.installed {
-                                        Some(i) => {
-                                            t!("status-firmware", status = i.manifest.status())
-                                        }
+                                    let models = w.settings.scanner_models();
+                                    w.status = match w.fw.status(&models) {
+                                        Some(status) => t!("status-firmware", status = status),
                                         None => t!("status-firmware-imported"),
                                     };
                                 }
@@ -343,7 +421,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The stored set, a running import or the last error, with an icon.
+    /// The stored sets, the ones the chosen scanners still need, a running import or the last
+    /// error, with an icon.
     pub(super) fn firmware_status(&self, cx: &App) -> Div {
         let p = palette(cx);
         let line = |name: IconName, color: Hsla, text: String| {
@@ -371,50 +450,58 @@ impl Workspace {
         if let Some(e) = &self.fw.error {
             out = out.child(line(IconName::CircleX, p.danger, e.clone()));
         }
-        match &self.fw.installed {
-            Some(inst) => {
-                let m = &inst.manifest;
-                let color = if m.verified() { p.ok } else { p.warn };
-                let files: Vec<String> = m
-                    .files
-                    .iter()
-                    .map(|f| format!("{} {}", f.name, f.version))
-                    .collect();
-                out = out
-                    .child(line(
-                        if m.verified() {
-                            IconName::CircleCheck
-                        } else {
-                            IconName::TriangleAlert
-                        },
-                        color,
-                        t!(
-                            "firmware-installed",
-                            status = m.status().to_lowercase(),
-                            files = files.join(", ")
-                        ),
-                    ))
-                    .child(
-                        div()
-                            .pl_6()
-                            .text_role(TextRole::Caption, cx)
-                            .text_color(p.muted)
-                            .child(t!("firmware-from", source = m.source.to_string())),
-                    );
-                for w in &m.warnings {
-                    out = out.child(
-                        div()
-                            .pl_6()
-                            .text_role(TextRole::Caption, cx)
-                            .text_color(p.warn)
-                            .child(w.clone()),
-                    );
-                }
+        let chosen = self.settings.scanner_models();
+        for (kit, inst) in &self.fw.sets {
+            let m = &inst.manifest;
+            let color = if m.verified() { p.ok } else { p.warn };
+            let files: Vec<String> = m
+                .files
+                .iter()
+                .map(|f| format!("{} {}", f.name, f.version))
+                .collect();
+            out = out
+                .child(line(
+                    if m.verified() {
+                        IconName::CircleCheck
+                    } else {
+                        IconName::TriangleAlert
+                    },
+                    color,
+                    t!(
+                        "firmware-installed",
+                        scanner = model_names(*kit, &chosen),
+                        status = m.status().to_lowercase(),
+                        files = files.join(", ")
+                    ),
+                ))
+                .child(
+                    div()
+                        .pl_6()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .child(t!("firmware-from", source = m.source.to_string())),
+                );
+            for w in &m.warnings {
+                out = out.child(
+                    div()
+                        .pl_6()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.warn)
+                        .child(w.clone()),
+                );
             }
-            None if self.fw.error.is_none() => {
-                out = out.child(line(IconName::Info, p.muted, t!("firmware-none")));
-            }
-            None => {}
+        }
+        for kit in self.fw.missing(&chosen) {
+            let files: Vec<&str> = kit.roles().iter().map(|r| Role::file_name(*r)).collect();
+            out = out.child(line(
+                IconName::Info,
+                p.muted,
+                t!(
+                    "firmware-missing",
+                    scanner = model_names(kit, &chosen),
+                    files = files.join(", ")
+                ),
+            ));
         }
         out
     }
@@ -475,7 +562,7 @@ impl Workspace {
                         .child(div().pt_1().h_flex().child(control)),
                 )
         };
-        let ready = self.fw.ready();
+        let ready = self.firmware_ready();
         // A scanner host that reported its firmware: step 3 sends this computer's set to it.
         let host = self.session.is_remote() && self.fw.host.is_some();
         let host_status = if host {
@@ -484,7 +571,7 @@ impl Workspace {
             None
         };
         // Done when the scanner in use can scan.
-        let ready = if host { self.fw.usable(true) } else { ready };
+        let ready = if host { self.firmware_usable() } else { ready };
         div()
             .v_flex()
             .gap_1()
@@ -523,7 +610,7 @@ impl Workspace {
                 d.child(step(
                     "3",
                     &t!("firmware-host-step"),
-                    &if self.fw.host.as_ref().is_some_and(HostFirmware::ready) {
+                    &if self.fw.usable(true, self.firmware_model()) {
                         t!("firmware-host-note-done")
                     } else if accepts {
                         t!("firmware-host-note")
@@ -562,15 +649,12 @@ impl Workspace {
                             .h_flex()
                             .gap_2()
                             .when(!ready, |d| {
-                                d.child(tid(
+                                d.child(self.simulator_button(
                                     "fw-sim",
-                                    button("fw-sim", ButtonKind::Secondary, ButtonSize::Small, cx)
-                                        .icon(icon(IconName::Cpu))
-                                        .label(t!("firmware-use-simulator"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.session.send(Command::Connect(Source::Simulator));
-                                            this.close_sheet(window, cx);
-                                        })),
+                                    ButtonKind::Secondary,
+                                    t!("firmware-use-simulator"),
+                                    true,
+                                    cx,
                                 ))
                             })
                             .child(tid(
@@ -600,7 +684,12 @@ impl Workspace {
 
     /// Settings > Connect: what is stored, with import, reveal and download.
     pub(super) fn firmware_prefs(&mut self, cx: &mut Context<Self>) -> Div {
-        let dir = self.fw.installed.as_ref().map(|i| i.dir.clone());
+        // One set: its folder. More: the folder they are in.
+        let dir = match &self.fw.sets[..] {
+            [] => None,
+            [(_, set)] => Some(set.dir.clone()),
+            _ => Some(firmware_root()),
+        };
         // Three buttons once a set is stored: wrap them, or the last one is cut off in a narrow pane.
         let buttons = div()
             .h_flex()
@@ -615,7 +704,7 @@ impl Workspace {
                     cx,
                 )
                 .icon(icon(IconName::FolderOpen))
-                .label(if self.fw.ready() {
+                .label(if self.firmware_ready() {
                     t!("firmware-reimport")
                 } else {
                     t!("library-import")

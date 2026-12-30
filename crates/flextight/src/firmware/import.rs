@@ -1,8 +1,9 @@
-//! Firmware import: finds the 848's firmware files in the FlexColor download the user picked,
-//! checks them and keeps a copy in the app's support folder with a manifest.
+//! Firmware import: finds the firmware files of the user's scanners in the FlexColor download the
+//! user picked, checks them and keeps a copy in the app's support folder, one folder with a
+//! manifest for each [`Kit`].
 //!
 //! Nothing here downloads anything. The user gets FlexColor from Hasselblad's own page
-//! ([`DOWNLOAD_PAGE`]) and points the app at it; only the three firmware files are copied out,
+//! ([`DOWNLOAD_PAGE`]) and points the app at it; only the firmware files are copied out,
 //! never FlexColor's program, help or other resources.
 //!
 //! Hasselblad serves both downloads as a `.zip`: the Mac one holds `FlexColor 4.8.13
@@ -21,7 +22,8 @@
 //! and pick what is inside. A damaged archive nested in the source is skipped.
 //!
 //! Verification: every file must pass the structural checks the driver relies on (OS code size
-//! and version string, the FPGA header, design and sync word). Files whose SHA-256 is in
+//! and version string, the FPGA header, design, version and sync word, the INQUIRY data inside a
+//! protocol 1 file). Files whose SHA-256 is in
 //! [`KNOWN`] are "verified"; structurally valid unknown files are accepted with a warning.
 
 use std::io::{self, Cursor, Read};
@@ -30,53 +32,151 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{CCD_FPGA, FirmwareSet, Kit, MAIN_FPGA, OS_CODE, os_code_version};
+use super::{
+    CCD_FPGA, CCD_FPGA_949, Kit, MAIN_FPGA, MAIN_FPGA_949, MICROCODE_LEN, OS_CODE, os_code_version,
+};
+use crate::model::Model;
 use crate::{Error, Result};
 
 /// Hasselblad's downloads page, where FlexColor (Mac and Windows) is offered. Vendor pages move:
 /// check this at release time.
 pub const DOWNLOAD_PAGE: &str = "https://www.hasselblad.com/my-hasselblad/downloads/";
 
-/// The folder (under the firmware root) and manifest of the 848 set.
-pub const MODEL_848: &str = "848";
 const MANIFEST: &str = "manifest.json";
 
-/// One firmware file the 848 needs.
+/// One firmware file a scanner needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     OsCode,
+    /// The main FPGA of the 848 and the models like it.
     MainFpga,
     CcdFpga,
+    /// The main FPGA of the 949, RF and X5.
+    #[serde(rename = "main_fpga_949")]
+    MainFpga949,
+    #[serde(rename = "ccd_fpga_949")]
+    CcdFpga949,
+    /// Protocol 1 firmware, one file for each family.
+    MicrocodePhoto,
+    MicrocodePrecision,
+    MicrocodeProgression,
 }
 
 impl Role {
-    pub const ALL: [Role; 3] = [Role::OsCode, Role::MainFpga, Role::CcdFpga];
+    pub const ALL: [Role; 8] = [
+        Role::OsCode,
+        Role::MainFpga,
+        Role::CcdFpga,
+        Role::MainFpga949,
+        Role::CcdFpga949,
+        Role::MicrocodePhoto,
+        Role::MicrocodePrecision,
+        Role::MicrocodeProgression,
+    ];
 
     /// The name the file is stored under; installers use other cases (`oscode.bin`).
     pub fn file_name(self) -> &'static str {
+        self.names()[0]
+    }
+
+    /// The names FlexColor ships the file under, [`Role::file_name`] first. The Windows 4.8
+    /// installer calls the 949's FPGA files `main.BIT` and `ccd.BIT`. Other FlexColor folders
+    /// have an unrelated `ccd.bit`, which [`check`] refuses.
+    fn names(self) -> &'static [&'static str] {
         match self {
-            Role::OsCode => OS_CODE,
-            Role::MainFpga => MAIN_FPGA,
-            Role::CcdFpga => CCD_FPGA,
+            Role::OsCode => &[OS_CODE],
+            Role::MainFpga => &[MAIN_FPGA],
+            Role::CcdFpga => &[CCD_FPGA],
+            Role::MainFpga949 => &[MAIN_FPGA_949, "main.bit"],
+            Role::CcdFpga949 => &[CCD_FPGA_949, "ccd.bit"],
+            Role::MicrocodePhoto => &["microcod.dtp"],
+            Role::MicrocodePrecision => &["MICROCOD.3XX"],
+            Role::MicrocodeProgression => &["Microcod.a3"],
         }
     }
 
-    /// The role of a file named `name` (any case, any folder), if the 848 needs it.
+    /// The role of a file named `name` (any case, any folder), if a scanner needs it.
     pub fn for_name(name: &str) -> Option<Role> {
         let base = base_name(name);
         Role::ALL
             .into_iter()
-            .find(|r| base.eq_ignore_ascii_case(r.file_name()))
+            .find(|r| r.names().iter().any(|n| base.eq_ignore_ascii_case(n)))
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Role::OsCode => "OS code",
-            Role::MainFpga => "Main FPGA",
-            Role::CcdFpga => "CCD FPGA",
+            Role::MainFpga | Role::MainFpga949 => "Main FPGA",
+            Role::CcdFpga | Role::CcdFpga949 => "CCD FPGA",
+            Role::MicrocodePhoto | Role::MicrocodePrecision | Role::MicrocodeProgression => {
+                "Firmware"
+            }
         }
     }
+}
+
+impl Kit {
+    pub const ALL: [Kit; 5] = [
+        Kit::P3,
+        Kit::P949,
+        Kit::Photo,
+        Kit::Precision,
+        Kit::Progression,
+    ];
+
+    /// The files of the kit.
+    pub fn roles(self) -> &'static [Role] {
+        match self {
+            Kit::P3 => &[Role::OsCode, Role::MainFpga, Role::CcdFpga],
+            Kit::P949 => &[Role::OsCode, Role::MainFpga949, Role::CcdFpga949],
+            Kit::Photo => &[Role::MicrocodePhoto],
+            Kit::Precision => &[Role::MicrocodePrecision],
+            Kit::Progression => &[Role::MicrocodeProgression],
+        }
+    }
+
+    /// The kit's folder under the firmware root, and `model` in its manifest. "848" is from
+    /// before there were other kits.
+    pub fn folder(self) -> &'static str {
+        match self {
+            Kit::P3 => "848",
+            Kit::P949 => "949",
+            Kit::Photo => "photo",
+            Kit::Precision => "precision",
+            Kit::Progression => "progression",
+        }
+    }
+
+    /// The kits `models` need, each once, in [`Kit::ALL`] order.
+    pub fn for_models(models: &[Model]) -> Vec<Kit> {
+        Kit::ALL
+            .into_iter()
+            .filter(|k| models.iter().any(|m| Kit::of(*m) == *k))
+            .collect()
+    }
+}
+
+/// The names of the models in `models` that use `kit`, for messages: "Flextight 848, Flextight
+/// X1". The kit's best known model when none do.
+pub fn model_names(kit: Kit, models: &[Model]) -> String {
+    let names: Vec<&str> = models
+        .iter()
+        .filter(|m| Kit::of(**m) == kit)
+        .map(|m| m.name())
+        .collect();
+    if names.is_empty() {
+        return match kit {
+            Kit::P3 => Model::F848,
+            Kit::P949 => Model::F949,
+            Kit::Photo => Model::Photo,
+            Kit::Precision => Model::Precision,
+            Kit::Progression => Model::Progression,
+        }
+        .name()
+        .into();
+    }
+    names.join(", ")
 }
 
 /// A firmware file seen in a FlexColor release.
@@ -87,8 +187,8 @@ pub struct Known {
     pub release: &'static str,
 }
 
-/// Known-good 848 files. The Mac 4.8.13 bundle and the Windows 4.8.9.1 installer carry
-/// byte-identical copies.
+/// Known-good files. The Mac 4.8.13 bundle and the Windows 4.8.9.1 installer carry byte-identical
+/// copies, and FlexColor 4.0.3 differs only in its older OS code.
 pub const KNOWN: &[Known] = &[
     Known {
         role: Role::OsCode,
@@ -105,6 +205,36 @@ pub const KNOWN: &[Known] = &[
         sha256: "1ac3d8e4f6cf01ac88ec0dea1133eae4e757fdc3e96fcb70a9aff3dbadc26e88",
         release: "FlexColor 4.8",
     },
+    Known {
+        role: Role::OsCode,
+        sha256: "1670a1cb130bb5679ef0977f3c2bb7dc5f349646aa409623b288fd5ebbf38a4e",
+        release: "FlexColor 4.0.3 (R181)",
+    },
+    Known {
+        role: Role::MainFpga949,
+        sha256: "a8fca73b4c79e2f0868507be4f3d182e2501dc05653646f2eb7a24d970dd148a",
+        release: "FlexColor 4.8",
+    },
+    Known {
+        role: Role::CcdFpga949,
+        sha256: "575d3498698d167067c25aa9bc94e62f33650c15f52ec406a011565d98f7290b",
+        release: "FlexColor 4.8",
+    },
+    Known {
+        role: Role::MicrocodePhoto,
+        sha256: "b6a9570a6f51bfce3b51091857f49b81e7e7fd0e9c6e2255544508ae0590a4ac",
+        release: "FlexColor 4.8",
+    },
+    Known {
+        role: Role::MicrocodePrecision,
+        sha256: "d8d7188574c52b255cf7940bef7cc9192f744693aabc1f735758b7fecdec65f3",
+        release: "FlexColor 4.8",
+    },
+    Known {
+        role: Role::MicrocodeProgression,
+        sha256: "3e051f561d2496367df2ce8c5eadf2fa53a9f9f1fec84e57186b81fab6b53140",
+        release: "FlexColor 4.8",
+    },
 ];
 
 /// The newest OS code release known; older ones are accepted with a warning.
@@ -118,11 +248,45 @@ const BIT_MAGIC: [u8; 12] = [
     0x09, 0x0F, 0xF0, 0x0F, 0xF0, 0x0F, 0xF0, 0x0F, 0xF0, 0x00, 0x00, 0x01,
 ];
 
-/// The design and part each 848 FPGA file is built for.
+/// The design and part each FPGA file is built for. The 848's and the 949's files say the same:
+/// only the version tells them apart ([`is_949_fpga`]).
 fn fpga_design(role: Role) -> (&'static str, &'static str) {
     match role {
-        Role::MainFpga => ("p3main.ncd", "2s100fg256"),
+        Role::MainFpga | Role::MainFpga949 => ("p3main.ncd", "2s100fg256"),
         _ => ("x3-ccd.ncd", "2s50tq144"),
+    }
+}
+
+/// Whether version `v` of an FPGA file is the 949's: its main FPGA is v13 (the 848's is v10) and
+/// its CCD FPGA v5 (the 848's is v3).
+fn is_949_fpga(role: Role, v: u8) -> bool {
+    match role {
+        Role::MainFpga | Role::MainFpga949 => v >= 13,
+        _ => v >= 5,
+    }
+}
+
+/// Where a protocol 1 file has the INQUIRY data the scanner reports once the file runs in it.
+const MICROCODE_INQUIRY: usize = 0x25;
+/// The fixed start of that data: device type 6, SCSI-2, 32 more bytes, and the vendor.
+const MICROCODE_HEAD: [u8; 16] = *b"\x06\x00\x02\x01\x20\x00\x00\x00Imacon  ";
+
+/// The kit whose one file `role` is.
+fn microcode_kit(role: Role) -> Kit {
+    match role {
+        Role::MicrocodePhoto => Kit::Photo,
+        Role::MicrocodePrecision => Kit::Precision,
+        _ => Kit::Progression,
+    }
+}
+
+/// The product in the INQUIRY data of a protocol 1 file. It is the family's: a scanner that runs
+/// the file can report another name.
+fn microcode_product(role: Role) -> &'static str {
+    match role {
+        Role::MicrocodePhoto => "FlexTight DTP",
+        Role::MicrocodePrecision => "FlexTight II",
+        _ => "FlexTight Prg",
     }
 }
 
@@ -133,7 +297,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
         .collect()
 }
 
-/// The structural checks for `role`; returns the version (`R185`, `v10`).
+/// The structural checks for `role`; returns the version (`R185`, `v10`, `M414`).
 pub fn check(role: Role, data: &[u8]) -> std::result::Result<String, String> {
     match role {
         Role::OsCode => {
@@ -147,7 +311,12 @@ pub fn check(role: Role, data: &[u8]) -> std::result::Result<String, String> {
                 .map(|v| format!("R{v}"))
                 .ok_or_else(|| "OS code has no Flextight 848 version string".into())
         }
-        Role::MainFpga | Role::CcdFpga => {
+        Role::MicrocodePhoto | Role::MicrocodePrecision | Role::MicrocodeProgression => {
+            super::check_microcode(microcode_kit(role), data).map_err(|e| e.to_string())?;
+            let revision = &data[MICROCODE_INQUIRY + 32..MICROCODE_INQUIRY + 36];
+            Ok(String::from_utf8_lossy(revision).trim_end().to_string())
+        }
+        Role::MainFpga | Role::CcdFpga | Role::MainFpga949 | Role::CcdFpga949 => {
             let fields = bit_fields(data)?;
             let (design, part) = fpga_design(role);
             let get = |k: u8| {
@@ -165,6 +334,17 @@ pub fn check(role: Role, data: &[u8]) -> std::result::Result<String, String> {
             }
             match data[0] {
                 0 => Err("FPGA file has no version".into()),
+                v if is_949_fpga(role, v)
+                    != matches!(role, Role::MainFpga949 | Role::CcdFpga949) =>
+                {
+                    let of = |is_949| if is_949 { "949" } else { "848" };
+                    let is_949 = is_949_fpga(role, v);
+                    Err(format!(
+                        "FPGA file v{v} is for the Flextight {}, not the {}",
+                        of(is_949),
+                        of(!is_949)
+                    ))
+                }
                 v => Ok(format!("v{v}")),
             }
         }
@@ -239,7 +419,7 @@ pub struct FileRecord {
     pub origin: String,
     pub size: u64,
     pub sha256: String,
-    /// `R185` for OS code, `v10` for an FPGA.
+    /// `R185` for OS code, `v10` for an FPGA, `M414` for protocol 1 firmware.
     pub version: String,
     /// The release this exact file is known from; None when the hash is not in [`KNOWN`].
     pub release: Option<String>,
@@ -248,6 +428,7 @@ pub struct FileRecord {
 /// What is stored next to an imported set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
+    /// The set's [`Kit::folder`].
     pub model: String,
     /// File or folder name the user imported from.
     pub source: String,
@@ -258,6 +439,11 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// The kit this set is; None from a newer version that knows more kits.
+    pub fn kit(&self) -> Option<Kit> {
+        Kit::ALL.into_iter().find(|k| k.folder() == self.model)
+    }
+
     /// Every file matches a known release.
     pub fn verified(&self) -> bool {
         self.files.iter().all(|f| f.release.is_some())
@@ -284,70 +470,104 @@ pub struct Checked {
     pub data: Vec<(Role, Vec<u8>)>,
 }
 
-/// Picks the best candidate per role and checks it. Errors name what is missing or invalid.
-pub fn choose(source: &str, found: Vec<Found>, notes: &[String]) -> Result<Checked> {
-    let mut records = Vec::new();
+/// The best valid file found for `role`, or why there is none.
+fn best_file(role: Role, found: &[Found]) -> std::result::Result<(FileRecord, &[u8]), String> {
+    let mut best: Option<(u8, u16, FileRecord, &[u8])> = None;
+    let mut rejected = Vec::new();
+    for f in found.iter().filter(|f| f.role == role) {
+        let version = match check(role, &f.data) {
+            Ok(v) => v,
+            Err(e) => {
+                rejected.push(format!("{}: {e}", f.origin));
+                continue;
+            }
+        };
+        let sha = sha256_hex(&f.data);
+        let release = KNOWN
+            .iter()
+            .find(|k| k.role == role && k.sha256 == sha)
+            .map(|k| k.release.to_string());
+        // A scanner is only sent a file that FlexColor ships, so another one is of no use and must
+        // not take the place of a good set. Simulators and tests have their own, made-up file.
+        let microcode = matches!(
+            role,
+            Role::MicrocodePhoto | Role::MicrocodePrecision | Role::MicrocodeProgression
+        );
+        if microcode && release.is_none() && f.data != synthetic_microcode(microcode_kit(role)) {
+            rejected.push(format!(
+                "{}: it is damaged, or from a FlexColor version that Flexdrum does not know",
+                f.origin
+            ));
+            continue;
+        }
+        // Known files first, then the newest version.
+        let rank = u8::from(release.is_some());
+        let num = version_number(&version);
+        if best
+            .as_ref()
+            .is_some_and(|(r, n, _, _)| (*r, *n) >= (rank, num))
+        {
+            continue;
+        }
+        let record = FileRecord {
+            role,
+            name: role.file_name().into(),
+            origin: f.origin.clone(),
+            size: f.data.len() as u64,
+            sha256: sha,
+            version,
+            release,
+        };
+        best = Some((rank, num, record, &f.data));
+    }
+    match best {
+        Some((_, _, record, bytes)) => Ok((record, bytes)),
+        None if rejected.is_empty() => {
+            Err(format!("{} ({}) not found", role.file_name(), role.label()))
+        }
+        None => Err(format!(
+            "{} is not valid: {}",
+            role.file_name(),
+            rejected.join("; ")
+        )),
+    }
+}
+
+/// The number in a version (`R185`, `v10`, `M414`).
+fn version_number(version: &str) -> u16 {
+    version
+        .trim_start_matches(['R', 'v', 'M'])
+        .parse()
+        .unwrap_or(0)
+}
+
+/// Picks the best file for each role of `kit` and checks it. The error lists what is missing or
+/// invalid.
+fn choose_kit(kit: Kit, source: &str, found: &[Found]) -> std::result::Result<Checked, String> {
+    let mut files = Vec::new();
     let mut data = Vec::new();
     let mut warnings = Vec::new();
     let mut problems = Vec::new();
-    for role in Role::ALL {
-        let mut best: Option<(u8, u16, FileRecord, Vec<u8>)> = None;
-        let mut rejected = Vec::new();
-        for f in found.iter().filter(|f| f.role == role) {
-            let version = match check(role, &f.data) {
-                Ok(v) => v,
-                Err(e) => {
-                    rejected.push(format!("{}: {e}", f.origin));
-                    continue;
-                }
-            };
-            let sha = sha256_hex(&f.data);
-            let release = KNOWN
-                .iter()
-                .find(|k| k.role == role && k.sha256 == sha)
-                .map(|k| k.release.to_string());
-            // Known files first, then the newest version.
-            let rank = u8::from(release.is_some());
-            let num: u16 = version.trim_start_matches(['R', 'v']).parse().unwrap_or(0);
-            if best
-                .as_ref()
-                .is_some_and(|(r, n, _, _)| (*r, *n) >= (rank, num))
-            {
-                continue;
-            }
-            let record = FileRecord {
-                role,
-                name: role.file_name().into(),
-                origin: f.origin.clone(),
-                size: f.data.len() as u64,
-                sha256: sha,
-                version,
-                release,
-            };
-            best = Some((rank, num, record, f.data.clone()));
-        }
-        match best {
-            Some((_, num, record, bytes)) => {
+    for &role in kit.roles() {
+        match best_file(role, found) {
+            Ok((record, bytes)) => {
+                let num = version_number(&record.version);
                 if role == Role::OsCode && num < NEWEST_OS {
                     warnings.push(format!(
                         "{} is R{num}, older than R{NEWEST_OS} from FlexColor 4.8. Prefer the newest FlexColor.",
                         record.name
                     ));
                 }
-                records.push(record);
-                data.push((role, bytes));
+                files.push(record);
+                data.push((role, bytes.to_vec()));
             }
-            None if rejected.is_empty() => {
-                problems.push(format!("{} ({}) not found", role.file_name(), role.label()))
-            }
-            None => problems.push(format!(
-                "{} is not valid: {}",
-                role.file_name(),
-                rejected.join("; ")
-            )),
+            Err(e) => problems.push(e),
         }
     }
-    let unknown: Vec<&str> = records
+    if !problems.is_empty() {
+        return Err(problems.join(", "));
+    }
+    let unknown: Vec<&str> = files
         .iter()
         .filter(|r| r.release.is_none())
         .map(|r| r.name.as_str())
@@ -361,36 +581,55 @@ pub fn choose(source: &str, found: Vec<Found>, notes: &[String]) -> Result<Check
             ),
         );
     }
-    if !problems.is_empty() {
-        let mut msg = format!(
-            "No usable Flextight 848 firmware in {source}: {}.",
-            problems.join(", ")
-        );
-        for n in notes {
-            msg += " ";
-            msg += n;
-        }
-        return Err(Error::Firmware(msg));
-    }
     let imported = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     Ok(Checked {
         manifest: Manifest {
-            model: MODEL_848.into(),
+            model: kit.folder().into(),
             source: source.into(),
             imported,
-            files: records,
+            files,
             warnings,
         },
         data,
     })
 }
 
-/// Looks through `source` (file or folder) for the 848 files and checks them, writing nothing.
-/// `progress` hears what is being read.
-pub fn inspect(source: &Path, progress: &mut dyn FnMut(&str)) -> Result<Checked> {
+/// The checked sets of the kits `models` need, in [`Kit::ALL`] order. Errors name what is missing
+/// or invalid for which model; files of other models do not matter.
+pub fn choose(
+    source: &str,
+    found: &[Found],
+    notes: &[String],
+    models: &[Model],
+) -> Result<Vec<Checked>> {
+    let mut sets = Vec::new();
+    let mut problems = Vec::new();
+    for kit in Kit::for_models(models) {
+        match choose_kit(kit, source, found) {
+            Ok(c) => sets.push(c),
+            Err(e) => problems.push(format!(
+                "No usable {} firmware in {source}: {e}.",
+                model_names(kit, models)
+            )),
+        }
+    }
+    if problems.is_empty() {
+        return Ok(sets);
+    }
+    problems.extend(notes.iter().cloned());
+    Err(Error::Firmware(problems.join(" ")))
+}
+
+/// Looks through `source` (file or folder) for the files `models` need and checks them, writing
+/// nothing. One set for each kit. `progress` hears what is being read.
+pub fn inspect(
+    source: &Path,
+    models: &[Model],
+    progress: &mut dyn FnMut(&str),
+) -> Result<Vec<Checked>> {
     let mut scan = Scanner {
         found: Vec::new(),
         notes: Vec::new(),
@@ -409,19 +648,26 @@ pub fn inspect(source: &Path, progress: &mut dyn FnMut(&str)) -> Result<Checked>
     }
     (scan.progress)("Checking files");
     let Scanner { found, notes, .. } = scan;
-    choose(&name, found, &notes)
+    choose(&name, &found, &notes, models)
 }
 
-/// Imports the 848 set from `source` into `root/848`, replacing what was there only once the new
-/// set is complete. Returns the manifest written.
-pub fn import(source: &Path, root: &Path, progress: &mut dyn FnMut(&str)) -> Result<Manifest> {
-    let checked = inspect(source, progress)?;
+/// Imports what `models` need from `source` into `root`, a folder for each kit, replacing what was
+/// there only when every set is complete. Returns the manifests written.
+pub fn import(
+    source: &Path,
+    root: &Path,
+    models: &[Model],
+    progress: &mut dyn FnMut(&str),
+) -> Result<Vec<Manifest>> {
+    let sets = inspect(source, models, progress)?;
     progress("Storing");
-    store(&checked, root)?;
-    Ok(checked.manifest)
+    for checked in &sets {
+        store(checked, root)?;
+    }
+    Ok(sets.into_iter().map(|c| c.manifest).collect())
 }
 
-/// Writes a checked set to `root/848` with its manifest.
+/// Writes a checked set to its kit's folder in `root` with its manifest.
 pub fn store(checked: &Checked, root: &Path) -> Result<()> {
     std::fs::create_dir_all(root)?;
     let dir = root.join(&checked.manifest.model);
@@ -441,16 +687,16 @@ pub fn store(checked: &Checked, root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The stored 848 set: its folder and manifest, after checking the files still match it.
+/// A stored set: its folder and manifest, after checking the files still match it.
 #[derive(Clone, Debug)]
 pub struct Installed {
     pub dir: PathBuf,
     pub manifest: Manifest,
 }
 
-/// The 848 set under `root`, if one was imported. Errors when it is there but damaged.
-pub fn installed(root: &Path) -> Result<Option<Installed>> {
-    let dir = root.join(MODEL_848);
+/// The set of `kit` under `root`, if one was imported. Errors when it is there but damaged.
+pub fn installed(root: &Path, kit: Kit) -> Result<Option<Installed>> {
+    let dir = root.join(kit.folder());
     let bytes = match std::fs::read(dir.join(MANIFEST)) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -458,7 +704,7 @@ pub fn installed(root: &Path) -> Result<Option<Installed>> {
     };
     let manifest: Manifest = serde_json::from_slice(&bytes)
         .map_err(|e| Error::Firmware(format!("{}: {e}", dir.join(MANIFEST).display())))?;
-    for role in Role::ALL {
+    for &role in kit.roles() {
         let rec = manifest
             .file(role)
             .ok_or_else(|| Error::Firmware(format!("manifest lists no {}", role.file_name())))?;
@@ -473,19 +719,35 @@ pub fn installed(root: &Path) -> Result<Option<Installed>> {
     Ok(Some(Installed { dir, manifest }))
 }
 
-/// Loads the stored 848 set for the driver.
-pub fn load_installed(root: &Path) -> Result<FirmwareSet> {
-    let inst = installed(root)?
-        .ok_or_else(|| Error::Firmware("no firmware imported; import FlexColor first".into()))?;
-    FirmwareSet::load(&inst.dir, Kit::P3)
+/// The stored firmware file of a protocol 1 `model`, for [`crate::Scanner::load_code`].
+pub fn load_microcode(root: &Path, model: Model) -> Result<Vec<u8>> {
+    let kit = Kit::of(model);
+    let missing = || {
+        Error::Firmware(format!(
+            "no firmware for the {} on this computer; import it from FlexColor first",
+            model.name()
+        ))
+    };
+    let set = installed(root, kit)?.ok_or_else(missing)?;
+    match (kit.roles(), installed_files(&set)?.pop()) {
+        ([role], Some((r, data))) if *role == r => Ok(data),
+        _ => Err(Error::Firmware(format!(
+            "the {} keeps its firmware and takes none at power-on",
+            model.name()
+        ))),
+    }
 }
 
-/// The files of a stored set, in [`Role::ALL`] order, after checking that they still match its
+/// The files of a stored set, in [`Kit::roles`] order, after checking that they still match its
 /// manifest. For sending the set to a scanner host.
 pub fn installed_files(inst: &Installed) -> Result<Vec<(Role, Vec<u8>)>> {
-    Role::ALL
-        .into_iter()
-        .map(|role| {
+    let kit = inst
+        .manifest
+        .kit()
+        .ok_or_else(|| Error::Firmware(format!("unknown set {}", inst.manifest.model)))?;
+    kit.roles()
+        .iter()
+        .map(|&role| {
             let rec = inst.manifest.file(role).ok_or_else(|| {
                 Error::Firmware(format!("manifest lists no {}", role.file_name()))
             })?;
@@ -522,7 +784,12 @@ pub fn receive(source: &str, files: Vec<(Role, Vec<u8>)>) -> Result<Checked> {
         }
         seen.push(*role);
     }
-    let found = files
+    // The kit all the files are of; an incomplete one fails with what is missing.
+    let kit = Kit::ALL
+        .into_iter()
+        .find(|k| seen.iter().all(|r| k.roles().contains(r)))
+        .ok_or_else(|| Error::Firmware("the files are not of one scanner family".into()))?;
+    let found: Vec<Found> = files
         .into_iter()
         .map(|(role, data)| Found {
             role,
@@ -530,14 +797,19 @@ pub fn receive(source: &str, files: Vec<(Role, Vec<u8>)>) -> Result<Checked> {
             data,
         })
         .collect();
-    choose(source, found, &[])
+    choose_kit(kit, source, &found).map_err(|e| {
+        Error::Firmware(format!(
+            "No usable {} firmware in {source}: {e}.",
+            model_names(kit, &[])
+        ))
+    })
 }
 
 fn base_name(name: &str) -> &str {
     name.rsplit(['/', '\\']).next().unwrap_or(name)
 }
 
-/// Largest firmware file taken (the 848's are at most 128 KiB).
+/// Largest firmware file taken (all known ones are at most 128 KiB).
 const MAX_FIRMWARE: u64 = 4 << 20;
 /// Largest nested container read into memory.
 const MAX_BUFFER: u64 = 512 << 20;
@@ -991,6 +1263,43 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
+/// Made-up protocol 1 firmware for `kit` that passes the structural checks and is not firmware: for
+/// a simulated scanner, which runs none, and for tests.
+#[doc(hidden)]
+pub fn synthetic_microcode(kit: Kit) -> Vec<u8> {
+    let role = kit.roles()[0];
+    let mut code = vec![0u8; MICROCODE_LEN];
+    let revision = match role {
+        Role::MicrocodePhoto => "M414",
+        Role::MicrocodePrecision => "M333",
+        _ => "M532",
+    };
+    let mut inquiry = MICROCODE_HEAD.to_vec();
+    inquiry.extend(format!("{:<16}{revision}", microcode_product(role)).bytes());
+    code[MICROCODE_INQUIRY..MICROCODE_INQUIRY + inquiry.len()].copy_from_slice(&inquiry);
+    code
+}
+
+/// Writes made-up 949 FPGA files and protocol 1 files beside [`write_synthetic_848`]'s, as a
+/// FlexColor folder has them. For tests and the UI harness only.
+#[doc(hidden)]
+pub fn write_synthetic_all(dir: &Path, os_version: u16) -> io::Result<()> {
+    write_synthetic_848(dir, os_version)?;
+    for (name, role, version) in [
+        ("949main.BIT", Role::MainFpga949, 13u8),
+        ("949ccd.BIT", Role::CcdFpga949, 5),
+    ] {
+        std::fs::write(dir.join(name), synthetic_bit(role, version))?;
+    }
+    for kit in [Kit::Photo, Kit::Precision, Kit::Progression] {
+        std::fs::write(
+            dir.join(kit.roles()[0].file_name()),
+            synthetic_microcode(kit),
+        )?;
+    }
+    Ok(())
+}
+
 /// Writes made-up 848 files that pass the structural checks but are not firmware (unknown
 /// hashes, so they import as "checked"). For tests and the UI harness only.
 #[doc(hidden)]
@@ -1048,22 +1357,31 @@ mod tests {
         |_: &str| {}
     }
 
+    fn inspect_848(source: &Path) -> Result<Checked> {
+        inspect(source, &[Model::F848], &mut quiet()).map(|mut sets| sets.remove(0))
+    }
+
+    fn choose_848(found: &[Found], notes: &[String]) -> Result<Checked> {
+        choose("src", found, notes, &[Model::F848]).map(|mut sets| sets.remove(0))
+    }
+
     #[test]
     fn names_match_in_any_case_and_folder() {
         assert_eq!(Role::for_name("oscode.bin"), Some(Role::OsCode));
         assert_eq!(Role::for_name("A/B\\OSCODE.BIN"), Some(Role::OsCode));
         assert_eq!(Role::for_name("x/P3Main.BIT"), Some(Role::MainFpga));
         assert_eq!(Role::for_name("p3ccd.bit"), Some(Role::CcdFpga));
+        assert_eq!(Role::for_name("949MAIN.bit"), Some(Role::MainFpga949));
+        assert_eq!(Role::for_name("win/main.BIT"), Some(Role::MainFpga949));
+        assert_eq!(Role::for_name("Microcod.DTP"), Some(Role::MicrocodePhoto));
         assert_eq!(Role::for_name("oscode184.bin"), None);
-        assert_eq!(Role::for_name("949main.BIT"), None);
-        assert_eq!(Role::for_name("ccd.BIT"), None);
     }
 
     #[test]
     fn synthetic_files_pass_the_structure_checks_but_are_not_known() {
         let d = tmp("synth");
         write_synthetic_848(&d, 185).unwrap();
-        let checked = inspect(&d, &mut quiet()).unwrap();
+        let checked = inspect_848(&d).unwrap();
         let m = &checked.manifest;
         assert!(!m.verified());
         assert_eq!(m.file(Role::OsCode).unwrap().version, "R185");
@@ -1094,10 +1412,114 @@ mod tests {
     }
 
     #[test]
+    fn a_949_bitstream_is_not_an_848_one() {
+        for (p3, p949, v3, v949) in [
+            (Role::MainFpga, Role::MainFpga949, 10, 13),
+            (Role::CcdFpga, Role::CcdFpga949, 3, 5),
+        ] {
+            let (old, new) = (synthetic_bit(p3, v3), synthetic_bit(p949, v949));
+            assert!(check(p3, &old).is_ok() && check(p949, &new).is_ok());
+            let e = check(p3, &new).unwrap_err();
+            assert!(e.contains("is for the Flextight 949"), "{e}");
+            let e = check(p949, &old).unwrap_err();
+            assert!(e.contains("is for the Flextight 848"), "{e}");
+        }
+    }
+
+    #[test]
+    fn protocol_1_firmware_is_checked_by_length_and_identification() {
+        for (kit, role, version) in [
+            (Kit::Photo, Role::MicrocodePhoto, "M414"),
+            (Kit::Precision, Role::MicrocodePrecision, "M333"),
+            (Kit::Progression, Role::MicrocodeProgression, "M532"),
+        ] {
+            let code = synthetic_microcode(kit);
+            assert_eq!(check(role, &code).as_deref(), Ok(version));
+            assert!(check(role, &code[1..]).is_err());
+            assert!(check(role, &vec![0; MICROCODE_LEN]).is_err());
+        }
+        // Another family's file under this one's name.
+        let e = check(Role::MicrocodePhoto, &synthetic_microcode(Kit::Precision)).unwrap_err();
+        assert!(e.contains("FlexTight II"), "{e}");
+    }
+
+    #[test]
+    fn unknown_protocol_1_firmware_does_not_replace_a_good_set() {
+        let (src, root) = (tmp("unknown-src"), tmp("unknown-root"));
+        let file = src.join(Role::MicrocodePhoto.file_name());
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(&file, synthetic_microcode(Kit::Photo)).unwrap();
+        import(&src, &root, &[Model::Photo], &mut quiet()).unwrap();
+        let good = installed(&root, Kit::Photo).unwrap().unwrap();
+        // It names the right scanner, but one byte of the code is another.
+        let mut code = synthetic_microcode(Kit::Photo);
+        code[MICROCODE_LEN - 1] ^= 1;
+        std::fs::write(&file, code).unwrap();
+        let e = import(&src, &root, &[Model::Photo], &mut quiet()).unwrap_err();
+        assert!(e.to_string().contains("does not know"), "{e}");
+        let kept = installed(&root, Kit::Photo).unwrap().unwrap();
+        assert_eq!(kept.manifest, good.manifest);
+        let _ = std::fs::remove_dir_all(&src);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn one_import_stores_what_the_chosen_models_need() {
+        let (src, root) = (tmp("kits-src"), tmp("kits-root"));
+        write_synthetic_all(&src, 185).unwrap();
+        // FlexColor's folder also has a ccd.bit that is no 949 file.
+        std::fs::write(src.join("ccd.bit"), b"something else").unwrap();
+        let models = [Model::Photo, Model::X1, Model::F848, Model::X5];
+        let stored = import(&src, &root, &models, &mut quiet()).unwrap();
+        let folders: Vec<&str> = stored.iter().map(|m| m.model.as_str()).collect();
+        assert_eq!(folders, ["848", "949", "photo"]);
+        for kit in Kit::ALL {
+            let want = Kit::for_models(&models).contains(&kit);
+            assert_eq!(installed(&root, kit).unwrap().is_some(), want, "{kit:?}");
+        }
+        assert_eq!(
+            load_microcode(&root, Model::Photo).unwrap(),
+            synthetic_microcode(Kit::Photo)
+        );
+        let e = load_microcode(&root, Model::Precision2).unwrap_err();
+        assert!(e.to_string().contains("Flextight Precision II"), "{e}");
+        assert!(load_microcode(&root, Model::F848).is_err());
+        // Each set goes to a scanner host as a set of its own.
+        for kit in Kit::for_models(&models) {
+            let files = installed_files(&installed(&root, kit).unwrap().unwrap()).unwrap();
+            assert_eq!(receive("Mac", files).unwrap().manifest.kit(), Some(kit));
+        }
+        for d in [src, root] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn a_missing_file_matters_only_for_a_chosen_model() {
+        let (src, root) = (tmp("miss-src"), tmp("miss-root"));
+        write_synthetic_848(&src, 185).unwrap();
+        assert!(import(&src, &root, &[Model::F646], &mut quiet()).is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+        let e = import(&src, &root, &[Model::F848, Model::Photo], &mut quiet())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("Flextight Photo")
+                && e.contains("microcod.dtp")
+                && !e.contains("Flextight 848"),
+            "{e}"
+        );
+        // Nothing is stored when a set is missing.
+        assert!(installed(&root, Kit::P3).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&src);
+    }
+
+    #[test]
     fn known_hashes_win_and_misses_are_reported() {
         let d = tmp("pick");
         write_synthetic_848(&d, 185).unwrap();
-        let mut found: Vec<Found> = Role::ALL
+        let mut found: Vec<Found> = Kit::P3
+            .roles()
             .iter()
             .map(|&role| Found {
                 role,
@@ -1113,16 +1535,16 @@ mod tests {
             origin: "old".into(),
             data: old.clone(),
         });
-        let c = choose("src", found.clone(), &[]).unwrap();
+        let c = choose_848(&found, &[]).unwrap();
         assert_eq!(c.manifest.file(Role::OsCode).unwrap().version, "R185");
         assert!(!c.manifest.warnings.iter().any(|w| w.contains("older")));
         // Only the old one: accepted with a warning.
         found.retain(|f| f.role != Role::OsCode || f.origin == "old");
-        let c = choose("src", found.clone(), &[]).unwrap();
+        let c = choose_848(&found, &[]).unwrap();
         assert!(c.manifest.warnings.iter().any(|w| w.contains("R184")));
         // A missing file fails and names it, with any notes.
         found.retain(|f| f.role != Role::CcdFpga);
-        let e = choose("src", found, &["Hint.".into()])
+        let e = choose_848(&found, &["Hint.".into()])
             .unwrap_err()
             .to_string();
         assert!(
@@ -1149,17 +1571,19 @@ mod tests {
         let src = tmp("store-src");
         let root = tmp("store-root");
         write_synthetic_848(&src, 185).unwrap();
-        assert!(installed(&root).unwrap().is_none());
-        let m = import(&src, &root, &mut quiet()).unwrap();
-        let inst = installed(&root).unwrap().unwrap();
+        assert!(installed(&root, Kit::P3).unwrap().is_none());
+        let m = import(&src, &root, &[Model::F848], &mut quiet())
+            .unwrap()
+            .remove(0);
+        let inst = installed(&root, Kit::P3).unwrap().unwrap();
         assert_eq!(inst.manifest, m);
-        let set = load_installed(&root).unwrap();
+        let set = crate::firmware::FirmwareSet::load(&inst.dir, Kit::P3).unwrap();
         assert_eq!(set.os_version(), Some(185));
         // Importing again replaces the set.
-        import(&src, &root, &mut quiet()).unwrap();
-        assert!(installed(&root).unwrap().is_some());
+        import(&src, &root, &[Model::F848], &mut quiet()).unwrap();
+        assert!(installed(&root, Kit::P3).unwrap().is_some());
         std::fs::write(inst.dir.join(MAIN_FPGA), b"x").unwrap();
-        assert!(installed(&root).is_err());
+        assert!(installed(&root, Kit::P3).is_err());
         let _ = std::fs::remove_dir_all(&src);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1170,18 +1594,18 @@ mod tests {
         let root = tmp("send-root");
         let other = tmp("send-other");
         write_synthetic_848(&src, 185).unwrap();
-        import(&src, &root, &mut quiet()).unwrap();
-        let inst = installed(&root).unwrap().unwrap();
+        import(&src, &root, &[Model::F848], &mut quiet()).unwrap();
+        let inst = installed(&root, Kit::P3).unwrap().unwrap();
         let files = installed_files(&inst).unwrap();
         assert_eq!(
             files.iter().map(|(r, _)| *r).collect::<Vec<_>>(),
-            Role::ALL.to_vec()
+            Kit::P3.roles().to_vec()
         );
         // The receiving end checks and stores the same set.
         let checked = receive("Mac", files.clone()).unwrap();
         assert_eq!(checked.manifest.source, "Mac");
         store(&checked, &other).unwrap();
-        let got = installed(&other).unwrap().unwrap();
+        let got = installed(&other, Kit::P3).unwrap().unwrap();
         assert_eq!(
             got.manifest
                 .files
@@ -1279,7 +1703,7 @@ mod tests {
             .unwrap();
         zw.write_all(b"junk").unwrap();
         zw.finish().unwrap();
-        let c = inspect(&zip_path, &mut quiet()).unwrap();
+        let c = inspect_848(&zip_path).unwrap();
         assert_eq!(
             c.manifest.file(Role::OsCode).unwrap().origin,
             "FlexColor installer.zip/Installer.mpkg/Contents/Packages/fc.pkg/Contents/Archive.pax.gz/FlexColor.app/Contents/Resources/Firmware/oscode.bin"
@@ -1429,7 +1853,7 @@ mod tests {
     fn check_source(dir: &Path, name: &str, bytes: &[u8]) -> Checked {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
-        let c = inspect(&path, &mut quiet()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let c = inspect_848(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(c.data.len(), 3, "{name}");
         assert_eq!(c.manifest.file(Role::OsCode).unwrap().version, "R185");
         c
@@ -1470,7 +1894,7 @@ mod tests {
         let bundle = d.join("Bundle.mpkg/Contents/Packages/flexcolor48.pkg/Contents");
         std::fs::create_dir_all(&bundle).unwrap();
         std::fs::write(bundle.join("Archive.pax.gz"), &pax).unwrap();
-        let c = inspect(&d.join("Bundle.mpkg"), &mut quiet()).unwrap();
+        let c = inspect_848(&d.join("Bundle.mpkg")).unwrap();
         assert_eq!(c.data.len(), 3);
         // Windows: the bare installer, the setup that wraps it, and the downloaded zip.
         check_source(&d, "FlexColor_Installer.exe", &installer_exe(&files));
@@ -1511,7 +1935,7 @@ mod tests {
         write_synthetic_848(&d, 185).unwrap();
         std::fs::write(d.join("broken.zip"), b"PK\x03\x04 not a zip").unwrap();
         std::fs::write(d.join("broken.gz"), [0x1F, 0x8B, 0, 1, 2]).unwrap();
-        assert_eq!(inspect(&d, &mut quiet()).unwrap().data.len(), 3);
+        assert_eq!(inspect_848(&d).unwrap().data.len(), 3);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1522,7 +1946,7 @@ mod tests {
         let n = img.len();
         img[n - 512..n - 508].copy_from_slice(b"koly");
         std::fs::write(d.join("FlexColor.dmg"), img).unwrap();
-        let e = inspect(&d.join("FlexColor.dmg"), &mut quiet())
+        let e = inspect_848(&d.join("FlexColor.dmg"))
             .unwrap_err()
             .to_string();
         assert!(e.contains("open the .dmg"), "{e}");
@@ -1548,7 +1972,7 @@ mod tests {
                 eprintln!("skipping {}: not present", path.display());
                 continue;
             }
-            let c = inspect(&path, &mut quiet()).unwrap();
+            let c = inspect_848(&path).unwrap();
             assert!(c.manifest.verified(), "{name}: {:?}", c.manifest);
             sets.push(c.data);
         }
@@ -1561,9 +1985,24 @@ mod tests {
             "win/files",
             "win/setup/fc/FlexColor_v4891_Installer.exe",
         ] {
-            if let Ok(c) = inspect(&vendor.join(dir), &mut quiet()) {
+            if let Ok(c) = inspect_848(&vendor.join(dir)) {
                 assert!(c.manifest.verified(), "{dir}");
                 sets.push(c.data);
+            }
+        }
+        // The files of every model, under each FlexColor's names for them.
+        for dir in [
+            "flexcolor48/FlexColor.app",
+            "win/files",
+            "win403/Program_Executable_Files/Firmware",
+        ] {
+            let dir = vendor.join(dir);
+            if dir.exists() {
+                let all = inspect(&dir, &Model::ALL, &mut quiet()).unwrap();
+                assert_eq!(all.len(), Kit::ALL.len());
+                for c in all {
+                    assert!(c.manifest.verified(), "{:?}", c.manifest);
+                }
             }
         }
         for s in sets.windows(2) {

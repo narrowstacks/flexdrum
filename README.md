@@ -77,9 +77,9 @@ planned.
 ## Supported scanners
 
 The Flextight 848 is the first target and the only one tested: on Windows, on Linux and on macOS
-11 (Big Sur). The driver already recognizes the
-other models (343, 646, 949, X1, X5), but supporting them needs testing on real hardware
-and, for some, different firmware files.
+11 (Big Sur). The 343, 646, 949, 2848, X1 and X5, and the older SCSI scanners (Photo, Precision and
+Progression families), scan film in their simulators only: nobody has tried Flexdrum with the real
+scanners. The RF cannot scan yet.
 
 On macOS 26 and later, FireWire scanners are reached through the ASFireWire driver's SCSI task
 interface. That path is not tested on a scanner yet

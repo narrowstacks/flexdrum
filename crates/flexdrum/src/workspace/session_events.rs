@@ -104,8 +104,14 @@ impl Workspace {
                         serial = serial.as_str()
                     ) + &self.network_note()
                 };
+                // The firmware that an older scanner takes while it connects.
+                self.set_progress(None, cx);
                 self.lost = None;
                 self.connected = Some((name, serial));
+                if !simulated {
+                    self.use_scanner(self.model(), cx);
+                }
+                self.follow_model();
                 self.host_firmware_needed();
                 if let Some(note) = self.take_unsaved_note() {
                     if !self.status.ends_with('.') {

@@ -24,6 +24,8 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Connect, Row, "network-host"),
     (Connect, Row, "network-secret"),
     (Connect, Row, "network-pairing-code"),
+    (Connect, Group, "prefs-scanners-group"),
+    (Connect, Row, "prefs-scanners-models"),
     (Connect, Group, "prefs-firmware-group"),
     (Connect, Row, "prefs-scanner-firmware"),
     (Connect, Row, "prefs-host-firmware"),

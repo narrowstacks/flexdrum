@@ -28,4 +28,4 @@ Go to **Settings > Application**.
 
 ## Help
 
-- **Welcome guide**: The welcome guide asks for the scanner connection, the firmware, the output folder and the application for 3F files, one question at a time.
+- **Welcome guide**: The welcome guide asks for the scanner, its connection and firmware, the output folder and the application for 3F files, one question at a time.

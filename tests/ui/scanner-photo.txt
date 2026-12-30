@@ -1,0 +1,26 @@
+# A simulated Flextight Photo that starts without its firmware: the connection loads it, and the
+# Scan panel shows only what the Photo has (issue 851).
+# env: FLEXDRUM_SIM_MODEL=photo FLEXDRUM_SIM_COLD=1
+sim
+idle 60
+expect model=photo
+expect connected: Imacon FlexTight DTP
+expect preview 60x60
+expect simulated=true
+expect-hidden autofocus
+expect-hidden check-focus
+expect-hidden zoom
+expect-visible size-limit
+shot scanner-photo-scan-panel.png
+drag 400 90 710 240
+expect 1 jobs
+keys secondary-r
+idle 120
+expect Done(
+shot scanner-photo-scanned.png
+# It has no counters, and the pane says so.
+keys secondary-,
+click-id pref-pane-connect
+scroll-to pref-scanner-usage
+expect-visible pref-scanner-usage
+shot scanner-photo-settings.png
