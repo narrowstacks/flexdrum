@@ -338,6 +338,9 @@ pub struct AppSettings {
     /// connects, and the connection corrects them.
     #[serde(default)]
     pub scanners_guessed: Vec<String>,
+    /// Linux: the person hid the toolbar's reminder to set up scanner access.
+    #[serde(default)]
+    pub scanner_access_hidden: bool,
     /// The user went through the start of the welcome guide, or an earlier version showed the
     /// guide or the firmware sheet on a first launch.
     #[serde(default)]
@@ -773,6 +776,7 @@ impl Default for AppSettings {
             scanners: Vec::new(),
             scanners_found: Vec::new(),
             scanners_guessed: Vec::new(),
+            scanner_access_hidden: false,
             firmware_intro_seen: false,
             beta_notice_agreed: false,
             info_section_seen: true,

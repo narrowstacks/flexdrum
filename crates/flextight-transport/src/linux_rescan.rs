@@ -20,6 +20,15 @@ const HELPER: &str = "/usr/lib/flexdrum/rescan-scsi";
 /// Searches as root. Its choice of adapters must match [`parallel_adapters`].
 const SCRIPT: &str = include_str!("rescan-scsi.sh");
 
+/// Where udev reads its rules.
+const RULES: [&str; 5] = [
+    "/etc/udev/rules.d",
+    "/run/udev/rules.d",
+    "/usr/local/lib/udev/rules.d",
+    "/usr/lib/udev/rules.d",
+    "/lib/udev/rules.d",
+];
+
 /// Every channel, id and LUN.
 const EVERYTHING: &[u8] = b"- - -\n";
 
@@ -61,6 +70,25 @@ pub fn rescan(prompt: Prompt) -> Rescan {
         return Rescan::NoAccess;
     }
     Rescan::Done
+}
+
+pub fn access_rule_missing() -> bool {
+    !RULES.iter().any(|dir| has_access_rule(Path::new(dir)))
+}
+
+/// A rule in `dir` names the vendor of `60-flexdrum.rules`, whatever its file is called: people
+/// also copy the rule into a file of their own.
+fn has_access_rule(dir: &Path) -> bool {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    files
+        .map(|f| f.path())
+        .filter(|f| f.extension().is_some_and(|e| e == "rules"))
+        .filter_map(|f| std::fs::read(f).ok())
+        .any(|rules| {
+            String::from_utf8_lossy(&rules)
+                .lines()
+                .any(|l| !l.trim_start().starts_with('#') && l.contains("Imacon"))
+        })
 }
 
 /// The SCSI adapters whose bus does not report new devices by itself: those that Linux drives as
@@ -136,6 +164,21 @@ fn locked_flextight(node: &Path) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn the_access_rule_is_found_under_any_name() {
+        let dir = std::env::temp_dir().join(format!("flextight-rules-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(!has_access_rule(&dir));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("60-other.rules"), "# Imacon\nKERNEL==\"sg*\"\n").unwrap();
+        let rule = include_str!("../../../packaging/linux/60-flexdrum.rules");
+        fs::write(dir.join("60-flexdrum.rules.bak"), rule).unwrap();
+        assert!(!has_access_rule(&dir));
+        fs::write(dir.join("99-local.rules"), rule).unwrap();
+        assert!(has_access_rule(&dir));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn only_parallel_scsi_adapters_are_searched() {

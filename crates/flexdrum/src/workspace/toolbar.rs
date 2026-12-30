@@ -214,6 +214,10 @@ impl Workspace {
                             })),
                     ));
                 }
+                bar = bar.children(
+                    self.access_toolbar_button(cx)
+                        .map(|b| control("access-button", help_area("access-button", b))),
+                );
                 // Scanner hosts on the network, paired or not, and the host in Settings.
                 bar = bar.children(self.network_toolbar_buttons(cx));
                 // The start card has its own, bigger "Use simulator". While a lost scanner is

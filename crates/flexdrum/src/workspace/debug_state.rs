@@ -390,6 +390,7 @@ impl Workspace {
         out += &self.negative_state();
         out += &self.tone_state();
         out += &self.color_state();
+        out += &self.access_state();
         out += &self.fw.debug_line(&self.settings.scanner_models());
         out += &format!(
             "scanners: {:?} model={}\nplugged in: {:?}\n",
