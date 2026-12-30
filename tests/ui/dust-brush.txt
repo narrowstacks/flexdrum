@@ -12,6 +12,14 @@ idle 30
 expect dust: on=true level=50 grain=false detector=Classic show=false marked=209 spots=
 expect rejected=0 strokes=0 brush=Off
 expect undo=2 redo=0
+# With dust removal off, the brush and its sizes do nothing (issue 864).
+click-id dust-on
+click-id dust-brush-add
+click-id dust-size-l
+expect brush=Off size=20
+keys secondary-z
+idle 30
+expect undo=2
 # Taking the brush out shows the mask.
 click-id dust-brush-add
 expect show=true marked=209

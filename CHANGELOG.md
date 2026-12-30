@@ -95,6 +95,13 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- **Detect Frames** no longer removes your crops when it finds no frames ([#861](https://github.com/narrowstacks/flexdrum/issues/861)).
+- The dust brush, its sizes and the orientation of a contact sheet no longer change when you click them while they show in gray ([#864](https://github.com/narrowstacks/flexdrum/issues/864)).
+- After you pair with a scanner host from the toolbar, the status line tells you when the secret is not saved ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
+- The count of failed files after a batch export no longer includes failures of earlier batches ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
+- When Flexdrum is too old for the scanner host and the build cannot update itself, the message no longer tells you to click a button that is not there ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
+- The tooltip of the button that closes the help shows the shortcut that you set ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
+- The log file now contains the messages of the **Batch** area about the scanner connection, such as a reconnect ([#869](https://github.com/narrowstacks/flexdrum/issues/869)).
 - **Settings > Notifications** shows the **Dock icon** switch only on macOS. On Windows and Linux it did nothing ([#891](https://github.com/narrowstacks/flexdrum/issues/891)).
 - With the **Privacy** option on, the diagnostics bundle, **Copy diagnostics** and **Copy details** no longer contain the serial number of your scanner. The bundle never contains a network secret ([#859](https://github.com/narrowstacks/flexdrum/issues/859)).
 - When you quit Flexdrum in **Library** or **Edit**, the scans of the library show again when you start it. Before, the Library looked empty until you changed the mode ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).

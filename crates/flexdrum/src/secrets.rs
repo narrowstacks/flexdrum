@@ -54,12 +54,33 @@ impl SecretStore for MemoryStore {
     }
 }
 
-/// The store the app uses: the OS one, or memory only in UI-test builds.
+/// A store that keeps nothing, as on a computer with no credential store.
+#[cfg(feature = "ui-test")]
+struct RefusingStore;
+
+#[cfg(feature = "ui-test")]
+impl SecretStore for RefusingStore {
+    fn get(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn set(&self, _: &str, _: &str) -> Result<(), String> {
+        Err("the test store refuses".into())
+    }
+    fn delete(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// The store the app uses: the OS one, or memory only in UI-test builds (one that refuses every
+/// secret with FLEXDRUM_UITEST_NO_SECRETS set).
 pub fn default_store() -> &'static dyn SecretStore {
     #[cfg(feature = "ui-test")]
     {
         static MEMORY: std::sync::LazyLock<MemoryStore> =
             std::sync::LazyLock::new(Default::default);
+        if std::env::var_os("FLEXDRUM_UITEST_NO_SECRETS").is_some() {
+            return &RefusingStore;
+        }
         &*MEMORY
     }
     #[cfg(not(feature = "ui-test"))]

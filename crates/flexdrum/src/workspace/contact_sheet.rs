@@ -6,6 +6,7 @@ use flexdrum_imaging::contact_sheet::{Layout, Paper, SheetFormat, SheetOptions};
 use flexdrum_imaging::icc::OutputSpace;
 use flexdrum_library::Filter;
 use gpui_kit::component::{Disableable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::pick::pick_new_path;
@@ -341,9 +342,11 @@ impl Workspace {
                     fit,
                     cx,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.sheet(|s| s.opts.landscape = landscape, cx)
-                })),
+                .when(!fit, |s| {
+                    s.on_click(cx.listener(move |this, _, _, cx| {
+                        this.sheet(|s| s.opts.landscape = landscape, cx)
+                    }))
+                }),
             );
         }
         section = section.child(row(t!("contact-orientation"), orient.into_any_element()));
