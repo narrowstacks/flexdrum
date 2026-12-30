@@ -17,9 +17,6 @@ use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
-/// How long a download can take on a slow connection.
-const TIMEOUT: Duration = Duration::from_secs(600);
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Extra {
     /// The AI dust detector.
@@ -91,11 +88,19 @@ impl Extra {
         }
     }
 
+    /// How long the download can take: enough for a connection of about 0.2 Mbit/s.
+    fn timeout(self) -> Duration {
+        Duration::from_secs(match self {
+            Extra::Dust => 600,
+            Extra::Rotate => 3600,
+        })
+    }
+
     /// Downloads the network and stores it. Blocking.
     fn fetch(self) -> Result<(), String> {
         let done = match self {
-            Extra::Dust => dust_ai::install(&get(dust_ai::URL)?),
-            Extra::Rotate => auto_rotate::install(&get(auto_rotate::URL)?),
+            Extra::Dust => dust_ai::install(&get(dust_ai::URL, self.timeout())?),
+            Extra::Rotate => auto_rotate::install(&get(auto_rotate::URL, self.timeout())?),
         };
         done.map_err(|e| match e {
             Error::WrongFile => t!("extra-wrong-file"),
@@ -106,16 +111,16 @@ impl Extra {
 
 /// The UI tests download nothing.
 #[cfg(feature = "ui-test")]
-fn get(url: &str) -> Result<Vec<u8>, String> {
-    let _ = (url, TIMEOUT);
+fn get(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
+    let _ = (url, timeout);
     Ok(b"model".to_vec())
 }
 
 #[cfg(not(feature = "ui-test"))]
-fn get(url: &str) -> Result<Vec<u8>, String> {
+fn get(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     flexdrum_update::http_get(
         url,
-        TIMEOUT,
+        timeout,
         concat!("Flexdrum/", env!("CARGO_PKG_VERSION")),
     )
 }

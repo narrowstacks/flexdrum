@@ -2658,6 +2658,8 @@ auto-rotate-one-unsure = { -app-name } is not sure which side is up, thus the sc
 auto-rotate-many = Turned upright: { $turned }. Upright already: { $upright }. Not sure, thus not changed: { $unsure }.
 # $error: why the scan was not looked at.
 auto-rotate-failed = Automatic rotation did not work: { $error }
+# After "auto-rotate-failed". $turned: how many scans were turned before the error.
+auto-rotate-before = . Turned upright before this: { $turned }.
 prefs-auto-rotate = Automatic rotation
     .info = { -app-name } finds which side of a new scan is up and turns the scan. If you turned the crop, or if { -app-name } is not sure, the scan does not change. It works on this computer and sends nothing. It cannot find film that is back to front. The network is Deep Image Orientation by Duarte Barbosa, with the MIT license.
 

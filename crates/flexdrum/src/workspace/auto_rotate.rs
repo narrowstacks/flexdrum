@@ -141,10 +141,13 @@ impl Workspace {
         self.auto_rotate.download.installed && self.settings.auto_rotate
     }
 
-    /// The ids of the scans that Rotate Automatically looks at.
+    /// The ids of the scans that Rotate Automatically looks at: none that the user cannot see.
     pub(super) fn scan_targets(&self) -> Vec<u64> {
+        if self.in_library() {
+            return Vec::new();
+        }
         (self.apply_targets().into_iter())
-            .filter(|&i| !self.docs[i].is_preview())
+            .filter(|&i| self.in_strip(i) && !self.docs[i].is_preview())
             .map(|i| self.docs[i].id)
             .collect()
     }
@@ -152,7 +155,7 @@ impl Workspace {
     /// Image > Rotate Automatically: turns the selected scans that are not upright, each as one
     /// undo step.
     pub(super) fn rotate_automatically(&mut self, cx: &mut Context<Self>) {
-        if self.auto_rotate.running {
+        if self.auto_rotate.running || self.in_library() {
             return;
         }
         if !self.auto_rotate.download.installed {
@@ -206,7 +209,11 @@ impl Workspace {
             }
             let _ = this.update(cx, |w, cx| {
                 w.auto_rotate.running = false;
-                w.status = failed.map_or_else(|| tally.message(), |e| failure(&e));
+                w.status = match failed {
+                    None => tally.message(),
+                    Some(e) if tally.turned == 0 => failure(&e),
+                    Some(e) => failure(&e) + &t!("auto-rotate-before", turned = tally.turned),
+                };
                 cx.notify();
             });
         })

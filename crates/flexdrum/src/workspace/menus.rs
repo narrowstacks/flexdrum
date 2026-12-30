@@ -472,7 +472,7 @@ impl Workspace {
                 menu_item(RotateAllLeft).disabled(!doc),
                 menu_item(RotateAllRight).disabled(!doc),
                 menu_item(FlipHorizontal).disabled(!doc),
-                menu_item(RotateAutomatically).disabled(!doc),
+                menu_item(RotateAutomatically).disabled(!doc || self.in_library()),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: crate::t!("menu-rating").into(),

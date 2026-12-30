@@ -12,7 +12,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::help_panel::help_id;
+use super::help_panel::{help_area, help_id};
 use super::shortcuts;
 use super::testid::tid;
 use super::viewer::histogram_plot;
@@ -490,7 +490,9 @@ impl Workspace {
             InspectorTab::Develop => match self.settings.develop_group {
                 DevelopGroup::Basic => {
                     let panel = self.film_section(panel, cx);
-                    let panel = panel.children(self.auto_rotate_notice(cx));
+                    let panel = panel.children(
+                        (self.auto_rotate_notice(cx)).map(|n| help_area("auto-rotate", n)),
+                    );
                     let panel = self.conversion_section(panel, cx);
                     self.adjust_section(panel, cx)
                 }

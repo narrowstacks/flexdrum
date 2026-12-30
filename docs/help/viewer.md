@@ -3,7 +3,7 @@ title: The viewer
 description: Zoom, pan and compare in the viewer.
 section: scanning
 order: 10
-elements: viewer-card, auto-rotate-offer, auto-rotate-note
+elements: viewer-card, auto-rotate
 ---
 The viewer shows the preview or the scan that you select in the filmstrip. Flexdrum shows the picture with color management, in the colors of your display profile.
 
