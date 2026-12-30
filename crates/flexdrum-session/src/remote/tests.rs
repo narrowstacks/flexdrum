@@ -1326,6 +1326,14 @@ fn a_host_keeps_the_firmware_of_each_scanner_family() {
     let after = host_firmware(&events);
     assert_eq!(after.error, None);
     assert!(after.ready(Kit::Photo) && !after.ready(Kit::P3));
+    // Damage to one family's set is no answer to a good set for another.
+    let kept = import::installed(&root, Kit::Photo).unwrap().unwrap();
+    std::fs::write(kept.dir.join("manifest.json"), "damaged").unwrap();
+    let (source, files) = app_firmware("fw-kits");
+    assert!(session.send_firmware(&source, &files));
+    let after = host_firmware(&events);
+    assert_eq!(after.error, None);
+    assert!(after.ready(Kit::P3) && !after.ready(Kit::Photo));
     session.send(Command::Disconnect);
     drop(host);
     let _ = std::fs::remove_dir_all(&root);

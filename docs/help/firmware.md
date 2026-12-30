@@ -14,7 +14,7 @@ Flexdrum never writes to the flash memory of the scanner.
 1. Download FlexColor from Hasselblad. The Mac download and the Windows download both work, on all computers.
 2. In Flexdrum, go to **Settings > Connect** and find **Firmware**. The Welcome Guide shows the same step.
 3. Click **Import the download**.
-4. Select the downloaded .zip file. You can also select the installer (.exe or .mpkg), an installed FlexColor.app or a FlexColor folder.
+4. Select the downloaded .zip file. You can also select the installer (.exe or .mpkg), one firmware file, an installed FlexColor.app or a FlexColor folder. On Windows and Linux, click **Select folder** to select a folder.
 
 Flexdrum copies only the firmware files, checks each file and keeps a copy on this computer. You do this one time.
 

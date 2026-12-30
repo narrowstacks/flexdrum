@@ -37,10 +37,7 @@ impl Workspace {
     ) -> Stateful<Div> {
         let p = palette(cx);
         // Shown to the nearest 10: custom widths land a few dpi off the standard frames.
-        let dpi = (optics::take_one_dpi(optics::clamp_field_width(self.model(), f.width_mode1))
-            / 10.0)
-            .round()
-            * 10.0;
+        let dpi = (optics::native_dpi(self.model(), f.width_mode1) / 10.0).round() * 10.0;
         let selected = f.id == self.frame.id;
         div()
             .id(id)

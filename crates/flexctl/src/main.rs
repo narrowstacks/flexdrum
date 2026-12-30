@@ -60,7 +60,7 @@ use flexdrum_library::settings::ExportSettings;
 use flextight::SimSource;
 use flextight::api::{self, LinearScan, ScanSpec, Window};
 use flextight::discovery::Discovery;
-use flextight::firmware::FirmwareSet;
+use flextight::firmware::{FirmwareSet, Kit};
 use flextight::frames;
 use flextight::model::Model;
 use flextight::optics::Calibration;
@@ -1719,7 +1719,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             json,
         } => {
             let mut s = open_scanner(&dev)?;
-            let set = firmware.map(|dir| FirmwareSet::load(&dir)).transpose()?;
+            let set = firmware
+                .map(|dir| FirmwareSet::load(&dir, Kit::of(s.model)))
+                .transpose()?;
             let report = ScannerReport::read(&mut s, set.as_ref(), today())?;
             if json {
                 print_json(&serde_json::to_value(&report)?)?;
@@ -1738,7 +1740,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Cmd::LoadFpga { dev, firmware } => {
             let mut s = open_scanner(&dev)?;
-            let set = FirmwareSet::load(&firmware)?;
+            let set = FirmwareSet::load(&firmware, Kit::of(s.model))?;
             s.update_fpgas(&set, &mut &progress)?;
             progress.finish();
             eprintln!("FPGAs loaded");

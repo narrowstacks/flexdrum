@@ -32,7 +32,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{CCD_FPGA, Kit, MAIN_FPGA, MICROCODE_LEN, OS_CODE, os_code_version};
+use super::{
+    CCD_FPGA, CCD_FPGA_949, Kit, MAIN_FPGA, MAIN_FPGA_949, MICROCODE_LEN, OS_CODE, os_code_version,
+};
 use crate::model::Model;
 use crate::{Error, Result};
 
@@ -86,8 +88,8 @@ impl Role {
             Role::OsCode => &[OS_CODE],
             Role::MainFpga => &[MAIN_FPGA],
             Role::CcdFpga => &[CCD_FPGA],
-            Role::MainFpga949 => &["949Main.bit", "main.bit"],
-            Role::CcdFpga949 => &["949CCD.bit", "ccd.bit"],
+            Role::MainFpga949 => &[MAIN_FPGA_949, "main.bit"],
+            Role::CcdFpga949 => &[CCD_FPGA_949, "ccd.bit"],
             Role::MicrocodePhoto => &["microcod.dtp"],
             Role::MicrocodePrecision => &["MICROCOD.3XX"],
             Role::MicrocodeProgression => &["Microcod.a3"],
@@ -485,6 +487,19 @@ fn best_file(role: Role, found: &[Found]) -> std::result::Result<(FileRecord, &[
             .iter()
             .find(|k| k.role == role && k.sha256 == sha)
             .map(|k| k.release.to_string());
+        // A scanner is only sent a file that FlexColor ships, so another one is of no use and must
+        // not take the place of a good set. Simulators and tests have their own, made-up file.
+        let microcode = matches!(
+            role,
+            Role::MicrocodePhoto | Role::MicrocodePrecision | Role::MicrocodeProgression
+        );
+        if microcode && release.is_none() && f.data != synthetic_microcode(microcode_kit(role)) {
+            rejected.push(format!(
+                "{}: it is damaged, or from a FlexColor version that Flexdrum does not know",
+                f.origin
+            ));
+            continue;
+        }
         // Known files first, then the newest version.
         let rank = u8::from(release.is_some());
         let num = version_number(&version);
@@ -608,8 +623,16 @@ pub fn choose(
     Err(Error::Firmware(problems.join(" ")))
 }
 
+/// The sets for `models` when nothing better can turn up: all known files, with no warning.
+fn complete(source: &str, found: &[Found], models: &[Model]) -> Option<Vec<Checked>> {
+    let sets = choose(source, found, &[], models).ok()?;
+    let good = |c: &Checked| c.manifest.verified() && c.manifest.warnings.is_empty();
+    sets.iter().all(good).then_some(sets)
+}
+
 /// Looks through `source` (file or folder) for the files `models` need and checks them, writing
-/// nothing. One set for each kit. `progress` hears what is being read.
+/// nothing. One set for each kit. `progress` hears what is being read. In a folder, the files that
+/// lie there come first, and the archives are read only while something is missing.
 pub fn inspect(
     source: &Path,
     models: &[Model],
@@ -626,7 +649,22 @@ pub fn inspect(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| source.display().to_string());
     if source.is_dir() {
-        scan.walk(source, &name, 0)?;
+        let mut archives = Vec::new();
+        let walked = scan.walk(source, &name, 0, &mut archives);
+        if let Some(sets) = complete(&name, &scan.found, models) {
+            return Ok(sets);
+        }
+        walked?;
+        for (path, origin) in archives {
+            let Ok(mut file) = std::fs::File::open(&path) else {
+                scan.note(&format!("{origin} could not be opened."));
+                continue;
+            };
+            scan.consider(&origin, origin.clone(), &mut file, 0, false)?;
+            if let Some(sets) = complete(&name, &scan.found, models) {
+                return Ok(sets);
+            }
+        }
     } else {
         let mut file = std::fs::File::open(source)?;
         scan.consider(&name, name.clone(), &mut file, 0, true)?;
@@ -842,11 +880,27 @@ impl Scanner<'_> {
         }
     }
 
-    fn walk(&mut self, dir: &Path, origin: &str, depth: usize) -> Result<()> {
+    /// Keeps the firmware files in `dir` and below, and lists the archives there in `archives`,
+    /// with their origins. A file or folder that cannot be read is skipped, except the first.
+    fn walk(
+        &mut self,
+        dir: &Path,
+        origin: &str,
+        depth: usize,
+        archives: &mut Vec<(PathBuf, String)>,
+    ) -> Result<()> {
         if depth > MAX_DIR_DEPTH {
             return Ok(());
         }
-        let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if depth > 0 => {
+                log::debug!("skipping {origin}: {e}");
+                return Ok(());
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let mut entries: Vec<_> = entries.filter_map(|e| e.ok()).collect();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             self.count()?;
@@ -857,10 +911,16 @@ impl Scanner<'_> {
             };
             let origin = format!("{origin}/{name}");
             if meta.is_dir() {
-                self.walk(&path, &origin, depth + 1)?;
-            } else if meta.is_file() {
-                let file = std::fs::File::open(&path)?;
-                self.consider(&name, origin, &mut { file }, 0, false)?;
+                self.walk(&path, &origin, depth + 1, archives)?;
+            } else if meta.is_file() && Role::for_name(&name).is_some() {
+                let read = std::fs::File::open(&path)
+                    .map_err(Error::from)
+                    .and_then(|mut f| self.consider(&name, origin.clone(), &mut f, 0, false));
+                if let Err(e) = read {
+                    self.note(&format!("{origin} could not be read: {e}."));
+                }
+            } else if meta.is_file() && container_name(&name) {
+                archives.push((path, origin));
             }
         }
         Ok(())
@@ -1429,6 +1489,26 @@ mod tests {
     }
 
     #[test]
+    fn unknown_protocol_1_firmware_does_not_replace_a_good_set() {
+        let (src, root) = (tmp("unknown-src"), tmp("unknown-root"));
+        let file = src.join(Role::MicrocodePhoto.file_name());
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(&file, synthetic_microcode(Kit::Photo)).unwrap();
+        import(&src, &root, &[Model::Photo], &mut quiet()).unwrap();
+        let good = installed(&root, Kit::Photo).unwrap().unwrap();
+        // It names the right scanner, but one byte of the code is another.
+        let mut code = synthetic_microcode(Kit::Photo);
+        code[MICROCODE_LEN - 1] ^= 1;
+        std::fs::write(&file, code).unwrap();
+        let e = import(&src, &root, &[Model::Photo], &mut quiet()).unwrap_err();
+        assert!(e.to_string().contains("does not know"), "{e}");
+        let kept = installed(&root, Kit::Photo).unwrap().unwrap();
+        assert_eq!(kept.manifest, good.manifest);
+        let _ = std::fs::remove_dir_all(&src);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn one_import_stores_what_the_chosen_models_need() {
         let (src, root) = (tmp("kits-src"), tmp("kits-root"));
         write_synthetic_all(&src, 185).unwrap();
@@ -1542,7 +1622,7 @@ mod tests {
             .remove(0);
         let inst = installed(&root, Kit::P3).unwrap().unwrap();
         assert_eq!(inst.manifest, m);
-        let set = crate::firmware::FirmwareSet::load(&inst.dir).unwrap();
+        let set = crate::firmware::FirmwareSet::load(&inst.dir, Kit::P3).unwrap();
         assert_eq!(set.os_version(), Some(185));
         // Importing again replaces the set.
         import(&src, &root, &[Model::F848], &mut quiet()).unwrap();
@@ -1629,6 +1709,25 @@ mod tests {
         }
         entry("TRAILER!!!", &[], 0);
         out
+    }
+
+    /// ifeign's case (#889): the file next to an archive.
+    #[test]
+    fn a_file_beside_archives_is_found_before_they_are_read() {
+        let dir = tmp("beside");
+        std::fs::create_dir_all(&dir).unwrap();
+        let code = synthetic_microcode(Kit::Photo);
+        std::fs::write(dir.join("microcod.dtp"), &code).unwrap();
+        // One archive is damaged and one sorts before the file and holds another scanner's.
+        std::fs::write(dir.join("a.zip"), b"PK\x03\x04 cut short").unwrap();
+        let other = synthetic_microcode(Kit::Precision);
+        std::fs::write(dir.join("b.zip"), zip_of(&[("MICROCOD.3XX", &other)])).unwrap();
+        let sets = inspect(&dir, &[Model::Photo], &mut quiet()).unwrap();
+        assert_eq!(sets[0].data, [(Role::MicrocodePhoto, code)]);
+        // What the folder has, and what only an archive has.
+        let sets = inspect(&dir, &[Model::Photo, Model::Precision], &mut quiet()).unwrap();
+        assert_eq!(sets.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

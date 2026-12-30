@@ -17,6 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use flextight::firmware::{Kit, import};
+use flextight::model::Model;
 use flextight::sim::SimSpeed;
 
 use super::compat::{self, HostInfo, Install};
@@ -115,6 +116,10 @@ struct Inner {
 struct Route {
     to: Option<mpsc::Sender<Event>>,
     job: Option<u64>,
+    /// The last connection to the scanner failed for want of its firmware.
+    needs_firmware: bool,
+    /// The scanner a client last connected to, or tried to.
+    scanner: Option<Model>,
 }
 
 struct Slot {
@@ -179,6 +184,11 @@ impl Host {
                             route.job = None
                         }
                         Event::Idle => route.job = None,
+                        Event::Connected { .. } => route.needs_firmware = false,
+                        Event::Error {
+                            during: Step::Connect,
+                            error: StepError::Scanner(flextight::Error::Firmware(_)),
+                        } => route.needs_firmware = true,
                         _ => {}
                     }
                     if let Some(tx) = route.to.as_ref() {
@@ -526,7 +536,7 @@ impl Inner {
             .name("host-write".into())
             .spawn(move || write(sealer, held, rx, &un, says_scanning));
         while let Ok((r, payload)) = opener.recv::<ToHost>() {
-            self.apply(id, r, payload, &tx, &unconfirmed);
+            self.apply(id, r, payload, features, &tx, &unconfirmed);
         }
         if let Some(c) = self.client.lock().unwrap().as_ref() {
             let _ = c.stream.shutdown(std::net::Shutdown::Both);
@@ -606,31 +616,13 @@ impl Inner {
         id: ClientId,
         r: ToHost,
         payload: Vec<u8>,
+        features: &[String],
         out: &mpsc::Sender<Event>,
         sent: &Unconfirmed,
     ) {
         let s = &self.session;
         match r {
-            ToHost::Connect => match self.config.source {
-                HostSource::Simulator => s.send(Command::Connect(Source::Simulator(
-                    crate::session::sim_model(),
-                ))),
-                HostSource::Scanner => {
-                    match flextight::discover_rescanning(flextight::transport::Prompt::Never)
-                        .candidates
-                        .into_iter()
-                        .next()
-                    {
-                        Some(c) => s.send(Command::Connect(Source::Device(c))),
-                        None => {
-                            let _ = out.send(Event::Error {
-                                during: Step::Connect,
-                                error: StepError::NoScannerOnHost,
-                            });
-                        }
-                    }
-                }
-            },
+            ToHost::Connect => self.connect(features, out),
             ToHost::Reconnect => s.send(Command::Reconnect),
             ToHost::Disconnect => s.send(Command::Disconnect),
             ToHost::Preview { frame, detect } => s.send(Command::Preview { frame, detect }),
@@ -647,18 +639,55 @@ impl Inner {
                 self.held.lock().unwrap().received(id, job);
             }
             ToHost::SendFirmware { source, files } => {
-                let refused = self.take_firmware(id, &source, &files, &payload).err();
-                if let Some(report) = self.firmware_report(refused) {
+                let sent = self.take_firmware(id, &source, &files, &payload);
+                let stored = sent.is_ok();
+                if let Some(report) = self.firmware_report(Some(sent)) {
                     let _ = out.send(Event::HostFirmware(report));
+                }
+                // An older scanner may have waited for just this.
+                if stored && std::mem::take(&mut self.route.lock().unwrap().needs_firmware) {
+                    self.connect(features, out);
                 }
             }
             ToHost::Identify { .. } | ToHost::Ping => {}
         }
     }
 
-    /// The host's scanner firmware for its clients, with `error` (a refused set) when the
-    /// stored set has no error of its own. None when the host keeps no firmware.
-    fn firmware_report(&self, error: Option<String>) -> Option<HostFirmware> {
+    /// Connects the host's scanner for the client, after telling it which one that is.
+    fn connect(&self, features: &[String], out: &mpsc::Sender<Event>) {
+        let s = &self.session;
+        match self.config.source {
+            HostSource::Simulator => s.send(Command::Connect(Source::Simulator(
+                crate::session::sim_model(),
+            ))),
+            HostSource::Scanner => {
+                let found =
+                    flextight::discover_rescanning(flextight::transport::Prompt::Never).candidates;
+                match found.into_iter().next() {
+                    Some(c) => {
+                        self.route.lock().unwrap().scanner = Some(c.model);
+                        if features.iter().any(|f| f == compat::FIRMWARE_KITS)
+                            && let Some(report) = self.firmware_report(None)
+                        {
+                            let _ = out.send(Event::HostFirmware(report));
+                        }
+                        s.send(Command::Connect(Source::Device(c)));
+                    }
+                    None => {
+                        let _ = out.send(Event::Error {
+                            during: Step::Connect,
+                            error: StepError::NoScannerOnHost,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// The host's scanner firmware for its clients. `error` is why the set of `sent` was refused,
+    /// or without one, why a stored set cannot be used: damage to one family's set says nothing
+    /// about another that was just sent. None when the host keeps no firmware.
+    fn firmware_report(&self, sent: Option<Result<(), String>>) -> Option<HostFirmware> {
         let root = self.config.firmware.as_ref()?;
         let mut damaged = None;
         let mut set = |kit| match import::installed(root, kit) {
@@ -677,8 +706,12 @@ impl Inner {
         Some(HostFirmware {
             installed,
             kits,
-            error: damaged.or(error),
+            error: match sent {
+                Some(sent) => sent.err(),
+                None => damaged,
+            },
             accepts: self.config.accept_firmware,
+            scanner: self.route.lock().unwrap().scanner.map(|m| m.key().into()),
         })
     }
 

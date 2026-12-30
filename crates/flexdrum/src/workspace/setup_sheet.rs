@@ -755,6 +755,7 @@ impl Workspace {
                 .unavailable(importing)
                 .on_click(cx.listener(|this, _, _, cx| this.choose_firmware_source(cx))),
             ))
+            .children(self.firmware_folder_button("setup-fw-choose-folder", cx))
             .child(Self::download_button("setup-fw-download", cx));
         let mut page = div()
             .v_flex()

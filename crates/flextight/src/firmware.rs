@@ -101,11 +101,13 @@ pub fn check_known_microcode(kit: Kit, code: &[u8]) -> Result<()> {
 
 #[derive(Clone, Debug)]
 pub struct FirmwareSet {
+    /// The scanners the files are for. The driver sends them to no other.
+    pub kit: Kit,
     /// `OSCode.BIN`, 128 KiB of scanner OS code.
     pub os_code: Vec<u8>,
-    /// `P3Main.bit`, main FPGA (first byte = version).
+    /// `P3Main.bit` or `949Main.bit`, main FPGA (first byte = version).
     pub main_fpga: Vec<u8>,
-    /// `P3CCD.bit`, CCD FPGA (first byte = version).
+    /// `P3CCD.bit` or `949CCD.bit`, CCD FPGA (first byte = version).
     pub ccd_fpga: Vec<u8>,
 }
 
@@ -113,6 +115,9 @@ pub struct FirmwareSet {
 pub const OS_CODE: &str = "OSCode.BIN";
 pub const MAIN_FPGA: &str = "P3Main.bit";
 pub const CCD_FPGA: &str = "P3CCD.bit";
+/// The FPGA files of the 949, RF and X5.
+pub const MAIN_FPGA_949: &str = "949Main.bit";
+pub const CCD_FPGA_949: &str = "949CCD.bit";
 
 fn find_case_insensitive(dir: &Path, name: &str) -> Result<Vec<u8>> {
     for entry in std::fs::read_dir(dir)? {
@@ -132,11 +137,22 @@ fn find_case_insensitive(dir: &Path, name: &str) -> Result<Vec<u8>> {
 }
 
 impl FirmwareSet {
-    pub fn load(dir: &Path) -> Result<FirmwareSet> {
+    /// The files in `dir` for `kit`. A FlexColor folder has those of every scanner.
+    pub fn load(dir: &Path, kit: Kit) -> Result<FirmwareSet> {
+        let (main_fpga, ccd_fpga) = match kit {
+            Kit::P3 => (MAIN_FPGA, CCD_FPGA),
+            Kit::P949 => (MAIN_FPGA_949, CCD_FPGA_949),
+            Kit::Photo | Kit::Precision | Kit::Progression => {
+                return Err(Error::Firmware(
+                    "this scanner keeps no firmware that can be compared with files".into(),
+                ));
+            }
+        };
         let set = FirmwareSet {
+            kit,
             os_code: find_case_insensitive(dir, OS_CODE)?,
-            main_fpga: find_case_insensitive(dir, MAIN_FPGA)?,
-            ccd_fpga: find_case_insensitive(dir, CCD_FPGA)?,
+            main_fpga: find_case_insensitive(dir, main_fpga)?,
+            ccd_fpga: find_case_insensitive(dir, ccd_fpga)?,
         };
         set.os_version().ok_or_else(|| {
             Error::Firmware("OSCode.BIN has no Flextight 848 version string".into())
@@ -216,11 +232,35 @@ mod tests {
     }
 
     #[test]
+    fn a_set_has_the_files_of_its_own_scanners() {
+        let dir = std::env::temp_dir().join(format!("flextight-kits-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut code = vec![0u8; 64];
+        code[10..23].copy_from_slice(b"Flextight 848");
+        code[10 + 0x12..10 + 0x15].copy_from_slice(b"185");
+        std::fs::write(dir.join("oscode.bin"), code).unwrap();
+        for (name, version) in [("P3Main.bit", 10), ("P3CCD.bit", 3), ("949main.BIT", 13)] {
+            std::fs::write(dir.join(name), [version]).unwrap();
+        }
+        let set = FirmwareSet::load(&dir, Kit::P3).unwrap();
+        assert_eq!((set.main_fpga_version(), set.ccd_fpga_version()), (10, 3));
+        // Never another scanner's in place of a missing one.
+        let e = FirmwareSet::load(&dir, Kit::P949).unwrap_err();
+        assert!(e.to_string().contains("949CCD.bit not found"), "{e}");
+        std::fs::write(dir.join("949ccd.BIT"), [5]).unwrap();
+        let set = FirmwareSet::load(&dir, Kit::P949).unwrap();
+        assert_eq!((set.main_fpga_version(), set.ccd_fpga_version()), (13, 5));
+        assert!(FirmwareSet::load(&dir, Kit::Photo).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn os_version_parse() {
         let mut code = vec![0u8; 64];
         code[10..23].copy_from_slice(b"Flextight 848");
         code[10 + 0x12..10 + 0x15].copy_from_slice(b"185");
         let set = FirmwareSet {
+            kit: Kit::P3,
             os_code: code,
             main_fpga: vec![10],
             ccd_fpga: vec![3],
@@ -233,7 +273,7 @@ mod tests {
     fn shipped_firmware_matches_spec() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../vendor/flexcolor48/FlexColor.app/Contents/Resources/Firmware");
-        let Ok(set) = FirmwareSet::load(&dir) else {
+        let Ok(set) = FirmwareSet::load(&dir, Kit::P3) else {
             return;
         };
         assert_eq!(set.os_version(), Some(185));
