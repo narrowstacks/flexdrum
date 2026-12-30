@@ -40,7 +40,7 @@ pub struct Identity {
 pub enum Optics {
     /// The scanner holds usable factory calibration.
     Factory,
-    /// No usable factory data; the driver's defaults apply.
+    /// FlexColor's defaults: the scanner holds the same values, or none that are usable.
     Defaults,
 }
 
@@ -423,7 +423,7 @@ impl fmt::Display for ScannerReport {
         }
         match self.optics {
             Some(Optics::Factory) => writeln!(f, "optics    factory calibration")?,
-            Some(Optics::Defaults) => writeln!(f, "optics    defaults (no usable factory data)")?,
+            Some(Optics::Defaults) => writeln!(f, "optics    FlexColor's default positions")?,
             None => {}
         }
         let u = match &self.usage {

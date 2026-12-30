@@ -17,6 +17,9 @@ use crate::protocol1::{CODE_ENTRY, CODE_SEGMENT, FLASH_COPIES, FLASH_LEN, SIMULA
 /// Lines the firmware scans past the window's and the color gap's.
 const EXTRA_LINES: u32 = 4;
 
+/// Bytes of line data a Photo delivers in a second, the same at takes 1, 2 and 4.
+const THROUGHPUT: f64 = 506_000.0;
+
 /// How the scanner moves on after the last dark line and the last white line (dtp 3051 to 34e1).
 #[derive(Clone, Copy, Debug)]
 pub struct Moves {
@@ -26,15 +29,29 @@ pub struct Moves {
     pub done: Duration,
     /// The light is still weak this long after the move to the white position.
     pub settle: Duration,
+    /// Until the drum is home and the status says ready again, counted from the end of a scan.
+    pub stop: Duration,
+}
+
+impl Moves {
+    /// For a simulator that runs without waits: just enough to see that the driver asks.
+    const INSTANT: Moves = Moves {
+        notice: Duration::from_millis(50),
+        done: Duration::from_millis(300),
+        settle: Duration::from_millis(100),
+        stop: Duration::ZERO,
+    };
 }
 
 impl Default for Moves {
-    /// Guesses: nobody has timed a real one.
+    /// As a real Photo at 1600 dpi (#851). It took 1.0 to 4.0 s after the dark lines, 2.3 to
+    /// 4.5 s after the white ones and 3 to 6 s to stop. `notice` and `settle` are guesses: the
+    /// driver's pauses hide them.
     fn default() -> Moves {
         Moves {
-            notice: Duration::from_millis(50),
-            done: Duration::from_millis(300),
-            settle: Duration::from_millis(100),
+            done: Duration::from_millis(2750),
+            stop: Duration::from_millis(3000),
+            ..Moves::INSTANT
         }
     }
 }
@@ -52,9 +69,13 @@ pub struct SimProtocol1 {
     line: u32,
     dark_level: u16,
     white_level: u16,
-    /// How the scanner moves between the kinds of lines, and when the last such move began.
-    pub moves: Moves,
+    /// How the scanner moves between the kinds of lines, whatever the speed. None: as a real one,
+    /// at the speed.
+    pub moves: Option<Moves>,
+    /// When the last such move began.
     moved: Option<Duration>,
+    /// When the last scan was stopped.
+    stopped: Option<Duration>,
     /// The time the moves go by.
     pub clock: Box<dyn Clock>,
     /// Somebody presses the scanner's button after this many lines.
@@ -90,10 +111,11 @@ impl SimProtocol1 {
             received: 0,
             window: None,
             line: 0,
-            dark_level: 120,
+            dark_level: 250,
             white_level: 15000,
-            moves: Moves::default(),
+            moves: None,
             moved: None,
+            stopped: None,
             clock: Box::new(SystemClock::new()),
             button_after: None,
             restart_after: None,
@@ -127,10 +149,11 @@ impl SimProtocol1 {
     }
 
     fn inquiry(&self) -> [u8; 96] {
-        let (revision, family) = match Kit::of(self.model) {
-            Kit::Photo => (b"M414", 1),
-            Kit::Precision => (b"M333", 0),
-            _ => (b"M532", 2),
+        // The loader's revision is a real one for the Photo only.
+        let (revision, loader, family) = match Kit::of(self.model) {
+            Kit::Photo => (b"M414", b"L400", 1),
+            Kit::Precision => (b"M333", b"L300", 0),
+            _ => (b"M532", b"L300", 2),
         };
         let mut b = [0u8; 96];
         b[0] = 6;
@@ -141,7 +164,7 @@ impl SimProtocol1 {
             b[48] = u8::from(self.model.ccd().pixels == f848::CCD_PIXELS);
             self.model.product()
         } else {
-            b[32..36].copy_from_slice(b"L300");
+            b[32..36].copy_from_slice(loader);
             b[59] = family;
             "SCSI Loader"
         };
@@ -183,10 +206,33 @@ impl SimProtocol1 {
         Ok(d.len())
     }
 
+    /// How it moves at the speed of now, which can change while it runs.
+    pub(crate) fn moves_now(&self) -> Moves {
+        if let Some(moves) = self.moves {
+            return moves;
+        }
+        if self.speed.get() <= 0.0 {
+            return Moves::INSTANT;
+        }
+        let real = Moves::default();
+        Moves {
+            notice: self.speed.wall(real.notice),
+            done: self.speed.wall(real.done),
+            settle: self.speed.wall(real.settle),
+            stop: self.speed.wall(real.stop),
+        }
+    }
+
     /// Time since the last move began, while it is not over yet.
     fn moving(&self) -> Option<Duration> {
         let since = self.clock.now().saturating_sub(self.moved?);
-        (since < self.moves.done).then_some(since)
+        (since < self.moves_now().done).then_some(since)
+    }
+
+    /// The drum still goes home after a scan.
+    fn stopping(&self) -> bool {
+        self.stopped
+            .is_some_and(|t| self.clock.now().saturating_sub(t) < self.moves_now().stop)
     }
 
     /// The next line of the scan into `out`, or None when there is none to read yet, or any more.
@@ -214,11 +260,12 @@ impl SimProtocol1 {
         if line >= dark + white + w.lines + 2 * gap + EXTRA_LINES {
             return Ok(None);
         }
+        let moves = self.moves_now();
         let weak = line >= dark
             && line < dark + white
-            && self.moved.is_some_and(|t| {
-                self.clock.now().saturating_sub(t) < self.moves.done + self.moves.settle
-            });
+            && self
+                .moved
+                .is_some_and(|t| self.clock.now().saturating_sub(t) < moves.done + moves.settle);
         if !old {
             self.line += 1;
             if self.line == dark || self.line == dark + white {
@@ -265,7 +312,8 @@ impl SimProtocol1 {
             _ if !self.running => Err(refused()),
             (0x00, _) => Ok(0),
             (0xDF, DataPhase::In(buf)) => {
-                let busy = self.moving().is_some_and(|t| t >= self.moves.notice);
+                let busy =
+                    self.stopping() || self.moving().is_some_and(|t| t >= self.moves_now().notice);
                 Ok(fill(buf, &[u8::from(busy) * 8, 0]))
             }
             (0x24, DataPhase::Out(d)) => {
@@ -273,6 +321,9 @@ impl SimProtocol1 {
                 self.line = 0;
                 self.moved = None;
                 self.window = if w.lines == 0 {
+                    if self.window.is_some() {
+                        self.stopped = Some(self.clock.now());
+                    }
                     None
                 } else if self.model.ccd().takes.contains(&w.take) && w.width > 0 {
                     Some(w)
@@ -311,9 +362,12 @@ impl SimProtocol1 {
 
     /// Modeled duration of a command, at 1x.
     fn cost(&self, cdb: &[u8]) -> Duration {
-        match (cdb[0], self.window) {
-            (0x24, _) => timing::SCAN_START,
-            (0x28, Some(w)) => timing::read(1, 25000 / u32::from(w.take), w.width * 3),
+        match cdb[0] {
+            0x24 => timing::SCAN_START,
+            0x28 if self.window.is_some() => {
+                let bytes = u32::from_be_bytes([0, cdb[6], cdb[7], cdb[8]]);
+                Duration::from_secs_f64(f64::from(bytes) / THROUGHPUT)
+            }
             _ => Duration::ZERO,
         }
     }
