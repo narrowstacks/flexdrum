@@ -1396,6 +1396,10 @@ library-stack-count =
 library-stack-unstack = Show in grid
 library-stack-unstack-tip = Show the copies as separate scans in the grid until you restart { -app-name }.
 library-stack-close = Close
+# In the right-click menu of a scan in the Library.
+library-menu-open-stack = Open Stack
+library-menu-virtual-copy = Make Virtual Copy
+library-menu-remove = Remove from Library...
 library-detail-hint = Click a scan to see its details. Double-click to open it.
 # The scans shown side by side.
 survey-title = { $count ->

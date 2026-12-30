@@ -140,7 +140,7 @@ impl Workspace {
     }
 
     /// Asks where the missing file of `scan` is.
-    fn choose_library_file(&mut self, scan: i64, cx: &mut Context<Self>) {
+    pub(super) fn choose_library_file(&mut self, scan: i64, cx: &mut Context<Self>) {
         pick_path(
             cx,
             PickKind::Files,
@@ -186,7 +186,7 @@ impl Workspace {
     }
 
     /// Asks before the selected scans leave the library.
-    fn ask_library_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn ask_library_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.library.files.removing = self.library_selection();
         if !self.library.files.removing.is_empty() {
             self.open_sheet(Sheet::RemoveScans, window, cx);

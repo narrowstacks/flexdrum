@@ -79,6 +79,12 @@ In **Library**, the arrow keys select the next scan in that direction, and the g
 
 If you type in the search field, click a scan first. Then the keys go to the grid.
 
+## Use the right-click menu
+
+In **Library**, right-click a scan to open a menu for it. You can open, rate, flag or reject the scan and make a virtual copy. You can also show the file, copy its path or remove the scan from the library. If the scan has virtual copies, **Open Stack** shows them. If its file is missing, **Locate...** lets you select the file at its new place.
+
+If you selected more than one scan, right-click one of them to use the menu on all of them. This menu has only **Survey**, the ratings, the flags and **Remove from Library...**.
+
 ## Flag and reject scans
 
 In **Library**, a flag shows which scans to keep and which not to keep. Select one or more scans, then press P to flag them, X to reject them or U to remove the flag. The **Image** menu has the same commands. A rejected scan shows dark in the grid. To show only the flagged scans or only the rejected scans, use **Flag** in the sidebar.
