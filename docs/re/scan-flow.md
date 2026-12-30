@@ -423,7 +423,8 @@ Adjustments applied after the formulas (normal scans, `param_4 == 0`), all **con
   `opticPos += s/sqrt(s^2 + 1) * d * 500`;
 - auto-focus offset `this+0x448` added to both;
 - -1000 on both for apertures 0/9/10 when not authorized for feature 2 (or `Focus` debug key, category 0,
-  dpi > 5500).
+  dpi > 5500). Recorded on a real X1 for 24x36x4, frame 10
+  ([`supporting-other-models.md`](supporting-other-models.md) section 4).
 
 ### 5.5 Raw line counts
 `NumberOfRawScanLines` 0x393134 = `ScanPixHeight / ResizeFactor` (no model-specific factor for the 848; the 646 multiplies by 2 and the X1 by 5/3, see [`supporting-other-models.md`](supporting-other-models.md)).
