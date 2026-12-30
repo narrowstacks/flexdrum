@@ -1,6 +1,7 @@
 # A scan that arrives when the output folder is not available (its drive was unplugged) opens as
 # not saved, the rest of the batch does not start, and Save As 3F gives it a file (issue 871).
-# env: FLEXDRUM_OUTPUT_DIR=/dev/null/unplugged
+# A file stands in for the drive: no folder can be made in it, and its disk has free space.
+# env: FLEXDRUM_OUTPUT_DIR=Cargo.toml/unplugged
 sim
 idle 60
 expect preview 60x60
@@ -14,7 +15,7 @@ expect 3 jobs
 # Scan 1 lands while the scanner works on scan 2: scan 3 does not start.
 sim-hold 0.5
 keys secondary-r
-wait-for job 1: 60x60-60x45 1 Failed("cannot write to /dev/null/unplugged
+wait-for job 1: 60x60-60x45 1 Failed("cannot write to Cargo.toml/unplugged
 wait-for The last scan of the batch did not start.
 sim-release
 idle 60
