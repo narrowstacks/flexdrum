@@ -18,6 +18,7 @@ use std::sync::Arc;
 use flexdrum_imaging::crop::{self, clear_crop};
 use flexdrum_imaging::develop;
 use flexdrum_imaging::document::ScanDocument;
+use flexdrum_imaging::dust_ai::Found;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::paste::{self, PasteGroup, PasteGroups};
 use flexdrum_imaging::settings::ImageSetting;
@@ -184,6 +185,9 @@ pub struct OpenDoc {
     dirty: bool,
     /// The crop of this scan is being changed: it shows whole, with the crop as a box.
     cropping: bool,
+    /// The AI dust detector's result for this scan ([`OpenDoc::ai_ready`]). Held so that
+    /// `dust_ai` keeps it in memory for the renders.
+    ai_found: Option<Arc<Found>>,
     /// Quarter turns a preview of a film strip is shown at on top of its display turn, so that
     /// it lies down (issue 751). Only the view: a change is not an undo step, and new crops do
     /// not inherit it.
@@ -211,6 +215,7 @@ impl OpenDoc {
             view,
             dirty: false,
             cropping: false,
+            ai_found: None,
             view_turns: 0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -544,8 +549,33 @@ impl OpenDoc {
         s
     }
 
-    /// `s` turned for display as the document is: a preview's turn is not in its setting.
+    /// Whether the AI dust detector's result for this scan is there to render with.
+    pub fn ai_ready(&self) -> bool {
+        self.ai_found.is_some()
+    }
+
+    pub fn set_ai_found(&mut self, found: Arc<Found>) {
+        self.ai_found = Some(found);
+    }
+
+    /// The document to export: a preview's has Auto in place of the AI detector, as on screen.
+    pub fn export_doc(&self) -> Arc<ScanDocument> {
+        let mut doc = self.doc.clone();
+        if self.is_preview()
+            && develop::ai_dust(&self.setting())
+            && let Some(s) = Arc::make_mut(&mut doc).settings.current_mut()
+        {
+            *s = develop::auto_for_ai(s.clone());
+        }
+        doc
+    }
+
+    /// `s` turned for display as the document is: a preview's turn is not in its setting. Auto
+    /// finds the dust until the AI detector has its result.
     pub fn oriented(&self, mut s: ImageSetting) -> ImageSetting {
+        if !self.ai_ready() {
+            s = develop::auto_for_ai(s);
+        }
         match &self.kind {
             Kind::Preview { .. } => self.orientation().apply_to(s),
             Kind::Scan { .. } if self.cropping => {

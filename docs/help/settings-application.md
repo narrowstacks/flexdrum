@@ -26,6 +26,10 @@ Go to **Settings > Application**.
 - **Scan line**: Reduced turns off the glow.
 - **Preview color accuracy**: Both profiles set Standard, which is faster. The same setting is in Settings > Color.
 
+## Optional downloads
+
+- **AI dust detector**: The AI detector finds hairs and lint that the other detectors can miss. It also marks the scratches that Auto finds. It works on this computer and sends nothing. It is for negatives, not for slides. A large scan can take some minutes the first time, and Flexdrum keeps the result. The detector is film-dust by gradusnikov, with the MIT license.
+
 ## Help
 
 - **Welcome guide**: The welcome guide asks for the scanner, its connection and firmware, the output folder and the application for 3F files, one question at a time.

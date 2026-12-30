@@ -14,6 +14,7 @@ click-id setup-notice-continue
 click-id setup-choice-none
 click-id setup-folder-use
 click-id setup-files-no
+click-id setup-dust-no
 click-id setup-continue
 expect-visible setup-sim
 click-id setup-sim

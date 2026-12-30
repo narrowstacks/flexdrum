@@ -5,7 +5,8 @@
 //! Once that render lands, the whole scan's repair is made in the background (the one the
 //! tiles share, so zooming in no longer waits for it) and box-downscaled to the working copy
 //! (`SharedRepair::view_repair`); the view renders again with it. Only for the selected
-//! document, and not under the Reduced tile cache (`Performance::prepare_full_dust`).
+//! document, and under the Reduced tile cache only with the AI detector
+//! (`Performance::prepare_full_dust`).
 
 use std::sync::Arc;
 
@@ -76,11 +77,27 @@ impl Workspace {
         }
     }
 
+    /// Whether document `i` renders with the AI detector's marks.
+    fn shows_ai_dust(&self, i: usize) -> bool {
+        develop::ai_dust(&self.docs[i].render_setting())
+    }
+
+    /// Whether Auto stands in for the AI detector in the fit view of document `i` until the
+    /// whole scan's repair is made.
+    pub(super) fn auto_stands_in(&self, i: usize) -> bool {
+        let (view, scan) = (self.docs[i].view(), self.docs[i].doc().scan_size());
+        self.shows_ai_dust(i)
+            && (view.width, view.height) != (scan.width, scan.height)
+            && self.fit_repair(i) == "own"
+    }
+
     /// Makes the whole scan's dust repair of document `i` in the background, when it is shown
     /// with dust removal on and its repair of the working copy is its own, then renders the
     /// view again with that repair downscaled.
     pub(super) fn ensure_full_dust(&mut self, i: usize, cx: &mut Context<Self>) {
-        if self.selected != Some(i) || !self.settings.performance.prepare_full_dust() {
+        // The AI detector's marks are of the whole scan: the working copy cannot make its own.
+        let wanted = self.settings.performance.prepare_full_dust() || self.shows_ai_dust(i);
+        if self.selected != Some(i) || !wanted {
             return;
         }
         let d = &mut self.docs[i];

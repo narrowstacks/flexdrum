@@ -347,6 +347,8 @@ pub struct AppSettings {
     pub firmware_intro_seen: bool,
     /// The user agreed to the beta notice at the start of the welcome guide.
     pub beta_notice_agreed: bool,
+    /// The user hid the Dust section's offer of the AI detector. Settings still has it.
+    pub ai_dust_notice_hidden: bool,
     /// The Info section starts collapsed once; after that the user's choice is kept.
     #[serde(default)]
     pub info_section_seen: bool,
@@ -779,6 +781,7 @@ impl Default for AppSettings {
             scanner_access_hidden: false,
             firmware_intro_seen: false,
             beta_notice_agreed: false,
+            ai_dust_notice_hidden: false,
             info_section_seen: true,
             live_effect: LiveEffect::default(),
             glow_line: true,
