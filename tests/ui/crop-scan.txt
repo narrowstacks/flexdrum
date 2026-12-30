@@ -40,6 +40,29 @@ expect cropping
 keys escape
 idle 10
 expect-not cropping
+# Enter accepts the crop too: after a drag in the viewer, and right after the button is clicked.
+click-id crop-scan
+idle 20
+expect cropping
+expect undo=3 redo=0
+drag-id crop-handle-se -30 -30
+idle 10
+expect undo=4 redo=0
+keys enter
+idle 20
+expect-not cropping
+expect undo=4 redo=0
+click-id crop-scan
+idle 20
+expect cropping
+keys enter
+idle 20
+expect-not cropping
+expect undo=4 redo=0
+# With no crop open, Enter does nothing.
+keys enter
+idle 10
+expect-not cropping
 # Saved and opened again, the crop is there.
 answer out:cropped.fff
 keys secondary-s

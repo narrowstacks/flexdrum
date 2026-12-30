@@ -78,7 +78,7 @@ const LIBRARY_ONLY: &[&str] = &[
     "LastScan",
     "OpenScan",
 ];
-const NOT_IN_LIBRARY: &[&str] = &["SwapCropOrientation"];
+const NOT_IN_LIBRARY: &[&str] = &["SwapCropOrientation", "AcceptCrop"];
 
 /// Where `action` works: Some(true) only in Library, Some(false) never there, None everywhere.
 fn library_scope(action: &str) -> Option<bool> {
@@ -127,6 +127,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("shift-up", "NudgeUpBig"),
     ("shift-down", "NudgeDownBig"),
     ("c", "CropScan"),
+    ("enter", "AcceptCrop"),
     ("a", "CycleAspect"),
     ("x", "SwapCropOrientation"),
     ("p", "PickScan"),
@@ -562,6 +563,9 @@ pub fn context(action: &str, keys: &str) -> Option<&'static str> {
     if action == "OpenScan" && is_plain(keys) {
         return Some("Workspace && Library && Idle && !Input");
     }
+    if action == "AcceptCrop" && is_plain(keys) {
+        return Some("Workspace && !Library && Idle && !Input");
+    }
     Some(match (is_plain(keys), library_scope(action)) {
         (true, None) => "Workspace && !Input",
         (false, None) => "Workspace",
@@ -768,6 +772,17 @@ mod tests {
             assert!(is_action(&b.action), "{}", b.action);
             assert_eq!(normalize(&b.keys).as_deref(), Some(b.keys.as_str()));
         }
+    }
+
+    #[test]
+    fn enter_opens_a_scan_in_library_and_accepts_the_crop_elsewhere() {
+        assert_eq!(
+            context("AcceptCrop", "enter"),
+            Some("Workspace && !Library && Idle && !Input")
+        );
+        let binds = defaults();
+        assert!(conflicts(&binds, "enter", "OpenScan").is_empty());
+        assert!(conflicts(&binds, "enter", "AcceptCrop").is_empty());
     }
 
     #[test]

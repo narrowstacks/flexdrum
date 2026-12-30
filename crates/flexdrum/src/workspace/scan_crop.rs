@@ -70,6 +70,16 @@ impl Workspace {
         self.refresh_menus(cx);
     }
 
+    /// Enter while a scan is cropped, as the Done button. False when there is no crop to accept,
+    /// or a sheet or list is open over it.
+    pub(super) fn accept_crop(&mut self, cx: &mut Context<Self>) -> bool {
+        let accept = self.cropping() && self.sheet.is_none() && !self.holder_open;
+        if accept {
+            self.end_cropping(cx);
+        }
+        accept
+    }
+
     /// Shows the scan as cropped again. The crop is already stored.
     pub(super) fn end_cropping(&mut self, cx: &mut Context<Self>) {
         for i in 0..self.docs.len() {
@@ -188,6 +198,11 @@ impl Workspace {
                 "crop-done",
                 button("crop-done", ButtonKind::Primary, ButtonSize::XSmall, cx)
                     .label(t!("viewer-crop-done"))
+                    .tooltip(shortcuts::with_hint(
+                        &t!("viewer-crop-done-tip"),
+                        "AcceptCrop",
+                        cx,
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| this.end_cropping(cx))),
             ))
     }

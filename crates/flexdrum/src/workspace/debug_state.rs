@@ -159,7 +159,7 @@ impl Workspace {
                     format!("preview {} crops=[{}]{view}", frame.name, c.join(" "))
                 }
                 Kind::Scan { path } => format!(
-                    "scan {}{}{}",
+                    "scan {}{}{}{}",
                     path.as_ref()
                         .map(|p| p.display().to_string())
                         .unwrap_or_default(),
@@ -169,7 +169,12 @@ impl Workspace {
                         .map_or(String::new(), |(x, y, w, h)| {
                             format!(" crop={x},{y},{w}x{h}")
                         }),
-                    if d.cropping() { " cropping" } else { "" }
+                    if d.cropping() { " cropping" } else { "" },
+                    if d.stale_view.is_some() {
+                        " old-picture"
+                    } else {
+                        ""
+                    }
                 ),
             };
             let size = d.doc().scan_size();

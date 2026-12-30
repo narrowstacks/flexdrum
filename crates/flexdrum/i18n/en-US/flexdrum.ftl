@@ -131,6 +131,7 @@ action-nudge-down-big = Move Crop Down x10
 action-cycle-aspect = Next Crop Aspect
 # Crops the scan open in Edit.
 action-crop-scan = Crop Scan
+action-accept-crop = Accept Crop
 action-swap-crop-orientation = Swap Crop Orientation
 
 # Scanner menu.
@@ -2014,6 +2015,7 @@ status-crop-scan-none = The scan has no crop.
 viewer-crop-scan = Crop this scan
 viewer-crop-aspect = Aspect ratio of the crop
 viewer-crop-done = Done
+viewer-crop-done-tip = Accept the crop
 viewer-scan-job = Scan { $job }
 viewer-scanning = Scanning { $name }
 viewer-after = After

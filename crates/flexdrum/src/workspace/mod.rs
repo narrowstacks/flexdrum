@@ -79,6 +79,8 @@ pub mod pick;
 mod prefs;
 mod recent;
 mod regions;
+#[cfg(feature = "ui-test")]
+pub mod render_hold;
 mod rendering;
 mod rescan;
 mod reset;
@@ -213,6 +215,8 @@ struct Doc {
     /// The render key of `rendered`: its setting, view color, and whether it is a draft.
     rendered_key: u64,
     rendering: bool,
+    /// While `rendered` is still of the other crop view (see [`Doc::set_cropping`]).
+    stale_view: Option<StaleView>,
     before: Option<Arc<RenderImage>>,
     /// What `before` shows.
     before_for: Option<BeforeOf>,
@@ -241,6 +245,16 @@ struct Doc {
     /// Opened from a file or the Library, not made by this session's scans: the Scan mode's
     /// filmstrip leaves it out.
     opened: bool,
+}
+
+/// How `rendered` was shown before its scan's crop view opened or closed. The viewer keeps it so
+/// until the picture for the new view lands, or the old one would show stretched to the new shape.
+#[derive(Clone, Copy)]
+struct StaleView {
+    /// Its [`viewer::display_size`].
+    size: (f32, f32),
+    /// The crop box that it had, as shown.
+    crop: Option<Crop>,
 }
 
 /// What a cached histogram of a crop or of raw data was counted from.
@@ -314,6 +328,7 @@ impl Doc {
             full_dust: full_dust::FullDust::default(),
             rendered_key: 0,
             rendering: false,
+            stale_view: None,
             before: None,
             before_for: None,
             rendering_before: false,
@@ -329,6 +344,26 @@ impl Doc {
             nav_thumb: None,
             opened: false,
         }
+    }
+
+    /// [`OpenDoc::set_cropping`], which also changes the shape of the picture: remembers how the
+    /// one on screen is shown until a render of the new shape replaces it.
+    fn set_cropping(&mut self, on: bool) -> bool {
+        if self.open.cropping() == on {
+            return false;
+        }
+        let old = StaleView {
+            size: viewer::display_size(self),
+            crop: self.view_crops().first().copied(),
+        };
+        if !self.open.set_cropping(on) {
+            return false;
+        }
+        // Opened and closed again before a render landed: the picture is still the first one.
+        if self.rendered.is_some() && self.stale_view.is_none() {
+            self.stale_view = Some(old);
+        }
+        true
     }
 
     /// A file of `flavor` was written. FlexColor's rounds the pixels, so it is no full copy.

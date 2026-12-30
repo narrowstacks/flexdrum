@@ -1,0 +1,42 @@
+# Opening and closing the crop view of a scan keeps the picture as it is until the one for the new
+# view is ready: the old picture never shows in the new one's shape and place.
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id mode-edit
+click-id tab-develop
+click-id film-pos
+idle 30
+click-id crop-scan
+idle 20
+drag-id viewer-image 150 120
+idle 20
+expect-not old-picture
+render-hold
+click-id crop-done
+expect old-picture
+expect-not cropping
+shot crop-switch-closing.png
+render-release
+idle 20
+expect-not old-picture
+render-hold
+keys c
+expect cropping old-picture
+shot crop-switch-opening.png
+# A press there would draw against a picture that is not shown yet.
+drag-id viewer-image 40 30
+expect undo=2 redo=0
+render-release
+idle 20
+expect cropping
+expect-not old-picture
+# Closed and opened again before a picture is ready: the one on screen fits again.
+render-hold
+keys enter
+expect old-picture
+keys c
+render-release
+idle 20
+expect cropping
+expect-not old-picture
+expect view render fresh: Some(true)
