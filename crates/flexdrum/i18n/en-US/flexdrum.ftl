@@ -133,6 +133,7 @@ action-nudge-down-big = Move Crop Down x10
 action-cycle-aspect = Next Crop Aspect
 # Crops the scan open in Edit.
 action-crop-scan = Crop Scan
+action-accept-crop = Accept Crop
 action-swap-crop-orientation = Swap Crop Orientation
 
 # Scanner menu.
@@ -2028,6 +2029,7 @@ status-crop-scan-none = The scan has no crop.
 viewer-crop-scan = Crop this scan
 viewer-crop-aspect = Aspect ratio of the crop
 viewer-crop-done = Done
+viewer-crop-done-tip = Accept the crop
 viewer-scan-job = Scan { $job }
 viewer-scanning = Scanning { $name }
 viewer-after = After
@@ -3365,6 +3367,8 @@ help-window-title = { -app-name } Help
 help-back = Go back
 help-forward = Go forward
 help-on-web = This topic is also on the website.
+help-code-copy = Copy
+help-code-copied = Copied
 nav-resolution-native = Resolution: native ({ $dpi } dpi)
 nav-resolution = Resolution: { $dpi } dpi
 nav-aspect = Crop aspect: { $aspect }

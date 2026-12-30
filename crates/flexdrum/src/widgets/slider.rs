@@ -115,6 +115,8 @@ pub fn slider_tinted(
         .bg(black().opacity(0.35));
     div()
         .relative()
+        // A click leaves the focus on the slider: Enter still accepts a crop there.
+        .key_context("Slider")
         .w_full()
         .h(px(TRACK_H))
         .child(track)
