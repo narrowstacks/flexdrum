@@ -382,8 +382,9 @@ iMac with built-in FireWire 800 can sit next to the 848 while the app runs on a 
 - Resource limits: buffer scan lines to disk when RAM is short (a 2.6 GB scan on a 4 GB iMac),
   keep compression optional (Core 2 Duo CPUs), and make the host runnable as a login item or
   launchd agent with no UI.
-- Bonus: the same iMac can run FlexColor 4.8 (Intel build), which covers the manual check in
-  `flexcolor-3f-compatibility` (opening Flexdrum's strict 3F files in FlexColor itself).
+- Bonus: the same iMac can run FlexColor 4.8 (Intel build), which can finish the manual check in
+  `flexcolor-3f-compatibility` (strict 3F files open in FlexColor for Windows; how their previews,
+  settings and crops look there is still to compare).
 
 ## Open questions and risks
 
