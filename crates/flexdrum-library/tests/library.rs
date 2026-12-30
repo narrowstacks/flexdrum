@@ -644,6 +644,51 @@ fn a_missing_file_is_located_with_those_that_moved_with_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Imports `<top>/<above>/scans`, moves the folder `above` to `<top>/<to>` and locates a scan
+/// there. The database stays outside: Windows does not move a folder with an open file.
+/// Returns the test's folder and the followed folders.
+fn locate_after_moving_the_folder_above(
+    tag: &str,
+    above: &str,
+    to: &str,
+) -> (PathBuf, Vec<PathBuf>) {
+    use flexdrum_library::Located;
+    let dir = temp_dir(tag);
+    let top = flexdrum_library::paths::canonical(&dir);
+    let (above, to) = (top.join(above), top.join(to));
+    fixtures::write_folder(&above.join("scans")).unwrap();
+    let lib = Library::open(&top.join("library.sqlite")).unwrap();
+    import(&lib, &above.join("scans"));
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    std::fs::rename(&above, &to).unwrap();
+    let first = lib.scans(&Filter::default()).unwrap().remove(0);
+    let at = to.join(first.path.strip_prefix(&above).unwrap());
+    let Located::Found(found) = lib.locate_file(first.id, &at, NOW).unwrap() else {
+        panic!("not found");
+    };
+    assert_eq!(found.len(), 6);
+    (top, lib.folders())
+}
+
+#[test]
+fn a_folder_that_went_with_the_folder_above_it_is_followed_once() {
+    let (top, folders) =
+        locate_after_moving_the_folder_above("locate-above", "disk/photos", "disk/archive");
+    assert_eq!(folders, [top.join("disk/archive/scans")]);
+    let _ = std::fs::remove_dir_all(&top);
+}
+
+#[test]
+fn a_folder_on_a_disk_that_left_an_empty_mount_point_is_kept() {
+    let (top, folders) =
+        locate_after_moving_the_folder_above("locate-mount", "mnt/nas/film", "copy/film");
+    assert_eq!(
+        folders,
+        [top.join("copy/film/scans"), top.join("mnt/nas/film/scans")]
+    );
+    let _ = std::fs::remove_dir_all(&top);
+}
+
 #[test]
 fn the_folder_watch_reports_what_the_os_sees() {
     use flexdrum_library::watch::FolderWatch;
