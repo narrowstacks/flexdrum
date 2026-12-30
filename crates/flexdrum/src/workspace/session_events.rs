@@ -627,7 +627,7 @@ impl Workspace {
                         path = path.display().to_string()
                     ),
                     Err((_, status)) if stopped > 0 => {
-                        status + " " + &t!("scan-batch-stopped", count = stopped)
+                        status + ". " + &t!("scan-batch-stopped", count = stopped)
                     }
                     Err((_, status)) => status,
                 };
