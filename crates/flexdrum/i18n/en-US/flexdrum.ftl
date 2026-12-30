@@ -2862,6 +2862,10 @@ scan-collected-list =
        *[other] {" "}Scans { $jobs } { $collected }.
     }
 scan-cannot-write = cannot write to { $dir }: { $error }
+scan-batch-stopped = { $count ->
+    [one] The last scan of the batch did not start.
+   *[other] The other { $count } scans of the batch did not start.
+}
 # $what: scan or partial.
 scan-status =
     { $what ->

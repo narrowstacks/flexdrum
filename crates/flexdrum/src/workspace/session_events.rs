@@ -304,8 +304,16 @@ impl Workspace {
                 info,
             } => 'scanned: {
                 let state = self.queue.iter().find(|q| q.id == job).map(|q| &q.state);
-                if matches!(state, Some(JobState::Saving | JobState::Done(_))) {
-                    log::info!("scan {job} arrived again from the scanner host; already saved");
+                // One that could not be saved is open, or the user closed it.
+                if matches!(
+                    state,
+                    Some(
+                        JobState::Saving
+                            | JobState::Done(_)
+                            | JobState::Failed(Failure::NotSaved(_))
+                    )
+                ) {
+                    log::info!("scan {job} arrived again from the scanner host; already here");
                     break 'scanned;
                 }
                 // The network dropped during the scan and the host finished it meanwhile.
@@ -475,6 +483,12 @@ impl Workspace {
         if partial.is_none() {
             self.set_job(job, JobState::Saving, now);
         }
+        // The next scans of the batch could not be saved either, and each would stay in memory.
+        let skipped = if target.is_err() && partial.is_none() {
+            self.skip_waiting_jobs()
+        } else {
+            Vec::new()
+        };
         self.status = t!("scan-received", what = what, job = job);
         let hold = self.task_hold();
         cx.spawn(async move |this, cx| {
@@ -601,6 +615,10 @@ impl Workspace {
                         now,
                     );
                 }
+                let stopped = (w.queue.iter())
+                    .filter(|q| skipped.contains(&q.id))
+                    .filter(|q| matches!(q.state, JobState::Waiting | JobState::Removed))
+                    .count();
                 let mut status = match result {
                     Ok((path, _)) => t!(
                         "scan-saved",
@@ -608,6 +626,9 @@ impl Workspace {
                         job = job,
                         path = path.display().to_string()
                     ),
+                    Err((_, status)) if stopped > 0 => {
+                        status + " " + &t!("scan-batch-stopped", count = stopped)
+                    }
                     Err((_, status)) => status,
                 };
                 if let Some(i) = w.collected.iter().position(|&j| j == job) {

@@ -1,5 +1,5 @@
 # A scan that arrives when the output folder is not available (its drive was unplugged) opens as
-# not saved, and Save As 3F gives it a file (issue 871).
+# not saved, the rest of the batch does not start, and Save As 3F gives it a file (issue 871).
 # env: FLEXDRUM_OUTPUT_DIR=/dev/null/unplugged
 sim
 idle 60
@@ -8,9 +8,17 @@ drag 400 90 710 240
 expect 1 jobs
 click-id res-dropdown
 click-id res-1600
+drag 400 290 710 340
+drag 400 390 710 440
+expect 3 jobs
+# Scan 1 lands while the scanner works on scan 2: scan 3 does not start.
+sim-hold 0.5
 keys secondary-r
+wait-for job 1: 60x60-60x45 1 Failed("cannot write to /dev/null/unplugged
+wait-for The last scan of the batch did not start.
+sim-release
 idle 60
-expect job 1: 60x60-60x45 1 Failed("cannot write to /dev/null/unplugged
+expect job 3: 60x60-60x45 3 Removed
 wait-for doc 1: 60x60-60x45 1
 expect save=Failed
 shot scan-no-output-folder.png
@@ -24,8 +32,5 @@ answer out/ui-shots/scan-no-output-folder.fff
 keys shift-secondary-s
 wait-for save=Saved
 expect scan-no-output-folder.fff]
-expect-not save=Failed
-keys secondary-q
-expect sheet: None
 keys secondary-2
 wait-for library: ok open=true scans=1
