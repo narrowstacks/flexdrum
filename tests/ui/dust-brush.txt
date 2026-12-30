@@ -71,3 +71,8 @@ expect strokes=0
 keys secondary-z
 idle 30
 expect strokes=2
+# Turning dust removal off puts the brush away, since its buttons are gray then.
+click-id dust-brush-add
+expect brush=Add
+click-id dust-on
+expect brush=Off

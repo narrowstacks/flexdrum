@@ -468,7 +468,11 @@ impl Workspace {
                     switch("dust-on", cx)
                         .label(t!("dust-on"))
                         .checked(on)
-                        .on_click(cx.listener(|this, _: &bool, _, cx| {
+                        .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                            // The brush buttons go gray: nothing else could put it away.
+                            if on {
+                                this.put_brush_away();
+                            }
                             this.set_dust(|d| d.on = !d.on, Step::New, cx)
                         })),
                 )),
