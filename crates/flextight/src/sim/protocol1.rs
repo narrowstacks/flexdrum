@@ -69,8 +69,10 @@ pub struct SimProtocol1 {
     line: u32,
     dark_level: u16,
     white_level: u16,
-    /// How the scanner moves between the kinds of lines, and when the last such move began.
-    pub moves: Moves,
+    /// How the scanner moves between the kinds of lines, whatever the speed. None: as a real one,
+    /// at the speed.
+    pub moves: Option<Moves>,
+    /// When the last such move began.
     moved: Option<Duration>,
     /// When the last scan was stopped.
     stopped: Option<Duration>,
@@ -111,7 +113,7 @@ impl SimProtocol1 {
             line: 0,
             dark_level: 250,
             white_level: 15000,
-            moves: Moves::default(),
+            moves: None,
             moved: None,
             stopped: None,
             clock: Box::new(SystemClock::new()),
@@ -140,11 +142,6 @@ impl SimProtocol1 {
         SimProtocol1 {
             film: c.film(),
             running: !c.cold_start,
-            moves: if c.speed.get() > 0.0 {
-                Moves::default()
-            } else {
-                Moves::INSTANT
-            },
             speed: c.speed.clone(),
             faults: c.faults.clone(),
             ..SimProtocol1::new(c.model)
@@ -209,25 +206,33 @@ impl SimProtocol1 {
         Ok(d.len())
     }
 
-    /// A part of [`Moves`] at the simulator's speed.
-    fn at_speed(&self, d: Duration) -> Duration {
-        if self.speed.get() > 0.0 {
-            self.speed.wall(d)
-        } else {
-            d
+    /// How it moves at the speed of now, which can change while it runs.
+    pub(crate) fn moves_now(&self) -> Moves {
+        if let Some(moves) = self.moves {
+            return moves;
+        }
+        if self.speed.get() <= 0.0 {
+            return Moves::INSTANT;
+        }
+        let real = Moves::default();
+        Moves {
+            notice: self.speed.wall(real.notice),
+            done: self.speed.wall(real.done),
+            settle: self.speed.wall(real.settle),
+            stop: self.speed.wall(real.stop),
         }
     }
 
     /// Time since the last move began, while it is not over yet.
     fn moving(&self) -> Option<Duration> {
         let since = self.clock.now().saturating_sub(self.moved?);
-        (since < self.at_speed(self.moves.done)).then_some(since)
+        (since < self.moves_now().done).then_some(since)
     }
 
     /// The drum still goes home after a scan.
     fn stopping(&self) -> bool {
         self.stopped
-            .is_some_and(|t| self.clock.now().saturating_sub(t) < self.at_speed(self.moves.stop))
+            .is_some_and(|t| self.clock.now().saturating_sub(t) < self.moves_now().stop)
     }
 
     /// The next line of the scan into `out`, or None when there is none to read yet, or any more.
@@ -255,12 +260,12 @@ impl SimProtocol1 {
         if line >= dark + white + w.lines + 2 * gap + EXTRA_LINES {
             return Ok(None);
         }
+        let moves = self.moves_now();
         let weak = line >= dark
             && line < dark + white
-            && self.moved.is_some_and(|t| {
-                self.clock.now().saturating_sub(t)
-                    < self.at_speed(self.moves.done + self.moves.settle)
-            });
+            && self
+                .moved
+                .is_some_and(|t| self.clock.now().saturating_sub(t) < moves.done + moves.settle);
         if !old {
             self.line += 1;
             if self.line == dark || self.line == dark + white {
@@ -307,10 +312,8 @@ impl SimProtocol1 {
             _ if !self.running => Err(refused()),
             (0x00, _) => Ok(0),
             (0xDF, DataPhase::In(buf)) => {
-                let busy = self.stopping()
-                    || self
-                        .moving()
-                        .is_some_and(|t| t >= self.at_speed(self.moves.notice));
+                let busy =
+                    self.stopping() || self.moving().is_some_and(|t| t >= self.moves_now().notice);
                 Ok(fill(buf, &[u8::from(busy) * 8, 0]))
             }
             (0x24, DataPhase::Out(d)) => {

@@ -52,8 +52,8 @@ a second; set `FLEXDRUM_SIM_SPEED=1` for realistic timing.
 
 Without `--sim`, `scan` and `info` use the first Flextight found. `--device ID` picks one when
 several are connected (ids come from `flexctl list`). The driver has scanned with a real 848 on
-Windows and on a Big Sur era iMac; other models and the macOS 26 ASFireWire path are still
-unverified (see [hardware bring-up](roadmap/hardware-bring-up-848.md)).
+Windows and on a Big Sur era iMac, and with a real Photo on Linux; other models and the macOS 26
+ASFireWire path are still unverified (see [hardware bring-up](roadmap/hardware-bring-up-848.md)).
 
 **Scanner access on Linux.** Only root may use a SCSI device, or search for a SCSI scanner that was
 turned on after the computer, until the system says otherwise. The `.deb` sets that up. For any

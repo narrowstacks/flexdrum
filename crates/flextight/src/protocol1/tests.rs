@@ -6,7 +6,7 @@ use super::*;
 use crate::calib_cache::Clock;
 use crate::frames;
 use crate::scanner::{Acquired, plan_scan};
-use crate::sim::{Moves, SimConfig, SimProtocol1, test_chart};
+use crate::sim::{Moves, SimConfig, SimProtocol1, SimSpeed, test_chart};
 
 const MODELS: [Model; 6] = [
     Model::Photo,
@@ -336,12 +336,25 @@ fn lines_are_read_only_after_the_scanner_has_moved_on() {
     ] {
         for model in MODELS {
             let mut sim = SimProtocol1::new(model);
-            sim.moves = moves;
+            sim.moves = Some(moves);
             let (mut s, _) = open(sim);
             let a = s.acquire(&small_scan(model, "60x60", 4), &mut ()).unwrap();
             check_chart(&a, &format!("{model:?} {moves:?}"));
         }
     }
+}
+
+#[test]
+fn a_simulator_set_to_instant_while_connected_no_longer_waits() {
+    let mut sim = SimProtocol1::new(Model::Photo);
+    let speed = SimSpeed::new(SimSpeed::REALISTIC);
+    sim.speed = speed.clone();
+    assert_eq!(sim.moves_now().done, Duration::from_millis(2750));
+    speed.set(16.0);
+    assert_eq!(sim.moves_now().done, Duration::from_millis(2750) / 16);
+    speed.set(SimSpeed::INSTANT);
+    assert!(sim.moves_now().done < Duration::from_millis(500));
+    assert_eq!(sim.moves_now().stop, Duration::ZERO);
 }
 
 #[test]
