@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- When you scan one crop of a negative with **Print** or **Flat**, the scan keeps the automatic color fit of the preview. Before, it got a new fit from the crop alone and could look cooler or darker than the preview ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - Text across the app is shorter and clearer. Warnings about files, exports and linked scans say what you can lose, and errors say what to do next ([#858](https://github.com/narrowstacks/flexdrum/pull/858)).
 - `flexctl inspect` now reads only the file information and the previews it needs, so it can check large 3F files faster ([#577](https://github.com/narrowstacks/flexdrum/issues/577)).
 - **Auto** and a change of conversion keep a scan on its roll. After **Auto**, select **Use roll fit** to go back to the fit of the roll. With one scan marked, **Fit roll** now uses all open scans of its roll ([#578](https://github.com/narrowstacks/flexdrum/issues/578)).

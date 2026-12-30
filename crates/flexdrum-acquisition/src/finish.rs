@@ -33,11 +33,25 @@ pub enum ScanLook {
         engine: EngineKind,
         setup: Option<Arc<Setup>>,
     },
-    /// Fitted by the caller (`flexctl`'s preset, engine and gray mix): kept as it is.
+    /// Already fitted (`flexctl`'s preset, engine and gray mix, or [`ScanLook::of_preview`]):
+    /// kept as it is.
     Fitted(ImageSetting),
 }
 
 impl ScanLook {
+    /// The look of a scan made from a preview that has the setting `s`. A `single` scan, not one
+    /// of a batch, keeps the fit that the preview showed on Print or Flat, so its colors do not
+    /// move. A strip's preview has one fit for all its pictures (a roll), so a scan from it is
+    /// still fitted again, and so are the levels of the classic engine.
+    pub fn of_preview(s: ImageSetting, single: bool) -> ScanLook {
+        let one_picture = develop::negative_params(&s).is_some_and(|p| p.roll.is_none());
+        if single && one_picture {
+            ScanLook::Fitted(s)
+        } else {
+            ScanLook::Shared(s)
+        }
+    }
+
     /// The setting for a scan of `size_cm` on the film, fitted on `image`: the scan or any
     /// downscaled copy of it (the fit reads 1024 px), such as its working copy.
     pub fn fit(self, image: &Image, size_cm: (f32, f32)) -> ImageSetting {
@@ -471,6 +485,27 @@ mod tests {
                 got.roll, None,
                 "{engine:?}: the preview's roll stays behind"
             );
+        }
+    }
+
+    /// The only scan of a preview keeps the preview's fit, so that its colors do not move, also
+    /// when the crop is only a part of the picture. From a strip's preview it is still refitted.
+    #[test]
+    fn a_single_scan_keeps_the_previews_fit() {
+        let image = image();
+        let part = image.cut((8, 6, 40, 26));
+        let cm = size_cm(&part, details().dpi as f32);
+        let fit = |s: &ImageSetting, single| ScanLook::of_preview(s.clone(), single).fit(&part, cm);
+        for engine in [EngineKind::Print, EngineKind::Flat] {
+            let look = negative(engine);
+            assert_eq!(fit(&look, true), look, "{engine:?}");
+            assert_ne!(fit(&look, false), look, "{engine:?}: one of a batch");
+        }
+        let (strip, _) = batch_of_two();
+        let classic = negative(EngineKind::Classic);
+        for look in [strip, classic] {
+            assert_ne!(fit(&look, true), look);
+            assert_eq!(fit(&look, true), fit(&look, false));
         }
     }
 

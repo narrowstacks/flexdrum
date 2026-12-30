@@ -288,6 +288,7 @@ impl Workspace {
                 self.job_plans.clear(id);
             }
         }
+        let single = planned.len() == 1 && !self.settings.batch.fit_each_scan_alone;
         let jobs: Vec<ScanJob> = planned
             .into_iter()
             .map(|(n, job)| {
@@ -320,7 +321,7 @@ impl Workspace {
                     ended: None,
                     warnings: Vec::new(),
                     retry_of: None,
-                    again: self.again_for(id),
+                    again: self.again_for(id, single),
                 });
                 scan
             })

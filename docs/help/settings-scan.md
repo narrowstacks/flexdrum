@@ -24,7 +24,7 @@ Go to **Settings > Scan**.
 
 ## Negatives
 
-- **Batch fit**: When this is off, Flexdrum fits all frames of a Print or Flat batch together as one roll, after the batch. A roll fit that you made on the preview always applies.
+- **Batch fit**: When this is off, Flexdrum fits all frames of a Print or Flat batch together as one roll, after the batch. A single scan keeps the fit of a preview that shows one picture. When this is on, each scan gets its own fit. A roll fit that you made on the preview always applies.
 
 ## Frame detection
 
