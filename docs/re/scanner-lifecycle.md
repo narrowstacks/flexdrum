@@ -64,7 +64,7 @@ Lookup order in `CScannerSCSIMac::GetCode` (0x4ac80). **confirmed**
 
 Facts about the shipped files (all **confirmed** by inspection):
 
-- `oscode.bin` is 131072 bytes of x86 real-mode code. At offset 84779 it contains the INQUIRY strings: `Imacon  `, `Flextight 848   `, `R185`, `Flextight 2848  `. `oscode184.bin` has `R184` and is not referenced by code.
+- `oscode.bin` is 131072 bytes of x86 real-mode code. At offset 84779 it contains the INQUIRY strings: `Imacon  `, `Flextight 848   `, `R185`, `Flextight 2848  `, and the names of the other protocol 2 models (646, 343, 949, X1, X5, RF): one file serves them all. `oscode184.bin` has `R184` and is not referenced by code.
 - `p3main.bit` is a Xilinx bitstream, `p3main.ncd`, part `2s100fg256`, dated 2002/03/08. Its first byte is **0x0A** and the sync word `FF FF FF FF` is at offset 72.
 - `p3ccd.bit` is `x3-ccd.ncd`, part `2s50tq144`, dated 2002/08/06. Its first byte is **0x03** and the sync word is at offset 71.
 - The first byte of each `.bit` file has been repurposed as a version number (see 1.3).
@@ -191,11 +191,11 @@ This is also reached through `FindScanner` (0x3b1bb8) and `StartScan` when `+0x6
 
 | # | Method | Command(s) | Purpose and branches |
 |---|---|---|---|
-| 1 | `SetHWInterface` | (X5 only, option bit 0x10) raw `D2 00 00 00 00 00` on detach | Detach the old HWI. Not the 848. |
+| 1 | `SetHWInterface` | (X1 and X5, option bit 0x10) raw `D2 00 00 00 00 00` on detach | Detach the old HWI. Not the 848. |
 | 2 | `CheckDevice` (0x3945f2) | INQUIRY 0x12, 96 bytes | Copies to `+0x4fc` and requires `Imacon`. Calls `SetCCDInfo` (2.3). Protocol 2: reads the ScannerStatus page (`+0x658`, sel 0). |
 | 3 | `SetHWInterface` | none | `hwi+0x6a` = debug key `ReportCommands`. `+0x45c` = -2 (RF holder logic only for model 0xd). `+0x6c4` = 1 ("scanner confirmed"). |
 | 4 | `CheckFirmware` (0x3ac6f0) | see 2.4 | Firmware version, FPGA, OS download, flash data. |
-| 5 | `SetHWInterface` | (X5 only) raw `D2 00 00 01 00 00` | Not the 848. |
+| 5 | `SetHWInterface` | (X1 and X5) raw `D2 00 00 01 00 00` | Not the 848. |
 | 6 | Registration | Conf page read, maybe Registry page write | Runs unless `+0x459` and `HasRegistrationBeenChecked()`. See section 5. |
 | 7 | `ReadSerialNo` (0x3b179a) | Conf page read (sel 0) | Caches ScannerID in `+0xec` as "registration checked". |
 | 8 | `PreventiveMaintenanceNeeded` (0x398c72) | `EE` NVRAM reads (service record, x3), LOG SENSE page 0x30; `EE` writes if the record is invalid | If due and model != 0xb, shows the maintenance dialog (`vtable+0xb4`). Not a gate (**inferred**). Rule and layouts: scsi-commands.md section 3.4 (**confirmed**). Flexdrum reads the same after connecting but never rewrites the record. |
@@ -320,7 +320,7 @@ After 2.2, the scanner has the right FPGA bitstreams and OS code, knows its 4 ca
 |---|---|---|
 | +0x00 | 0x10 | model mask (bit 5). **confirmed** (`ModelMask`) |
 | +0x04 | 1 | unknown |
-| +0x08 | 7 | option bits 1, 2, 4 (`ModelHasOption`). Bit 0x10 (X5 `D2` command) is absent. **inferred**: names from the `ModelSpec` strings "Calibration rail", "Revised zoombox", "Revised sensor". |
+| +0x08 | 7 | option bits 1, 2, 4 (`ModelHasOption`). Bit 0x10 (X1 and X5 scan button, `D2`) is absent. **confirmed** from the code that tests them: 2 = slide position, 4 = feeder, 8 = slide feeder frames. Bit 1 is used only by the UI; its meaning is unknown. |
 | +0x0C | 1 | ScannerMode (`GetScannerMode`). **confirmed** |
 | +0x10..0x2C | 8000, 0, 8000, 8000, 8000, 0, 0, 0 | max optical dpi per eFrameCategory 0..7. **confirmed** via `MinimalWidth` 0x394f40 |
 | +0x30..0x4C | 950, 0, 950, 950, 950, 0, 0, 0 | min optical dpi per category. **confirmed** via `MaximalWidth`/`MinimumResolution` |

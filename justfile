@@ -234,6 +234,16 @@ re-extract *mpkg:
 re-decompile:
     tools/re/decompile.sh
 
+# Unpack the FlexColor 4.0.3 Windows installer into vendor/win403 (the last version for SCSI scanners).
+[group('re')]
+re-extract-win403 *dir:
+    tools/re/extract-win403.sh "$@"
+
+# Decompile FlexColor 4.0.3 with headless Ghidra into re/win403/decomp/.
+[group('re')]
+re-decompile-win403:
+    tools/re/decompile-win403.sh
+
 # Windows: build scsiscan-trace, which logs another program's SCSI commands.
 [group('re')]
 scsiscan-trace:
