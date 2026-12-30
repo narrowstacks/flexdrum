@@ -246,6 +246,9 @@ impl Workspace {
             turn("strip-rotate-left", Box::new(menus::RotateLeft), -1, false),
             turn("strip-rotate-right", Box::new(menus::RotateRight), 1, false),
             turn("strip-flip", Box::new(menus::FlipHorizontal), 0, true),
+            // It works on scans only.
+            action("strip-rotate-auto", menus::RotateAutomatically)
+                .enabled(!self.scan_targets().is_empty()),
             Row::Separator,
             action("strip-copy", menus::CopySettings),
             action("strip-paste", menus::PasteSettings).enabled(can_paste),
@@ -332,9 +335,7 @@ impl Workspace {
     fn orient_marked(&mut self, turns: i64, mirror: bool, cx: &mut Context<Self>) {
         for i in 0..self.docs.len() {
             if self.selected != Some(i) && self.marked.contains(&self.docs[i].id) {
-                self.docs[i].rotate(turns, mirror);
-                self.docs[i].before = None;
-                self.ensure_render(i, cx);
+                self.turn_doc(i, turns, mirror, cx);
             }
         }
         self.orient_doc(turns, mirror, cx);

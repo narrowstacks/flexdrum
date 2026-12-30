@@ -121,6 +121,8 @@ impl Workspace {
         if d.rendered.is_some() && d.rendered_key == key {
             d.stale_view = None;
             if !d.in_gesture() {
+                self.ensure_full_dust(i, cx);
+                self.ensure_ai_dust(cx);
                 self.ensure_curve_ref(i, cx);
                 self.ensure_levels_input(i, cx);
             }
@@ -195,6 +197,7 @@ impl Workspace {
                     // Settings may have moved on while this rendered, or the drag ended.
                     w.ensure_render(i, cx);
                     w.ensure_full_dust(i, cx);
+                    w.ensure_ai_dust(cx);
                     // A film type change moves the defaults a "before" shows.
                     if w.compare.is_some() && w.selected == Some(i) {
                         w.ensure_before(i, cx);

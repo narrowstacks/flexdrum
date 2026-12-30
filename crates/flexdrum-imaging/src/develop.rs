@@ -6,6 +6,7 @@
 //! document's exports and the app's viewer all develop through this module, so they agree.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,7 @@ use crate::Result;
 pub use crate::color::GrayMix;
 use crate::crop::{ScanSize, clear_crop};
 use crate::cube_look::{self, CreativeLut};
+use crate::dust_ai;
 use crate::dust_edits::DustEdits;
 use crate::icc;
 use crate::image::Image;
@@ -1205,6 +1207,9 @@ pub enum DustDetector {
     Classic,
     /// Flexdrum's multi-scale detector in density space (`dust::detect`).
     Auto,
+    /// The optional downloaded network with Auto's scratches (`dust_ai`), on negatives. Auto
+    /// stands in where it cannot run ([`ai_dust`]).
+    Ai,
 }
 
 /// Dust and grain repair of a setting: FlexColor's `ApplyDust` and `DustLevel` keys, plus the
@@ -1228,7 +1233,7 @@ impl Dust {
     pub fn fill(&self) -> Fill {
         self.fill.unwrap_or(match self.detector {
             DustDetector::Classic => Fill::FlexColor,
-            DustDetector::Auto => Fill::Texture,
+            DustDetector::Auto | DustDetector::Ai => Fill::Texture,
         })
     }
 }
@@ -1250,6 +1255,7 @@ pub fn dust(s: &ImageSetting) -> Dust {
             .and_then(plist::Value::as_string)
         {
             Some("Auto") => DustDetector::Auto,
+            Some("AI") => DustDetector::Ai,
             _ => DustDetector::Classic,
         },
         fill: match s.extra.get(DUST_FILL_KEY).and_then(plist::Value::as_string) {
@@ -1283,6 +1289,9 @@ pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
             DUST_DETECTOR_KEY.into(),
             plist::Value::String("Auto".into()),
         ),
+        DustDetector::Ai => s
+            .extra
+            .insert(DUST_DETECTOR_KEY.into(), plist::Value::String("AI".into())),
     };
     match d.fill {
         None => s.extra.remove(DUST_FILL_KEY),
@@ -1297,6 +1306,25 @@ pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
             ),
         ),
     };
+}
+
+/// Whether a setting's dust repair asks for the AI detector and its film can have it: the network
+/// knows negatives only, so slides get Auto.
+pub fn ai_dust(s: &ImageSetting) -> bool {
+    let d = dust(s);
+    d.on && d.level > 0 && d.detector == DustDetector::Ai && !film(s).is_positive()
+}
+
+/// `s` with Auto in place of the AI detector, for a render that cannot wait for the network.
+pub fn auto_for_ai(mut s: ImageSetting) -> ImageSetting {
+    if dust(&s).detector == DustDetector::Ai {
+        let d = Dust {
+            detector: DustDetector::Auto,
+            ..dust(&s)
+        };
+        set_dust(&mut s, &d);
+    }
+    s
 }
 
 /// The brush edits of the setting's dust mask; None when there are none.
@@ -1339,20 +1367,51 @@ pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<RepairPlan> {
     (p.active() || (edits.is_some() && dpi > 0.0)).then_some(RepairPlan {
         p,
         detect: d.on,
-        detector: d.detector,
+        detector: match d.detector {
+            DustDetector::Ai if !ai_dust(s) => DustDetector::Auto,
+            d => d,
+        },
         edits,
     })
 }
 
-/// What the plan's detector finds, before the brush edits: neither detector makes a full-size
-/// mask.
-fn plan_detection(linear: &Image, plan: &RepairPlan) -> Marks {
+thread_local! {
+    static AUTO_STOOD_IN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether Auto stood in for the AI detector in an export rendered on this thread since the last
+/// call, because the network could not run.
+pub fn take_auto_stood_in() -> bool {
+    AUTO_STOOD_IN.take()
+}
+
+/// What the plan's detector finds, before the brush edits: no detector makes a full-size mask.
+/// With the AI detector, what it found on these pixels before, else Auto's: `run_ai` lets the
+/// network run now, which takes a minute or more.
+fn plan_detection(linear: &Image, plan: &RepairPlan, run_ai: bool) -> Marks {
     if !plan.detect {
         return Marks::new(linear.width, linear.height);
     }
     match plan.detector {
         DustDetector::Classic => repair::detect_marks(linear, &plan.p),
         DustDetector::Auto => crate::dust::detect_marks(linear, plan.p.dpi, plan.p.level),
+        DustDetector::Ai => {
+            let (dpi, level) = (plan.p.dpi, plan.p.level);
+            let found = if run_ai {
+                dust_ai::find_first(linear, dpi, flexdrum_pool::threads())
+                    .inspect_err(|e| {
+                        log::warn!("AI dust: {e}. The Auto detector is used.");
+                        AUTO_STOOD_IN.set(true);
+                    })
+                    .ok()
+            } else {
+                dust_ai::kept(linear, dpi)
+            };
+            match found {
+                Some(f) => dust_ai::detect_marks(linear, dpi, level, &f),
+                None => crate::dust::detect_marks(linear, dpi, level),
+            }
+        }
     }
 }
 
@@ -1385,9 +1444,10 @@ pub fn detect_key(s: &ImageSetting, dpi: f64) -> Option<RepairKey> {
 }
 
 /// What a setting's detector finds on linear data at `dpi`, before the brush edits (see
-/// [`detect_key`]); None when the setting repairs nothing.
+/// [`detect_key`]); None when the setting repairs nothing. Never runs the AI detector's network:
+/// Auto stands in on pixels that it has not seen.
 pub fn detection(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Marks> {
-    repair_params(s, dpi).map(|plan| plan_detection(linear, &plan))
+    repair_params(s, dpi).map(|plan| plan_detection(linear, &plan, false))
 }
 
 /// [`repair`] from `detected`, what [`detection`] found on `linear` under `s` at `dpi`: the brush
@@ -1496,7 +1556,7 @@ pub fn repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Repaired> {
 /// oriented); None when the setting repairs nothing.
 pub fn dust_mask(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Mask> {
     let plan = repair_params(s, dpi)?;
-    Some(plan_marks(&plan_detection(linear, &plan), &plan).to_mask())
+    Some(plan_marks(&plan_detection(linear, &plan, false), &plan).to_mask())
 }
 
 /// Whether a setting develops to gray (its Mode is a gray one).
@@ -1833,7 +1893,7 @@ fn develop_bands_of(
             let (patch, _) = repair::Patch::find(
                 linear,
                 &p,
-                Some(plan_marks(&plan_detection(linear, &plan), &plan)),
+                Some(plan_marks(&plan_detection(linear, &plan, true), &plan)),
             );
             bands(
                 linear,
@@ -2895,6 +2955,46 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_ai_detector_is_for_negatives_and_auto_stands_in() {
+        let mut s = crate::workflow::default_setting(Film::ColorNegative);
+        let ai = Dust {
+            on: true,
+            level: 50,
+            grain: false,
+            detector: DustDetector::Ai,
+            fill: None,
+        };
+        set_dust(&mut s, &ai);
+        assert_eq!(dust(&s), ai);
+        assert_eq!(ai.fill(), Fill::Texture);
+        assert!(ai_dust(&s));
+        assert_eq!(
+            repair_params(&s, 3200.0).unwrap().detector,
+            DustDetector::Ai
+        );
+        let auto = auto_for_ai(s.clone());
+        assert_eq!(dust(&auto).detector, DustDetector::Auto);
+        assert!(!ai_dust(&auto));
+        let mut slide = crate::workflow::default_setting(Film::Positive);
+        set_dust(&mut slide, &ai);
+        assert!(!ai_dust(&slide));
+        assert_eq!(
+            repair_params(&slide, 3200.0).unwrap().detector,
+            DustDetector::Auto
+        );
+        // Pixels that the network has not seen get what Auto finds.
+        let scan = Image {
+            width: 64,
+            height: 64,
+            data: vec![4000; 64 * 64 * 3],
+        };
+        assert_eq!(
+            dust_mask(&scan, &s, 3200.0).unwrap(),
+            dust_mask(&scan, &auto, 3200.0).unwrap()
+        );
     }
 
     #[test]

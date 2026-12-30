@@ -5,6 +5,7 @@
 //! The 3F format itself (TIFF I/O, settings, the container) is the MIT `fff_format` crate; its
 //! modules are re-exported here under their old paths.
 
+pub mod auto_rotate;
 pub mod catalog;
 pub mod cie;
 pub mod color;
@@ -17,6 +18,7 @@ pub mod develop;
 pub mod dng;
 pub mod document;
 pub mod dust;
+pub mod dust_ai;
 pub mod dust_edits;
 pub mod dx;
 pub mod export;
@@ -32,6 +34,7 @@ pub mod jxl;
 pub mod knobs;
 pub mod lut;
 pub mod metadata;
+pub mod model_file;
 pub mod naming;
 pub mod negative;
 pub mod noise;

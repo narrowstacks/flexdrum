@@ -392,6 +392,10 @@ impl Workspace {
         let d = develop::dust(&setting);
         let on = d.on;
         let mut seg = segmented(cx);
+        // The AI detector is an optional download for negatives.
+        let slide = develop::film(&setting).is_positive();
+        let ai = self.ai_dust.download.installed || d.detector == DustDetector::Ai;
+        let ai = ai.then(|| ("dust-ai", t!("dust-detector-ai"), DustDetector::Ai));
         for (id, label, det) in [
             (
                 "dust-classic",
@@ -399,7 +403,11 @@ impl Workspace {
                 DustDetector::Classic,
             ),
             ("dust-auto", t!("dust-detector-auto"), DustDetector::Auto),
-        ] {
+        ]
+        .into_iter()
+        .chain(ai)
+        {
+            let on = on && !(slide && det == DustDetector::Ai);
             seg = seg.child(
                 segment(id, &label, None, d.detector == det, !on, cx).when(on, |s| {
                     s.on_click(cx.listener(move |this, _, _, cx| {
@@ -484,6 +492,7 @@ impl Workspace {
                     .child(t!("dust-detector")),
             )
             .child(seg)
+            .children(self.ai_dust_notice(i, cx))
             .children(
                 self.knob_row(KnobId::DustLevel, &setting, cx)
                     .map(|r| r.when(!on, |r| r.opacity(0.5))),
@@ -525,6 +534,7 @@ impl Workspace {
             .when(on, |d| {
                 d.child(caption(
                     match spots {
+                        _ if self.auto_stands_in(i) => t!("ai-dust-soon"),
                         Some(n) => t!("dust-spots-note", spots = spot_count(n)),
                         None => t!("dust-spots-pending"),
                     },

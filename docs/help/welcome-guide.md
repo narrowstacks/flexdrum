@@ -1,6 +1,6 @@
 ---
 title: The Welcome Guide
-description: The first steps after you install Flexdrum: connection, scanner, firmware, folder, files and appearance.
+description: The first steps after you install Flexdrum: connection, scanner, firmware, folder, files, dust detector and appearance.
 section: get-started
 order: 20
 elements:
@@ -27,12 +27,13 @@ If you find a problem, click **Open GitHub Issues** and [report it](https://gith
 4. **Connect.** Turn on the scanner and click **Connect**. For a network scanner, select the scanner host and type its pairing code.
 5. **Where do your scans go?** Select the folder for scans and exports, then click **Use This Folder**.
 6. **Open .fff and .3f files in Flexdrum?** Then a double-click on a 3F file opens it in Flexdrum.
-7. **How do you want Flexdrum to look?** Select a [theme](help:themes), **Flat** or **Rich**, the effect on the **Unscanned area** during a scan, and the glow around the scan line. A small preview above the settings runs a sample scan with your settings, and the window changes too. **Aurora** and **Embers** need full effects: on a computer that uses light effects, the preview shows **Blur** or **Shimmer** in their place, as a real scan does. To see a theme before you select it, put the pointer on it in the **Theme** menu. **System** is the default: it uses Dark or Light, as your computer does.
+7. **Do you want these optional downloads?** The AI dust detector (12 MB) finds hairs and lint on negatives. See [Dust](help:develop). Automatic rotation (77 MB) turns new scans upright. See [the viewer](help:viewer). You can always download or remove them in **Settings > Application**.
+8. **How do you want Flexdrum to look?** Select a [theme](help:themes), **Flat** or **Rich**, the effect on the **Unscanned area** during a scan, and the glow around the scan line. A small preview above the settings runs a sample scan with your settings, and the window changes too. **Aurora** and **Embers** need full effects: on a computer that uses light effects, the preview shows **Blur** or **Shimmer** in their place, as a real scan does. To see a theme before you select it, put the pointer on it in the **Theme** menu. **System** is the default: it uses Dark or Light, as your computer does.
 
 You can click **Skip** at each step after the notice. You can do each step later in Settings. The button that goes to the next step is at the bottom right.
 
-After **No Scanner Now**, the guide does not show the scanner, firmware and connection steps, so it counts 4 steps, not 6.
+After **No Scanner Now**, the guide does not show the scanner, firmware and connection steps, so it counts 5 steps, not 7.
 
 The last step has a switch for notifications when a batch ends. Then click **Make a Preview**, **Open a File** or **Try the Simulator**.
 
-In the **Status** list, a check shows a step that is done and an empty circle shows a step that is not done. A dash shows a step that your path does not need: the firmware and the scanner after **No Scanner Now**, and the file question after **Not Now**. After **No Scanner Now**, the last step says **Ready to open files.**
+In the **Status** list, a check shows a step that is done and an empty circle shows a step that is not done. A dash shows a step that your path does not need: the firmware and the scanner after **No Scanner Now**, and the file and download questions after **Not Now**. After **No Scanner Now**, the last step says **Ready to open files.**

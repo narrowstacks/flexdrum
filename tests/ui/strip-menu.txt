@@ -43,13 +43,13 @@ expect marked: 1
 shot strip-menu-scan.png
 click-id strip-copy
 expect status: Copied
-# The Reset submenu, from the keyboard: Rotate, Flip, Copy, Paste (off when nothing is copied).
+# The Reset submenu, from the keyboard: Rotate, Flip, Rotate Automatically, Copy, Paste (off when nothing is copied).
 click-id doc-1
 right-click-id doc-1
 click-id strip-rotate-right
 expect step="Rotate"
 right-click-id doc-1
-keys down down down down down down down right
+keys down down down down down down down down right
 wait 100
 shot strip-menu-reset.png
 click-id strip-reset-rotation

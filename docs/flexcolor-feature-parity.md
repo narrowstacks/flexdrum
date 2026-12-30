@@ -252,7 +252,7 @@ one of their settings; the gaps below are mostly missing UI.
 
 | ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
 |---|---|---|---|---|---|---|---|---|
-| FC-DST-01 | FlexTouch dust and scratch removal | Texture window; `CFilmRepairDust2`, `CFilmRepairDamage`; rsrc STR# 2300 "Apply FlexTouch dust and scratch filter" | done | Port `img/repair.rs`; Auto detector `img/dust.rs:49`; Dust section with mask overlay, a brush to add or clear marks, and click (or shift-drag) to reject detected spots whole (`app/workspace/dust.rs`, `img/dust_edits.rs`) | Must | Fewer hours of spotting | The 848 has no infrared channel; better than FlexColor through the Auto detector (specks, and scratches at any angle, denser or lighter than the film), a texture fill that heals from nearby film instead of FlexColor's row and column interpolation (FlexColor's fill kept), mask view and editable masks, spots rejected with a click. Classic scratch tracer not ported | [dust-and-scratch-removal](roadmap/dust-and-scratch-removal.md) |
+| FC-DST-01 | FlexTouch dust and scratch removal | Texture window; `CFilmRepairDust2`, `CFilmRepairDamage`; rsrc STR# 2300 "Apply FlexTouch dust and scratch filter" | done | Port `img/repair.rs`; Auto detector `img/dust.rs:49`; optional downloaded AI detector `img/dust_ai.rs`; Dust section with mask overlay, a brush to add or clear marks, and click (or shift-drag) to reject detected spots whole (`app/workspace/dust.rs`, `img/dust_edits.rs`) | Must | Fewer hours of spotting | The 848 has no infrared channel; better than FlexColor through the Auto detector (specks, and scratches at any angle, denser or lighter than the film), a texture fill that heals from nearby film instead of FlexColor's row and column interpolation (FlexColor's fill kept), mask view and editable masks, spots rejected with a click. Classic scratch tracer not ported | [dust-and-scratch-removal](roadmap/dust-and-scratch-removal.md) |
 | FC-DST-02 | Grain filter | `CFilmRepair::GrainFilterAndLookup` | done | "Grain filter" in Edit > Detail > Noise reduction (`app/workspace/noise.rs`); also runs with Remove dust off, which FlexColor's does not | Should | Tame grain before sharpening | Parity | [dust-and-scratch-removal](roadmap/dust-and-scratch-removal.md) |
 
 ### File output and naming (FC-OUT)
@@ -373,6 +373,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   Edit > Detect Frames).
 - **Auto dust and scratch detector** with a mask overlay, a brush to edit the mask and
   click-to-reject for false detections, saved in the Flexdrum flavor (`img/dust.rs`, `img/dust_edits.rs`).
+- **Optional AI dust detector** for negatives, a download that finds hairs and lint (`img/dust_ai.rs`).
+- **Optional automatic rotation**, a download that turns new scans upright (`img/auto_rotate.rs`).
 - **Densitometer** with film base, Dmin, Dmax, range and gray balance (`img/density.rs`).
 - **Library**: SQLite catalog, search, filters, ratings, snapshots, virtual copies (stacked under
   their scan in the grid), relinking by content hash, imported folders followed for new, renamed

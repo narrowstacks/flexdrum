@@ -158,6 +158,17 @@ impl ConfigDir {
         self.root.join("LUTs")
     }
 
+    /// Optional models the user downloaded ([`flexdrum_imaging::dust_ai`]).
+    pub fn models(&self) -> PathBuf {
+        self.root.join("Models")
+    }
+
+    /// What the AI dust detector found on each scan, a subfolder of the cache that looks after
+    /// its own size.
+    pub fn dust_results(&self) -> PathBuf {
+        self.cache.join("AI dust")
+    }
+
     /// The scanner input profile the user chose in Settings.
     pub fn input_profile(&self) -> PathBuf {
         self.root.join("Profiles").join("Scanner input.icc")

@@ -173,6 +173,7 @@ action-rotate-left = Rotate Left
 action-rotate-right = Rotate Right
 action-rotate-all-left = Rotate All Crops Left
 action-rotate-all-right = Rotate All Crops Right
+action-rotate-automatically = Rotate Automatically
 action-flip-horizontal = Flip Horizontal
 action-rate-none = No Rating
 action-rate = { $stars ->
@@ -1809,13 +1810,14 @@ prefs-scanners-select = Select each scanner that you plan to use.
 
 ## Welcome guide (one question at a time)
 
-# $step: 1 to 5. $steps: 5 with a scanner, 4 with no scanner. $name: the question, by its key.
+# $step: 1 to 7. $steps: 7 with a scanner, 5 with no scanner. $name: the question, by its key.
 setup-kicker = Step { $step } of { $steps } · { $name ->
     [connection] Connection
     [scanners] Scanners
     [firmware] Firmware
     [pairing] Pairing
     [output] Output
+    [dust] Dust detector
     [appearance] Appearance
    *[files] Files
 }
@@ -1873,6 +1875,10 @@ setup-files-title = Open .fff and .3f files in { -app-name }?
 setup-files-body = Then a double-click on a scan opens it in { -app-name }.
 setup-files-body-windows = In Windows, you set this in Default Apps. Select { -app-name } there for .fff and for .3f.
 setup-files-no = Not Now
+setup-extras-title = Do you want these optional downloads?
+setup-extras-body = They work on this computer and send nothing. You can always download or remove them in Settings > Application.
+setup-extras-dust = Finds hairs and lint on negatives that the other detectors can miss. 12 MB.
+setup-extras-rotate = Turns new scans upright. 77 MB.
 setup-look-title = How do you want { -app-name } to look?
 setup-look-body = The preview and the window show each change.
 setup-look-theme-note = System uses Dark or Light, as your computer does.
@@ -2554,6 +2560,7 @@ best-dpi-axis-end = { $dpi } dpi
 dust-help = The { -flexcolor } detector finds specks that differ from the area around them. Auto finds dust and scratches of all sizes. The { -flexcolor } fill blends neighbors along rows or columns. Texture repairs from film nearby, with its grain. Texture is the default for Auto.
 dust-detector-flexcolor = { -flexcolor }
 dust-detector-auto = Auto
+dust-detector-ai = AI
 dust-fill-flexcolor = { -flexcolor }
 dust-fill-texture = Texture
 dust-brush-add = Add
@@ -2588,6 +2595,73 @@ dust-spots-rejected =
         [one] { $count } spot, { $rejected } rejected
        *[other] { $count } spots, { $rejected } rejected
     }
+
+## Optional downloads
+
+extra-download = Download
+extra-downloading = Downloading...
+extra-downloaded = Downloaded
+extra-not-downloaded = Not downloaded
+extra-remove = Remove
+extra-hide = Hide
+extra-offer-settings = If you hide this, you can always find it in Settings > Application.
+# $name: what the download is, for example "AI dust detector".
+extra-hidden = { $name } is always available in Settings > Application.
+# $name: what the download is. $error: why the download failed.
+extra-download-failed = { $name }: the download failed. { $error }
+extra-wrong-file = The file is damaged or is not the expected file.
+# $name: what the download is. $error: why the file was not deleted.
+extra-remove-failed = { $name }: could not remove the file. { $error }
+prefs-group-downloads = Optional downloads
+
+## AI dust detector
+
+ai-dust-offer = AI dust detector
+    .note = The AI detector finds hairs and lint that the other detectors can miss. It is an optional 12 MB download for negatives.
+ai-dust-done = The AI dust detector is ready. To use it, select AI in the Dust section.
+ai-dust-about = About film-dust
+ai-dust-size = Optional, 12 MB. Without it, all other functions work as before.
+ai-dust-use = To use it, select AI in the Dust section of a scan.
+ai-dust-slides = The AI detector is for negatives only. Auto finds the dust on this slide.
+ai-dust-previews = Auto finds the dust on previews. The AI detector works on scans.
+# $percent: a number from 0 to 100.
+ai-dust-runs = The AI detector reads the scan: { $percent }%. Until then, you see the marks from Auto.
+ai-dust-waits = The AI detector waits for the scan. Until then, you see the marks from Auto.
+# In place of the count of spots.
+ai-dust-soon = The marks from Auto show until the AI marks are ready.
+# After an export, in the status bar.
+ai-dust-export-auto = The AI dust detector could not run, thus Auto found the dust.
+ai-dust-missing = The AI detector is not downloaded. Auto finds the dust until you download it.
+# $error: why the detector failed.
+ai-dust-failed = The AI detector could not read this scan: { $error }. Auto finds the dust.
+prefs-ai-dust = AI dust detector
+    .info = The AI detector finds hairs and lint that the other detectors can miss. It also marks the scratches that Auto finds. It works on this computer and sends nothing. It is for negatives, not for slides. A large scan can take some minutes the first time, and { -app-name } keeps the result. The detector is film-dust by gradusnikov, with the MIT license.
+
+## Automatic rotation
+
+auto-rotate-offer = Automatic rotation
+    .note = { -app-name } can turn your new scans upright. This is an optional 77 MB download.
+auto-rotate-done = Automatic rotation is ready. It turns your next scans upright.
+auto-rotate-about = About Deep Image Orientation
+auto-rotate-size = Optional, 77 MB. Without it, all other functions work as before.
+auto-rotate-use = To turn other scans upright, select Image > Rotate Automatically.
+auto-rotate-on = Turn new scans upright
+# $turn: how the picture was turned, for example "90° right" (see the message "orient").
+auto-rotate-turned = Turned automatically: { $turn }.
+auto-rotate-undo = Undo Rotation
+auto-rotate-missing = Automatic rotation is not downloaded. You can download it in Settings > Application.
+auto-rotate-no-scans = Rotate Automatically works on scans, not on previews.
+auto-rotate-runs = Finding which side is up...
+auto-rotate-one-turned = The scan is now upright.
+auto-rotate-one-upright = The scan is upright already.
+auto-rotate-one-unsure = { -app-name } is not sure which side is up, thus the scan did not change.
+auto-rotate-many = Turned upright: { $turned }. Upright already: { $upright }. Not sure, thus not changed: { $unsure }.
+# $error: why the scan was not looked at.
+auto-rotate-failed = Automatic rotation did not work: { $error }
+# After "auto-rotate-failed". $turned: how many scans were turned before the error.
+auto-rotate-before = . Turned upright before this: { $turned }.
+prefs-auto-rotate = Automatic rotation
+    .info = { -app-name } finds which side of a new scan is up and turns the scan. If you turned the crop, or if { -app-name } is not sure, the scan does not change. It works on this computer and sends nothing. It cannot find film that is back to front. The network is Deep Image Orientation by Duarte Barbosa, with the MIT license.
 
 ## Contact sheet
 
@@ -2947,6 +3021,8 @@ job-warning-no-focus-peak = autofocus found no detail, planned focus used
 scan-collected = finished on the scanner host while the network was down
 scan-collected-saving = Scan { $job } { $collected }. Saving...
 scan-collected-note = {" "}({ $collected })
+# After "Scan 3 saved to ...", when automatic rotation turned the scan.
+scan-turned-note = , turned upright
 scan-collected-list =
     { $count ->
         [one] {" "}Scan { $jobs } { $collected }.
