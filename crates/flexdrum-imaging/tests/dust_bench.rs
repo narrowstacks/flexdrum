@@ -422,3 +422,120 @@ fn write_sheets(
             .unwrap();
     }
 }
+
+/// The AI detector on whole real scans: how long the network takes on every core, how much it
+/// marks, and how much of what each of the two detectors marks the other marks too:
+///
+///   FLEXDRUM_DUST_MODEL=/path/model.onnx FLEXDRUM_DUST_BENCH="/path/a.fff" \
+///     cargo test --release -p flexdrum-imaging --test dust_bench ai -- --ignored --nocapture
+///
+/// `FLEXDRUM_DUST_OUT` names a folder for a sheet of the largest spots only one of them marks.
+#[test]
+#[ignore = "needs the model and real scans"]
+fn ai_on_real_scans() {
+    use flexdrum_imaging::dust_ai;
+    let (Some(model), Some(paths)) = (
+        std::env::var_os("FLEXDRUM_DUST_MODEL"),
+        std::env::var_os("FLEXDRUM_DUST_BENCH"),
+    ) else {
+        eprintln!("FLEXDRUM_DUST_MODEL or FLEXDRUM_DUST_BENCH is not set; skipping");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("flexdrum-dust-ai-{}", std::process::id()));
+    dust_ai::use_dirs(&dir, &dir.join("results"));
+    dust_ai::install(&std::fs::read(model).unwrap()).unwrap();
+    for path in std::env::split_paths(&paths) {
+        let doc = open_scan_file(&path).unwrap();
+        let img = doc.image.load().unwrap();
+        let threads = flexdrum_pool::threads();
+        let t = Instant::now();
+        let found = dust_ai::find(&img, doc.dpi, threads, &|_| true).unwrap();
+        let network = t.elapsed().as_secs_f64();
+        let t = Instant::now();
+        let ai = dust_ai::detect_marks(&img, doc.dpi, 0.5, &found).to_mask();
+        let marks = t.elapsed().as_secs_f64();
+        let auto = dust::detect(&img, doc.dpi, 0.5);
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        println!(
+            "{name}: {}x{} at {:.0} dpi, {threads} threads: network {network:.1} s, marks {marks:.1} s",
+            img.width, img.height, doc.dpi
+        );
+        for (what, a, b) in [("AI", &ai, &auto), ("Auto", &auto, &ai)] {
+            let spots = components(a, img.width);
+            let mut alone: Vec<_> = spots
+                .iter()
+                .filter(|s| s.iter().all(|&i| b.data[i] == state::CLEAN))
+                .collect();
+            println!("  {what}: {} spots, {} alone", spots.len(), alone.len());
+            if let Some(out) = std::env::var_os("FLEXDRUM_DUST_OUT") {
+                alone.sort_by_key(|s| std::cmp::Reverse(s.len()));
+                let file = format!("{name}-{what}-alone.png");
+                spot_sheet(&img, &alone)
+                    .save(std::path::Path::new(&out).join(file))
+                    .unwrap();
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The pixels of each 8-connected spot of `m`.
+fn components(m: &flexdrum_imaging::repair::Mask, w: usize) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; m.data.len()];
+    let mut out = Vec::new();
+    for start in 0..m.data.len() {
+        if m.data[start] == state::CLEAN || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let (mut spot, mut next) = (vec![start], 0);
+        while next < spot.len() {
+            let (x, y) = (spot[next] % w, spot[next] / w);
+            next += 1;
+            for yy in y.saturating_sub(1)..(y + 2).min(m.data.len() / w) {
+                for xx in x.saturating_sub(1)..(x + 2).min(w) {
+                    let i = yy * w + xx;
+                    if m.data[i] != state::CLEAN && !seen[i] {
+                        seen[i] = true;
+                        spot.push(i);
+                    }
+                }
+            }
+        }
+        out.push(spot);
+    }
+    out
+}
+
+/// The first 48 spots, each in a crop of the scan as a positive with its own contrast.
+fn spot_sheet(img: &flexdrum_imaging::image::Image, spots: &[&Vec<usize>]) -> image::RgbImage {
+    const SIDE: usize = 160;
+    let mut sheet = image::RgbImage::new(8 * SIDE as u32, 6 * SIDE as u32);
+    for (n, spot) in spots.iter().take(48).enumerate() {
+        let mid = spot[spot.len() / 2];
+        let at =
+            |v: usize, size: usize| (v.saturating_sub(SIDE / 2)).min(size.saturating_sub(SIDE));
+        let (x0, y0) = (
+            at(mid % img.width, img.width),
+            at(mid / img.width, img.height),
+        );
+        let px = |x: usize, y: usize| -> [f32; 3] {
+            let i = ((y0 + y).min(img.height - 1) * img.width + (x0 + x).min(img.width - 1)) * 3;
+            [0, 1, 2].map(|c| -f32::from(img.data[i + c].max(1)).ln())
+        };
+        for c in 0..3 {
+            let mut v: Vec<f32> = (0..SIDE * SIDE)
+                .map(|i| px(i % SIDE, i / SIDE)[c])
+                .collect();
+            v.sort_by(f32::total_cmp);
+            let (lo, hi) = (v[v.len() / 100], v[v.len() - 1 - v.len() / 200]);
+            for i in 0..SIDE * SIDE {
+                let (x, y) = (i % SIDE, i / SIDE);
+                let shade = ((px(x, y)[c] - lo) / (hi - lo).max(1e-3)).clamp(0.0, 1.0);
+                let (sx, sy) = (n % 8 * SIDE + x, n / 8 * SIDE + y);
+                sheet.get_pixel_mut(sx as u32, sy as u32).0[c] = (shade * 255.0) as u8;
+            }
+        }
+    }
+    sheet
+}

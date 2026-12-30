@@ -12,6 +12,7 @@ expect-visible setup-fact-skip-1
 expect-visible setup-fact-skip-2
 click-id setup-folder-use
 click-id setup-files-no
+click-id setup-dust-no
 click-id setup-continue
 expect-visible setup-open
 expect-visible setup-fact-skip-0

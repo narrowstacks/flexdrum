@@ -1809,13 +1809,14 @@ prefs-scanners-select = Select each scanner that you plan to use.
 
 ## Welcome guide (one question at a time)
 
-# $step: 1 to 5. $steps: 5 with a scanner, 4 with no scanner. $name: the question, by its key.
+# $step: 1 to 7. $steps: 7 with a scanner, 5 with no scanner. $name: the question, by its key.
 setup-kicker = Step { $step } of { $steps } · { $name ->
     [connection] Connection
     [scanners] Scanners
     [firmware] Firmware
     [pairing] Pairing
     [output] Output
+    [dust] Dust detector
     [appearance] Appearance
    *[files] Files
 }
@@ -1873,6 +1874,9 @@ setup-files-title = Open .fff and .3f files in { -app-name }?
 setup-files-body = Then a double-click on a scan opens it in { -app-name }.
 setup-files-body-windows = In Windows, you set this in Default Apps. Select { -app-name } there for .fff and for .3f.
 setup-files-no = Not Now
+setup-dust-title = Do you want the AI dust detector?
+setup-dust-body = It finds hairs and lint on negatives that the other detectors can miss. It is an optional 12 MB download and works on this computer.
+setup-dust-later = You can always download or remove it in Settings > Application.
 setup-look-title = How do you want { -app-name } to look?
 setup-look-body = The preview and the window show each change.
 setup-look-theme-note = System uses Dark or Light, as your computer does.
@@ -2554,6 +2558,7 @@ best-dpi-axis-end = { $dpi } dpi
 dust-help = The { -flexcolor } detector finds specks that differ from the area around them. Auto finds dust and scratches of all sizes. The { -flexcolor } fill blends neighbors along rows or columns. Texture repairs from film nearby, with its grain. Texture is the default for Auto.
 dust-detector-flexcolor = { -flexcolor }
 dust-detector-auto = Auto
+dust-detector-ai = AI
 dust-fill-flexcolor = { -flexcolor }
 dust-fill-texture = Texture
 dust-brush-add = Add
@@ -2588,6 +2593,39 @@ dust-spots-rejected =
         [one] { $count } spot, { $rejected } rejected
        *[other] { $count } spots, { $rejected } rejected
     }
+
+## AI dust detector
+
+ai-dust-offer = AI dust detector
+    .note = The AI detector finds hairs and lint that the other detectors can miss. It is an optional 12 MB download for negatives.
+    .settings = If you hide this, you can always find it in Settings > Application.
+ai-dust-download = Download
+ai-dust-downloading = Downloading...
+ai-dust-downloaded = Downloaded
+ai-dust-not-downloaded = Not downloaded
+ai-dust-hide = Hide
+ai-dust-hidden = The AI dust detector is always available in Settings > Application.
+ai-dust-done = The AI dust detector is ready. To use it, select AI in the Dust section.
+# $error: why the download failed.
+ai-dust-download-failed = Could not download the AI dust detector: { $error }
+ai-dust-wrong-file = The file is damaged or is not the expected file.
+ai-dust-remove = Remove
+# $error: why the file was not deleted.
+ai-dust-remove-failed = Could not remove the AI dust detector: { $error }
+ai-dust-about = About film-dust
+ai-dust-size = Optional, 12 MB. Without it, all other functions work as before.
+ai-dust-use = To use it, select AI in the Dust section of a scan.
+ai-dust-slides = The AI detector is for negatives only. Auto finds the dust on this slide.
+ai-dust-previews = Auto finds the dust on previews. The AI detector works on scans.
+# $percent: a number from 0 to 100.
+ai-dust-runs = The AI detector reads the scan: { $percent }%. Until then, you see the marks from Auto.
+ai-dust-waits = The AI detector waits for the scan. Until then, you see the marks from Auto.
+ai-dust-missing = The AI detector is not downloaded. Auto finds the dust until you download it.
+# $error: why the detector failed.
+ai-dust-failed = The AI detector could not read this scan: { $error }. Auto finds the dust.
+prefs-group-downloads = Optional downloads
+prefs-ai-dust = AI dust detector
+    .info = The AI detector finds hairs and lint that the other detectors can miss. It also marks the scratches that Auto finds. It works on this computer and sends nothing. It is for negatives, not for slides. A large scan can take some minutes the first time, and { -app-name } keeps the result. The detector is film-dust by gradusnikov, with the MIT license.
 
 ## Contact sheet
 

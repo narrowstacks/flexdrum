@@ -475,6 +475,7 @@ impl Workspace {
                     .child(Self::pref_group(&t!("prefs-group-appearance"), cx))
                     .child(self.appearance_pane(cx))
                     .child(self.performance_pane(cx))
+                    .child(self.ai_dust_rows(cx))
                     .child(self.welcome_guide_rows(cx)),
             ),
             SettingsPane::Notifications => (None, self.notifications_pane(cx)),

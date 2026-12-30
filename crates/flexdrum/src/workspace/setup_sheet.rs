@@ -35,6 +35,8 @@ pub(super) struct SetupUi {
     folder_set: bool,
     /// The user selected Not Now on the Files question.
     files_declined: bool,
+    /// The user selected Not Now on the AI dust detector question.
+    dust_declined: bool,
     /// The user went on from the Appearance question.
     look_set: bool,
     /// The busy note's spinner, a view of its own so its frames draw only it.
@@ -160,7 +162,7 @@ impl Workspace {
         }
     }
 
-    fn setup_facts(&self, cx: &App) -> [Fact; 6] {
+    fn setup_facts(&self, cx: &App) -> [Fact; 7] {
         let link = self.setup.flow.link();
         let none = link == Some(Link::NoScanner);
         let chosen = self.settings.named_scanners();
@@ -232,6 +234,18 @@ impl Workspace {
             // "Not now" is an answer, not an open step.
             skip: !opens && self.setup.files_declined,
         };
+        let have = self.ai_dust.installed() || self.ai_dust.downloading();
+        let dust = Fact {
+            label: t!("prefs-ai-dust"),
+            note: match self.ai_dust.note() {
+                Some(note) => note,
+                None if self.setup.dust_declined => t!("setup-fact-files-not-now"),
+                None => t!("setup-fact-not-set"),
+            },
+            ok: have,
+            // Optional: "Not now" is an answer.
+            skip: !have && self.setup.dust_declined,
+        };
         let look = Fact {
             label: t!("setup-fact-look"),
             note: t!(
@@ -242,7 +256,7 @@ impl Workspace {
             ok: self.setup.look_set,
             skip: false,
         };
-        [models, firmware, scanner, output, files, look]
+        [models, firmware, scanner, output, files, dust, look]
     }
 
     /// The welcome guide sheet's body.
@@ -305,6 +319,7 @@ impl Workspace {
             Question::Pairing => self.setup_pairing(cx),
             Question::Output => self.setup_output(cx),
             Question::Files => self.setup_files(cx),
+            Question::Dust => self.setup_dust(cx),
             Question::Appearance => self.setup_appearance(cx),
             Question::Done => self.setup_done(cx),
         };
@@ -317,6 +332,7 @@ impl Workspace {
             Question::Scanners => !self.settings.named_scanners().is_empty(),
             Question::Firmware => self.firmware_ready() && self.fw.importing.is_none(),
             Question::Files => self.scan_default.opens_here() == Some(true),
+            Question::Dust => self.ai_dust.installed() || self.ai_dust.downloading(),
             // Each control has a value from the start.
             Question::Appearance => true,
             _ => false,
@@ -1155,6 +1171,41 @@ impl Workspace {
                 cx,
             ))
             .child(buttons)
+    }
+
+    /// The optional AI dust detector. Its download goes on while the guide does.
+    fn setup_dust(&mut self, cx: &mut Context<Self>) -> Div {
+        let have = self.ai_dust.installed() || self.ai_dust.downloading();
+        div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-dust-title"),
+                Some(t!("setup-dust-body")),
+                cx,
+            ))
+            .child(Self::note(t!("setup-dust-later"), cx))
+            .child(match self.ai_dust.note() {
+                Some(note) if have => div().text_role(TextRole::Body, cx).child(note),
+                _ => div()
+                    .h_flex()
+                    .gap_2()
+                    .child(self.ai_dust_download_button("setup-dust-get", ButtonKind::Primary, cx))
+                    .child(tid(
+                        "setup-dust-no",
+                        button(
+                            "setup-dust-no",
+                            ButtonKind::Secondary,
+                            ButtonSize::Small,
+                            cx,
+                        )
+                        .label(t!("setup-files-no"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.setup.dust_declined = true;
+                            this.setup_flow(|f| f.next(), cx)
+                        })),
+                    )),
+            })
     }
 
     fn setup_done(&mut self, cx: &mut Context<Self>) -> Div {

@@ -17,6 +17,7 @@ pub mod develop;
 pub mod dng;
 pub mod document;
 pub mod dust;
+pub mod dust_ai;
 pub mod dust_edits;
 pub mod dx;
 pub mod export;

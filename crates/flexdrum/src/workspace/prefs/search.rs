@@ -137,6 +137,8 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Application, Row, "prefs-performance-effects-quality"),
     (Application, Row, "prefs-performance-scan-line"),
     (Application, Row, "prefs-performance-preview-color-accuracy"),
+    (Application, Group, "prefs-group-downloads"),
+    (Application, Row, "prefs-ai-dust"),
     (Application, Group, "prefs-group-help"),
     (Application, Row, "prefs-welcome-guide"),
     (
