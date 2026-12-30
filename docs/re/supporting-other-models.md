@@ -91,6 +91,20 @@ The line factor for the 646 and X1 is in `StartScanSetup` (Mac 3a3484) and `Send
 (39d738). It scales the line count, the y offset and the window resolution, for final film scans
 only. Why these models need it is unknown.
 
+The [X1-Scan-ARM](https://github.com/balyves/X1-Scan-ARM) project recorded FlexColor 4.8.13 on a
+real X1. `crates/flextight/tests/recorded_x1.rs` compares the driver with those recordings:
+
+- The optics formula and the X1's own focus points give FlexColor's carriage positions within one
+  step, for previews and scans with eight holders.
+- The eight holder codes and the frame heights are the same, and final scans take 5/3 of the lines.
+- For 24x36x4 (frame 10), both carriages sit 1000 steps lower than the formula gives
+  ([`scan-flow.md`](scan-flow.md) section 5.4). For 24x36x6 they do not.
+
+The driver takes the 1000 steps off for frames 0, 9 and 10 on the X1 and on protocol 1. FlexColor's
+code does it on all protocol 2 models, so the 848, 646, 949, X5 and 2848 probably need it too
+(**I**), but no recording shows it, and the driver leaves it out there. Autofocus corrects the
+difference. A preview and a scan without autofocus do not.
+
 Holders: the 646, X1, 949, X5 and 2848 use nearly all of the 848's codes
 ([`frames-and-holders.md`](frames-and-holders.md)). The exceptions:
 
@@ -163,11 +177,14 @@ The line factor of the 646 and X1 also scales the gap between the R, G and B row
   values.
 
 What we have already covers the code of every other model: 4.0.3 (Windows, with function names)
-for all models up to the RF, and 4.8.13 (Mac, with function names) for the X1 and X5.
+for all models up to the RF, and 4.8.13 (Mac, with function names) for the X1 and X5. For the X1
+there are recordings of FlexColor too (section 4).
 
 ## 8. Open questions
 
-- Why the 646 and X1 oversample, and whether they scan correctly without it.
+- Why the 646 and X1 oversample, and whether they scan correctly without it. The recordings of a real
+  X1 show that FlexColor does it, not why.
+- Whether FlexColor takes 1000 steps off for 24x36x4 on the 848, 646, 949, X5 and 2848 (section 4).
 - Whether the 343 ignores the carriage positions in the window.
 - FlexColor 4.8.9's installer names the 949 FPGA files `main.BIT` and `ccd.BIT` (same bytes), but
   its DLL asks for `949Main.bit` and `949CCD.bit`.

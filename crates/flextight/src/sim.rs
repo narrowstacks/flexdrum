@@ -1434,11 +1434,25 @@ impl Sim848 {
         b
     }
 
+    /// The holder in the drum, None when it is empty.
+    fn held(&self) -> Option<u16> {
+        self.faults.holder_override().unwrap_or(self.holder)
+    }
+
+    /// Steps closer that the film of the inserted holder is sharp, on the scanners whose
+    /// 24x36 holders need it ([`crate::scanner::closer_steps`]).
+    fn film_closer(&self) -> u32 {
+        let code = self.held().map(crate::holders::Detection::Code);
+        code.and_then(|d| crate::holders::resolve_for(self.model, &d, &[]))
+            .map_or(0, |f| crate::scanner::closer_steps(self.model, &f))
+    }
+
     /// Light through the holder's code strip at `x_cm` across the field: a dark holder body with
     /// bright cells, or open light when no holder is inserted.
     fn strip_transmission(&self, x_cm: f32, take: u32, dpi: f32) -> f32 {
-        let held = self.faults.holder_override().unwrap_or(self.holder);
-        let Some(code) = held else { return 1.0 };
+        let Some(code) = self.held() else {
+            return 1.0;
+        };
         let field = (f848::CCD_PIXELS / take) as f32 * 2.54 / dpi;
         let left = (field - crate::holders::CELLS as f32 * crate::holders::CELL_CM) / 2.0;
         let k = ((x_cm - left) / crate::holders::CELL_CM).floor();
@@ -1502,7 +1516,8 @@ impl Sim848 {
         let Some((_, nominal)) = nominal_focus(&self.calibration(), ccd, optic) else {
             return 0.0;
         };
-        let off = i64::from(ccd) - i64::from(nominal) - i64::from(self.focus_error);
+        let off = i64::from(ccd) - i64::from(nominal) + i64::from(self.film_closer())
+            - i64::from(self.focus_error);
         (off.abs() - 25).max(0) as f32 / 200.0
     }
 
