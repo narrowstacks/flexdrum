@@ -65,6 +65,13 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
     yellow green cast, so it is no target for color.
   - Limits: the lamp and filters are assumed, one real scan was checked, and the tuning and the
     score use the same photographs (each half alone picked the same values).
+- Stretch limit (2026-12-30, `NegativeParams::limit_stretch`): Print treats a color negative's green
+  density range under 0.9 as 0.9, widened about its middle, with red and blue widened by the same
+  factor. Before, a flat negative was stretched all the way from black to white, which made its
+  contrast and its colors too strong. Single frames and rolls, new fits only; Flat, B&W and
+  ranges of 0.9 or more do not change. On a 6x4.5 frame from the Flextight Photo (range 0.67),
+  pixels with a clipped channel went from 5.1 % to 1.6 % in the highlights and from 3.1 % to
+  0.0 % in the shadows. The value was set on that frame and one 35 mm frame (0.75).
 - White balance picker: "Pick neutral" under the balance sliders; the next click in the viewer
   averages 1 % of the image's shorter side on the full-resolution linear data and solves the
   red and blue offsets with the densitometer's neutral-gray solver
@@ -114,9 +121,8 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
 ## Follow-ups
 
 - Contrast and saturation: on the score above the Print render has about 1.2 times the print's
-  color strength, because each frame is stretched to full range and paper is not. A limit on that
-  stretch for flat scenes came closest to the print in a trial, but changes every picture's
-  contrast.
+  color strength, because each frame is stretched to full range and paper is not. The stretch
+  limit above handles flat scenes; the score was not run again with it.
 
 - Parametric paper curve (toe, shoulder, gamma per channel) and the film-stock profile table:
   not started; profiles need a color chart shot on each stock. How to shoot, scan and

@@ -357,7 +357,7 @@ fn picture_pixels(preview: &Image, hints: FitHints<'_>) -> Option<Vec<[u16; 3]>>
 
 /// The negative fit of one image: base from the rebate and ranges on the pictures when the film
 /// size is known and they show, else from the whole image. Color negatives get their red and blue
-/// ranges from the film's grays and start with the default crosstalk correction.
+/// ranges from the film's grays, a limit on Print's stretch, and the default crosstalk correction.
 fn fit_negative(
     preview: &Image,
     film: Film,
@@ -384,6 +384,7 @@ fn fit_negative(
     p.rebate_base = sample.base.is_some();
     if film == Film::ColorNegative {
         p.level_grays(regions);
+        p.limit_stretch();
         p.crosstalk = DEFAULT_CROSSTALK;
     }
     // A strip: the fit covers all its frames. Nobody asked for it, so scans refit (#319).
