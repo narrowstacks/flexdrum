@@ -1,0 +1,25 @@
+# One crop scanned alone keeps the preview's color fit, so its colors match the preview (issue 851):
+# Auto on the scan then makes a new fit, which differs from the preview's.
+# env: FLEXDRUM_SIM_MODEL=photo
+sim
+idle 60
+expect model=photo
+expect engine: Print
+drag 420 100 700 230
+expect 1 jobs
+click-id res-dropdown
+click-id res-1600
+keys secondary-r
+idle 120
+expect Done(
+click-id doc-1
+idle 30
+click-id mode-edit
+click-id tab-develop
+expect undo=0 redo=0
+shot single-scan-kept.png
+click-id auto
+idle 30
+expect status: Auto corrected on
+expect undo=1 redo=0
+shot single-scan-auto.png
