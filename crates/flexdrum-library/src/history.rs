@@ -133,6 +133,8 @@ fn other_changes(prev: &ImageSetting, next: &ImageSetting) -> Vec<String> {
         (c.apply_curves, points.collect::<Vec<_>>())
     };
     add(curves(prev) != curves(next), "Curves");
+    let levels_on = |s: &ImageSetting| develop::levels(s).map(|c| c.apply_histogram());
+    add(levels_on(prev) != levels_on(next), "Levels");
     let gray = develop::gray_mix(next);
     add(
         develop::gray_mix(prev) != gray,
@@ -560,6 +562,22 @@ mod tests {
             }),
             "Curves"
         );
+    }
+
+    #[test]
+    fn levels_are_named_on_every_engine_that_has_them() {
+        for engine in [EngineKind::Print, EngineKind::Classic] {
+            let a = fitted_to(Film::ColorNegative, engine);
+            let mut moved = a.clone();
+            develop::edit_levels(&mut moved, |c| tone::set_level(c, 2, tone::End::Shadow, 40));
+            assert_eq!(describe(Some(&a), &moved), "Levels", "{engine:?}");
+            let mut off = moved.clone();
+            develop::edit_levels(&mut off, |c| {
+                c.apply_histogram = Some(false);
+                true
+            });
+            assert_eq!(describe(Some(&moved), &off), "Levels", "{engine:?}");
+        }
     }
 
     #[test]

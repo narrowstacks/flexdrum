@@ -10,7 +10,7 @@ In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum
 The tools are in four groups. Click a group above the tools to show it:
 
 - **Basic**: Film, Conversion and Adjust.
-- **Tone**: Levels and Output levels (only with the **FlexColor** conversion) and Curves.
+- **Tone**: Levels (with the **FlexColor** and **Print** conversions), Output levels (only with **FlexColor**) and Curves.
 - **Color**: Color and, for negatives, Negative and LUT.
 - **Detail**: Noise reduction, Sharpening and Dust.
 
@@ -83,19 +83,31 @@ The fit already balances the colors of each frame, so a fitted picture shows 550
 
 ## Levels
 
-Levels shows only when **Conversion** is **FlexColor**. **Print** has the tone sliders in Adjust, and **Print** and **Flat** can use Curves.
+Levels shows when **Conversion** is **FlexColor** or **Print**. **Flat** has no levels, but it can use Curves.
 
-**Shadow** and **Highlight** are the input levels that become black and white, on the FlexColor scale of 0 to 255. **Auto** sets them from the histogram of the selected crop.
+The histogram shows the tones before the levels, on the FlexColor scale of 0 to 255. It stays the same while you change the levels. The three handles below it are:
 
-Select **Red**, **Green** or **Blue** to set the levels of one channel. **Neutral point** also shows then: it sets the gray of that channel, the same value that the **Gray** picker sets.
+- The black handle, **Shadow**: this level and the darker levels become black.
+- The gray handle, **Midtone**: move it to the left to make the middle tones lighter, or to the right to make them darker. Black and white do not change.
+- The white handle, **Highlight**: this level and the lighter levels become white.
 
-**Shadow** and **Highlight** below **Auto %** set how much of the histogram **Auto** cuts off at each end. A negative value keeps free space at that end instead.
+Drag a handle, or use the sliders below the histogram. Double-click a handle to reset it. The button with the round arrow next to the pickers resets all the levels.
+
+The levels change the picture first, and the curves then change the result. Thus the histogram behind the curve shows the tones after the levels.
+
+With **FlexColor**, **Auto** sets Shadow and Highlight from the histogram of the selected crop. With **Print**, the conversion fits the picture before the levels. Thus the levels start at 0 and 255, and **Auto** keeps the levels that you set. **Sample neutral** gives all channels the same levels, because different levels would put a color cast back. A match to a reference removes the levels.
+
+When you change the conversion, the levels start again.
+
+Select **Red**, **Green** or **Blue** to set the levels of one channel. The gray handle is then the **Neutral point**: it sets the gray of that channel. With **FlexColor**, the **Gray** picker sets the same value.
+
+With **FlexColor**, **Shadow** and **Highlight** below **Auto %** set how much of the histogram **Auto** cuts off at each end. A negative value keeps free space at that end instead.
 
 The switch **Levels and midtone** turns off the levels, Midtone, the neutral point and the output levels, and keeps their values.
 
 ## Output levels
 
-Output levels also shows only with the **FlexColor** conversion. **Minimum** and **Maximum** are the values that Shadow and Highlight get in the picture, from 0 to 255. For example, set Maximum to 245 to keep detail in paper white. You can set all channels together, or one channel.
+Output levels shows only with the **FlexColor** conversion. **Minimum** and **Maximum** are the values that Shadow and Highlight get in the picture, from 0 to 255. For example, set Maximum to 245 to keep detail in paper white. You can set all channels together, or one channel.
 
 The two rows below the sliders set what occurs to tones outside Shadow and Highlight. They change the picture only when Minimum is more than 0, or Maximum is less than 255.
 

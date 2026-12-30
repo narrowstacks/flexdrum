@@ -408,6 +408,19 @@ macro_rules! classic {
     };
 }
 
+/// The get and set of a level that the classic and the Print engine have ([`develop::levels`]).
+macro_rules! levels {
+    (|$c:ident| $get:expr, |$m:ident, $v:ident| $set:expr) => {
+        (
+            |s| develop::levels(s).map(|$c| $get as f32),
+            |s, v| {
+                let $v = v.round() as i64;
+                develop::edit_levels(s, |$m| $set)
+            },
+        )
+    };
+}
+
 /// The get and set of a classic tone value through `tone`'s reader and writer.
 macro_rules! tone {
     (|$c:ident| $get:expr, |$m:ident, $v:ident| $set:expr) => {
@@ -418,10 +431,10 @@ macro_rules! tone {
     };
 }
 
-/// The get and set of one level of the classic engine.
+/// The get and set of one level.
 macro_rules! level {
     ($ch:expr, $end:expr) => {
-        tone!(|c| tone::level(c, $ch, $end), |c, v| tone::set_level(
+        levels!(|c| tone::level(&c, $ch, $end), |c, v| tone::set_level(
             c, $ch, $end, v
         ))
     };
@@ -436,10 +449,10 @@ macro_rules! output {
     };
 }
 
-/// The get and set of one channel of the classic engine's neutral point.
+/// The get and set of one channel of the neutral point.
 macro_rules! neutral {
     ($ch:expr) => {
-        tone!(|c| tone::neutral(c)[$ch - 1], |c, v| {
+        levels!(|c| tone::neutral(&c)[$ch - 1], |c, v| {
             tone::set_neutral_channel(c, $ch, v)
         })
     };
@@ -644,7 +657,7 @@ pub const KNOBS: &[Knob] = &[
         Section::Adjust,
         (MIDTONE_RANGE.0 as f32, MIDTONE_RANGE.1 as f32, 1.0, 100.0),
         Format::Integer,
-        tone!(|c| tone::midtone(c), |c, v| tone::set_midtone(c, v)),
+        levels!(|c| tone::midtone(&c), |c, v| tone::set_midtone(c, v)),
     )),
     row(
         KnobId::ShadowDepth,
@@ -663,7 +676,7 @@ pub const KNOBS: &[Knob] = &[
             true
         }),
     ),
-    // Classic engine levels, all channels then each.
+    // Levels (classic and Print), all channels then each.
     row(
         KnobId::Shadow,
         "lvl-shadow",
@@ -1498,6 +1511,18 @@ mod tests {
         assert_eq!(
             print,
             [
+                "mid",
+                "lvl-shadow",
+                "lvl-highlight",
+                "lvl-shadow-r",
+                "lvl-highlight-r",
+                "lvl-shadow-g",
+                "lvl-highlight-g",
+                "lvl-shadow-b",
+                "lvl-highlight-b",
+                "lvl-neutral-r",
+                "lvl-neutral-g",
+                "lvl-neutral-b",
                 "exp",
                 "pcon",
                 "phigh",
@@ -1549,6 +1574,9 @@ mod tests {
         assert_eq!(
             gray_print,
             [
+                "mid",
+                "lvl-shadow",
+                "lvl-highlight",
                 "exp",
                 "pcon",
                 "phigh",

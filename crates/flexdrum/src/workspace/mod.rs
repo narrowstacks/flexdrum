@@ -53,6 +53,7 @@ mod job_log;
 mod job_pill;
 mod job_plan;
 mod last_crops;
+mod levels_editor;
 mod library;
 mod live;
 mod live_view;
@@ -185,6 +186,9 @@ struct Doc {
     /// The picture before its curves, for the histogram behind the curve editor.
     curve_ref: Option<rendering::CurveRef>,
     rendering_curve_ref: bool,
+    /// The picture before its levels, as the film lies, for the histogram over them.
+    levels_input: Option<rendering::CurveRef>,
+    making_levels_input: bool,
     /// The last histogram of a crop or of raw data, with what it was counted from.
     hist_cache: RefCell<Option<(HistKey, Arc<Histogram>)>>,
     clipping: Option<render::Clipping>,
@@ -312,6 +316,8 @@ impl Doc {
             output: None,
             curve_ref: None,
             rendering_curve_ref: false,
+            levels_input: None,
+            making_levels_input: false,
             hist_cache: RefCell::new(None),
             clipping: None,
             dust: None,
@@ -886,6 +892,7 @@ pub struct Workspace {
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
     tone: tone::ToneUi,
+    levels: levels_editor::LevelsUi,
     roll_ui: roll::RollUi,
     crop_entry: crop_entry::CropEntry,
     open_app: open_in_app::OpenState,
@@ -940,6 +947,7 @@ impl Workspace {
                 !d.rendering
                     && !d.rendering_before
                     && !d.rendering_curve_ref
+                    && !d.making_levels_input
                     && d.rendered.is_some()
                     && d.save != SaveState::Saving
                     && !d.tiles.busy
@@ -1204,6 +1212,7 @@ impl Workspace {
             focus_ui: Default::default(),
             neg_ui: Default::default(),
             tone: Default::default(),
+            levels: Default::default(),
             roll_ui,
             crop_entry: Default::default(),
             open_app: Default::default(),
