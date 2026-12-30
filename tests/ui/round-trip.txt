@@ -117,7 +117,8 @@ expect linked export: 2026-041 #1.jpg format=Jpeg hashed=true
 export gone.jpg
 wait-for Exported
 expect-file-has gone.jpg flexdrum:SourcePath
-copy-tree scans kept
+# Hidden, so that the library does not find the missing scan there by itself.
+copy-tree scans .kept
 delete "scans/2026-041/2026-041 01.fff"
 open out:gone.jpg
 wait-for sheet: Some(SourceMissing)
@@ -143,14 +144,14 @@ wait-for sheet: Some(SourceMissing)
 answer "out:scans/2026-041/2026-041 02.fff"
 click-id source-locate
 wait-for sheet: Some(OtherScan)
-answer "out:kept/2026-041/2026-041 01.fff"
+answer "out:.kept/2026-041/2026-041 01.fff"
 click-id other-locate
 wait-for linked export: gone.jpg
 expect sheet: None
 expect-not is not the recorded scan
 click-id export-unlink
 # A person can still use the other scan on purpose.
-delete "kept/2026-041/2026-041 01.fff"
+delete ".kept/2026-041/2026-041 01.fff"
 restart
 open out:gone.jpg
 wait-for sheet: Some(SourceMissing)
