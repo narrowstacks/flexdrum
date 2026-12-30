@@ -15,12 +15,14 @@
 //! - `elements:` a comma list of UI element ids (the same ids the UI tests use) that the topic
 //!   describes: F1 over one of them opens the topic.
 //!
-//! The body understands `#`/`##` headings, paragraphs, `- ` bullets, `1. ` numbered steps,
-//! `![alt](img/name.webp)` pictures on their own line, and inline `**bold**`, `` `code` `` and
-//! `[label](target)` links. A line that is only a link shows as a button. `help:topic-id`
-//! targets open another topic; `https://` targets open the browser.
+//! The body is Markdown as the website reads it (CommonMark with GitHub's tables, strikethrough
+//! and bare links); `docs/agents/help.md` lists what a topic can use. A line that is only a link
+//! shows as a button. `help:topic-id` targets open another topic; `https://` targets open the
+//! browser.
 
 use std::sync::OnceLock;
+
+use markdown::mdast::Node;
 
 include!(concat!(env!("OUT_DIR"), "/help_sources.rs"));
 
@@ -65,10 +67,10 @@ impl Topic {
     fn words(&self) -> &str {
         self.words.get_or_init(|| {
             let mut w = format!("{} {}", self.title, self.description);
-            for b in self.blocks() {
+            walk(self.blocks(), &mut |b| {
                 w.push(' ');
                 w.push_str(&b.text());
-            }
+            });
             w.to_lowercase()
         })
     }
@@ -101,23 +103,41 @@ impl Target {
     }
 }
 
-/// One run of text in a paragraph, bullet or step.
+/// How a run of text looks. Marks combine, as in `***bold italic***`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Marks {
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub code: bool,
+}
+
+/// One run of text with the same look and the same link.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Inline {
-    Text(String),
-    Bold(String),
-    Code(String),
-    Link { label: String, target: Target },
+pub struct Run {
+    pub text: String,
+    pub marks: Marks,
+    pub link: Option<Target>,
 }
 
 /// One rendered piece of a topic body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
-    Heading(String),
-    Paragraph(Vec<Inline>),
-    Bullet(Vec<Inline>),
-    /// A numbered step, with its number as written.
-    Step(u32, Vec<Inline>),
+    /// A heading and its level, 1 to 6.
+    Heading(u8, Vec<Run>),
+    Paragraph(Vec<Run>),
+    /// Bullets, or numbered steps from `start`. An item holds blocks, so lists can nest.
+    List {
+        start: Option<u32>,
+        items: Vec<Vec<Block>>,
+    },
+    Quote(Vec<Block>),
+    /// Lines of code or commands, as written.
+    Code(String),
+    /// The first row is the header.
+    Table(Vec<Vec<Vec<Run>>>),
+    /// A line between two parts.
+    Rule,
     /// A picture from `docs/help/img/`: `src` is the path as written (`img/name.webp`).
     Image {
         alt: String,
@@ -136,25 +156,37 @@ pub enum Block {
 }
 
 impl Block {
-    /// The words a reader sees, for search and for the text style checks.
+    /// The words of this block alone that a reader sees; [`walk`] reaches the blocks inside it.
     pub fn text(&self) -> String {
         match self {
-            Block::Heading(t) => t.clone(),
-            Block::Paragraph(i) | Block::Bullet(i) | Block::Step(_, i) => plain(i),
+            Block::Heading(_, runs) | Block::Paragraph(runs) => plain(runs),
+            Block::List { .. } | Block::Quote(_) | Block::Rule => String::new(),
+            Block::Code(t) => t.clone(),
+            Block::Table(rows) => {
+                let cells: Vec<String> = rows.iter().flatten().map(|c| plain(c)).collect();
+                cells.join(" ")
+            }
             Block::Image { alt, .. } => alt.clone(),
             Block::Topic { label, .. } | Block::Link { label, .. } => label.clone(),
         }
     }
 }
 
-/// The text of inline runs without their marks.
-pub fn plain(runs: &[Inline]) -> String {
-    runs.iter()
-        .map(|r| match r {
-            Inline::Text(s) | Inline::Bold(s) | Inline::Code(s) => s.as_str(),
-            Inline::Link { label, .. } => label.as_str(),
-        })
-        .collect()
+/// Calls `f` for every block in reading order, also those inside lists and quotes.
+pub fn walk(blocks: &[Block], f: &mut impl FnMut(&Block)) {
+    for b in blocks {
+        f(b);
+        match b {
+            Block::List { items, .. } => items.iter().for_each(|i| walk(i, f)),
+            Block::Quote(inner) => walk(inner, f),
+            _ => {}
+        }
+    }
+}
+
+/// The text of runs without their marks.
+pub fn plain(runs: &[Run]) -> String {
+    runs.iter().map(|r| r.text.as_str()).collect()
 }
 
 fn parse(id: &'static str, src: &'static str) -> Topic {
@@ -298,126 +330,158 @@ pub fn search(query: &str) -> Vec<&'static Topic> {
     hits.into_iter().map(|(_, t)| t).collect()
 }
 
-/// A line that is only `[label](target)`.
-fn link_line(line: &str) -> Option<(&str, &str)> {
-    let inner = line.strip_prefix('[')?;
-    let (label, rest) = inner.split_once("](")?;
-    let target = rest.strip_suffix(')')?;
-    (!label.contains(']') && !target.contains(')')).then_some((label, target))
-}
-
-/// `1. text`: the number and the text.
-fn step_line(line: &str) -> Option<(u32, &str)> {
-    let (n, rest) = line.split_once(". ")?;
-    (!n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit()))
-        .then(|| Some((n.parse().ok()?, rest.trim())))
-        .flatten()
-}
-
-/// The inline runs of a line of text: `**bold**`, `` `code` `` and `[label](target)`.
-/// A mark without its end is plain text.
-pub fn inlines(text: &str) -> Vec<Inline> {
-    let mut out = Vec::new();
-    let mut plain = String::new();
-    let mut rest = text;
-    let flush = |plain: &mut String, out: &mut Vec<Inline>| {
-        if !plain.is_empty() {
-            out.push(Inline::Text(std::mem::take(plain)));
-        }
-    };
-    while let Some(c) = rest.chars().next() {
-        if let Some(r) = rest.strip_prefix("**")
-            && let Some((b, after)) = r.split_once("**")
-            && !b.is_empty()
-        {
-            flush(&mut plain, &mut out);
-            out.push(Inline::Bold(b.to_string()));
-            rest = after;
-        } else if let Some(r) = rest.strip_prefix('`')
-            && let Some((code, after)) = r.split_once('`')
-            && !code.is_empty()
-        {
-            flush(&mut plain, &mut out);
-            out.push(Inline::Code(code.to_string()));
-            rest = after;
-        } else if let Some(r) = rest.strip_prefix('[')
-            && let Some((label, r)) = r.split_once("](")
-            && let Some((target, after)) = r.split_once(')')
-            && !label.contains('[')
-            && !label.is_empty()
-        {
-            flush(&mut plain, &mut out);
-            out.push(Inline::Link {
-                label: label.to_string(),
-                target: Target::parse(target),
-            });
-            rest = after;
-        } else {
-            plain.push(c);
-            rest = &rest[c.len_utf8()..];
-        }
-    }
-    flush(&mut plain, &mut out);
-    out
-}
-
+/// The blocks of a topic body.
 pub fn blocks(body: &str) -> Vec<Block> {
-    /// The block that later lines of text continue.
-    enum Open {
-        None,
-        Para(String),
-        Bullet(String),
-        Step(u32, String),
+    read(body).0
+}
+
+/// The blocks of a topic body, and the Markdown in it that the app cannot show (HTML,
+/// footnotes and the like), which a test refuses.
+fn read(body: &str) -> (Vec<Block>, Vec<String>) {
+    let mut reader = Reader {
+        body,
+        unknown: Vec::new(),
+    };
+    // Only MDX, which is off, can fail to parse.
+    let blocks = match markdown::to_mdast(body, &markdown::ParseOptions::gfm()) {
+        Ok(Node::Root(root)) => reader.blocks(&root.children),
+        _ => Vec::new(),
+    };
+    (blocks, reader.unknown)
+}
+
+struct Reader<'a> {
+    body: &'a str,
+    unknown: Vec<String>,
+}
+
+impl Reader<'_> {
+    /// Notes Markdown that the app cannot show, and gives its source to show instead.
+    fn unknown(&mut self, node: &Node) -> String {
+        let source = node
+            .position()
+            .and_then(|p| self.body.get(p.start.offset..p.end.offset))
+            .unwrap_or_default()
+            .to_string();
+        self.unknown.push(source.clone());
+        source
     }
-    fn close(open: &mut Open, out: &mut Vec<Block>) {
-        match std::mem::replace(open, Open::None) {
-            Open::None => {}
-            Open::Para(s) => out.push(Block::Paragraph(inlines(&s))),
-            Open::Bullet(s) => out.push(match link_line(&s) {
-                Some((label, target)) if !label.is_empty() => link_block(label, target),
-                _ => Block::Bullet(inlines(&s)),
-            }),
-            Open::Step(n, s) => out.push(Block::Step(n, inlines(&s))),
+
+    fn blocks(&mut self, nodes: &[Node]) -> Vec<Block> {
+        nodes.iter().map(|n| self.block(n)).collect()
+    }
+
+    fn block(&mut self, node: &Node) -> Block {
+        match node {
+            Node::Heading(h) => Block::Heading(h.depth, self.runs(&h.children)),
+            Node::Paragraph(p) => match p.children.as_slice() {
+                [Node::Image(i)] => Block::Image {
+                    alt: i.alt.clone(),
+                    src: i.url.clone(),
+                },
+                [Node::Link(l)] => link_block(&plain(&self.runs(&l.children)), &l.url),
+                children => Block::Paragraph(self.runs(children)),
+            },
+            Node::List(l) => Block::List {
+                start: l.ordered.then(|| l.start.unwrap_or(1)),
+                items: l
+                    .children
+                    .iter()
+                    .map(|item| match item {
+                        Node::ListItem(i) if i.checked.is_none() => self.blocks(&i.children),
+                        other => vec![Block::Paragraph(vec![Run {
+                            text: self.unknown(other),
+                            marks: Marks::default(),
+                            link: None,
+                        }])],
+                    })
+                    .collect(),
+            },
+            Node::Blockquote(q) => Block::Quote(self.blocks(&q.children)),
+            Node::Code(c) => Block::Code(c.value.clone()),
+            Node::ThematicBreak(_) => Block::Rule,
+            Node::Table(t) => Block::Table(
+                t.children
+                    .iter()
+                    .filter_map(Node::children)
+                    .map(|cells| {
+                        cells
+                            .iter()
+                            .map(|c| self.runs(c.children().map_or(&[], Vec::as_slice)))
+                            .collect()
+                    })
+                    .collect(),
+            ),
+            other => Block::Paragraph(vec![Run {
+                text: self.unknown(other),
+                marks: Marks::default(),
+                link: None,
+            }]),
         }
     }
-    let mut out = Vec::new();
-    let mut open = Open::None;
-    for line in body.lines().map(str::trim) {
-        if line.is_empty() {
-            close(&mut open, &mut out);
-        } else if let Some(h) = line
-            .trim_start_matches('#')
-            .strip_prefix(' ')
-            .filter(|_| line.starts_with('#'))
-        {
-            close(&mut open, &mut out);
-            out.push(Block::Heading(h.trim().to_string()));
-        } else if let Some(b) = line.strip_prefix("- ") {
-            close(&mut open, &mut out);
-            open = Open::Bullet(b.trim().to_string());
-        } else if let Some((n, s)) = step_line(line) {
-            close(&mut open, &mut out);
-            open = Open::Step(n, s.to_string());
-        } else if let Some((alt, src)) = line.strip_prefix('!').and_then(link_line) {
-            close(&mut open, &mut out);
-            out.push(Block::Image {
-                alt: alt.to_string(),
-                src: src.to_string(),
-            });
-        } else if let (Open::None, Some((label, target))) = (&open, link_line(line)) {
-            out.push(link_block(label, target));
-        } else {
-            match &mut open {
-                Open::Para(s) | Open::Bullet(s) | Open::Step(_, s) => {
-                    s.push(' ');
-                    s.push_str(line);
+
+    fn runs(&mut self, nodes: &[Node]) -> Vec<Run> {
+        let mut out = Vec::new();
+        self.add_runs(nodes, Marks::default(), None, &mut out);
+        out
+    }
+
+    fn add_runs(
+        &mut self,
+        nodes: &[Node],
+        marks: Marks,
+        link: Option<&Target>,
+        out: &mut Vec<Run>,
+    ) {
+        for node in nodes {
+            let (text, marks) = match node {
+                // A line break in the file is a space; the text wraps to the panel.
+                Node::Text(t) => (t.value.replace("\r\n", " ").replace('\n', " "), marks),
+                Node::Break(_) => ("\n".to_string(), marks),
+                Node::InlineCode(c) => (
+                    c.value.clone(),
+                    Marks {
+                        code: true,
+                        ..marks
+                    },
+                ),
+                Node::Strong(n) => {
+                    let marks = Marks {
+                        bold: true,
+                        ..marks
+                    };
+                    self.add_runs(&n.children, marks, link, out);
+                    continue;
                 }
-                Open::None => open = Open::Para(line.to_string()),
-            }
+                Node::Emphasis(n) => {
+                    let marks = Marks {
+                        italic: true,
+                        ..marks
+                    };
+                    self.add_runs(&n.children, marks, link, out);
+                    continue;
+                }
+                Node::Delete(n) => {
+                    let marks = Marks {
+                        strike: true,
+                        ..marks
+                    };
+                    self.add_runs(&n.children, marks, link, out);
+                    continue;
+                }
+                Node::Link(l) => {
+                    self.add_runs(&l.children, marks, Some(&Target::parse(&l.url)), out);
+                    continue;
+                }
+                other => (self.unknown(other), marks),
+            };
+            out.push(Run {
+                text,
+                marks,
+                link: link.cloned(),
+            });
         }
     }
-    close(&mut open, &mut out);
-    out
 }
 
 fn link_block(label: &str, target: &str) -> Block {
@@ -437,8 +501,20 @@ fn link_block(label: &str, target: &str) -> Block {
 mod tests {
     use super::*;
 
-    fn text(s: &str) -> Inline {
-        Inline::Text(s.into())
+    fn run(s: &str, marks: Marks) -> Run {
+        Run {
+            text: s.into(),
+            marks,
+            link: None,
+        }
+    }
+
+    fn text(s: &str) -> Run {
+        run(s, Marks::default())
+    }
+
+    fn para(s: &str) -> Block {
+        Block::Paragraph(vec![text(s)])
     }
 
     #[test]
@@ -482,24 +558,26 @@ mod tests {
                 Target::Topic(id) => assert!(topic(id).is_some(), "{}: {id} missing", t.id),
                 Target::Url(url) => assert!(url.starts_with("https://"), "{}: {url}", t.id),
             };
-            for b in blocks(t.body) {
-                match &b {
-                    Block::Topic { id, .. } => check(&Target::Topic(id.clone())),
-                    Block::Link { url, .. } => check(&Target::Url(url.clone())),
-                    Block::Image { src, alt } => {
-                        assert!(image(src).is_some(), "{}: picture {src} missing", t.id);
-                        assert!(!alt.is_empty(), "{}: picture {src} has no alt text", t.id);
-                    }
-                    Block::Paragraph(i) | Block::Bullet(i) | Block::Step(_, i) => {
-                        for r in i {
-                            if let Inline::Link { target, .. } = r {
-                                check(target);
-                            }
-                        }
-                    }
-                    Block::Heading(_) => {}
+            let check_runs = |runs: &[Run]| {
+                runs.iter().filter_map(|r| r.link.as_ref()).for_each(check);
+            };
+            let (blocks, unknown) = read(t.body);
+            assert!(
+                unknown.is_empty(),
+                "{}: the app cannot show {unknown:?} (docs/agents/help.md)",
+                t.id
+            );
+            walk(&blocks, &mut |b| match b {
+                Block::Topic { id, .. } => check(&Target::Topic(id.clone())),
+                Block::Link { url, .. } => check(&Target::Url(url.clone())),
+                Block::Image { src, alt } => {
+                    assert!(image(src).is_some(), "{}: picture {src} missing", t.id);
+                    assert!(!alt.is_empty(), "{}: picture {src} has no alt text", t.id);
                 }
-            }
+                Block::Heading(_, runs) | Block::Paragraph(runs) => check_runs(runs),
+                Block::Table(rows) => rows.iter().flatten().for_each(|c| check_runs(c)),
+                Block::List { .. } | Block::Quote(_) | Block::Code(_) | Block::Rule => {}
+            });
         }
     }
 
@@ -575,58 +653,147 @@ mod tests {
     #[test]
     fn body_blocks() {
         let b = blocks(
-            "# T\n\nline one\nline two\n\n- item\n  goes on\n- [Go](help:viewer)\n\n[Out](https://x.y)\n\n1. First\n2. Second\n\n![A picture](img/x.webp)\n",
+            "# T\n\nline one\nline two\n\n- item\n  goes on\n- [Go](help:viewer)\n\n[Out](https://x.y)\n\n1. First\n2. Second\n\n![A picture](img/x.webp)\n\n### Small\n",
         );
         assert_eq!(
             b,
             vec![
-                Block::Heading("T".into()),
-                Block::Paragraph(vec![text("line one line two")]),
-                Block::Bullet(vec![text("item goes on")]),
-                Block::Topic {
-                    label: "Go".into(),
-                    id: "viewer".into()
+                Block::Heading(1, vec![text("T")]),
+                para("line one line two"),
+                Block::List {
+                    start: None,
+                    items: vec![
+                        vec![para("item goes on")],
+                        vec![Block::Topic {
+                            label: "Go".into(),
+                            id: "viewer".into()
+                        }],
+                    ],
                 },
                 Block::Link {
                     label: "Out".into(),
                     url: "https://x.y".into()
                 },
-                Block::Step(1, vec![text("First")]),
-                Block::Step(2, vec![text("Second")]),
+                Block::List {
+                    start: Some(1),
+                    items: vec![vec![para("First")], vec![para("Second")]],
+                },
                 Block::Image {
                     alt: "A picture".into(),
                     src: "img/x.webp".into()
                 },
+                Block::Heading(3, vec![text("Small")]),
+            ]
+        );
+    }
+
+    #[test]
+    fn nested_lists_quotes_code_and_tables() {
+        let b = blocks(
+            "3. Step\n   - Inner\n\n> Quoted\n\n```sh\nflexctl scan\n  --sim\n```\n\n---\n\n| A | B |\n| - | - |\n| 1 | 2 |\n",
+        );
+        let row = |a: &str, b: &str| vec![vec![text(a)], vec![text(b)]];
+        assert_eq!(
+            b,
+            vec![
+                Block::List {
+                    start: Some(3),
+                    items: vec![vec![
+                        para("Step"),
+                        Block::List {
+                            start: None,
+                            items: vec![vec![para("Inner")]],
+                        },
+                    ]],
+                },
+                Block::Quote(vec![para("Quoted")]),
+                Block::Code("flexctl scan\n  --sim".into()),
+                Block::Rule,
+                Block::Table(vec![row("A", "B"), row("1", "2")]),
+            ]
+        );
+        let mut words = Vec::new();
+        walk(&b, &mut |b| words.push(b.text()));
+        words.retain(|w| !w.is_empty());
+        assert_eq!(
+            words,
+            [
+                "Step",
+                "Inner",
+                "Quoted",
+                "flexctl scan\n  --sim",
+                "A B 1 2"
             ]
         );
     }
 
     #[test]
     fn inline_marks() {
+        let runs = |s: &str| match blocks(s).remove(0) {
+            Block::Paragraph(runs) => runs,
+            b => panic!("{b:?}"),
+        };
+        let bold = Marks {
+            bold: true,
+            ..Marks::default()
+        };
         assert_eq!(
-            inlines("Select **Scan** and type `flexctl` in [Help](help:welcome)."),
+            runs("Select **Scan** or `flexctl` in [Help](help:welcome), *now* ~~later~~."),
             vec![
                 text("Select "),
-                Inline::Bold("Scan".into()),
-                text(" and type "),
-                Inline::Code("flexctl".into()),
+                run("Scan", bold),
+                text(" or "),
+                run(
+                    "flexctl",
+                    Marks {
+                        code: true,
+                        ..Marks::default()
+                    }
+                ),
                 text(" in "),
-                Inline::Link {
-                    label: "Help".into(),
-                    target: Target::Topic("welcome".into())
+                Run {
+                    link: Some(Target::Topic("welcome".into())),
+                    ..text("Help")
                 },
+                text(", "),
+                run(
+                    "now",
+                    Marks {
+                        italic: true,
+                        ..Marks::default()
+                    }
+                ),
+                text(" "),
+                run(
+                    "later",
+                    Marks {
+                        strike: true,
+                        ..Marks::default()
+                    }
+                ),
                 text("."),
             ]
         );
+        // Marks combine, also inside a link.
+        assert_eq!(
+            runs("See ***both***")[1].marks,
+            Marks {
+                italic: true,
+                ..bold
+            }
+        );
+        let linked = &runs("See [**Scan**](help:modes)")[1];
+        assert!(linked.marks.bold && linked.link.is_some());
         // A mark without its end stays text.
-        assert_eq!(inlines("2 ** 3 and `x"), vec![text("2 ** 3 and `x")]);
-        assert_eq!(plain(&inlines("a **b** `c`")), "a b c");
+        assert_eq!(runs("2 ** 3 and `x"), vec![text("2 ** 3 and `x")]);
+        assert_eq!(plain(&runs("a **b** `c`")), "a b c");
     }
 
     #[test]
-    fn a_number_is_not_always_a_step() {
-        assert!(!matches!(&blocks("2026. A year.")[0], Block::Step(..)));
-        assert!(matches!(&blocks("10. Ten")[0], Block::Step(10, _)));
+    fn markdown_the_app_cannot_show_is_reported() {
+        assert_eq!(read("Press <kbd>F1</kbd> now").1, ["<kbd>", "</kbd>"]);
+        assert_eq!(read("- [x] done").1, ["- [x] done"]);
+        assert!(read("Type `<version>` here").1.is_empty());
     }
 
     #[test]

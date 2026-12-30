@@ -38,18 +38,26 @@ Body text.
 
 ## The body
 
-The app reads a small Markdown subset; keep to it, so the app and the website show the same text.
+The app and the website both read a topic as Markdown (CommonMark with GitHub's tables,
+strikethrough and bare links).
 
-- `#` and `##` headings, paragraphs, `- ` bullets and `1. ` numbered steps.
+- `##` headings for the parts of a topic and `###` for the parts of a part. The title in the
+  header is the top heading, so do not start with `#`.
+- Paragraphs, `- ` bullets and `1. ` numbered steps. To nest a list, indent it to the text of the
+  item above it.
 - Inline `**bold**` for the names of controls, `` `code` `` for commands, file names and typed
-  text, and `[label](target)` links.
+  text, `*italic*`, `~~strikethrough~~` and `[label](target)` links.
+- Code blocks between ```` ``` ```` lines for commands to copy, `> ` quotes, and `---` for a line
+  between parts.
+- Tables, kept to two or three short columns, because the help panel is 300 pixels wide.
 - Link targets: `help:<topic id>` for another topic, `https://...` for a web page. A line that is
   only a link shows as a button.
 - `![alt text](img/name.webp)` on its own line for a picture from `docs/help/img/`. Always give
   alt text. Make pictures with the UI harness (`just ui-test`, `shot`) or from a real
   scanner session, crop them to what the topic talks about, and save them as WebP. All pictures
   together must stay under 3 MB (a test checks this).
-- No tables, no HTML, no nested lists.
+- No HTML, footnotes, check boxes or `[label][name]` links: the app cannot show them, and a test
+  fails on them.
 
 ## Rules
 

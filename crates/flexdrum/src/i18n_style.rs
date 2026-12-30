@@ -293,11 +293,13 @@ fn help_follows_the_ui_text_style() {
         failures.push(format!("docs/help/sections.txt:\n    {}", p.join("\n    ")));
     }
     for topic in help::topics() {
-        let variants: Vec<String> = help::blocks(topic.body)
-            .iter()
-            .map(help::Block::text)
-            .chain([topic.title.to_string(), topic.description.to_string()])
-            .collect();
+        let mut variants = vec![topic.title.to_string(), topic.description.to_string()];
+        help::walk(topic.blocks(), &mut |b| {
+            // Lines of code are not sentences.
+            if !matches!(b, help::Block::Code(_)) {
+                variants.push(b.text());
+            }
+        });
         let text = Text {
             id: topic.id.to_string(),
             attr: None,
