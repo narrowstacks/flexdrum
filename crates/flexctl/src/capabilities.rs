@@ -2,6 +2,8 @@
 //! sending the scanner any command beyond discovery's INQUIRY.
 
 use flextight::api::{self, Capabilities, DeviceInfo, Film};
+use flextight::discovery::SimSource;
+use flextight::model::Model;
 
 use crate::{Result, num};
 
@@ -15,11 +17,12 @@ fn film_flag(f: Film) -> &'static str {
     }
 }
 
-/// The device `--sim` or `--device` names, else the first supported Flextight found.
-pub fn find(sim: bool, device: Option<&str>) -> Result<(DeviceInfo, Capabilities)> {
-    let found = api::list_devices(sim)?;
+/// The simulated `sim`, or the device `--device` names, else the first supported Flextight found.
+pub fn find(sim: Option<Model>, device: Option<&str>) -> Result<(DeviceInfo, Capabilities)> {
+    let found = api::list_devices(sim.is_some())?;
+    let sim_id = sim.map(SimSource::id);
     let pick = found.into_iter().find(|d| match device {
-        _ if sim => d.is_sim,
+        _ if sim_id.is_some() => Some(&d.id) == sim_id.as_ref(),
         Some(id) => d.id == id,
         None => d.supported && !d.is_sim,
     });

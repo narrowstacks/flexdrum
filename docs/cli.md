@@ -36,12 +36,13 @@ Only a few commands touch a scanner: `list`, `info`, `capabilities`, `load-fpga`
 `preview`, `check-focus`, `serve`, `bringup run` and `bringup usage`. Everything else reads
 files, the library or tables built into the program, and works on any machine.
 
-The built-in Flextight 848 simulator stands in for hardware. Give `--sim` to any of those
-commands:
+A built-in simulator stands in for hardware. Give `--sim` to any of those commands. It is a
+Flextight 848 unless `--sim-model` names another scanner (`flexctl list --sim` shows them):
 
 ```sh
 flexctl info --sim
 flexctl scan --sim --frame 24x36 --dpi 800 -o test.fff
+flexctl scan --sim --sim-model photo --frame 60x60 -o photo.fff
 ```
 
 By default the simulator scans a test chart. Steer it with environment variables (see below):
@@ -53,6 +54,19 @@ Without `--sim`, `scan` and `info` use the first Flextight found. `--device ID` 
 several are connected (ids come from `flexctl list`). The driver has scanned with a real 848 on
 Windows and on a Big Sur era iMac; other models and the macOS 26 ASFireWire path are still
 unverified (see [hardware bring-up](roadmap/hardware-bring-up-848.md)).
+
+A Photo, Precision or Progression forgets its firmware when it is turned off. `--microcode FILE`
+names the firmware file from the `Firmware` folder of your own FlexColor (`microcod.dtp` for the
+Photo, `MICROCOD.3XX` for the Precisions, `Microcod.a3` for the Progressions). It takes only a file that
+FlexColor 4.0.3 or 4.8 ships, and refuses a damaged one. The command sends it when the scanner needs
+it, into the scanner's memory only:
+
+```sh
+flexctl scan --microcode Firmware/microcod.dtp --frame 60x60 --dpi 800 -o photo.fff
+```
+
+These scanners have run in their simulators only. They cannot read which holder is in them, so name
+the frame, and they have no autofocus.
 
 `--record DIR` (any command, real scanners only) records every command sent to the scanner into
 `DIR` (`trace.jsonl` and `trace.bin`, as a bring-up bundle has them), headed by the command line,
@@ -194,6 +208,8 @@ The app, `flexctl` and the Python package read the `FLEXDRUM_SIM_*` variables th
 |---|---|---|
 | `FLEXDRUM_SIM_IMAGE` | `scan --sim` | A 3F or TIFF file the simulator scans instead of its test chart. A warning and the chart are used if it cannot be read, and always from the Python package, which cannot read scan files. |
 | `FLEXDRUM_SIM_STRIP` | `scan --sim` | A synthetic strip in its own holder: `35mm`, `120` or `single`, then options: `positive`, `bw`, `bwpos`, `skew=DEGREES`, `blank=INDEX`, `pitch=CM`. Example: `35mm,positive,skew=1.5,blank=2`. `35mm-rebate` is four 35 mm frames in the 60x170 holder with the whole film width showing; add `dx=PART1-PART2` for a DX edge code and `dxframe=N` for the first picture's edge number (default 1). |
+| `FLEXDRUM_SIM_MODEL` | `scan --sim` | The simulated scanner, as `--sim-model`: `848` (the default), `photo`, `precision`, `precision2`, `precision3`, `progression`, `progression3`. |
+| `FLEXDRUM_SIM_COLD` | `scan --sim` | `1` starts an older scanner as after power-on, without its firmware. |
 | `FLEXDRUM_SIM_HOLDER` | `scan --sim` | The inserted holder by hex code, or `none`. |
 | `FLEXDRUM_SIM_FOCUS_TILT` | `scan --sim` | Film tilt: blur in mm at the right edge of the field, for example `0.3`. |
 | `FLEXDRUM_SIM_SPEED` | `scan --sim` | `instant` (the default in `flexctl`), `1` (realistic timing), `4x`, `16x`. |
@@ -211,7 +227,7 @@ flexctl list [--sim]
 
 Lists SCSI devices the transport can see, one per line: id, vendor, product and revision, and
 peripheral type, tab separated. When none is attached it prints nothing on stdout and a note on
-stderr, and exits 0. `--sim` lists the simulated 848 (`sim`, its name and `simulated`) instead.
+stderr, and exits 0. `--sim` lists the simulated scanners (id, name and `simulated`) instead.
 
 ### capabilities
 
@@ -257,17 +273,17 @@ written to scanner flash. The scanner needs this after every power-on. See
 ### frames
 
 ```sh
-flexctl frames
+flexctl frames [--model MODEL]
 ```
 
-Lists the 848's frames (holder apertures) with width, height and native resolution. Needs no
+Lists the frames (holder apertures) of the 848, or of `--model` (`photo`, `precision2`...), with width, height and native resolution. Needs no
 scanner. Names are matched case-insensitively; names with spaces or slashes need quoting, for
 example `--frame "35 mm Slide"`.
 
 ### plan
 
 ```sh
-flexctl plan [--frame NAME] [--dpi N] [--crop L,T,W,H] [--zoom]
+flexctl plan [--model MODEL] [--frame NAME] [--dpi N] [--crop L,T,W,H] [--zoom]
 ```
 
 Shows what a scan would do without scanning: optical resolution, binning, pixel size and file

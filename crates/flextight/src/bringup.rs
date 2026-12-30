@@ -641,6 +641,12 @@ pub fn run(
 fn session(s: &mut Session<'_>, setup: Setup) -> Result<()> {
     let mut scanner = s.step("connect", |s| {
         let mut sc = Scanner::open(s.rec.device())?;
+        if sc.model.protocol() == crate::model::Protocol::One {
+            return Err(Error::Unsupported(format!(
+                "the bring-up kit does not know the {} yet; scan with --record instead",
+                sc.model.name()
+            )));
+        }
         if let Some(c) = setup.clock {
             sc.set_clock(c);
         }

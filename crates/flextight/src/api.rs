@@ -40,7 +40,7 @@ use std::path::Path;
 
 use crate::discovery::{Candidate, ScannerSource, ScsiSource, SimSource, discover};
 use crate::firmware::FirmwareSet;
-use crate::frames::{self, FRAMES_848, Frame};
+use crate::frames::{self, Frame};
 use crate::holders;
 use crate::model::{Model, f848};
 use crate::optics::Calibration;
@@ -51,7 +51,8 @@ pub use crate::holders::Detection;
 pub use crate::scanner::{FirmwareState, Observer, ScanInfo};
 pub use crate::{Error, ErrorKind, Result};
 
-/// The id of the simulated Flextight 848 in [`list_devices`] and [`Session::open`].
+/// The id of the simulated Flextight 848 in [`list_devices`] and [`Session::open`]. Other
+/// simulated models add their key: "sim-photo".
 pub const SIM_ID: &str = "sim";
 
 /// Progress phases a scan reports to [`Observer::progress`], in order.
@@ -82,8 +83,8 @@ pub struct DeviceInfo {
     /// The model this driver recognized, e.g. "Flextight 848".
     pub model: String,
     pub is_sim: bool,
-    /// The driver can scan with this model (only the 848 so far); opening another fails with
-    /// [`Error::Unsupported`].
+    /// The driver can scan with this model, on hardware (the 848) or so far in its simulator
+    /// only; opening another fails with [`Error::Unsupported`].
     pub supported: bool,
     kind: Model,
 }
@@ -109,7 +110,7 @@ impl DeviceInfo {
     }
 }
 
-/// Every Flextight connected, plus the simulator when `include_sim`. Probing a SCSI device sends
+/// Every Flextight connected, plus a simulator of each supported model when `include_sim`. Probing a SCSI device sends
 /// only INQUIRY. Fails only when nothing was found and a source could not be searched (no
 /// transport driver, say); a failure next to found scanners is logged.
 pub fn list_devices(include_sim: bool) -> Result<Vec<DeviceInfo>> {
@@ -118,11 +119,14 @@ pub fn list_devices(include_sim: bool) -> Result<Vec<DeviceInfo>> {
 
 fn find(include_sim: bool) -> Result<Vec<Candidate>> {
     // Listing needs only the simulator's name, not its environment.
-    let sim = SimSource::new(SimConfig::default());
+    // The 848's comes first: it was the only one, and callers take the first.
+    let sims: Vec<SimSource> = std::iter::once(Model::F848)
+        .chain(Model::ALL.into_iter().filter(|m| *m != Model::F848))
+        .filter(|m| include_sim && m.is_supported())
+        .map(SimSource::of_model)
+        .collect();
     let mut sources: Vec<&dyn ScannerSource> = vec![&ScsiSource];
-    if include_sim {
-        sources.push(&sim);
-    }
+    sources.extend(sims.iter().map(|s| s as &dyn ScannerSource));
     let found = discover(&sources);
     for e in &found.errors {
         log::warn!("{e}");
@@ -215,14 +219,16 @@ pub struct FrameInfo {
 }
 
 impl FrameInfo {
-    fn new(f: &Frame) -> Option<FrameInfo> {
-        let native = plan_scan(&ScanRequest::whole_frame(*f), &Calibration::DEFAULT).ok()?;
-        let dpis = f848::TAKES
+    fn new(model: Model, f: &Frame) -> Option<FrameInfo> {
+        let cal = Calibration::for_model(model);
+        let native = plan_scan(&ScanRequest::whole_frame(*f), &cal).ok()?;
+        let dpis = model
+            .takes()
             .iter()
             .filter_map(|&t| {
                 let mut req = ScanRequest::whole_frame(*f);
                 req.dpi = Some(native.dpi / f32::from(t));
-                plan_scan(&req, &Calibration::DEFAULT).ok().map(|p| p.dpi)
+                plan_scan(&req, &cal).ok().map(|p| p.dpi)
             })
             .collect();
         Some(FrameInfo {
@@ -258,39 +264,35 @@ impl Capabilities {
     /// "Imacon Flextight 848", as a scanner host announces it). None for a name that is no
     /// Flextight this driver can scan with.
     pub fn for_scanner(name: &str) -> Option<Capabilities> {
-        const MODELS: [Model; 8] = [
-            Model::F848,
-            Model::F2848,
-            Model::F646,
-            Model::F343,
-            Model::F949,
-            Model::RF,
-            Model::X1,
-            Model::X5,
-        ];
-        let model = MODELS
-            .into_iter()
-            .filter(|m| name.contains(m.name()))
-            .max_by_key(|m| m.name().len())?;
-        Capabilities::of(model)
+        Capabilities::of(Model::from_name(name)?)
     }
 
     fn of(model: Model) -> Option<Capabilities> {
         if !model.is_supported() {
             return None;
         }
-        let frames: Vec<FrameInfo> = FRAMES_848.iter().filter_map(FrameInfo::new).collect();
+        let frames: Vec<FrameInfo> = frames::for_model(model)
+            .iter()
+            .filter_map(|f| FrameInfo::new(model, f))
+            .collect();
         let max_area_mm = frames
             .iter()
             .filter(|f| !f.reflective)
             .fold((0.0f32, 0.0f32), |(w, h), f| {
                 (w.max(f.width_mm), h.max(f.height_mm))
             });
+        // Without zoom, no scan is finer than the best frame's.
+        let max_zoom_dpi = if model.zooms_to_crop() {
+            model.max_dpi()
+        } else {
+            let dpis = frames.iter().flat_map(|f| &f.dpis);
+            dpis.copied().fold(0.0, f32::max)
+        };
         Some(Capabilities {
             model: model.name().to_owned(),
             frames,
             max_area_mm,
-            max_zoom_dpi: f848::MAX_DPI,
+            max_zoom_dpi,
             films: Film::ALL.to_vec(),
             prescan: true,
         })
@@ -357,16 +359,17 @@ impl ScanSpec {
         }
     }
 
-    /// The frame to scan and the driver's request for it: the one way from a spec to a
+    /// The frame of `model` to scan and the driver's request for it: the one way from a spec to a
     /// [`ScanRequest`], for a [`Session`] and for a scanner on another machine alike.
     /// `read_holder` reads the holder's code strip when [`ScanSpec::frame`] is None (what it
     /// found and the standard frame that names); it is not called otherwise.
     pub fn request(
         &self,
+        model: Model,
         read_holder: impl FnOnce() -> Result<(Detection, Option<Frame>)>,
     ) -> Result<(Frame, ScanRequest)> {
         let frame = match &self.frame {
-            Some(name) => frames::by_name(name).ok_or_else(|| {
+            Some(name) => frames::by_name(model, name).ok_or_else(|| {
                 Error::InvalidRequest(format!("unknown frame {name:?}; see the capabilities"))
             })?,
             None => {
@@ -597,10 +600,10 @@ pub struct HolderDetection {
 
 impl HolderDetection {
     /// What a read found, and the standard frame its code names (holders::resolve).
-    pub fn new(detection: Detection, frame: Option<&Frame>) -> HolderDetection {
+    pub fn new(model: Model, detection: Detection, frame: Option<&Frame>) -> HolderDetection {
         HolderDetection {
             detection,
-            frame: frame.and_then(FrameInfo::new),
+            frame: frame.and_then(|f| FrameInfo::new(model, f)),
         }
     }
 }
@@ -619,8 +622,11 @@ impl Session {
     /// and without a scan file loader (`FLEXDRUM_SIM_IMAGE` gets a warning and the test chart;
     /// [`Session::open_sim`] takes a config built with one).
     pub fn open(id: &str) -> Result<Session> {
-        if id == SIM_ID {
-            return Session::open_sim(SimConfig::from_env(SimSpeed::INSTANT, None));
+        if let Some(model) = SimSource::model_of_id(id) {
+            return Session::open_sim(SimConfig {
+                model,
+                ..SimConfig::from_env(SimSpeed::INSTANT, None)
+            });
         }
         let found = find(false)?;
         let c = found.iter().find(|c| c.id == id).ok_or_else(|| {
@@ -642,7 +648,7 @@ impl Session {
         })
     }
 
-    /// Connects to a simulated 848 set up as `config` (holder, image, speed, faults). The
+    /// Connects to a simulated scanner set up as `config` (model, holder, image, speed, faults). The
     /// simulator is unstable API, like the config.
     pub fn open_sim(config: SimConfig) -> Result<Session> {
         Session::from_candidate(&SimSource::new(config).candidate())
@@ -677,6 +683,24 @@ impl Session {
         Capabilities::of(self.scanner.model).expect("sessions open supported models only")
     }
 
+    /// The scanner was just turned on and cannot scan until [`Session::load_microcode`]. Only a
+    /// Photo, Precision or Progression, which keep no firmware when they are off.
+    pub fn needs_microcode(&self) -> bool {
+        self.scanner.needs_code()
+    }
+
+    /// Sends such a scanner its firmware file from FlexColor (`microcod.dtp`, `MICROCOD.3XX` or
+    /// `Microcod.a3`, which this project cannot ship) into its memory, and starts it. Does
+    /// nothing when the firmware runs already.
+    pub fn load_microcode(&mut self, code: &[u8], obs: &mut dyn Observer) -> Result<()> {
+        self.scanner.load_code(code, obs)?;
+        // Until now only the family was known.
+        self.device.product = self.scanner.inquiry.product();
+        self.device.kind = self.scanner.model;
+        self.device.model = self.scanner.model.name().to_owned();
+        Ok(())
+    }
+
     /// Compares the scanner's FPGAs and OS code against the firmware files in `dir` (FlexColor's
     /// `OSCode.BIN`, `P3Main.bit`, `P3CCD.bit`, which this project cannot ship). When
     /// [`FirmwareState::up_to_date`] is false, call [`Session::load_firmware`] before scanning.
@@ -696,7 +720,11 @@ impl Session {
     /// Reads the code strip of the holder in the scanner. Moves the drum; takes a few seconds.
     pub fn detect_holder(&mut self, obs: &mut dyn Observer) -> Result<HolderDetection> {
         let (detection, frame) = self.read_holder(obs)?;
-        Ok(HolderDetection::new(detection, frame.as_ref()))
+        Ok(HolderDetection::new(
+            self.scanner.model,
+            detection,
+            frame.as_ref(),
+        ))
     }
 
     /// The holder's code and the standard frame it names.
@@ -716,7 +744,7 @@ impl Session {
         obs: &mut dyn Observer,
     ) -> std::result::Result<LinearScan, ScanError> {
         let (frame, req) = spec
-            .request(|| self.read_holder(obs))
+            .request(self.scanner.model, || self.read_holder(obs))
             .map_err(<ScanError>::new)?;
         let obs = RefCell::new(obs);
         let mut shared = Shared(&obs);
@@ -780,7 +808,7 @@ mod tests {
     use super::*;
 
     fn frame(name: &str) -> Frame {
-        frames::by_name(name).unwrap()
+        frames::by_name(Model::F848, name).unwrap()
     }
 
     #[test]
@@ -855,14 +883,18 @@ mod tests {
     fn a_spec_without_a_frame_reads_the_holder_for_one() {
         let spec = ScanSpec::default();
         let (frame, req) = spec
-            .request(|| Ok((Detection::Code(0), Some(frame("60x60")))))
+            .request(Model::F848, || {
+                Ok((Detection::Code(0), Some(frame("60x60"))))
+            })
             .unwrap();
         assert_eq!((frame.name, req.frame.name), ("60x60", "60x60"));
-        let empty = spec.request(|| Ok((Detection::Empty, None))).unwrap_err();
+        let empty = spec
+            .request(Model::F848, || Ok((Detection::Empty, None)))
+            .unwrap_err();
         assert!(matches!(empty, Error::InvalidRequest(m) if m.contains("no holder")));
         let named = ScanSpec::new("60x60", Window::Whole, None, Film::Positive);
         let (_, req) = named
-            .request(|| panic!("a named frame needs no holder read"))
+            .request(Model::F848, || panic!("a named frame needs no holder read"))
             .unwrap();
         assert_eq!(req.white_target, f848::WHITE_TARGET);
     }

@@ -182,7 +182,7 @@ pub fn probe(dev: &mut dyn ScsiDevice) -> Result<Option<(Model, Inquiry)>> {
     Ok(Model::from_inquiry(&inquiry).map(|m| (m, inquiry)))
 }
 
-/// The simulated Flextight 848. Each connection gets a freshly powered-on simulator.
+/// A simulated scanner of [`SimConfig::model`]. Each connection gets a freshly powered-on simulator.
 #[derive(Clone, Debug, Default)]
 pub struct SimSource {
     pub config: SimConfig,
@@ -193,15 +193,36 @@ impl SimSource {
         SimSource { config }
     }
 
+    /// The simulator of `model` in its default state.
+    pub fn of_model(model: Model) -> SimSource {
+        SimSource::new(SimConfig {
+            model,
+            ..SimConfig::default()
+        })
+    }
+
+    /// The id of the simulated `model`: "sim" for the 848, "sim-" and its key for the others.
+    pub fn id(model: Model) -> String {
+        match model {
+            Model::F848 => "sim".into(),
+            m => format!("sim-{}", m.key()),
+        }
+    }
+
+    /// The model whose simulator has the id `id`.
+    pub fn model_of_id(id: &str) -> Option<Model> {
+        Model::ALL.into_iter().find(|m| SimSource::id(*m) == id)
+    }
+
     /// The simulator, which is always there.
     pub fn candidate(&self) -> Candidate {
         let config = self.config.clone();
         Candidate::new(
-            Model::F848,
-            "Imacon Flextight 848",
-            "sim",
+            config.model,
+            format!("Imacon {}", config.model.product()),
+            SimSource::id(config.model),
             true,
-            move || Scanner::open(Box::new(config.build())),
+            move || Scanner::open(config.device()?),
         )
     }
 }

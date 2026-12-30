@@ -1,6 +1,7 @@
 //! Scanning: the target preview, resolution, planned jobs, starting and canceling scans and
 //! the queue.
 
+use flextight::model::Model;
 use flextight::optics::{self, Calibration};
 use gpui_kit::*;
 
@@ -42,7 +43,10 @@ impl Workspace {
 
     /// dpi of the selected frame's whole field at take 1: what Native scans at without zoom.
     pub(super) fn native_dpi(&self) -> f32 {
-        optics::take_one_dpi(optics::clamp_field_width(self.frame.width_mode1))
+        optics::take_one_dpi(optics::clamp_field_width(
+            Model::F848,
+            self.frame.width_mode1,
+        ))
     }
 
     pub(crate) fn set_resolution(&mut self, r: Resolution, cx: &mut Context<Self>) {

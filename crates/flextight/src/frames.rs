@@ -3,6 +3,10 @@
 //! Lengths are cm. The 848 (CCD type 1, scanner mode 1) uses `width_mode1` as the frame width
 //! (`CFrameManager::GetFrameWidth` 0x2deef4).
 
+use crate::model::Model;
+
+mod protocol1;
+
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct Frame {
     pub id: i32,
@@ -25,8 +29,13 @@ pub struct Frame {
 pub fn intern_name(name: &str) -> &'static str {
     use std::collections::HashSet;
     use std::sync::{Mutex, OnceLock};
-    if let Some(f) = FRAMES_848.iter().find(|f| f.name == name) {
-        return f.name;
+    if let Some(n) = Model::ALL
+        .into_iter()
+        .flat_map(for_model)
+        .find(|f| f.name == name)
+        .map(|f| f.name)
+    {
+        return n;
     }
     static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
     let mut names = NAMES.get_or_init(Mutex::default).lock().unwrap();
@@ -458,9 +467,33 @@ pub const FRAMES_848: &[Frame] = &[
     },
 ];
 
-/// The standard frame named `name`, ignoring case.
-pub fn by_name(name: &str) -> Option<Frame> {
-    FRAMES_848
+/// The standard frames `model` can scan, in FlexColor's order. `width_mode1` is the width that
+/// model uses. Empty for a model whose frames are not known here yet.
+pub fn for_model(model: Model) -> &'static [Frame] {
+    match model {
+        Model::F848 => FRAMES_848,
+        Model::Photo => protocol1::PHOTO,
+        Model::Precision
+        | Model::Precision2
+        | Model::Precision3
+        | Model::Progression
+        | Model::Progression3 => protocol1::zooming(model),
+        _ => &[],
+    }
+}
+
+/// The standard frame with FlexColor's id `id`: the 848's when it has one, else another model's.
+pub fn by_id(id: i32) -> Option<Frame> {
+    std::iter::once(Model::F848)
+        .chain(Model::ALL)
+        .flat_map(for_model)
+        .find(|f| f.id == id)
+        .copied()
+}
+
+/// The standard frame of `model` named `name`, ignoring case.
+pub fn by_name(model: Model, name: &str) -> Option<Frame> {
+    for_model(model)
         .iter()
         .find(|f| f.name.eq_ignore_ascii_case(name))
         .copied()
@@ -482,7 +515,7 @@ pub fn format_group(f: &Frame) -> &'static str {
         "Reflective"
     } else if f.category == 2 {
         "Slides"
-    } else if f.id == 13 {
+    } else if matches!(f.id, 13 | 16) {
         "Other"
     } else if f.name.starts_with("24x") || f.name.starts_with("36x") {
         "35 mm"
