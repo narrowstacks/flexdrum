@@ -45,6 +45,21 @@ fn toggled(models: &[Model], model: Model) -> Vec<Model> {
     out
 }
 
+/// The name to show for a scanner that reports `name`: that name, unless it stands for another model
+/// than the driver found (issue 906).
+pub(super) fn scanner_name(name: String, model: Option<Model>) -> String {
+    match model {
+        Some(m) if Model::from_name(&name).is_some_and(|n| n != m) => {
+            log::info!(
+                "the scanner reports the name {name}, but it is a {}",
+                m.name()
+            );
+            m.name().to_string()
+        }
+        _ => name,
+    }
+}
+
 /// The model to plan for: the connected scanner's, else the first chosen one whose frames are
 /// known, else the 848. The driver's word comes before the name that the scanner reports, which can
 /// stand for another model (issue 906); an older scanner host sends only the name.
@@ -401,6 +416,8 @@ mod tests {
         ] {
             assert_ne!(Model::from_name(name), Some(m));
             assert_eq!(current(Some((name, Some(m))), &chosen), m);
+            assert_eq!(super::scanner_name(name.into(), Some(m)), m.name());
+            assert_eq!(super::scanner_name(name.into(), None), name);
         }
         assert_eq!(current(None, &chosen), Model::F848);
         assert_eq!(current(None, &[]), Model::F848);

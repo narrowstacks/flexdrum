@@ -56,6 +56,10 @@ pub struct SourceRef {
     /// The hash of the source's scan data, which a save of new settings leaves as it is
     /// (`crate::hash`). None in an export from Flexdrum up to 0.1.2.
     pub data: Option<String>,
+    /// How the source stores its pixels (`sqrt16`, `gamma2`), None for a file that is no 3F. The
+    /// same scan saved in the other flavor has other scan data, so `data` compares only files with
+    /// the same encoding.
+    pub encoding: Option<String>,
     pub path: PathBuf,
 }
 
@@ -144,6 +148,9 @@ impl Origin {
         if let Some(h) = &self.source.data {
             p.push(("SourceDataHash", h.clone()));
         }
+        if let Some(e) = &self.source.encoding {
+            p.push(("SourceEncoding", e.clone()));
+        }
         p.push((
             "SourcePath",
             self.source.path.to_string_lossy().into_owned(),
@@ -180,6 +187,7 @@ impl Origin {
                 scan: get("SourceScan").and_then(|s| s.parse().ok()),
                 hash: get("SourceHash").map(str::to_string),
                 data: get("SourceDataHash").map(str::to_string),
+                encoding: get("SourceEncoding").map(str::to_string),
                 path,
             },
             setting: get("Setting").and_then(decode_setting),
@@ -909,6 +917,7 @@ mod tests {
             scan: Some(7),
             hash: Some("cd".repeat(32)),
             data: Some("ef".repeat(32)),
+            encoding: Some("sqrt16".into()),
             path: PathBuf::from("/archive/frame.fff"),
         }
     }

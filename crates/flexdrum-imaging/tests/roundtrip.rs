@@ -55,6 +55,7 @@ fn source() -> SourceRef {
         scan: Some(42),
         hash: Some("ab".repeat(32)),
         data: Some("cd".repeat(32)),
+        encoding: Some("sqrt16".into()),
         path: PathBuf::from("/archive/2026-041/frame 12.fff"),
     }
 }

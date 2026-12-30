@@ -8,7 +8,7 @@ use flexdrum_imaging::document::{ExportOptions, Flavor};
 use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_imaging::roundtrip::{Render, SourceRef, export_with_origin, read_origin};
 use flexdrum_library::{
-    ExportState, Filter, Library, SourceLookup, find_source, fixtures, is_source,
+    ExportState, Filter, Library, SourceLookup, find_source, fixtures, same_scan, source_ref_of,
 };
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -75,6 +75,7 @@ fn a_source_is_found_by_id_then_hash_then_path() {
         scan: None,
         hash: Some("00".repeat(32)),
         data: None,
+        encoding: None,
         path: loose.clone(),
     };
     assert_eq!(
@@ -96,11 +97,14 @@ fn a_located_file_is_the_source_only_with_the_same_picture() {
     let moved = dir.join("moved.fff");
     std::fs::rename(&row.path, &moved).unwrap();
     lib.verify().unwrap();
-    assert!(is_source(Some(&lib), &src, &moved).unwrap());
-    assert!(is_source(None, &src, &moved).unwrap());
+    assert_eq!(same_scan(Some(&lib), &src, &moved).unwrap(), Some(true));
+    assert_eq!(same_scan(None, &src, &moved).unwrap(), Some(true));
     // Another scan is not the source.
-    assert!(!is_source(Some(&lib), &src, &other.path).unwrap());
-    assert!(!is_source(None, &src, &other.path).unwrap());
+    assert_ne!(
+        same_scan(Some(&lib), &src, &other.path).unwrap(),
+        Some(true)
+    );
+    assert_ne!(same_scan(None, &src, &other.path).unwrap(), Some(true));
     // The same scan with a setting saved since. An older export has no hash of the scan data, so
     // only the library can tell.
     let older = SourceRef {
@@ -111,24 +115,41 @@ fn a_located_file_is_the_source_only_with_the_same_picture() {
     let mut doc = flexdrum_imaging::workflow::open_scan_file(&moved).unwrap();
     doc.settings.current_mut().unwrap().name = Some("Saved later".into());
     doc.save(&saved, Flavor::Flexdrum).unwrap();
-    assert!(is_source(Some(&lib), &src, &saved).unwrap());
-    assert!(is_source(None, &src, &saved).unwrap());
-    assert!(is_source(Some(&lib), &older, &saved).unwrap());
-    assert!(!is_source(None, &older, &saved).unwrap());
+    assert_eq!(same_scan(Some(&lib), &src, &saved).unwrap(), Some(true));
+    assert_eq!(same_scan(None, &src, &saved).unwrap(), Some(true));
+    assert_eq!(same_scan(Some(&lib), &older, &saved).unwrap(), Some(true));
+    assert_ne!(same_scan(None, &older, &saved).unwrap(), Some(true));
+    // Saved in FlexColor's flavor, its pixels are encoded in another way: nobody can tell.
+    let strict = dir.join("strict.fff");
+    doc.save(&strict, Flavor::FlexColor).unwrap();
+    assert_eq!(same_scan(None, &src, &strict).unwrap(), None);
+    let there = SourceRef {
+        path: strict.clone(),
+        ..src.clone()
+    };
+    let known = SourceLookup::Unregistered(strict);
+    assert_eq!(find_source(None, &there).unwrap(), known);
+    assert_eq!(same_scan(None, &src, &other.path).unwrap(), Some(false));
     // Another picture was scanned over the source, so the library's record of that path is of the
     // new picture: it does not vouch for a copy of it.
     std::fs::copy(&other.path, &row.path).unwrap();
     lib.refresh_file(&row.path, 1_796_600_100, None).unwrap();
-    assert!(!is_source(Some(&lib), &src, &row.path).unwrap());
-    assert!(!is_source(Some(&lib), &older, &row.path).unwrap());
+    assert_ne!(same_scan(Some(&lib), &src, &row.path).unwrap(), Some(true));
+    assert_ne!(
+        same_scan(Some(&lib), &older, &row.path).unwrap(),
+        Some(true)
+    );
     // Nothing recorded, nothing to compare; a file that is not there is an error, not a "no".
     let bare = SourceRef {
         hash: None,
         data: None,
         ..src.clone()
     };
-    assert!(is_source(Some(&lib), &bare, &other.path).unwrap());
-    assert!(is_source(Some(&lib), &src, &dir.join("nowhere.fff")).is_err());
+    assert_eq!(
+        same_scan(Some(&lib), &bare, &other.path).unwrap(),
+        Some(true)
+    );
+    assert!(same_scan(Some(&lib), &src, &dir.join("nowhere.fff")).is_err());
 }
 
 /// Issue 903: a file at the recorded path is not the source when it holds another scan.
@@ -174,6 +195,10 @@ fn another_scan_saved_over_the_source_is_not_taken_for_it() {
     };
     let there = SourceLookup::Unregistered(kept.clone());
     assert_eq!(lib.find_source(&moved).unwrap(), there);
+    // An export made from it now records it as it is, not as the library last read it.
+    let made = source_ref_of(Some(&lib), &row.path);
+    assert_eq!((made.scan, made.data != src.data), (Some(row.id), true));
+    assert_eq!(same_scan(None, &made, &row.path).unwrap(), Some(true));
     lib.refresh_file(&row.path, 1_796_600_200, None).unwrap();
     assert_eq!(lib.find_source(&src).unwrap(), different);
     assert_eq!(find_source(None, &src).unwrap(), different);

@@ -68,7 +68,8 @@ original raw 3F, and re-export over the same file with their catalog edits kept.
   --export` and `flexctl convert` write a block of properties in Flexdrum's XMP namespace
   (`FLEXDRUM_NS`): `RoundTrip` (format version), `SourceScan` (library id), `SourceHash` (SHA-256
   of the source file, the library's content hash), `SourceDataHash` (SHA-256 of its scan data only,
-  which stays the same when settings are saved into the scan, #903), `SourcePath`, `Setting` (the setting as a
+  which stays the same when settings are saved into the scan, #903), `SourceEncoding` (`sqrt16` or `gamma2`; scan data is compared only
+  between files with the same encoding), `SourcePath`, `Setting` (the setting as a
   base64 binary plist, the same blob a history step holds), `ExportSettings` (JSON: format, bits,
   quality, long edge, sharpening, output space, rounding, compression), `ExportSize` and
   `Exported`. TIFF, JPEG, PNG and WebP carry the packet inside the file. AVIF (the encoder writes

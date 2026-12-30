@@ -49,6 +49,7 @@ impl Workspace {
                 self.search.model = model;
                 self.stats_connected(&name, &serial, &firmware, simulated, now);
                 self.firmware_revision = firmware;
+                let name = super::scanner_models::scanner_name(name, model);
                 if simulated {
                     self.simulator_connected();
                 }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use flexdrum_imaging::roundtrip::{self, Origin, Render};
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
-use flexdrum_library::{ExportState, Library, SourceLookup, find_source, is_source};
+use flexdrum_library::{ExportState, Library, SourceLookup, find_source, same_scan};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
@@ -57,7 +57,8 @@ pub(super) struct RoundTripUi {
     missing: Option<(ExportLink, String)>,
     /// An export and the file picked for its source that is not the recorded scan, while its
     /// sheet is up.
-    other: Option<(ExportLink, PathBuf)>,
+    /// True when it is known to be another scan.
+    other: Option<(ExportLink, PathBuf, bool)>,
 }
 
 impl RoundTripUi {
@@ -326,7 +327,7 @@ impl Workspace {
                 self.library_open_with(row.id, Some(link), cx);
             }
             Ok(SourceLookup::Unregistered(p)) => self.open_unregistered_source(p, link, cx),
-            Ok(SourceLookup::Different(p)) => self.ask_other_scan(link, p, cx),
+            Ok(SourceLookup::Different(p)) => self.ask_other_scan(link, p, true, cx),
             other => {
                 let why = match other {
                     Ok(SourceLookup::Found(row)) => {
@@ -477,11 +478,11 @@ impl Workspace {
                     let p = path.clone();
                     let same = cx
                         .background_executor()
-                        .spawn(async move { is_source(lib.as_deref(), &src, &p) })
+                        .spawn(async move { same_scan(lib.as_deref(), &src, &p) })
                         .await;
                     let _ = this.update(cx, |w, cx| match same {
-                        Ok(true) => w.open_located(link, path, cx),
-                        Ok(false) => w.ask_other_scan(link, path, cx),
+                        Ok(Some(true)) => w.open_located(link, path, cx),
+                        Ok(known) => w.ask_other_scan(link, path, known.is_some(), cx),
                         Err(e) => {
                             w.status = t!(
                                 "status-library-open-failed",
@@ -497,8 +498,15 @@ impl Workspace {
         );
     }
 
-    /// `path` is not the scan the export was made from: asks before it stands in for it.
-    fn ask_other_scan(&mut self, link: ExportLink, path: PathBuf, cx: &mut Context<Self>) {
+    /// `path` is not the scan the export was made from (`sure`), or nobody can tell: asks before it
+    /// stands in for it.
+    fn ask_other_scan(
+        &mut self,
+        link: ExportLink,
+        path: PathBuf,
+        sure: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.status = t!(
             "status-roundtrip-other-scan",
             name = file_name(&path),
@@ -506,7 +514,7 @@ impl Workspace {
         );
         // A sheet opened during the check stays: nothing is linked, and the status says why.
         if self.sheet.is_none() {
-            self.round.other = Some((link, path));
+            self.round.other = Some((link, path, sure));
             self.sheet = Some(Sheet::OtherScan);
         }
         cx.notify();
@@ -675,14 +683,13 @@ impl Workspace {
     /// The sheet that asks before a file that is not the recorded scan becomes an export's source.
     pub(super) fn other_scan_sheet(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let Some((link, path)) = &self.round.other else {
+        let Some((link, path, sure)) = &self.round.other else {
             return div();
         };
         let (name, export) = (file_name(path), file_name(&link.export));
-        // Without a hash of the scan data, new settings look like another scan.
-        let text = match link.origin.source.data {
-            Some(_) => t!("roundtrip-different-scan", name = name, export = export),
-            None => t!("roundtrip-other-scan", name = name, export = export),
+        let text = match sure {
+            true => t!("roundtrip-different-scan", name = name, export = export),
+            false => t!("roundtrip-other-scan", name = name, export = export),
         };
         div()
             .v_flex()
@@ -716,7 +723,7 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let other = this.round.other.take();
                                 this.close_sheet(window, cx);
-                                if let Some((link, path)) = other {
+                                if let Some((link, path, _)) = other {
                                     this.open_located(link, path, cx);
                                 }
                             })),
@@ -726,7 +733,7 @@ impl Workspace {
                         button("other-locate", ButtonKind::Primary, ButtonSize::Small, cx)
                             .label(t!("roundtrip-locate"))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some((link, _)) = this.round.other.clone() {
+                                if let Some((link, ..)) = this.round.other.clone() {
                                     this.locate_source(link, cx);
                                 }
                             })),

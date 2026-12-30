@@ -79,6 +79,9 @@ fn a_different_source_scan_needs_any_source() {
     assert_eq!(out.status.code(), Some(1), "{err}");
     assert!(err.contains("another scan was saved over it"), "{err}");
     assert_eq!(std::fs::read(&export).unwrap(), before, "left as it was");
-    ok(&["update-export", "a.jpg", "--source", other, "--any-source"]);
+    // Accepted once, that scan is the source from now on.
+    ok(&["update-export", "a.jpg", "--any-source"]);
+    ok(&["update-export", "a.jpg"]);
+    ok(&["update-export", "a.jpg", "--source", other]);
     let _ = std::fs::remove_dir_all(&dir);
 }

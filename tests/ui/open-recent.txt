@@ -40,6 +40,11 @@ expect recent: [2026-041 01.fff, imported.tif, imported scan.tif]
 expect status: 2026-041 01.fff is not in
 expect-not doc 0:
 shot open-recent-missing.png
+# A file that does not open changes nothing in the list.
+answer Cargo.toml
+click-id empty-recent-0
+wait-for status: Cannot open
+expect recent: [2026-041 01.fff, imported.tif, imported scan.tif] missing=1
 answer out:moved.fff
 click-id empty-recent-0
 wait-for doc 0: moved

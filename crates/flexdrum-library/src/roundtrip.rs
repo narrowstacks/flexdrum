@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use flexdrum_imaging::document::{ENCODING_SQRT16, ScanDocument};
 use flexdrum_imaging::roundtrip::{Render, SourceRef, pixel_hash};
 use rusqlite::{OptionalExtension, params};
 
@@ -49,24 +50,35 @@ pub enum ExportState {
 }
 
 /// Whether the file at `path` is the scan an export was made from: the same file, or the same scan
-/// data with other settings. An export from Flexdrum up to 0.1.2 has no hash of the scan data: then
-/// `lib` can tell when it has the recorded file on record. An export with no recorded hash has
-/// nothing to compare, so any file passes. Reads the whole file.
-pub fn is_source(lib: Option<&Library>, src: &SourceRef, path: &Path) -> Result<bool> {
+/// data with other settings. None when nobody can tell: an export from Flexdrum up to 0.1.2 has no
+/// hash of the scan data (then `lib` can say yes when it has the recorded file on record), and a
+/// scan saved in the other flavor has its pixels encoded in another way. An export with no recorded
+/// hash has nothing to compare, so any file passes. Reads the whole file.
+pub fn same_scan(lib: Option<&Library>, src: &SourceRef, path: &Path) -> Result<Option<bool>> {
     if src.hash.is_none() && src.data.is_none() {
-        return Ok(true);
+        return Ok(Some(true));
     }
     let size = std::fs::metadata(path)?.len();
     let now = crate::fixity::hashes(path, size, None)?;
     if src.hash.as_ref() == Some(&now.content) {
-        return Ok(true);
+        return Ok(Some(true));
     }
     let want = match (&src.data, &src.hash, lib) {
         (Some(d), ..) => Some(d.clone()),
         (None, Some(h), Some(l)) => l.scan_data_of_content(h)?,
         _ => None,
     };
-    Ok(want.is_some() && want == now.scan_data)
+    if want.is_some() && want == now.scan_data {
+        return Ok(Some(true));
+    }
+    Ok((src.data.is_some() && encoding_of(path) == src.encoding).then_some(false))
+}
+
+/// How the 3F at `path` stores its pixels: see [`SourceRef::encoding`]. Reads a few tags.
+fn encoding_of(path: &Path) -> Option<String> {
+    let doc = ScanDocument::open_unloaded(path).ok()?;
+    let ours = (doc.settings.metadata.as_ref()).is_some_and(|m| m.encoding == ENCODING_SQRT16);
+    Some(if ours { ENCODING_SQRT16 } else { "gamma2" }.to_string())
 }
 
 /// Finds the scan an export was made from: in `lib` ([`Library::find_source`]), or with no library
@@ -82,16 +94,15 @@ pub fn find_source(lib: Option<&Library>, src: &SourceRef) -> Result<SourceLooku
     }
 }
 
-/// Whether the file at `path` is known to hold another scan than `src`. An export without a hash of
-/// the scan data cannot tell another scan from new settings, and a file that cannot be read says so
-/// when it is opened: neither counts. Reads the file only when `lib` does not know it as it is now.
+/// Whether the file at `path` is known to hold another scan than `src` ([`same_scan`]). A file that
+/// cannot be read says so when it is opened, so it does not count. Reads the file only when `lib` does not know it as it is now.
 fn is_other_scan(lib: Option<&Library>, src: &SourceRef, path: &Path) -> bool {
     let Some(want) = &src.data else {
         return false;
     };
     match lib.and_then(|l| l.scan_data_hash(path)) {
-        Some(now) => now != *want,
-        None => is_source(lib, src, path).is_ok_and(|same| !same),
+        Some(now) => now != *want && encoding_of(path) == src.encoding,
+        None => same_scan(lib, src, path).is_ok_and(|same| same == Some(false)),
     }
 }
 
@@ -106,6 +117,7 @@ impl Library {
             scan: Some(scan),
             hash,
             data,
+            encoding: encoding_of(&row.path),
             path: row.path,
         }))
     }
@@ -257,24 +269,30 @@ impl Library {
     }
 }
 
-/// What an export of the scan file at `path` records as its source: the library's id and hashes
-/// when the file is in `lib`, else the file's own hashes (the whole file is read) and path.
+/// What an export of the scan file at `path` records as its source: the library's id when the file
+/// is in `lib`, its hashes and its path. The hashes are the library's when it knows the file as it
+/// is now, else the whole file is read: another program can have replaced it.
 pub fn source_ref_of(lib: Option<&Library>, path: &Path) -> SourceRef {
     let canonical = crate::paths::canonical(path);
-    if let Some(l) = lib
-        && let Ok(Some(row)) = l.scan_at(&canonical)
-        && let Ok(Some(r)) = l.source_ref(row.id)
+    let known = lib.and_then(|l| {
+        let row = l.scan_at(&canonical).ok()??;
+        l.source_ref(row.id).ok()?
+    });
+    if let Some(r) = &known
+        && r.data.is_some()
+        && lib.and_then(|l| l.scan_data_hash(&canonical)) == r.data
     {
-        return r;
+        return r.clone();
     }
     let hashes = std::fs::metadata(&canonical)
         .map_err(crate::Error::from)
         .and_then(|m| crate::fixity::hashes(&canonical, m.len(), None))
         .ok();
     SourceRef {
-        scan: None,
+        scan: known.map(|r| r.scan).unwrap_or_default(),
         data: hashes.as_ref().and_then(|h| h.scan_data.clone()),
         hash: hashes.map(|h| h.content),
+        encoding: encoding_of(&canonical),
         path: canonical,
     }
 }

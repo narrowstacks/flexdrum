@@ -75,6 +75,13 @@ impl Workspace {
         // A full path, so it still opens if the working folder changes.
         let path = std::path::absolute(&path).unwrap_or(path);
         let was_missing = self.recent_missing.remove(&path);
+        // A file found at a new place: it opened, so it takes the place of the missing one.
+        if let Some((old, _)) = self.recent_found.take_if(|(_, new)| *new == path) {
+            replace_recent(&mut self.settings.recent_files, &old, path.clone());
+            self.recent_missing.remove(&old);
+            self.save_settings(cx);
+            self.refresh_menus(cx);
+        }
         if self.settings.recent_files.first() == Some(&path) {
             if was_missing {
                 self.refresh_menus(cx);
@@ -164,11 +171,9 @@ impl Workspace {
             &crate::t!("docs-open"),
             move |w, new, cx| {
                 let new = std::path::absolute(&new).unwrap_or(new);
-                replace_recent(&mut w.settings.recent_files, &old, new.clone());
-                w.recent_missing.remove(&old);
+                // The list changes when it opens (`remember_recent`), so a wrong file loses nothing.
+                w.recent_found = Some((old.clone(), new.clone()));
                 w.status.clear();
-                w.save_settings(cx);
-                w.refresh_menus(cx);
                 w.open_paths(vec![new], cx);
             },
         );
