@@ -2944,6 +2944,46 @@ mod tests {
     }
 
     #[test]
+    fn the_ai_detector_is_for_negatives_and_auto_stands_in() {
+        let mut s = crate::workflow::default_setting(Film::ColorNegative);
+        let ai = Dust {
+            on: true,
+            level: 50,
+            grain: false,
+            detector: DustDetector::Ai,
+            fill: None,
+        };
+        set_dust(&mut s, &ai);
+        assert_eq!(dust(&s), ai);
+        assert_eq!(ai.fill(), Fill::Texture);
+        assert!(ai_dust(&s));
+        assert_eq!(
+            repair_params(&s, 3200.0).unwrap().detector,
+            DustDetector::Ai
+        );
+        let auto = auto_for_ai(s.clone());
+        assert_eq!(dust(&auto).detector, DustDetector::Auto);
+        assert!(!ai_dust(&auto));
+        let mut slide = crate::workflow::default_setting(Film::Positive);
+        set_dust(&mut slide, &ai);
+        assert!(!ai_dust(&slide));
+        assert_eq!(
+            repair_params(&slide, 3200.0).unwrap().detector,
+            DustDetector::Auto
+        );
+        // Pixels that the network has not seen get what Auto finds.
+        let scan = Image {
+            width: 64,
+            height: 64,
+            data: vec![4000; 64 * 64 * 3],
+        };
+        assert_eq!(
+            dust_mask(&scan, &s, 3200.0).unwrap(),
+            dust_mask(&scan, &auto, 3200.0).unwrap()
+        );
+    }
+
+    #[test]
     fn dust_settings_round_trip_and_stay_out_of_flexcolor_settings() {
         let mut s = default_setting(Film::ColorNegative);
         assert_eq!(

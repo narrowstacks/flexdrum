@@ -136,7 +136,11 @@ impl Workspace {
                 w.ai_dust.downloading = false;
                 w.ai_dust.installed = dust_ai::installed();
                 match done {
-                    Ok(()) => w.status = t!("ai-dust-done"),
+                    Ok(()) => {
+                        w.status = t!("ai-dust-done");
+                        // A scan that a damaged file failed on gets another try.
+                        w.docs.iter_mut().for_each(|d| d.ai_dust_failed = None);
+                    }
                     Err(e) => {
                         log::warn!("AI dust download: {e}");
                         w.status = t!("ai-dust-download-failed", error = e.as_str());
@@ -301,7 +305,7 @@ impl Workspace {
             .error
             .as_ref()
             .map(|e| t!("ai-dust-download-failed", error = e.as_str()));
-        if dust.on && dust.detector == develop::DustDetector::Ai {
+        if dust.on && dust.level > 0 && dust.detector == develop::DustDetector::Ai {
             let note = if slide {
                 t!("ai-dust-slides")
             } else if d.is_preview() {

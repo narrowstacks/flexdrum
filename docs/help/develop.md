@@ -174,6 +174,22 @@ The FlexColor sharpening works as in FlexColor 4.8: **Grain limit** protects fin
 
 When **Remove dust** is off, the **Detector** and **Fill** choices show in gray, and you cannot change them. The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. Dust is on the film, so its edges are sharp. The lens of the camera makes the edges of small things in the picture softer. **Auto** keeps these things, for example lamps, reflections, stands and cables. It also keeps wires that go through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
 
+### AI dust detector
+
+The AI detector is an optional 12 MB download for negatives. It finds hairs and lint that the other detectors can miss, and it adds the scratches that **Auto** finds. To get it, click **Download** in the **Dust** section, in the Welcome Guide or in **Settings > Application**. If you click **Hide** in the **Dust** section, the detector is still available in **Settings > Application**. You can also remove it there.
+
+1. Open the scan of a negative and turn on **Remove dust**.
+2. Set **Detector** to **AI**. Flexdrum reads the scan in the background and shows how far it is. This can take some minutes for a large scan. Until then, you see the marks from **Auto**.
+3. To see what the detector found, select **Show dust mask**. Click a spot to reject it.
+
+Flexdrum keeps the result, so a change of **Level** or a brush stroke does not start the detector again. An export waits for the detector if the scan has no result yet. The detector works on your computer and sends nothing.
+
+The AI detector can mark small bright things in the picture, such as lamps. On black and white film, it found fewer things than on color film in our tests. On slides and previews, **Auto** finds the dust. If you open the scan on a computer without the download, **Auto** finds the dust there too.
+
+The detector is [film-dust](https://github.com/gradusnikov/film-dust) by gradusnikov, with the MIT license.
+
+### Dust in the picture while you edit
+
 While you move a slider, Flexdrum shows a smaller, less sharp picture without dust repair, so you can see dust in it. The repair shows again when you release the slider. The **Dust** sliders show the repair while you move them.
 
 ## History

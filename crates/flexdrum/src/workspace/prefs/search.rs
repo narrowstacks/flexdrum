@@ -260,6 +260,7 @@ mod tests {
         include_str!("scanning.rs"),
         include_str!("viewer.rs"),
         include_str!("mod.rs"),
+        include_str!("../ai_dust.rs"),
     ];
 
     /// The message ids that the sources pass as a row label or a group title.

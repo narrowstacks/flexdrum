@@ -469,10 +469,15 @@ fn ai_on_real_scans() {
             println!("  {what}: {} spots, {} alone", spots.len(), alone.len());
             if let Some(out) = std::env::var_os("FLEXDRUM_DUST_OUT") {
                 alone.sort_by_key(|s| std::cmp::Reverse(s.len()));
-                let file = format!("{name}-{what}-alone.png");
-                spot_sheet(&img, &alone)
-                    .save(std::path::Path::new(&out).join(file))
-                    .unwrap();
+                // The largest marks, and a sample of all sizes.
+                let step = (alone.len() / 48).max(1);
+                let sample: Vec<_> = alone.iter().copied().step_by(step).collect();
+                for (kind, spots) in [("largest", &alone), ("sample", &sample)] {
+                    let file = format!("{name}-{what}-alone-{kind}.png");
+                    spot_sheet(&img, spots)
+                        .save(std::path::Path::new(&out).join(file))
+                        .unwrap();
+                }
             }
         }
     }
