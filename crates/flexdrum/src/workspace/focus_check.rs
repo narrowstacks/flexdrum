@@ -75,7 +75,7 @@ impl Workspace {
     }
 
     pub(super) fn can_check_focus(&self) -> bool {
-        self.can_scan() && self.target_preview().is_some()
+        self.can_scan() && self.model().has_autofocus() && self.target_preview().is_some()
     }
 
     /// Sweeps the focus for the selected crop (or the first, or the whole frame) on its most

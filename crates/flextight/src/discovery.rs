@@ -10,7 +10,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use flextight_transport::{self as transport, DataPhase, DeviceInfo, ScsiDevice};
+use flextight_transport::{self as transport, DataPhase, DeviceInfo, Prompt, Rescan, ScsiDevice};
 
 use crate::cdb;
 use crate::model::{Inquiry, Model};
@@ -93,6 +93,8 @@ pub trait ScannerSource: Send + Sync {
 pub struct Discovery {
     pub candidates: Vec<Candidate>,
     pub errors: Vec<SourceError>,
+    /// The bus search of [`discover_rescanning`], when nothing was found without it.
+    pub rescan: Option<Rescan>,
 }
 
 /// Asks each source in turn.
@@ -105,6 +107,28 @@ pub fn discover(sources: &[&dyn ScannerSource]) -> Discovery {
         }
     }
     d
+}
+
+/// The scanners on this computer. When there are none, the OS searches its SCSI buses for one that
+/// was turned on after the computer ([`transport::rescan`]), and this looks again. That can take
+/// some seconds, so it is for a search that a person waits for, not for frequent polling.
+pub fn discover_rescanning(prompt: Prompt) -> Discovery {
+    rescan_if_none(|| discover(&[&ScsiSource]), || transport::rescan(prompt))
+}
+
+fn rescan_if_none(look: impl Fn() -> Discovery, rescan: impl FnOnce() -> Rescan) -> Discovery {
+    let first = look();
+    // A scanner that is there but does not open is not a missing one.
+    if !(first.candidates.is_empty() && first.errors.is_empty()) {
+        return first;
+    }
+    let did = rescan();
+    log::info!("no scanner found, SCSI bus search: {did:?}");
+    let found = if did == Rescan::Done { look() } else { first };
+    Discovery {
+        rescan: Some(did),
+        ..found
+    }
 }
 
 /// The SCSI targets the OS reports, kept when their INQUIRY names a Flextight. Probing sends
@@ -182,7 +206,7 @@ pub fn probe(dev: &mut dyn ScsiDevice) -> Result<Option<(Model, Inquiry)>> {
     Ok(Model::from_inquiry(&inquiry).map(|m| (m, inquiry)))
 }
 
-/// The simulated Flextight 848. Each connection gets a freshly powered-on simulator.
+/// A simulated scanner of [`SimConfig::model`]. Each connection gets a freshly powered-on simulator.
 #[derive(Clone, Debug, Default)]
 pub struct SimSource {
     pub config: SimConfig,
@@ -193,15 +217,36 @@ impl SimSource {
         SimSource { config }
     }
 
+    /// The simulator of `model` in its default state.
+    pub fn of_model(model: Model) -> SimSource {
+        SimSource::new(SimConfig {
+            model,
+            ..SimConfig::default()
+        })
+    }
+
+    /// The id of the simulated `model`: "sim" for the 848, "sim-" and its key for the others.
+    pub fn id(model: Model) -> String {
+        match model {
+            Model::F848 => "sim".into(),
+            m => format!("sim-{}", m.key()),
+        }
+    }
+
+    /// The model whose simulator has the id `id`.
+    pub fn model_of_id(id: &str) -> Option<Model> {
+        Model::ALL.into_iter().find(|m| SimSource::id(*m) == id)
+    }
+
     /// The simulator, which is always there.
     pub fn candidate(&self) -> Candidate {
         let config = self.config.clone();
         Candidate::new(
-            Model::F848,
-            "Imacon Flextight 848",
-            "sim",
+            config.model,
+            format!("Imacon {}", config.model.product()),
+            SimSource::id(config.model),
             true,
-            move || Scanner::open(Box::new(config.build())),
+            move || Scanner::open(config.device()?),
         )
     }
 }
@@ -341,6 +386,35 @@ mod tests {
             let s = c.open().unwrap();
             assert_eq!(s.model, c.model);
         }
+    }
+
+    #[test]
+    fn the_buses_are_searched_only_when_no_scanner_is_found() {
+        use std::cell::Cell;
+        let on = Cell::new(false);
+        let look = || match on.get() {
+            true => discover(&[&SimSource::default()]),
+            false => Discovery::default(),
+        };
+        let d = rescan_if_none(look, || Rescan::NotAllowed);
+        assert!(d.candidates.is_empty());
+        assert_eq!(d.rescan, Some(Rescan::NotAllowed));
+        // The search finds the scanner.
+        let d = rescan_if_none(look, || {
+            on.set(true);
+            Rescan::Done
+        });
+        assert_eq!((d.candidates.len(), d.rescan), (1, Some(Rescan::Done)));
+        // From now on it is there, so nothing searches.
+        let d = rescan_if_none(look, || panic!("searched"));
+        assert_eq!((d.candidates.len(), d.rescan), (1, None));
+        // Nor for one that does not open.
+        let broken = Fake {
+            found: Vec::new(),
+            error: Some("does not open"),
+        };
+        let d = rescan_if_none(|| discover(&[&broken]), || panic!("searched"));
+        assert_eq!(d.errors.len(), 1);
     }
 
     #[test]

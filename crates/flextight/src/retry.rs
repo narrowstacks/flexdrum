@@ -104,6 +104,7 @@ pub fn resend_safe(opcode: u8) -> bool {
         opcode,
         0x12 // INQUIRY
             | 0x28 // READ(10), only after a busy answer
+            | 0x3C // READ BUFFER
             | 0x4D // LOG SENSE(10)
             | 0x5A // MODE SENSE(10)
             | 0xDF // vendor status

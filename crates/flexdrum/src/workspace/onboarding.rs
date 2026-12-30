@@ -1,4 +1,5 @@
-//! The welcome guide starts with the beta notice, then asks one question at a time: where the scanner is, then firmware or pairing,
+//! The welcome guide starts with the beta notice, then asks one question at a time: where the
+//! scanner is, which one it is, then firmware or pairing,
 //! the output folder, the 3F file default, the appearance, and a last page. This module holds which question
 //! shows and where Back and Skip go. Plain data, so it tests without GPUI; the sheet that draws
 //! it is `setup_sheet.rs`.
@@ -11,6 +12,8 @@ pub(super) enum Question {
     Notice,
     /// Where is the scanner?
     Connection,
+    /// Which Flextights the person plans to use.
+    Scanners,
     /// Local scanner: import the firmware and find the scanner.
     Firmware,
     /// Network scanner: pair with the host (then Firmware, sent to the host).
@@ -31,6 +34,7 @@ impl Question {
         match self {
             Question::Notice => "notice",
             Question::Connection => "connection",
+            Question::Scanners => "scanners",
             Question::Firmware => "firmware",
             Question::Pairing => "pairing",
             Question::Output => "output",
@@ -40,14 +44,15 @@ impl Question {
         }
     }
 
-    /// The step number in "Step N of 5", or `None` on the notice and the last page.
+    /// The step number in "Step N of 6", or `None` on the notice and the last page.
     pub(super) fn number(self) -> Option<usize> {
         match self {
             Question::Connection => Some(1),
-            Question::Firmware | Question::Pairing => Some(2),
-            Question::Output => Some(3),
-            Question::Files => Some(4),
-            Question::Appearance => Some(5),
+            Question::Scanners => Some(2),
+            Question::Firmware | Question::Pairing => Some(3),
+            Question::Output => Some(4),
+            Question::Files => Some(5),
+            Question::Appearance => Some(6),
             Question::Notice | Question::Done => None,
         }
     }
@@ -64,9 +69,10 @@ pub(super) enum Link {
     NoScanner,
 }
 
-/// The numbered questions (the progress bar's segments) with a scanner. Without one, step 2
-/// (firmware or pairing) is not in the guide, so it has one step less.
-pub(super) const STEPS: usize = 5;
+/// The numbered questions (the progress bar's segments) with a scanner.
+pub(super) const STEPS: usize = 6;
+/// The ones only a scanner needs: which one it is, and firmware or pairing.
+const SCANNER_STEPS: usize = 2;
 
 /// Where the user is in the guide.
 #[derive(Clone, Debug, Default)]
@@ -84,12 +90,11 @@ impl SetupFlow {
         self.link
     }
 
-    /// The answer to the Connection question. No scanner skips step 2.
+    /// The answer to the Connection question. No scanner skips the questions about it.
     pub(super) fn choose(&mut self, link: Link) {
         self.link = Some(link);
         self.question = match link {
-            Link::Local => Question::Firmware,
-            Link::Network => Question::Pairing,
+            Link::Local | Link::Network => Question::Scanners,
             Link::NoScanner => Question::Output,
         };
     }
@@ -103,6 +108,10 @@ impl SetupFlow {
                 self.link = Some(Link::NoScanner);
                 Question::Output
             }
+            Question::Scanners => match self.link {
+                Some(Link::Network) => Question::Pairing,
+                _ => Question::Firmware,
+            },
             // A network scanner gets the firmware from this computer too.
             Question::Pairing => Question::Firmware,
             Question::Firmware => Question::Output,
@@ -115,10 +124,11 @@ impl SetupFlow {
     pub(super) fn back(&mut self) {
         self.question = match self.question {
             Question::Notice | Question::Connection => Question::Notice,
-            Question::Pairing => Question::Connection,
+            Question::Scanners => Question::Connection,
+            Question::Pairing => Question::Scanners,
             Question::Firmware => match self.link {
                 Some(Link::Network) => Question::Pairing,
-                _ => Question::Connection,
+                _ => Question::Scanners,
             },
             Question::Output => match self.link {
                 Some(Link::Local | Link::Network) => Question::Firmware,
@@ -140,20 +150,28 @@ impl SetupFlow {
         !matches!(self.question, Question::Notice | Question::Done)
     }
 
-    /// No scanner: the guide has no step 2, so it counts one step less.
+    /// No scanner: the guide does not have the questions about it, so it counts less steps.
     fn short(&self) -> bool {
         self.link == Some(Link::NoScanner)
     }
 
-    /// How many steps this path has: 5 with a scanner, 4 without.
+    /// How many steps this path has: 6 with a scanner, 4 without.
     pub(super) fn steps(&self) -> usize {
-        if self.short() { STEPS - 1 } else { STEPS }
+        if self.short() {
+            STEPS - SCANNER_STEPS
+        } else {
+            STEPS
+        }
     }
 
     /// The step number in "Step N of M" on this path, or `None` on the notice and the last page.
     pub(super) fn number(&self) -> Option<usize> {
         let n = self.question.number()?;
-        Some(if self.short() && n > 2 { n - 1 } else { n })
+        Some(if self.short() && n > 1 {
+            n - SCANNER_STEPS
+        } else {
+            n
+        })
     }
 
     /// The segments of the progress bar, one for each step of this path: done, current, or
@@ -196,7 +214,7 @@ mod tests {
     fn the_notice_comes_first_and_has_no_skip() {
         let mut f = SetupFlow::default();
         assert_eq!(f.question(), Question::Notice);
-        assert_eq!((f.number(), f.steps()), (None, 5));
+        assert_eq!((f.number(), f.steps()), (None, 6));
         assert_eq!(f.segments(), [Segment::ToDo; STEPS]);
         assert!(!f.can_skip() && !f.can_back());
         f.next();
@@ -208,14 +226,20 @@ mod tests {
     }
 
     #[test]
-    fn the_answer_selects_step_two() {
+    fn the_answer_selects_the_next_questions() {
         for (link, q) in [
             (Link::Local, Question::Firmware),
             (Link::Network, Question::Pairing),
-            (Link::NoScanner, Question::Output),
+            (Link::NoScanner, Question::Files),
         ] {
             let mut f = at_connection();
             f.choose(link);
+            let second = match link {
+                Link::NoScanner => Question::Output,
+                _ => Question::Scanners,
+            };
+            assert_eq!(f.question(), second);
+            f.next();
             assert_eq!(f.question(), q);
             assert_eq!(f.link(), Some(link));
         }
@@ -226,13 +250,14 @@ mod tests {
         let mut f = at_connection();
         f.choose(Link::Local);
         let mut seen = vec![f.question()];
-        for _ in 0..5 {
+        for _ in 0..6 {
             f.next();
             seen.push(f.question());
         }
         assert_eq!(
             seen,
             [
+                Question::Scanners,
                 Question::Firmware,
                 Question::Output,
                 Question::Files,
@@ -259,6 +284,8 @@ mod tests {
         let mut f = at_connection();
         f.choose(Link::Network);
         f.next();
+        assert_eq!(f.question(), Question::Pairing);
+        f.next();
         assert_eq!(f.question(), Question::Firmware);
         f.next();
         assert_eq!(f.question(), Question::Output);
@@ -267,6 +294,8 @@ mod tests {
         f.back();
         assert_eq!(f.question(), Question::Pairing);
         f.back();
+        assert_eq!(f.question(), Question::Scanners);
+        f.back();
         assert_eq!(f.question(), Question::Connection);
     }
 
@@ -274,14 +303,16 @@ mod tests {
     fn segments_follow_the_step_number() {
         use Segment::*;
         let mut f = at_connection();
-        assert_eq!(f.segments(), [Current, ToDo, ToDo, ToDo, ToDo]);
+        assert_eq!(f.segments(), [Current, ToDo, ToDo, ToDo, ToDo, ToDo]);
         f.choose(Link::Local);
-        assert_eq!(f.segments(), [Done, Current, ToDo, ToDo, ToDo]);
+        assert_eq!(f.segments(), [Done, Current, ToDo, ToDo, ToDo, ToDo]);
+        f.next();
+        assert_eq!(f.segments(), [Done, Done, Current, ToDo, ToDo, ToDo]);
         f.next();
         f.next();
         f.next();
         assert_eq!(f.question(), Question::Appearance);
-        assert_eq!(f.segments(), [Done, Done, Done, Done, Current]);
+        assert_eq!(f.segments(), [Done, Done, Done, Done, Done, Current]);
         f.back();
         assert_eq!(f.question(), Question::Files);
         f.next();
@@ -296,7 +327,7 @@ mod tests {
     fn no_scanner_counts_four_steps() {
         use Segment::*;
         let mut f = at_connection();
-        assert_eq!((f.number(), f.steps()), (Some(1), 5));
+        assert_eq!((f.number(), f.steps()), (Some(1), 6));
         f.choose(Link::NoScanner);
         assert_eq!((f.number(), f.steps()), (Some(2), 4));
         assert_eq!(f.segments(), [Done, Current, ToDo, ToDo]);
@@ -306,11 +337,11 @@ mod tests {
         assert_eq!(f.number(), Some(4));
         f.next();
         assert_eq!((f.number(), f.segments()), (None, vec![Done; 4]));
-        // Back to the first question and a scanner: five steps again.
+        // Back to the first question and a scanner: six steps again.
         let mut f = at_connection();
         f.next();
         f.back();
         f.choose(Link::Local);
-        assert_eq!((f.number(), f.steps()), (Some(2), 5));
+        assert_eq!((f.number(), f.steps()), (Some(2), 6));
     }
 }

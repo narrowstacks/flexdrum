@@ -15,7 +15,6 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::platform;
-use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, UserThemes, icon, palette};
 use crate::widgets::{BusySpinner, ButtonKind, ButtonSize, Unavailable, button, checkbox, switch};
@@ -32,8 +31,6 @@ pub(super) struct SetupUi {
     agreed: [bool; 2],
     /// Only the notice shows, for someone who saw the guide in an earlier version.
     notice_alone: bool,
-    /// The guide asked for a scanner search that has not answered yet.
-    looking: bool,
     /// The user accepted the output folder.
     folder_set: bool,
     /// The user selected Not Now on the Files question.
@@ -98,40 +95,24 @@ impl Workspace {
         self.setup.flow.choose(link);
         match link {
             Link::Network => self.ensure_network_inputs(window, cx),
-            Link::Local if self.fw.ready() => self.setup_look(cx),
-            _ => {}
+            Link::Local | Link::NoScanner => {}
         }
         cx.notify();
     }
 
-    /// Looks for a scanner on this computer, showing it under the question.
-    fn setup_look(&mut self, cx: &mut Context<Self>) {
-        if self.connected.is_some() {
-            return;
-        }
-        self.setup.looking = true;
-        self.find_scanners(cx);
+    /// The next question, by Continue or Skip.
+    fn setup_next(&mut self, cx: &mut Context<Self>) {
+        self.setup.flow.next();
+        cx.notify();
     }
 
-    /// A scanner search ended.
-    pub(super) fn setup_found(&mut self) {
-        self.setup.looking = false;
-    }
-
-    /// An import ended: on the Firmware question for a local scanner, look for it next.
+    /// An import ended: on the Firmware question for a network scanner, send the new set to a host
+    /// that has none.
     pub(super) fn setup_firmware_imported(&mut self, cx: &mut Context<Self>) {
         if self.sheet == Some(Sheet::Setup)
             && self.setup.flow.question() == Question::Firmware
-            && self.setup.flow.link() == Some(Link::Local)
-            && self.fw.ready()
-        {
-            self.setup_look(cx);
-        }
-        // A network scanner: send the new set to a host that has none.
-        if self.sheet == Some(Sheet::Setup)
-            && self.setup.flow.question() == Question::Firmware
             && self.setup.flow.link() == Some(Link::Network)
-            && self.fw.can_send()
+            && self.can_send_firmware()
         {
             self.send_firmware_to_host(cx);
         }
@@ -170,19 +151,34 @@ impl Workspace {
             return Some(t!("setup-busy-sending"));
         }
         match self.setup.flow.question() {
-            Question::Firmware if self.setup.looking => Some(t!("setup-busy-looking")),
+            Question::Scanners | Question::Firmware if self.search.looking => {
+                Some(t!("setup-busy-looking"))
+            }
             Question::Pairing if self.network_pairing() => Some(t!("setup-busy-pairing")),
             Question::Files if self.scan_default.busy() => Some(t!("setup-busy-files")),
             _ => None,
         }
     }
 
-    fn setup_facts(&self, cx: &App) -> [Fact; 5] {
+    fn setup_facts(&self, cx: &App) -> [Fact; 6] {
         let link = self.setup.flow.link();
-        let firmware = match (&self.fw.installed, link) {
-            (Some(i), _) => Fact {
+        let none = link == Some(Link::NoScanner);
+        let chosen = self.settings.named_scanners();
+        let models = Fact {
+            label: t!("setup-fact-models"),
+            note: if chosen.is_empty() {
+                t!("setup-fact-not-set")
+            } else {
+                let names: Vec<&str> = chosen.iter().map(|m| m.name()).collect();
+                names.join(", ")
+            },
+            ok: !chosen.is_empty(),
+            skip: chosen.is_empty() && none,
+        };
+        let firmware = match (self.fw.status(&self.settings.scanner_models()), link) {
+            (Some(status), _) => Fact {
                 label: t!("setup-fact-firmware"),
-                note: t!("setup-fact-firmware-ok", status = i.manifest.status()),
+                note: t!("setup-fact-firmware-ok", status = status),
                 ok: true,
                 skip: false,
             },
@@ -246,7 +242,7 @@ impl Workspace {
             ok: self.setup.look_set,
             skip: false,
         };
-        [firmware, scanner, output, files, look]
+        [models, firmware, scanner, output, files, look]
     }
 
     /// The welcome guide sheet's body.
@@ -304,6 +300,7 @@ impl Workspace {
         let page = match q {
             Question::Notice => self.setup_notice(cx),
             Question::Connection => self.setup_connection(cx),
+            Question::Scanners => self.setup_scanners(cx),
             Question::Firmware => self.setup_firmware(cx),
             Question::Pairing => self.setup_pairing(cx),
             Question::Output => self.setup_output(cx),
@@ -315,9 +312,10 @@ impl Workspace {
         // place, and the other questions go on by their own buttons.
         let can_continue = match q {
             Question::Firmware if self.setup.flow.link() == Some(Link::Network) => {
-                self.connected.is_some() && self.fw.usable(true) && !self.fw.sending
+                self.connected.is_some() && self.firmware_usable() && !self.fw.sending
             }
-            Question::Firmware => self.fw.ready() && self.fw.importing.is_none(),
+            Question::Scanners => !self.settings.named_scanners().is_empty(),
+            Question::Firmware => self.firmware_ready() && self.fw.importing.is_none(),
             Question::Files => self.scan_default.opens_here() == Some(true),
             // Each control has a value from the start.
             Question::Appearance => true,
@@ -351,7 +349,7 @@ impl Workspace {
                     "setup-skip",
                     button("setup-skip", ButtonKind::Ghost, ButtonSize::Small, cx)
                         .label(t!("setup-skip"))
-                        .on_click(cx.listener(|this, _, _, cx| this.setup_flow(|f| f.next(), cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.setup_next(cx))),
                 ))
             })
             .when(q == Question::Notice, |d| {
@@ -711,10 +709,25 @@ impl Workspace {
             .child(list)
     }
 
+    fn setup_scanners(&mut self, cx: &mut Context<Self>) -> Div {
+        div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-scanners-title"),
+                Some(t!("setup-scanners-body")),
+                cx,
+            ))
+            .when(self.setup.flow.link() == Some(Link::Local), |d| {
+                d.child(self.find_scanners_row("setup-find-scanners", cx))
+            })
+            .child(self.scanner_model_list(&self.settings.named_scanners(), cx))
+    }
+
     fn setup_firmware(&mut self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let network = self.setup.flow.link() == Some(Link::Network);
-        let ready = self.fw.ready();
+        let ready = self.firmware_ready();
         let importing = self.fw.importing.is_some();
         let buttons = div()
             .h_flex()
@@ -741,6 +754,7 @@ impl Workspace {
                 .unavailable(importing)
                 .on_click(cx.listener(|this, _, _, cx| this.choose_firmware_source(cx))),
             ))
+            .children(self.firmware_folder_button("setup-fw-choose-folder", cx))
             .child(Self::download_button("setup-fw-download", cx));
         let mut page = div()
             .v_flex()
@@ -767,7 +781,7 @@ impl Workspace {
             page = match self.host_firmware_status(cx) {
                 Some(host) => page
                     .child(div().p_3().rounded(px(8.)).bg(p.raised).child(host))
-                    .when(self.fw.can_send(), |d| {
+                    .when(self.can_send_firmware(), |d| {
                         d.child(
                             div()
                                 .h_flex()
@@ -790,7 +804,7 @@ impl Workspace {
         page
     }
 
-    /// The scanners found on this computer, each with Connect, or Look Again.
+    /// The scanners found on this computer, each with Connect, and Find Scanners.
     fn setup_local_scanner(&mut self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         if let Some((name, _)) = &self.connected {
@@ -812,14 +826,6 @@ impl Workspace {
             .filter(|d| !d.simulated)
             .cloned()
             .collect();
-        if real.is_empty() && !self.setup.looking {
-            list = list.child(
-                div()
-                    .text_role(TextRole::Body, cx)
-                    .text_color(p.muted)
-                    .child(t!("setup-scanner-none")),
-            );
-        }
         for (i, d) in real.into_iter().enumerate() {
             let id = SharedString::from(format!("setup-connect-{i}"));
             let name = d.name.clone();
@@ -839,16 +845,7 @@ impl Workspace {
                     )),
             );
         }
-        list.child(
-            div().h_flex().child(tid(
-                "setup-look",
-                button("setup-look", ButtonKind::Secondary, ButtonSize::Small, cx)
-                    .icon(icon(IconName::RefreshCw))
-                    .label(t!("setup-look-again"))
-                    .unavailable(self.setup.looking)
-                    .on_click(cx.listener(|this, _, _, cx| this.setup_look(cx))),
-            )),
-        )
+        list.child(self.find_scanners_row("setup-look", cx))
     }
 
     fn setup_continue(cx: &mut Context<Self>) -> impl IntoElement {
@@ -860,7 +857,7 @@ impl Workspace {
                     if this.setup.flow.question() == Question::Appearance {
                         this.setup.look_set = true;
                     }
-                    this.setup_flow(|f| f.next(), cx)
+                    this.setup_next(cx)
                 })),
         )
     }
@@ -1213,15 +1210,12 @@ impl Workspace {
                     })),
             ))
             .child(div().h_flex().gap_2().child(primary).when(!scanner, |d| {
-                d.child(tid(
+                d.child(self.simulator_button(
                     "setup-sim",
-                    button("setup-sim", ButtonKind::Secondary, ButtonSize::Small, cx)
-                        .icon(icon(IconName::Cpu))
-                        .label(t!("setup-simulator"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.session.send(Command::Connect(Source::Simulator));
-                            this.close_sheet(window, cx);
-                        })),
+                    ButtonKind::Secondary,
+                    t!("setup-simulator"),
+                    true,
+                    cx,
                 ))
             }))
     }

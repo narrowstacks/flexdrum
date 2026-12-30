@@ -50,7 +50,7 @@ impl Workspace {
         // Shown behind the apertures by default: take one if there is none yet.
         let has_preview = self.docs.iter().any(|d| d.is_preview());
         if !has_preview && self.can_scan() {
-            self.preview_frame(self.settings.auto_detect_holder, cx);
+            self.preview_frame(self.detects_holder(), cx);
         }
         cx.notify();
     }

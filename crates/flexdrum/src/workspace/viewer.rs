@@ -5,7 +5,6 @@ use std::time::Instant;
 
 use flexdrum_imaging::crop::{ScanSize, clear_crop};
 use flexdrum_imaging::develop;
-use flextight::optics::Calibration;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -18,7 +17,7 @@ use crate::batch::{self, Crop, Orient};
 use crate::doc::{self, BeforeKind, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
 use crate::render::{BINS, HistSource, Histogram};
-use crate::session::{Command, LiveTarget, Source};
+use crate::session::LiveTarget;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
@@ -966,7 +965,7 @@ impl Workspace {
             d.size_cm(),
             c,
             &self.scan_options(),
-            &Calibration::DEFAULT,
+            &self.calibration(),
         );
         let num = n.map(|n| format!("#{}", n + 1));
         fit_label(num.as_deref(), &job.label_parts_with(pixels), max_w)
@@ -1852,15 +1851,12 @@ impl Workspace {
             // Use simulator to click by mistake (issue 739).
             buttons = buttons
                 .when(self.lost.is_none(), |b| {
-                    b.child(tid(
+                    b.child(self.simulator_button(
                         "empty-sim",
-                        button("empty-sim", ButtonKind::Primary, ButtonSize::Small, cx)
-                            .icon(icon(IconName::Cpu))
-                            .label(t!("toolbar-use-simulator"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.session.send(Command::Connect(Source::Simulator));
-                                cx.notify();
-                            })),
+                        ButtonKind::Primary,
+                        t!("toolbar-use-simulator"),
+                        false,
+                        cx,
                     ))
                 })
                 .child(tid(
@@ -1878,8 +1874,7 @@ impl Workspace {
                     .label(t!("action-preview"))
                     .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
             ));
-            if self.settings.auto_detect_holder && self.detected.as_ref().is_some_and(|d| !d.found)
-            {
+            if self.detects_holder() && self.detected.as_ref().is_some_and(|d| !d.found) {
                 buttons = buttons.child(tid(
                     "empty-manual",
                     button("empty-manual", ButtonKind::Secondary, ButtonSize::Small, cx)

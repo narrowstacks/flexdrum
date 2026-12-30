@@ -2,7 +2,6 @@
 //! Settings > View (mm, cm, inch or pixels), and the size of its scan in pixels, typed in the
 //! Crops section.
 
-use flextight::optics::Calibration;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -120,7 +119,7 @@ impl Workspace {
     pub(super) fn scan_options(&self) -> ScanOptions {
         ScanOptions {
             resolution: self.resolution,
-            zoom: self.zoom,
+            zoom: self.zooms(),
             max_bytes: self.settings.batch.max_bytes(),
         }
     }
@@ -133,7 +132,7 @@ impl Workspace {
         frame: flextight::frames::Frame,
         size: (f32, f32),
     ) -> (Option<f32>, Units) {
-        let ppm = batch::plan_crop(frame, size, c, &self.scan_options(), &Calibration::DEFAULT)
+        let ppm = batch::plan_crop(frame, size, c, &self.scan_options(), &self.calibration())
             .plan
             .ok()
             .map(|p| p.dpi / 25.4);
@@ -193,7 +192,7 @@ impl Workspace {
             return;
         }
         let m = c.to_mm(size);
-        let px = batch::plan_crop(frame, size, c, &opts, &Calibration::DEFAULT).output_px();
+        let px = batch::plan_crop(frame, size, c, &opts, &self.calibration()).output_px();
         let values: Vec<(CropField, Entity<InputState>, String)> = self
             .crop_entry
             .inputs
@@ -225,7 +224,7 @@ impl Workspace {
     pub(super) fn crop_entry_state(&self) -> Option<String> {
         let (_, _, c, frame, size) = self.entry_target()?;
         let m = c.to_mm(size);
-        let (w, h) = batch::plan_crop(frame, size, c, &self.scan_options(), &Calibration::DEFAULT)
+        let (w, h) = batch::plan_crop(frame, size, c, &self.scan_options(), &self.calibration())
             .output_px()
             .unwrap_or_default();
         Some(format!(
@@ -286,7 +285,7 @@ impl Workspace {
                 let mut n = c;
                 for _ in 0..4 {
                     let Some((w, h)) =
-                        batch::plan_crop(frame, size, n, &opts, &Calibration::DEFAULT).output_px()
+                        batch::plan_crop(frame, size, n, &opts, &self.calibration()).output_px()
                     else {
                         break;
                     };
@@ -393,7 +392,7 @@ impl Workspace {
             r
         };
         let (_, units) = self.unit_scale(c, frame, size);
-        let dpi = batch::plan_crop(frame, size, c, &self.scan_options(), &Calibration::DEFAULT)
+        let dpi = batch::plan_crop(frame, size, c, &self.scan_options(), &self.calibration())
             .plan
             .map(|p| crate::t!("crop-entry-optical-dpi", dpi = p.dpi.round()))
             .unwrap_or_default();

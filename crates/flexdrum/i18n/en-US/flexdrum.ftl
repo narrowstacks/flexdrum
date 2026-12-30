@@ -1042,6 +1042,8 @@ prefs-scanner-calibration-not-measured = Not measured on this connection
 prefs-scanner-calibration-every-scan = Measured again before each scan.
 # $minutes: whole minutes (10).
 prefs-scanner-calibration-reused = Used again, as in { -flexcolor }. Measured again after { $minutes } min with no scan.
+# $scanner: the scanner model (Flextight Photo).
+prefs-scanner-counters-none = The { $scanner } does not have these counters.
 prefs-scanner-counters-unavailable = Not available
 # $error: the read error, in English.
 prefs-scanner-counters-error = Cannot read the counters: { $error }
@@ -1054,6 +1056,8 @@ prefs-scanner-holders-count = { $film } film, { $reflective } reflective
 prefs-scanner-holders-count-custom = { $film } film, { $reflective } reflective, { $custom } custom
 # $low, $high: whole dpi (100, 8000).
 prefs-scanner-resolution-range = { $low } to { $high } dpi
+# $dpi: whole dpi (3200), the only resolution of a scanner whose lens does not move.
+prefs-scanner-resolution-fixed = { $dpi } dpi
 # $dpi: whole dpi (3200); $holder: the holder's name (35 mm strip).
 prefs-scanner-resolution-note = Native { $dpi } dpi for the { $holder } holder. Higher with the zoom lens on a crop.
 
@@ -1733,11 +1737,12 @@ status-firmware = Scanner firmware: { $status }
 status-firmware-imported = Scanner firmware imported
 # $step: what the import is doing now.
 firmware-step = { $step }...
-# $files: the firmware files and their versions.
-firmware-installed = Flextight 848 firmware, { $status }: { $files }
+# $scanner: the scanners the firmware is for (Flextight 848, Flextight X1). $files: the firmware files and their versions.
+firmware-installed = { $scanner } firmware, { $status }: { $files }
+# $scanner: the scanners with no firmware (Flextight Photo). $files: the files they need (microcod.dtp).
+firmware-missing = No firmware for { $scanner }. Import { $files }.
 # $source: the download or folder the firmware came from.
 firmware-from = From { $source }
-firmware-none = No firmware imported.
 firmware-open-downloads = Open Hasselblad downloads
 firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer.
 firmware-download = Download { -flexcolor }
@@ -1746,6 +1751,8 @@ firmware-import = Import the download
 firmware-import-note = Select the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed { -flexcolor }.app or { -flexcolor } folder.
 firmware-import-again = Import again...
 firmware-choose-installer = Select installer...
+# Beside "Select installer...", on Windows and Linux.
+firmware-choose-folder = Select folder...
 firmware-simulator-note = No scanner? The simulator works without firmware.
 firmware-use-simulator = Use simulator
 firmware-done = Done
@@ -1754,11 +1761,26 @@ firmware-reimport = Import again...
 prefs-firmware-group = Scanner firmware
     .info = A real scanner needs the firmware to connect. The simulator works without firmware. { -app-name } copies the firmware from your own { -flexcolor } download and never includes it.
 
+## The scanners the person plans to use (the welcome guide and Settings > Connect)
+
+scanner-models-group-numbered = Numbered models and X series
+scanner-models-group-older = Photo, Precision and Progression
+scanner-models-tested = Tested
+scanner-models-untested = Not tested on a real scanner yet
+# Below a scanner that is plugged in and turned on.
+scanner-models-found = Found on this computer
+scanner-models-planned = { -app-name } cannot scan with it yet
+prefs-scanners-group = Your scanners
+prefs-scanners-models = Models
+    .info = { -app-name } imports the firmware for the scanners that you select here. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
+prefs-scanners-select = Select each scanner that you plan to use.
+
 ## Welcome guide (one question at a time)
 
 # $step: 1 to 5. $steps: 5 with a scanner, 4 with no scanner. $name: the question, by its key.
 setup-kicker = Step { $step } of { $steps } · { $name ->
     [connection] Connection
+    [scanners] Scanners
     [firmware] Firmware
     [pairing] Pairing
     [output] Output
@@ -1791,10 +1813,12 @@ setup-choice-network = On Another Computer
     .note = That computer runs flexctl serve.
 setup-choice-none = No Scanner Now
     .note = Open files or use the simulator.
+setup-scanners-title = Which Flextight do you have?
+setup-scanners-body = Select each scanner that you plan to use. If a scanner is connected and turned on, { -app-name } selects it for you. { -app-name } then imports the correct firmware and shows the correct holders and resolutions.
 setup-fw-title = Add the scanner firmware.
-setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies three files from it and checks each file.
+setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for your scanners from it and checks each file.
 setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
-setup-fw-select = Select File...
+setup-fw-select = Select file...
 setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.
 # $step: what the import does now.
 setup-busy-firmware = { -app-name } reads the installer: { $step }...
@@ -1804,9 +1828,8 @@ setup-busy-sending = { -app-name } sends the firmware to the host...
 setup-busy-files = { -app-name } changes the file setting...
 # $name: the scanner, such as "Imacon Flextight 848".
 setup-scanner-connected = Connected: { $name }
-setup-scanner-none = { -app-name } found no scanner. Turn on the scanner, then look again.
+setup-scanner-none = { -app-name } found no scanner. Turn on the scanner, then click Find Scanners.
 setup-connect = Connect
-setup-look-again = Look Again
 setup-pair-title = Which computer has the scanner?
 setup-pair-body = Select the computer, then type the code that it shows.
 setup-pair-none-found = { -app-name } found no scanner host on this network. On that computer, run flexctl serve --lan --pair.
@@ -1835,6 +1858,7 @@ setup-fact-firmware = Firmware
 # $status: the firmware set's state, such as "Verified".
 setup-fact-firmware-ok = { $status }
 setup-fact-firmware-not-needed = Not necessary for files
+setup-fact-models = Your scanners
 setup-fact-scanner = Scanner
 # $name: the simulated scanner's name.
 setup-fact-scanner-simulator = { $name } (simulator)
@@ -1849,7 +1873,7 @@ setup-fact-look = Appearance
 # $theme: the theme's name; $style: Flat or Rich.
 setup-fact-look-ok = { $theme }, { $style }
 prefs-welcome-guide = Welcome guide
-    .info = The welcome guide asks for the scanner connection, the firmware, the output folder and the application for 3F files, one question at a time.
+    .info = The welcome guide asks for the scanner, its connection and firmware, the output folder and the application for 3F files, one question at a time.
 prefs-welcome-guide-button = Open Welcome Guide
 
 ## Scanner firmware on a scanner host
@@ -1865,8 +1889,8 @@ status-firmware-sent = The scanner host has the firmware: { $status }
 # $error: why the host did not keep the firmware.
 firmware-host-refused = The scanner host did not keep the firmware: { $error }
 status-host-firmware-needed = The scanner host has no scanner firmware. Send the firmware from this computer.
-# $files: the firmware files and their versions on the scanner host.
-firmware-host-installed = Scanner host: Flextight 848 firmware, { $status }: { $files }
+# $scanner: the scanner on the host (Flextight 848). $files: the firmware files and their versions on the scanner host.
+firmware-host-installed = Scanner host: { $scanner } firmware, { $status }: { $files }
 firmware-host-none = The scanner host has no firmware.
 prefs-host-firmware = Scanner host firmware
 
@@ -1966,6 +1990,8 @@ holder-import-tip = Import custom frames and holders from the { -flexcolor } fil
 holder-note-detected = { $detected }. Preview reads the holder again.
 holder-note-auto = Preview reads the code of the holder and selects the frame.
 holder-note-manual = Preview uses { $frame }, as selected below.
+# $scanner: the scanner model (Flextight Photo).
+holder-note-no-code = The { $scanner } does not read the holder. Select the frame below.
 holder-title = Holder
 holder-auto = Detect holder automatically
 holder-pill = Holder: { $frame }
@@ -2839,6 +2865,10 @@ accent-system = System
 ## Scanner connection and scan events
 
 scanner-none = No scanner found. Connect a scanner and turn it on, or use the simulator.
+# Linux, with a SCSI card, when the user may not search the bus.
+scanner-none-late = No scanner found. If you turned on a SCSI scanner after the computer, see "Problems and solutions" in Help.
+# Linux: the scanner is there, but the user may not use it.
+scanner-none-access = A scanner is connected, but your user account has no permission to use it. See "Problems and solutions" in Help.
 scanner-none-error = No scanner found ({ $error }). Check the scanner and its connection, or use the simulator.
 scanner-found = { $count ->
     [one] { $count } scanner found.

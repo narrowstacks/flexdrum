@@ -2,7 +2,8 @@
 //!
 //! Status: written against the decompiled original and a simulator, and scanning with a real
 //! Flextight 848 on Windows and on macOS Big Sur (Apple's FireWire stack). The ASFireWire path
-//! for macOS 26 and later and the other models are not yet verified on hardware. Nothing here writes to scanner flash.
+//! for macOS 26 and later and the other models, which run against simulators only, are not yet
+//! verified on hardware. Nothing here writes to scanner flash.
 //!
 //! # Stable and internal API
 //!
@@ -49,16 +50,19 @@ pub mod model;
 pub mod optics;
 pub mod pages;
 pub mod profiles;
+mod protocol1;
 pub mod retry;
 pub mod scanner;
 pub mod sense;
 pub mod sim;
 pub mod state;
 pub mod trace;
+pub mod traits;
 pub mod usage;
 
 pub use discovery::{
     Candidate, Discovery, ReplaySource, ScannerSource, ScsiSource, SimSource, discover,
+    discover_rescanning,
 };
 pub use flextight_transport as transport;
 
@@ -72,7 +76,8 @@ pub enum Error {
     /// A command timed out, or the scanner stayed busy past its deadline.
     #[error("the scanner stopped responding ({0}); turn it off and on, then connect again")]
     NotResponding(String),
-    #[error("not a supported Flextight: {0}")]
+    /// A scanner the driver cannot use, or something this scanner cannot do.
+    #[error("not supported: {0}")]
     Unsupported(String),
     /// A sense error (`key << 8 | ASC`); the message is FlexColor's name for it plus what to do.
     #[error("{}", sense::Describe(*code))]

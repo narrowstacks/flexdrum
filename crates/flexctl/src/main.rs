@@ -57,13 +57,16 @@ use flexdrum_imaging::workflow;
 use flexdrum_imaging::workflow::ScanDetails;
 use flexdrum_library::export::{self, ExportJob, ScanData, Source, Write};
 use flexdrum_library::settings::ExportSettings;
+use flextight::SimSource;
 use flextight::api::{self, LinearScan, ScanSpec, Window};
-use flextight::firmware::FirmwareSet;
-use flextight::frames::{FRAMES_848, Frame};
+use flextight::discovery::Discovery;
+use flextight::firmware::{FirmwareSet, Kit};
+use flextight::frames;
+use flextight::model::Model;
 use flextight::optics::Calibration;
 use flextight::scanner::{Observer, ScanRequest, Scanner, plan_scan};
 use flextight::sim::{SimConfig, SimSpeed};
-use flextight::{ScsiSource, SimSource};
+use flextight::transport::{Prompt, Rescan};
 
 /// Exit code of a command that ran fine and found a problem: `library verify` found damaged or
 /// changed files, or `focus --fail-on-warning` got a warning. 2 is taken by the argument parser.
@@ -158,9 +161,16 @@ enum ProgressArg {
 
 #[derive(Args, Clone)]
 struct DeviceArgs {
-    /// Use the simulated Flextight 848 instead of hardware.
+    /// Use a simulated scanner instead of hardware: the Flextight 848, or --sim-model.
     #[arg(long)]
     sim: bool,
+    /// The scanner to simulate: 848, photo, precision2, progression... (see `flexctl list --sim`).
+    #[arg(long, requires = "sim", value_name = "MODEL", value_parser = scanner_model)]
+    sim_model: Option<Model>,
+    /// Firmware file for a Photo, Precision or Progression, from FlexColor's Firmware folder.
+    /// These scanners forget theirs when they are turned off; it is sent when it is missing.
+    #[arg(long, value_name = "FILE")]
+    microcode: Option<PathBuf>,
     /// Device id from `flexctl list` (default: the first Flextight found).
     #[arg(long)]
     device: Option<String>,
@@ -381,14 +391,18 @@ struct Output {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// List SCSI devices the transport can see (with --sim, the simulated scanner).
+    /// List SCSI devices the transport can see (with --sim, the simulated scanners).
     List {
-        /// List the simulated Flextight 848 instead of looking for hardware.
+        /// List the simulated scanners instead of looking for hardware.
         #[arg(long)]
         sim: bool,
     },
-    /// List the 848's frames (holder apertures).
-    Frames,
+    /// List a scanner's frames (holder apertures).
+    Frames {
+        /// The scanner: 848, photo, precision2, progression...
+        #[arg(long, default_value = "848", value_parser = scanner_model)]
+        model: Model,
+    },
     /// Identify a scanner and read its configuration.
     Info {
         #[command(flatten)]
@@ -419,6 +433,9 @@ enum Cmd {
     },
     /// Show what a scan would do: optical resolution, binning, pixel size. No hardware needed.
     Plan {
+        /// The scanner: 848, photo, precision2, progression...
+        #[arg(long, default_value = "848", value_parser = scanner_model)]
+        model: Model,
         #[command(flatten)]
         geo: Geometry,
     },
@@ -604,16 +621,24 @@ fn open_scan(path: &Path) -> Result<ScanDocument> {
     workflow::open_scan_file(path).map_err(|e| format!("{}: {e}", path.display()).into())
 }
 
-fn find_frame(name: &str) -> Result<Frame> {
-    FRAMES_848
-        .iter()
-        .find(|f| f.name.eq_ignore_ascii_case(name))
-        .copied()
-        .ok_or_else(|| format!("unknown frame {name:?}; see `flexctl frames`").into())
+/// A scanner by its key, as `--model` and `--sim-model` take it.
+fn scanner_model(key: &str) -> std::result::Result<Model, String> {
+    Model::from_key(key)
+        .filter(|m| m.is_supported())
+        .ok_or_else(|| {
+            let keys: Vec<_> = Model::ALL
+                .into_iter()
+                .filter(|m| m.is_supported())
+                .map(Model::key)
+                .collect();
+            format!("the scanners are {}", keys.join(", "))
+        })
 }
 
-fn request(geo: &Geometry) -> Result<ScanRequest> {
-    let mut req = ScanRequest::whole_frame(find_frame(&geo.frame)?);
+fn request(model: Model, geo: &Geometry) -> Result<ScanRequest> {
+    let frame = frames::by_name(model, &geo.frame)
+        .ok_or_else(|| format!("unknown frame {:?}; see `flexctl frames`", geo.frame))?;
+    let mut req = ScanRequest::whole_frame(frame);
     req.dpi = geo.dpi;
     req.zoom_to_crop = geo.zoom;
     if let Some(level) = geo.white_level {
@@ -627,11 +652,32 @@ fn request(geo: &Geometry) -> Result<ScanRequest> {
 
 /// The simulator as the environment sets it up ([`SimConfig::from_env`]), instant unless
 /// `FLEXDRUM_SIM_SPEED` says otherwise.
-fn sim_source() -> SimSource {
-    SimSource::new(SimConfig::from_env(
-        SimSpeed::INSTANT,
-        Some(flexdrum_session::load_sim_image),
-    ))
+fn sim_source(dev: &DeviceArgs) -> SimSource {
+    let env = SimConfig::from_env(SimSpeed::INSTANT, Some(flexdrum_session::load_sim_image));
+    SimSource::new(SimConfig {
+        model: dev.sim_model.unwrap_or(env.model),
+        ..env
+    })
+}
+
+/// Sends an older scanner that has just been turned on the file of `--microcode`.
+fn start_firmware(scanner: &mut Scanner, dev: &DeviceArgs) -> Result<()> {
+    if !scanner.needs_code() {
+        return Ok(());
+    }
+    let Some(path) = &dev.microcode else {
+        return Err(format!(
+            "the {} was just turned on and has no firmware; give its file from FlexColor's \
+             Firmware folder with --microcode",
+            scanner.model.name()
+        )
+        .into());
+    };
+    let code = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    eprintln!("sending the firmware");
+    // The driver checks this for a real scanner only; a file is no better with `--sim`.
+    flextight::firmware::check_known_microcode(flextight::firmware::Kit::of(scanner.model), &code)?;
+    Ok(scanner.load_code(&code, &mut ())?)
 }
 
 /// `scan`'s request: the frame and crop of `geo`, at FlexColor's white level unless
@@ -750,15 +796,21 @@ fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
 /// The scanner `dev` names as an [`api::Session`]; the simulator plays `sim_faults`
 /// (`SimFaults::apply` spellings).
 fn open_session(dev: &DeviceArgs, sim_faults: &[String]) -> Result<api::Session> {
+    let mut session = connect_session(dev, sim_faults)?;
+    start_firmware(session.scanner(), dev)?;
+    Ok(session)
+}
+
+fn connect_session(dev: &DeviceArgs, sim_faults: &[String]) -> Result<api::Session> {
     let record = record_dir(dev)?;
     if dev.sim {
-        let config = sim_source().config;
+        let config = sim_source(dev).config;
         for f in sim_faults {
             config.faults.apply(f)?;
         }
         return Ok(api::Session::open_sim(config)?);
     }
-    let (device, _) = capabilities::find(false, dev.device.as_deref())?;
+    let (device, _) = capabilities::find(None, dev.device.as_deref())?;
     if let Some(dir) = record {
         return Ok(api::Session::open_recorded(
             &device.id,
@@ -846,8 +898,48 @@ fn scan_failed(
 }
 
 fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
+    let mut scanner = connect_scanner(dev)?;
+    start_firmware(&mut scanner, dev)?;
+    Ok(scanner)
+}
+
+/// The scanners on this computer, with one that was turned on after it. Asks for a password only
+/// where a person can answer.
+fn find_scanners() -> Discovery {
+    let found = flextight::discover_rescanning(Prompt::Never);
+    let person = std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stderr());
+    if found.rescan != Some(Rescan::NotAllowed) || !person {
+        return found;
+    }
+    eprintln!("no Flextight found; asking Linux to search the SCSI bus, which can need a password");
+    flextight::discover_rescanning(Prompt::Terminal)
+}
+
+/// What follows "no Flextight found" when this user may not search the SCSI bus for a scanner
+/// that was turned on after the computer, or may not use the one that is there.
+fn late_scanner_hint(rescan: Option<Rescan>) -> String {
+    match rescan {
+        Some(Rescan::NotAllowed) => {
+            // The full path: sudo does not look where Homebrew and install.sh put flexctl.
+            let exe = std::env::current_exe().unwrap_or_else(|_| "flexctl".into());
+            format!(
+                "\nA SCSI scanner that was turned on after the computer needs a search of the SCSI \
+                 bus, which needs root: run `sudo '{}' list` once, then try again.",
+                exe.display()
+            )
+        }
+        Some(Rescan::NoAccess) => "\nA Flextight is connected, but your user account may not use \
+             it: run the setup command once (see Scanner access on Linux in docs/cli.md), \
+             or run flexctl with sudo."
+            .into(),
+        _ => String::new(),
+    }
+}
+
+fn connect_scanner(dev: &DeviceArgs) -> Result<Scanner> {
     if let Some(dir) = record_dir(dev)? {
-        let (device, _) = capabilities::find(false, dev.device.as_deref())?;
+        let (device, _) = capabilities::find(None, dev.device.as_deref())?;
         return Ok(flextight::discovery::open_recorded(
             &device.id,
             dir,
@@ -855,9 +947,9 @@ fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
         )?);
     }
     if dev.sim {
-        return Ok(sim_source().candidate().open()?);
+        return Ok(sim_source(dev).candidate().open()?);
     }
-    let found = flextight::discover(&[&ScsiSource]);
+    let found = find_scanners();
     let candidates: Vec<_> = match &dev.device {
         Some(id) => found.candidates.iter().filter(|c| &c.id == id).collect(),
         None => found.candidates.iter().collect(),
@@ -869,7 +961,8 @@ fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
         } else {
             errors.join("; ")
         };
-        return Err(format!("no Flextight found ({why})").into());
+        let hint = late_scanner_hint(found.rescan);
+        return Err(format!("no Flextight found ({why}){hint}").into());
     }
     let mut last_err = None;
     for c in candidates {
@@ -1587,14 +1680,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.cmd {
         Cmd::List { sim } => {
             if sim {
-                // Only its name; the environment's image is not decoded for a listing.
-                let c = SimSource::new(SimConfig::default()).candidate();
-                println!("{}\t{}\tsimulated", c.id, c.name);
+                for d in api::list_devices(true)?.iter().filter(|d| d.is_sim) {
+                    println!("{}\t{} {}\tsimulated", d.id, d.vendor, d.product);
+                }
                 return Ok(ExitCode::SUCCESS);
             }
+            let hint = late_scanner_hint(find_scanners().rescan);
             let devices = flextight_transport::enumerate()?;
             if devices.is_empty() {
                 eprintln!("no SCSI devices found (is the scanner on? use --sim for the simulator)");
+            }
+            if !hint.is_empty() {
+                eprintln!("{}", hint.trim_start());
             }
             for d in devices {
                 println!(
@@ -1603,15 +1700,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 );
             }
         }
-        Cmd::Frames => {
+        Cmd::Frames { model } => {
             println!(
                 "{:<16} {:>9} {:>9} {:>10}",
                 "frame", "width cm", "height cm", "native dpi"
             );
-            for f in FRAMES_848 {
-                let dpi = flextight::optics::take_one_dpi(flextight::optics::clamp_field_width(
-                    f.width_mode1,
-                ));
+            for f in frames::for_model(model) {
+                let dpi = flextight::optics::native_dpi(model, f.width_mode1);
                 println!(
                     "{:<16} {:>9.3} {:>9.3} {:>10.0}",
                     f.name, f.width_mode1, f.height, dpi
@@ -1624,7 +1719,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             json,
         } => {
             let mut s = open_scanner(&dev)?;
-            let set = firmware.map(|dir| FirmwareSet::load(&dir)).transpose()?;
+            let set = firmware
+                .map(|dir| FirmwareSet::load(&dir, Kit::of(s.model)))
+                .transpose()?;
             let report = ScannerReport::read(&mut s, set.as_ref(), today())?;
             if json {
                 print_json(&serde_json::to_value(&report)?)?;
@@ -1633,7 +1730,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             print!("{report}");
         }
         Cmd::Capabilities { dev, json } => {
-            let (device, caps) = capabilities::find(dev.sim, dev.device.as_deref())?;
+            let sim = dev.sim.then(|| dev.sim_model.unwrap_or(Model::F848));
+            let (device, caps) = capabilities::find(sim, dev.device.as_deref())?;
             if json {
                 print_json(&capabilities::json(&device, &caps))?;
             } else {
@@ -1642,13 +1740,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Cmd::LoadFpga { dev, firmware } => {
             let mut s = open_scanner(&dev)?;
-            let set = FirmwareSet::load(&firmware)?;
+            let set = FirmwareSet::load(&firmware, Kit::of(s.model))?;
             s.update_fpgas(&set, &mut &progress)?;
             progress.finish();
             eprintln!("FPGAs loaded");
         }
-        Cmd::Plan { geo } => {
-            let p = plan_scan(&request(&geo)?, &Calibration::DEFAULT)?;
+        Cmd::Plan { model, geo } => {
+            let p = plan_scan(&request(model, &geo)?, &Calibration::for_model(model))?;
             println!("field width   {:.3} cm", p.field_width_cm);
             println!(
                 "optical dpi   {:.0} (binning x{} -> {:.0} dpi delivered)",
@@ -1724,8 +1822,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             start,
             json,
         } => {
-            let req = request(&geo)?;
             let mut scanner = open_scanner(&dev)?;
+            let req = request(scanner.model, &geo)?;
             let sweep = scanner.check_focus_from(&req, start, &mut &progress);
             progress.finish();
             focus::print_sweep(&sweep?, start, json)?;

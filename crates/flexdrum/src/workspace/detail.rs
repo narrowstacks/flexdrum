@@ -6,7 +6,6 @@
 use std::sync::Arc;
 
 use flexdrum_imaging::image::Image;
-use flextight::optics::Calibration;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
@@ -139,7 +138,7 @@ impl Workspace {
             return;
         };
         let cm = (x * size_cm.0, y * size_cm.1, w * size_cm.0, h * size_cm.1);
-        let req = match job.request.detail(cm, &Calibration::DEFAULT) {
+        let req = match job.request.detail(cm, &self.calibration()) {
             Ok(r) => r,
             Err(e) => {
                 self.status = t!("detail-cannot", error = e.to_string());

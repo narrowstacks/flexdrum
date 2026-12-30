@@ -33,6 +33,7 @@ use serde_json::{Value, json};
 use crate::calib_cache::Clock;
 use crate::cdb;
 use crate::holders::{self, Detection};
+use crate::model::Model;
 use crate::scanner::{Acquired, ScanRequest, Scanner, TIMEOUT};
 use crate::state;
 use crate::trace::{Recorder, Replay, hex, unhex};
@@ -556,12 +557,12 @@ pub fn usage_rates(samples: &[UsageSample]) -> Vec<String> {
     out
 }
 
-fn detection_json(d: &Detection) -> Value {
+fn detection_json(model: Model, d: &Detection) -> Value {
     match d {
         Detection::Empty => json!({ "result": "empty" }),
         Detection::Unreadable => json!({ "result": "unreadable" }),
         Detection::Code(c) => {
-            let frame = holders::resolve(d, &[]);
+            let frame = holders::resolve_for(model, d, &[]);
             json!({
                 "result": "code",
                 "code": format!("{c:04x}"),
@@ -572,13 +573,13 @@ fn detection_json(d: &Detection) -> Value {
     }
 }
 
-fn detection_text(d: &Detection) -> String {
+fn detection_text(model: Model, d: &Detection) -> String {
     match d {
         Detection::Empty => "no holder (empty drum)".into(),
         Detection::Unreadable => "holder not recognized (strip unreadable)".into(),
-        Detection::Code(c) => match holders::resolve(d, &[]) {
+        Detection::Code(c) => match holders::resolve_for(model, d, &[]) {
             Some(f) => format!("code {c:04x}: {}", f.name),
-            None => format!("code {c:04x}: not a standard 848 holder"),
+            None => format!("code {c:04x}: not a standard {} holder", model.name()),
         },
     }
 }
@@ -641,6 +642,12 @@ pub fn run(
 fn session(s: &mut Session<'_>, setup: Setup) -> Result<()> {
     let mut scanner = s.step("connect", |s| {
         let mut sc = Scanner::open(s.rec.device())?;
+        if sc.model.protocol() == crate::model::Protocol::One {
+            return Err(Error::Unsupported(format!(
+                "the bring-up kit does not know the {} yet; scan with --record instead",
+                sc.model.name()
+            )));
+        }
         if let Some(c) = setup.clock {
             sc.set_clock(c);
         }
@@ -785,7 +792,7 @@ fn holder_loop(s: &mut Session<'_>, scanner: &mut Scanner) -> Result<()> {
                 read_json.push(json!({
                     "file": name,
                     "white": r.white,
-                    "detection": detection_json(&r.detection),
+                    "detection": detection_json(scanner.model, &r.detection),
                 }));
                 files.push(name);
             }
@@ -793,12 +800,16 @@ fn holder_loop(s: &mut Session<'_>, scanner: &mut Scanner) -> Result<()> {
                 &s.dir.join(&files[0]),
                 &json!({
                     "label": label,
-                    "detection": detection_json(&d),
+                    "detection": detection_json(scanner.model, &d),
                     "attempts": reads.len(),
                     "reads": read_json,
                 }),
             )?;
-            let summary = format!("{} after {} read(s)", detection_text(&d), reads.len());
+            let summary = format!(
+                "{} after {} read(s)",
+                detection_text(scanner.model, &d),
+                reads.len()
+            );
             Ok((d, summary, files))
         });
         let detection = match detection {
@@ -823,7 +834,7 @@ fn preview(
     stem: &str,
 ) -> Result<()> {
     let frame = detection
-        .and_then(|d| holders::resolve(d, &[]))
+        .and_then(|d| holders::resolve_for(scanner.model, d, &[]))
         .or_else(|| {
             crate::frames::FRAMES_848
                 .iter()

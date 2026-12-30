@@ -1,5 +1,6 @@
-//! A simulated Flextight 848 speaking the protocol-2 command set. It exists to exercise the
-//! driver and the app without hardware; its behavior mirrors what the driver expects, so it
+//! Simulated scanners: the 848 and the other protocol 2 scanners here, the older SCSI scanners in
+//! [`SimProtocol1`]. They exist to exercise the
+//! driver and the app without hardware; their behavior mirrors what the driver expects, so they
 //! cannot prove the driver matches a real scanner.
 
 use std::collections::VecDeque;
@@ -10,10 +11,15 @@ use std::time::{Duration, Instant};
 use flextight_transport::{DataPhase, Result, ScsiDevice, Sense, TransportError};
 
 use crate::cdb::Window;
-use crate::model::f848;
+use crate::model::{Model, Protocol, f848};
+use crate::optics::Calibration;
 use crate::pages;
 use crate::scanner::COUNTER_OVERRUN;
 use crate::usage::{self, ServiceRecord, UsageLog};
+
+mod protocol1;
+
+pub use protocol1::{Moves, SimProtocol1};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -153,6 +159,50 @@ impl PlacedImage {
         let top = self.image.at(xi, yi, c) * (1.0 - tx) + self.image.at(x1, yi, c) * tx;
         let bottom = self.image.at(xi, y1, c) * (1.0 - tx) + self.image.at(x1, y1, c) * tx;
         Some(((top * (1.0 - ty) + bottom * ty) / 16383.0).clamp(0.0, 1.0))
+    }
+}
+
+/// What a simulated scanner sees: the film model, or what replaces it.
+#[derive(Clone, Debug)]
+struct FilmModel {
+    film: Film,
+    /// Real image on the film in place of the film model inside its area.
+    image: Option<PlacedImage>,
+    /// Synthetic strip in place of the film model everywhere.
+    strip: Option<SimStrip>,
+}
+
+impl FilmModel {
+    fn new(film: Film) -> FilmModel {
+        FilmModel {
+            film,
+            image: None,
+            strip: None,
+        }
+    }
+
+    /// Where an image goes: the 60x60 frame.
+    fn image_area() -> FilmRect {
+        let f = crate::frames::FRAMES_848
+            .iter()
+            .find(|f| f.name == "60x60")
+            .expect("60x60 frame");
+        FilmRect {
+            left: 0.0,
+            top: 0.0,
+            width: f.width_mode1,
+            height: f.height,
+        }
+    }
+
+    /// Transmission at a point (cm) for channel `c`, 0..1.
+    fn at(&self, x_cm: f32, y_cm: f32, c: usize) -> f32 {
+        match (&self.strip, &self.image) {
+            (Some(s), _) => s.transmission(x_cm, y_cm, c),
+            // Around a real image the film is plain base, like a rebate.
+            (None, Some(i)) => i.transmission(x_cm, y_cm, c).unwrap_or(i.base[c]),
+            (None, None) => (self.film)(x_cm, y_cm, c),
+        }
     }
 }
 
@@ -577,6 +627,24 @@ impl SimSpeed {
     }
 }
 
+/// Sleeps until the modeled scanner would have finished `cost`, counting the time already spent
+/// producing the data since `start`. `busy_until` is when it finishes its current work.
+fn pace(speed: &SimSpeed, busy_until: &mut Option<Instant>, start: Instant, cost: Duration) {
+    speed.add(cost);
+    let wall = speed.wall(cost);
+    if wall.is_zero() {
+        *busy_until = None;
+        return;
+    }
+    let from = busy_until.map_or(start, |b| b.max(start));
+    let until = from + wall;
+    *busy_until = Some(until);
+    let now = Instant::now();
+    if until > now {
+        std::thread::sleep(until - now);
+    }
+}
+
 /// "instant"/"0" = 0, otherwise a positive multiplier with an optional trailing "x".
 pub fn parse_speed(v: &str) -> Option<f32> {
     let v = v.trim().to_ascii_lowercase();
@@ -880,6 +948,9 @@ impl SimFaults {
 /// needs to build a fresh [`Sim848`] for each connection.
 #[derive(Clone, Debug)]
 pub struct SimConfig {
+    /// The scanner to simulate, `FLEXDRUM_SIM_MODEL` (a [`Model::key`]) in
+    /// [`SimConfig::from_env`].
+    pub model: Model,
     /// A real image on the film in place of the test chart (see [`Sim848::with_image`]),
     /// `FLEXDRUM_SIM_IMAGE` in [`SimConfig::from_env`].
     pub image: Option<SimImage>,
@@ -895,11 +966,15 @@ pub struct SimConfig {
     /// [`Sim848::focus_error`]).
     pub focus_error: i32,
     pub faults: SimFaults,
+    /// A protocol 1 scanner starts as it is just after power-on, without its firmware.
+    /// `FLEXDRUM_SIM_COLD=1` in [`SimConfig::from_env`].
+    pub cold_start: bool,
 }
 
 impl Default for SimConfig {
     fn default() -> SimConfig {
         SimConfig {
+            model: Model::F848,
             image: None,
             strip: None,
             holder: Sim848::DEFAULT_HOLDER,
@@ -907,6 +982,7 @@ impl Default for SimConfig {
             focus_tilt_mm: 0.0,
             focus_error: 0,
             faults: SimFaults::default(),
+            cold_start: false,
         }
     }
 }
@@ -917,6 +993,8 @@ pub type ImageLoader = fn(&std::path::Path) -> std::result::Result<SimImage, Str
 
 impl SimConfig {
     /// The simulator as the environment sets it up, the one reader of its variables:
+    /// - `FLEXDRUM_SIM_MODEL=photo` picks the scanner ([`Model::key`]).
+    /// - `FLEXDRUM_SIM_COLD=1` starts an older scanner without its firmware, as after power-on.
     /// - `FLEXDRUM_SIM_STRIP=35mm,skew=1.5` scans a synthetic strip in its own holder
     ///   ([`SimStrip::parse`]).
     /// - `FLEXDRUM_SIM_HOLDER=7707` (hex code) or `none` picks the inserted holder.
@@ -932,8 +1010,15 @@ impl SimConfig {
     pub fn from_env(default_speed: f32, load_image: Option<ImageLoader>) -> SimConfig {
         let mut c = SimConfig {
             speed: SimSpeed::from_env(default_speed),
+            cold_start: std::env::var("FLEXDRUM_SIM_COLD").is_ok_and(|v| v == "1"),
             ..SimConfig::default()
         };
+        if let Ok(v) = std::env::var("FLEXDRUM_SIM_MODEL") {
+            match Model::from_key(&v) {
+                Some(m) => c.model = m,
+                None => log::warn!("FLEXDRUM_SIM_MODEL: no scanner {v:?}; simulating the 848"),
+            }
+        }
         if let Some((strip, holder)) = std::env::var("FLEXDRUM_SIM_STRIP")
             .ok()
             .and_then(|v| SimStrip::parse(&v))
@@ -974,15 +1059,34 @@ impl SimConfig {
         c
     }
 
-    /// A simulator in this state, as it is after power-on.
+    /// The simulated [`SimConfig::model`] in this state, as it is after power-on. Fails for a
+    /// model that has no simulator yet.
+    pub fn device(&self) -> crate::Result<Box<dyn ScsiDevice>> {
+        match self.model {
+            m if m.protocol() == Protocol::One => Ok(Box::new(SimProtocol1::from_config(self))),
+            m if m.is_supported() => Ok(Box::new(self.build())),
+            m => Err(crate::Error::Unsupported(format!(
+                "there is no simulated {} yet",
+                m.name()
+            ))),
+        }
+    }
+
+    /// What is on the film.
+    fn film(&self) -> FilmModel {
+        let mut film = FilmModel::new(test_chart);
+        if let Some(image) = &self.image {
+            film.image = Some(PlacedImage::fit(image.clone(), FilmModel::image_area()));
+        }
+        film.strip = self.strip.clone();
+        film
+    }
+
+    /// A simulated protocol 2 scanner in this state.
     pub fn build(&self) -> Sim848 {
         let mut sim = Sim848::new(test_chart);
-        if let Some(image) = &self.image {
-            sim = sim.with_image(image.clone());
-        }
-        if let Some(strip) = &self.strip {
-            sim = sim.with_strip(strip.clone());
-        }
+        sim.model = self.model;
+        sim.film = self.film();
         sim.holder = self.holder;
         sim.speed = self.speed.clone();
         sim.focus_tilt = self.focus_tilt_mm / 10.0;
@@ -1001,6 +1105,16 @@ fn parse_holder(v: &str) -> Option<u16> {
     }
 }
 
+/// The flatbed's focus points on a 2848's Focus page, after the film's: CCD and optic position
+/// and dpi x 100 (FlexColor's defaults for slots 9, 17, 19 and 14, their order on the page
+/// inferred). The driver skips them.
+const FLATBED_POINTS: [(u32, u32, u32); 4] = [
+    (847800, 1146300, 320000),
+    (795700, 939100, 180000),
+    (415500, 454700, 92800),
+    (30000, 37700, 65000),
+];
+
 /// Most blur the simulated lens shows, in pixels either side.
 const MAX_BLUR_PX: i64 = 16;
 
@@ -1011,13 +1125,17 @@ struct FocusRows {
 }
 
 /// The magnification (take-one dpi) and the CCD position of sharp focus the factory
-/// calibration gives for carriages at `ccd` and `optic`. Moving both carriages together keeps
-/// their difference, which fixes the magnification even off focus. None outside the zoom range.
-fn nominal_focus(ccd: u32, optic: u32) -> Option<(f32, u32)> {
-    let k = crate::optics::Calibration::DEFAULT.constants();
+/// calibration `cal` gives for carriages at `ccd` and `optic`. Moving both carriages together keeps
+/// their difference, which fixes the magnification even off focus. None outside the zoom range,
+/// and for optics that do not move.
+fn nominal_focus(cal: &Calibration, ccd: u32, optic: u32) -> Option<(f32, u32)> {
+    if cal.model.fixed_optics() {
+        return None;
+    }
+    let k = cal.constants();
     let gap = |dpi: f32| i64::from(k.ccd_pos(dpi)) - i64::from(k.optic_pos(dpi));
     let want = i64::from(ccd) - i64::from(optic);
-    let (mut lo, mut hi) = (f848::MIN_DPI, f848::MAX_DPI);
+    let (mut lo, mut hi) = (cal.model.min_dpi(), cal.model.max_dpi());
     let (g_lo, g_hi) = (gap(lo), gap(hi));
     if want < g_lo.min(g_hi) || want > g_lo.max(g_hi) {
         return None;
@@ -1071,12 +1189,12 @@ fn blur_line(
         .collect()
 }
 
+/// A simulated protocol 2 scanner: an 848 unless [`Sim848::model`] says otherwise. The other
+/// models differ where [`crate::traits`] and [`crate::frames`] say they do.
 pub struct Sim848 {
-    film: Film,
-    /// Real image on the film in place of the film model inside its area.
-    image: Option<PlacedImage>,
-    /// Synthetic strip in place of the film model everywhere.
-    strip: Option<SimStrip>,
+    /// The scanner it is.
+    pub model: Model,
+    film: FilmModel,
     window: Window,
     mode: Mode,
     line: u32,
@@ -1085,6 +1203,8 @@ pub struct Sim848 {
     scanned: u32,
     /// The drum was moved home since the last dark read (for the `lit_dark` fault).
     drum_homed: bool,
+    /// Raw lines per CCD pixel along the drum in this image scan: the model's line factor, or 1.
+    line_factor: f32,
     /// This frame-id read sees a third of the light (the `dim_holder_reads` fault).
     dim_light: bool,
     pub dark_level: u16,
@@ -1158,16 +1278,20 @@ impl Sim848 {
         postponed_days: 0,
     };
 
+    fn calibration(&self) -> Calibration {
+        Calibration::for_model(self.model)
+    }
+
     pub fn new(film: Film) -> Sim848 {
         Sim848 {
-            film,
-            image: None,
-            strip: None,
+            model: Model::F848,
+            film: FilmModel::new(film),
             window: Window::default(),
             mode: Mode::Idle,
             line: 0,
             scanned: 0,
             drum_homed: false,
+            line_factor: 1.0,
             dim_light: false,
             dark_level: 120,
             white_level: 15200,
@@ -1189,29 +1313,19 @@ impl Sim848 {
     /// Puts `image` on the film, fitted and centered in the 60x60 frame; the film model shows
     /// around it. Scans see it at the film position the scan plan addresses.
     pub fn with_image(self, image: SimImage) -> Sim848 {
-        let f = crate::frames::FRAMES_848
-            .iter()
-            .find(|f| f.name == "60x60")
-            .expect("60x60 frame");
-        let area = FilmRect {
-            left: 0.0,
-            top: 0.0,
-            width: f.width_mode1,
-            height: f.height,
-        };
-        self.with_image_in(image, area)
+        self.with_image_in(image, FilmModel::image_area())
     }
 
     /// Like [`Sim848::with_image`] with an explicit frame area.
     pub fn with_image_in(mut self, image: SimImage, area: FilmRect) -> Sim848 {
-        self.image = Some(PlacedImage::fit(image, area));
+        self.film.image = Some(PlacedImage::fit(image, area));
         self
     }
 
     /// Scans `strip` in place of the film model (see [`SimStrip::parse`] for the holder it
     /// needs).
     pub fn with_strip(mut self, strip: SimStrip) -> Sim848 {
-        self.strip = Some(strip);
+        self.film.strip = Some(strip);
         self
     }
 
@@ -1241,29 +1355,16 @@ impl Sim848 {
         }
     }
 
-    /// Sleeps until the modeled scanner would have finished `cost`, counting the time already
-    /// spent producing the data since `start`.
+    /// [`pace`] for this scanner.
     fn pace(&mut self, start: Instant, cost: Duration) {
-        self.speed.add(cost);
-        let wall = self.speed.wall(cost);
-        if wall.is_zero() {
-            self.busy_until = None;
-            return;
-        }
-        let from = self.busy_until.map_or(start, |b| b.max(start));
-        let until = from + wall;
-        self.busy_until = Some(until);
-        let now = Instant::now();
-        if until > now {
-            std::thread::sleep(until - now);
-        }
+        pace(&self.speed, &mut self.busy_until, start, cost);
     }
 
     fn page(&self, page: u8) -> Vec<u8> {
         let len = pages::fixed_len(page)
             .map(usize::from)
             .unwrap_or(match page {
-                pages::FOCUS => 12 * 4 + 12,
+                pages::FOCUS => 12 * usize::from(self.model.scan_traits().focus_points) + 12,
                 pages::CCD => 0x23 + 4 * self.bad_columns.iter().map(Vec::len).sum::<usize>(),
                 _ => 0x10,
             });
@@ -1289,23 +1390,28 @@ impl Sim848 {
                 b[0x0D..0x0F].copy_from_slice(&(f848::DRUM_STEPS_PER_MM as u16).to_le_bytes());
             }
             pages::EXT_CONF => {
-                b[0x0F] = 10;
-                b[0x10] = 3;
+                (b[0x0F], b[0x10]) = self.model.scan_traits().fpga;
                 b[0x13] = 12;
             }
             pages::CONF => {
                 b[0x0B..0x15].copy_from_slice(b"IMACON    ");
-                b[0x16..0x20].copy_from_slice(b"SIM0000848");
+                let serial = format!("SIM{:0>7}", self.model.key().to_uppercase());
+                b[0x16..0x20].copy_from_slice(serial.as_bytes());
             }
             pages::FOCUS => {
-                b[0x0B] = 4;
-                let pts = crate::optics::Calibration::DEFAULT.points;
-                let dpis = [576000u32, 280000, 144000, 96000];
-                for (i, ((c, o), d)) in pts.iter().zip(dpis).enumerate() {
-                    put32(&mut b, 0x0C + 12 * i, *c);
-                    put32(&mut b, 0x10 + 12 * i, *o);
+                let t = self.model.scan_traits();
+                b[0x0B] = t.focus_points;
+                let film = t.default_points.iter().zip(t.default_points_dpi);
+                let points = film.map(|(&(c, o), d)| (c, o, d)).chain(FLATBED_POINTS);
+                for (i, (c, o, d)) in points.take(t.focus_points.into()).enumerate() {
+                    put32(&mut b, 0x0C + 12 * i, c);
+                    put32(&mut b, 0x10 + 12 * i, o);
                     put32(&mut b, 0x14 + 12 * i, d);
                 }
+            }
+            // The 646 always looks set for slides, which FlexColor expects of it.
+            pages::SCANNER_STATUS => {
+                b[0x0C] = u8::from(self.model.scan_traits().slide_state == Some(true));
             }
             pages::CCD => {
                 b[0x0B..0x0D].copy_from_slice(&4000u16.to_le_bytes());
@@ -1344,14 +1450,19 @@ impl Sim848 {
         }
     }
 
+    /// Where the center of CCD pixel `px` sees the film, `pitch` cm a pixel: from the left edge,
+    /// or from the right edge of a full line where the model mirrors.
+    fn film_x(&self, px: i64, pitch: f32, take: u32) -> f32 {
+        if self.model.mirrored() {
+            (i64::from(f848::CCD_PIXELS / take) - 1 - px) as f32 * pitch
+        } else {
+            px as f32 * pitch
+        }
+    }
+
     /// Transmission of the film at a point, before focus.
     fn film_at(&self, x_cm: f32, y_cm: f32, c: usize) -> f32 {
-        match (&self.strip, &self.image) {
-            (Some(s), _) => s.transmission(x_cm, y_cm, c),
-            // Around a real image the film is plain base, like a rebate.
-            (None, Some(i)) => i.transmission(x_cm, y_cm, c).unwrap_or(i.base[c]),
-            (None, None) => (self.film)(x_cm, y_cm, c),
-        }
+        self.film.at(x_cm, y_cm, c)
     }
 
     /// Film transmission of channel `c` along `n` pixels of a CCD line from pixel `x0`, at
@@ -1369,7 +1480,7 @@ impl Sim848 {
         defocus: f32,
     ) -> Vec<f32> {
         let pitch = 2.54 / dpi;
-        let x_cm = |px: i64| px as f32 * pitch;
+        let x_cm = |px: i64| self.film_x(px, pitch, take);
         if self.focus_tilt <= 0.0 && defocus <= 0.0 {
             return (i64::from(x0)..i64::from(x0 + n))
                 .map(|px| self.film_at(x_cm(px), y_cm, c))
@@ -1388,7 +1499,7 @@ impl Sim848 {
     /// Blur in CCD pixels with the carriages at `ccd` and `optic`: none within 25 steps of
     /// sharp focus, then a pixel more for every 200 steps.
     fn defocus_px(&self, ccd: u32, optic: u32) -> f32 {
-        let Some((_, nominal)) = nominal_focus(ccd, optic) else {
+        let Some((_, nominal)) = nominal_focus(&self.calibration(), ccd, optic) else {
             return 0.0;
         };
         let off = i64::from(ccd) - i64::from(nominal) - i64::from(self.focus_error);
@@ -1408,13 +1519,11 @@ impl Sim848 {
         );
         if self.focus_rows.is_none() {
             // The pixels lie at the optics' magnification, not the window's resolution.
-            let dpi =
-                nominal_focus(w.ccd_pos, w.optic_pos).map_or(3200.0, |(d, _)| d) / f32::from(take);
+            let dpi = nominal_focus(&self.calibration(), w.ccd_pos, w.optic_pos)
+                .map_or(3200.0, |(d, _)| d)
+                / f32::from(take);
             let pitch = 2.54 / dpi;
-            let y_cm = w
-                .drum_pos
-                .saturating_sub(crate::optics::Calibration::DEFAULT.drum_start)
-                as f32
+            let y_cm = w.drum_pos.saturating_sub(self.calibration().drum_start) as f32
                 / f848::DRUM_STEPS_PER_MM as f32
                 / 10.0;
             let lo = i64::from(w.x) - MAX_BLUR_PX - 1;
@@ -1467,16 +1576,18 @@ impl Sim848 {
         let take = u32::from(w.take.max(1));
         let special = f848::special_pixels(w.take.max(1));
         let gap = f848::line_gap(w.take.max(1));
-        let dpi = w.resolution as f32 / 10000.0;
+        // The window's resolution is the one along the drum; the CCD's comes from the optics.
+        let line_dpi = w.resolution as f32 / 10000.0;
+        let dpi = line_dpi / self.line_factor;
+        let gap = gap as f32 * self.line_factor;
         // The film under each channel's row: B row sees film line i, G line i - g, R line i - 2g.
         let film: Vec<Vec<f32>> = match self.mode {
             Mode::Image => {
                 let defocus = self.defocus_px(w.ccd_pos, w.optic_pos);
                 (0..3)
                     .map(|c| {
-                        let film_line =
-                            (w.y + self.line) as f32 - (2 - c as u32) as f32 * gap as f32;
-                        let y_cm = film_line.max(0.0) * 2.54 / dpi;
+                        let film_line = (w.y + self.line) as f32 - (2 - c as u32) as f32 * gap;
+                        let y_cm = film_line.max(0.0) * 2.54 / line_dpi;
                         self.focused_line(w.x, w.width, y_cm, c, take, dpi, defocus)
                     })
                     .collect()
@@ -1551,7 +1662,38 @@ impl ScsiDevice for Sim848 {
     }
 }
 
+/// ILLEGAL REQUEST with this additional sense code.
+fn illegal(asc: u8) -> TransportError {
+    TransportError::CheckCondition(Sense {
+        raw: vec![
+            0x70, 0, 0x05, 0, 0, 0, 0, 10, 0, 0, 0, 0, asc, 0, 0, 0, 0, 0,
+        ],
+    })
+}
+
 impl Sim848 {
+    /// The line factor of the image window: its resolution along the drum over the one its
+    /// carriage positions give across it. None for a window this model does not scan: one
+    /// outside its zoom range, wider than the CCD, or with any factor but 1 and the model's
+    /// own. What a real scanner does with such a window is not known.
+    fn image_line_factor(&self) -> Option<f32> {
+        let w = &self.window;
+        if w.x + w.width > f848::CCD_PIXELS / u32::from(w.take.max(1)) {
+            return None;
+        }
+        let optical = if self.model.fixed_optics() {
+            self.model.max_dpi()
+        } else {
+            let (ccd, optic) = (w.ccd_pos, w.optic_pos);
+            nominal_focus(&self.calibration(), ccd, optic)?.0
+        };
+        let ratio = w.resolution as f32 / 10000.0 * f32::from(w.take) / optical;
+        let own = self.model.scan_traits().line_factor as f32;
+        [1.0, own]
+            .into_iter()
+            .find(|f| (ratio / f - 1.0).abs() < 0.02)
+    }
+
     fn fault(
         &mut self,
         fault: Injected,
@@ -1614,7 +1756,7 @@ impl Sim848 {
                 let mut inq = [0u8; 96];
                 inq[0] = 6;
                 inq[8..16].copy_from_slice(&self.vendor);
-                inq[16..32].copy_from_slice(b"Flextight 848   ");
+                inq[16..32].copy_from_slice(format!("{:<16}", self.model.product()).as_bytes());
                 inq[32..36].copy_from_slice(b"R185");
                 let n = buf.len().min(96);
                 buf[..n].copy_from_slice(&inq[..n]);
@@ -1647,6 +1789,9 @@ impl Sim848 {
                 self.window = Window::decode(d).ok_or(TransportError::Status(2))?;
                 Ok(d.len())
             }
+            // Nothing to read a holder's code with, or no lens to sweep.
+            (0xF0, _) if cdb[3] == 2 && !self.model.reads_holder_code() => Err(illegal(0x24)),
+            (0x1B, _) if cdb[3] == 6 && !self.model.has_autofocus() => Err(illegal(0x24)),
             (0xF0, _) => {
                 self.mode = match (cdb[3], cdb[2], cdb[4]) {
                     (1, 1, 0) => Mode::White, // sub 2
@@ -1671,6 +1816,7 @@ impl Sim848 {
                 Ok(buf.len())
             }
             (0x1B, DataPhase::In(buf)) => {
+                self.line_factor = self.image_line_factor().ok_or_else(|| illegal(0x26))?;
                 self.mode = Mode::Image;
                 self.line = 0;
                 self.scanned = if self.faults.0.lock().unwrap().slow_lines.is_some() {
@@ -1717,12 +1863,9 @@ impl Sim848 {
             }
             (0xE4 | 0x2A | 0xD0, DataPhase::Out(d)) => Ok(d.len()),
             (0xD0 | 0x00, _) => Ok(0),
-            (op, _) => Err(TransportError::CheckCondition(Sense {
-                raw: vec![
-                    0x70, 0, 0x05, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0x20, 0, 0, 0, 0, 0,
-                ],
-            }))
-            .inspect_err(|_| log::warn!("sim: unsupported opcode {op:#04x}")),
+            (op, _) => {
+                Err(illegal(0x20)).inspect_err(|_| log::warn!("sim: unsupported opcode {op:#04x}"))
+            }
         }
     }
 }
@@ -2138,7 +2281,8 @@ mod tests {
         for dpi in [1000.0f32, 1575.0, 3200.0, 6300.0, 7900.0] {
             let (ccd, optic) = (k.ccd_pos(dpi), k.optic_pos(dpi));
             for shift in [0u32, 4000, 10000] {
-                let (d, nominal) = nominal_focus(ccd + shift, optic + shift).unwrap();
+                let (d, nominal) =
+                    nominal_focus(&Calibration::DEFAULT, ccd + shift, optic + shift).unwrap();
                 assert!((d - dpi).abs() < 2.0, "{dpi}: {d}");
                 assert!((i64::from(nominal) - i64::from(ccd)).abs() <= 10, "{dpi}");
             }

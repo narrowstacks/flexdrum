@@ -10,6 +10,7 @@ use flextight::api::{
     self, Capabilities, Detection, HolderDetection, LinearScan, Observer, PartialScan, ScanSpec,
 };
 use flextight::frames::{FRAMES_848, Frame};
+use flextight::model::Model;
 
 use crate::client::Link;
 use crate::wire::{LinkError, ToHost};
@@ -154,6 +155,7 @@ pub struct RemoteSession {
     firmware: String,
     simulated: bool,
     capabilities: Capabilities,
+    model: Model,
     /// Why the session cannot be used any more.
     lost: Option<String>,
     next_job: u64,
@@ -186,9 +188,11 @@ impl RemoteSession {
                     simulated,
                     ..
                 } => {
-                    let capabilities = Capabilities::for_scanner(&name).ok_or_else(|| {
-                        flextight::Error::Unsupported(format!("{name} on the scanner host"))
-                    })?;
+                    let (model, capabilities) = Model::from_name(&name)
+                        .zip(Capabilities::for_scanner(&name))
+                        .ok_or_else(|| {
+                            flextight::Error::Unsupported(format!("{name} on the scanner host"))
+                        })?;
                     return Ok(RemoteSession {
                         link,
                         events,
@@ -198,6 +202,7 @@ impl RemoteSession {
                         firmware,
                         simulated,
                         capabilities,
+                        model,
                         lost: None,
                         next_job: 1,
                     });
@@ -251,7 +256,7 @@ impl RemoteSession {
     /// the holder it finds, which is canceled once the holder is known.
     pub fn detect_holder(&mut self, obs: &mut dyn Observer) -> Result<HolderDetection, Error> {
         let (detection, frame) = self.read_holder(obs)?;
-        Ok(HolderDetection::new(detection, frame.as_ref()))
+        Ok(HolderDetection::new(self.model, detection, frame.as_ref()))
     }
 
     fn read_holder(&mut self, obs: &mut dyn Observer) -> Result<(Detection, Option<Frame>), Error> {
@@ -299,7 +304,9 @@ impl RemoteSession {
             Some(_) => None,
         };
         let (frame, request) = spec
-            .request(|| Ok(read.expect("the holder is read when no frame is named")))
+            .request(self.model, || {
+                Ok(read.expect("the holder is read when no frame is named"))
+            })
             .map_err(ScanError::new)?;
         self.usable().map_err(ScanError::new)?;
         let id = self.next_job;

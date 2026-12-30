@@ -1,6 +1,6 @@
 ---
 title: The Welcome Guide
-description: The first steps after you install Flexdrum: connection, firmware, folder, files and appearance.
+description: The first steps after you install Flexdrum: connection, scanner, firmware, folder, files and appearance.
 section: get-started
 order: 20
 elements:
@@ -22,15 +22,16 @@ If you find a problem, click **Open GitHub Issues** and [report it](https://gith
 ## The steps
 
 1. **Where is your Flextight?** Select **On This Computer** for a FireWire scanner on this computer. Select **On Another Computer** for a [network scanner](help:network-host). Select **No Scanner Now** to open files only.
-2. **Add the scanner firmware.** Select the FlexColor download. See [scanner firmware](help:firmware).
-3. **Connect.** Turn on the scanner and click **Connect**. For a network scanner, select the scanner host and type its pairing code.
-4. **Where do your scans go?** Select the folder for scans and exports, then click **Use This Folder**.
-5. **Open .fff and .3f files in Flexdrum?** Then a double-click on a 3F file opens it in Flexdrum.
-6. **How do you want Flexdrum to look?** Select a [theme](help:themes), **Flat** or **Rich**, the effect on the **Unscanned area** during a scan, and the glow around the scan line. A small preview above the settings runs a sample scan with your settings, and the window changes too. **Aurora** and **Embers** need full effects: on a computer that uses light effects, the preview shows **Blur** or **Shimmer** in their place, as a real scan does. To see a theme before you select it, put the pointer on it in the **Theme** menu. **System** is the default: it uses Dark or Light, as your computer does.
+2. **Which Flextight do you have?** Select each scanner that you plan to use. If a scanner is connected to this computer and turned on, Flexdrum selects it for you. If you turn on the scanner later, click **Find Scanners**. The note below each name tells you if we tested the scanner. See [supported scanners](help:supported-scanners).
+3. **Add the scanner firmware.** Select the FlexColor download. Flexdrum imports the files for the scanners that you selected. See [scanner firmware](help:firmware).
+4. **Connect.** Turn on the scanner and click **Connect**. For a network scanner, select the scanner host and type its pairing code.
+5. **Where do your scans go?** Select the folder for scans and exports, then click **Use This Folder**.
+6. **Open .fff and .3f files in Flexdrum?** Then a double-click on a 3F file opens it in Flexdrum.
+7. **How do you want Flexdrum to look?** Select a [theme](help:themes), **Flat** or **Rich**, the effect on the **Unscanned area** during a scan, and the glow around the scan line. A small preview above the settings runs a sample scan with your settings, and the window changes too. **Aurora** and **Embers** need full effects: on a computer that uses light effects, the preview shows **Blur** or **Shimmer** in their place, as a real scan does. To see a theme before you select it, put the pointer on it in the **Theme** menu. **System** is the default: it uses Dark or Light, as your computer does.
 
 You can click **Skip** at each step after the notice. You can do each step later in Settings. The button that goes to the next step is at the bottom right.
 
-After **No Scanner Now**, the guide does not show the firmware and connection steps, so it counts 4 steps, not 5.
+After **No Scanner Now**, the guide does not show the scanner, firmware and connection steps, so it counts 4 steps, not 6.
 
 The last step has a switch for notifications when a batch ends. Then click **Make a Preview**, **Open a File** or **Try the Simulator**.
 

@@ -1,0 +1,48 @@
+# The scanners the person plans to use: the welcome guide asks, Settings > Connect changes the
+# answer, and the firmware import asks for the files of each of them (issue 851).
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+expect sheet: Some(Setup)
+expect scanners: [] model=848
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
+click-id setup-choice-local
+expect setup: q=Scanners step=Some(2) of 6
+# No answer yet: nothing is selected and there is no Continue.
+expect-hidden setup-continue
+shot scanner-models-guide.png
+click-id scanner-model-848
+click-id scanner-model-photo
+expect scanners: ["848", "photo"] model=848
+expect-visible setup-continue
+shot scanner-models-guide-two.png
+# The import needs both sets, and the page names the files.
+click-id setup-continue
+expect setup: q=Firmware step=Some(3) of 6
+expect real scanner: needs firmware
+shot scanner-models-guide-firmware.png
+firmware-fixture fw-fixture
+import-firmware fw-fixture
+wait-for photo Checked (not a known release) M414
+expect real scanner: enabled
+shot scanner-models-guide-firmware-done.png
+keys escape
+expect sheet: None
+# Settings > Connect shows the same list. One scanner always stays selected.
+keys secondary-,
+click-id pref-pane-connect
+scroll-to scanner-model-progression3
+scroll-to scanner-model-848
+expect-visible scanner-model-848
+shot scanner-models-settings.png
+click-id scanner-model-848
+expect scanners: ["photo"]
+click-id scanner-model-photo
+expect scanners: ["photo"]
+# A scanner of another firmware family: its files are missing.
+scroll-to scanner-model-x5
+click-id scanner-model-x5
+expect scanners: ["photo", "x5"]
+expect real scanner: needs firmware
+scroll-to pref-fw-import
+shot scanner-models-settings-missing.png

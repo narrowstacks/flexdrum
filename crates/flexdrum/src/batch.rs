@@ -9,7 +9,7 @@ pub use flexdrum_imaging::orient::Orient;
 use flextight::frames::Frame;
 use flextight::model::f848;
 use flextight::optics::Calibration;
-use flextight::scanner::{ScanPlan, ScanRequest, plan_scan};
+use flextight::scanner::{ScanPlan, ScanRequest, plan_scan, resolutions};
 
 /// Smallest crop edge sent to the scanner, in cm.
 const MIN_CROP_CM: f32 = 0.1;
@@ -202,9 +202,6 @@ pub const DPI_STEPS: [f32; 6] = [1600.0, 2400.0, 3200.0, 4000.0, 6300.0, 8000.0]
 /// The shares of native offered, in percent.
 pub const PERCENT_STEPS: [u8; 3] = [75, 50, 25];
 
-/// Highest resolution the lens reaches when it zooms in on a crop.
-pub const MAX_DPI: f32 = flextight::model::f848::MAX_DPI;
-
 /// One choice of the resolution control.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolutionChoice {
@@ -217,14 +214,15 @@ pub struct ResolutionChoice {
 
 /// Native first, then every step that is not native itself. Steps above `native` need the lens
 /// to zoom in on a crop, so they are only enabled with `zoom`.
-pub fn resolution_choices(native: f32, zoom: bool) -> Vec<ResolutionChoice> {
+pub fn resolution_choices(native: f32, zoom: bool, max: f32) -> Vec<ResolutionChoice> {
     let mut out = vec![ResolutionChoice {
         resolution: Resolution::Native,
         dpi: native,
         enabled: true,
     }];
     for d in DPI_STEPS {
-        if (d - native).abs() <= 1.0 {
+        // Native has its own row, and nothing is above what the lens reaches.
+        if (d - native).abs() <= 1.0 || d > max {
             continue;
         }
         out.push(ResolutionChoice {
@@ -249,9 +247,10 @@ pub fn resolution_choices(native: f32, zoom: bool) -> Vec<ResolutionChoice> {
 pub fn resolution_menu(
     native: f32,
     zoom: bool,
+    max: f32,
     current: Resolution,
 ) -> (Vec<ResolutionChoice>, Vec<ResolutionChoice>) {
-    let (mut fixed, percent): (Vec<_>, Vec<_>) = resolution_choices(native, zoom)
+    let (mut fixed, percent): (Vec<_>, Vec<_>) = resolution_choices(native, zoom, max)
         .into_iter()
         .partition(|c| !matches!(c.resolution, Resolution::Percent(_)));
     fixed.sort_by(|a, b| b.dpi.total_cmp(&a.dpi));
@@ -265,8 +264,8 @@ pub fn resolution_menu(
 
 /// `r` when the control offers it enabled for this frame and zoom setting, else Native: a
 /// resolution the control cannot show as selected is never kept.
-pub fn offered_resolution(r: Resolution, native: f32, zoom: bool) -> Resolution {
-    let ok = resolution_choices(native, zoom)
+pub fn offered_resolution(r: Resolution, native: f32, zoom: bool, max: f32) -> Resolution {
+    let ok = resolution_choices(native, zoom, max)
         .iter()
         .any(|c| c.enabled && c.resolution == r);
     if ok { r } else { Resolution::Native }
@@ -401,27 +400,34 @@ pub fn plan_crop(
         Resolution::Dpi(d) => Some(d),
     };
     req.zoom_to_crop = opts.zoom;
+    // A share of native: of what this crop scans at natively, zoomed or not. Native itself may
+    // have too many lines for the scanner.
+    let share = |req: &mut ScanRequest| {
+        if let Resolution::Percent(_) = opts.resolution
+            && let Some(native) = resolutions(req, cal).ok().and_then(|r| r.first().copied())
+        {
+            req.dpi = Some(opts.resolution.dpi(native));
+        }
+    };
+    share(&mut req);
     let mut note = None;
     if req.zoom_to_crop && plan_scan(&req, cal).is_err() {
         req.zoom_to_crop = false;
         note = Some("not centered, scanned without zoom");
-    }
-    // A share of native: of what this crop scans at natively, zoomed or not.
-    if let Resolution::Percent(_) = opts.resolution
-        && let Ok(native) = plan_scan(&req, cal)
-    {
-        req.dpi = Some(opts.resolution.dpi(native.dpi));
+        share(&mut req);
     }
     let mut limited = false;
     if let Some(max) = opts.max_bytes {
         // FlexColor scales the dpi by the square root of the overshoot and resamples; scans
-        // here are taken at the scanner's own steps (takes), so step to coarser takes until the
-        // file fits, or the coarsest is reached.
-        while let Ok(p) = plan_scan(&req, cal)
-            && bytes_3f(p.width, p.lines) > max
-            && let Some(&next) = f848::TAKES.iter().find(|&&t| t > p.take)
-        {
-            req.dpi = Some(p.take_one_dpi / f32::from(next));
+        // here are taken at the scanner's own steps, so step to coarser ones until the file fits,
+        // or the coarsest is reached. A step the scanner refuses as too long does not fit either.
+        let wanted = req.dpi.unwrap_or(f32::INFINITY);
+        let steps = resolutions(&req, cal).unwrap_or_default();
+        for dpi in steps.into_iter().skip(1).filter(|d| *d < wanted - 0.5) {
+            if plan_scan(&req, cal).is_ok_and(|p| bytes_3f(p.width, p.lines) <= max) {
+                break;
+            }
+            req.dpi = Some(dpi);
             limited = true;
         }
     }
@@ -614,7 +620,8 @@ impl OutputFormat {
 
 /// Line period of a take, in seconds: the longest integration auto-exposure uses for it
 /// (`f848::MAX_AUTO_INTEGRATION`, what color negatives and most slides get), within the take's
-/// limits, plus the transfer. Thin film exposes for less and scans a little faster.
+/// limits, plus the transfer. Thin film exposes for less and scans a little faster. Only the 848
+/// was timed; for another model this is a first guess until its own scans are measured.
 fn line_period_s(take: u8) -> f32 {
     let take = take.clamp(1, 4);
     let (min, max) = f848::INTEGRATION[usize::from(take - 1)];
@@ -1289,7 +1296,7 @@ mod resolution_tests {
 
     #[test]
     fn native_first_and_never_twice() {
-        let c = resolution_choices(3200.0, false);
+        let c = resolution_choices(3200.0, false, f848::MAX_DPI);
         assert_eq!(c[0].resolution, Resolution::Native);
         assert_eq!(c[0].dpi, 3200.0);
         assert!(!c.iter().any(|c| c.resolution == Resolution::Dpi(3200.0)));
@@ -1299,7 +1306,7 @@ mod resolution_tests {
     #[test]
     fn menu_never_shows_one_dpi_twice() {
         // 3200 native: 50 % is 1600 and 75 % is 2400, both fixed steps.
-        let (fixed, percent) = resolution_menu(3200.0, false, Resolution::Native);
+        let (fixed, percent) = resolution_menu(3200.0, false, f848::MAX_DPI, Resolution::Native);
         // Highest dpi first, Native in its place (8000 ... 3200 native ... 1600).
         assert!(fixed.windows(2).all(|w| w[0].dpi > w[1].dpi));
         assert_eq!(fixed[0].dpi, 8000.0);
@@ -1307,14 +1314,14 @@ mod resolution_tests {
         let left: Vec<_> = percent.iter().map(|c| c.resolution).collect();
         assert_eq!(left, vec![Resolution::Percent(25)]);
         // The current choice always stays, so the menu can show it as checked.
-        let (_, percent) = resolution_menu(3200.0, false, Resolution::Percent(50));
+        let (_, percent) = resolution_menu(3200.0, false, f848::MAX_DPI, Resolution::Percent(50));
         assert!(
             percent
                 .iter()
                 .any(|c| c.resolution == Resolution::Percent(50))
         );
         // 4000 native (a smaller holder): 75 % is 3000, which no fixed step gives.
-        let (_, percent) = resolution_menu(4000.0, false, Resolution::Native);
+        let (_, percent) = resolution_menu(4000.0, false, f848::MAX_DPI, Resolution::Native);
         assert!(
             percent
                 .iter()
@@ -1324,8 +1331,8 @@ mod resolution_tests {
 
     #[test]
     fn steps_above_native_need_zoom() {
-        let off = resolution_choices(3200.0, false);
-        let on = resolution_choices(3200.0, true);
+        let off = resolution_choices(3200.0, false, f848::MAX_DPI);
+        let on = resolution_choices(3200.0, true, f848::MAX_DPI);
         for (a, b) in off.iter().zip(&on) {
             assert_eq!(a.enabled, a.dpi <= 3200.0, "{a:?}");
             assert!(b.enabled, "{b:?}");
@@ -1335,15 +1342,18 @@ mod resolution_tests {
     #[test]
     fn hidden_values_fall_back_to_native() {
         let r = Resolution::Dpi(8000.0);
-        assert_eq!(offered_resolution(r, 3200.0, true), r);
-        assert_eq!(offered_resolution(r, 3200.0, false), Resolution::Native);
+        assert_eq!(offered_resolution(r, 3200.0, true, f848::MAX_DPI), r);
+        assert_eq!(
+            offered_resolution(r, 3200.0, false, f848::MAX_DPI),
+            Resolution::Native
+        );
         // A step equal to native is shown as Native.
         assert_eq!(
-            offered_resolution(Resolution::Dpi(3200.0), 3200.0, false),
+            offered_resolution(Resolution::Dpi(3200.0), 3200.0, false, f848::MAX_DPI),
             Resolution::Native
         );
         assert_eq!(
-            offered_resolution(Resolution::Dpi(1600.0), 3200.0, false),
+            offered_resolution(Resolution::Dpi(1600.0), 3200.0, false, f848::MAX_DPI),
             Resolution::Dpi(1600.0)
         );
     }
@@ -1351,7 +1361,7 @@ mod resolution_tests {
     /// FlexColor's `Calc3fResolution`: take-one dpi x pct / 100, always selectable.
     #[test]
     fn percent_is_a_share_of_native() {
-        let c = resolution_choices(3200.0, false);
+        let c = resolution_choices(3200.0, false, f848::MAX_DPI);
         let half = c
             .iter()
             .find(|c| c.resolution == Resolution::Percent(50))
@@ -1359,7 +1369,7 @@ mod resolution_tests {
         assert_eq!((half.dpi, half.enabled), (1600.0, true));
         assert_eq!(Resolution::Percent(25).dpi(4000.0), 1000.0);
         let r = Resolution::Percent(75);
-        assert_eq!(offered_resolution(r, 3200.0, false), r);
+        assert_eq!(offered_resolution(r, 3200.0, false, f848::MAX_DPI), r);
     }
 }
 
@@ -1428,6 +1438,43 @@ mod estimate_tests {
         );
         assert!(!roomy.limited);
         assert_eq!(roomy.plan.unwrap().dpi, free.plan.unwrap().dpi);
+    }
+
+    #[test]
+    fn a_size_limit_and_a_share_work_on_the_other_scanners() {
+        use flextight::model::Model;
+        let job = |model, name, resolution, max_bytes| {
+            let f = flextight::frames::by_name(model, name).unwrap();
+            let o = ScanOptions {
+                resolution,
+                zoom: false,
+                max_bytes,
+            };
+            let cal = Calibration::for_model(model);
+            plan_crop(f, (f.width_mode1, f.height), Crop::WHOLE, &o, &cal)
+        };
+        // The X5 has one step for a 4x5: a limit it cannot reach ends the search.
+        for model in [Model::F949, Model::X5] {
+            assert!(
+                job(model, "4\"x5\"", Resolution::Native, Some(1))
+                    .plan
+                    .is_ok()
+            );
+        }
+        // A strip is too long for the 646 at native resolution, and not at less.
+        for model in [Model::F646, Model::X1] {
+            assert!(
+                job(model, "24x36x6", Resolution::Native, None)
+                    .plan
+                    .is_err()
+            );
+            let half = job(model, "24x36x6", Resolution::Percent(50), None);
+            assert_eq!(half.plan.unwrap().take, 2);
+            assert!(!half.limited);
+            let lowered = job(model, "24x36x6", Resolution::Native, Some(u64::MAX));
+            assert_eq!(lowered.plan.unwrap().take, 2);
+            assert!(lowered.limited);
+        }
     }
 
     /// A skewed crop scans its whole box (same request) and comes out the size of the

@@ -12,7 +12,7 @@ use super::shortcuts;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
-use crate::session::{Command, Source};
+use crate::session::Command;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
@@ -223,13 +223,13 @@ impl Workspace {
                     .when(!self.shows_start_card() && self.lost.is_none(), |b| {
                         b.child(control(
                             "sim",
-                            button("sim", ButtonKind::Secondary, ButtonSize::Small, cx)
-                                .icon(icon(IconName::Cpu))
-                                .label(t!("toolbar-use-simulator"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.session.send(Command::Connect(Source::Simulator));
-                                    cx.notify();
-                                })),
+                            self.simulator_button(
+                                "sim",
+                                ButtonKind::Secondary,
+                                t!("toolbar-use-simulator"),
+                                false,
+                                cx,
+                            ),
                         ))
                     })
                     .child(control(

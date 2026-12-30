@@ -1,0 +1,10 @@
+# The first Precision has fewer pixels on its sensor than the others: Native, and the steps that
+# it can scan, follow it (#855).
+# env: FLEXDRUM_SIM_MODEL=precision
+sim
+idle 60
+expect model=precision
+expect resolution: Native zoom=false readout=2400 dpi
+click-id res-dropdown
+click-id res-3200
+expect resolution: Native zoom=false

@@ -69,7 +69,7 @@ stays disabled until a verified set is present; the simulator works without one.
   macOS, `$FLEXDRUM_CONFIG_DIR` when set) with `manifest.json` (source, origin path inside it,
   size, SHA-256, version, known release, warnings). Written to a temp folder and renamed into
   place. On launch the files are hashed again against the manifest; a changed file counts as no
-  firmware. `import::load_installed` gives the driver a `FirmwareSet`.
+  firmware. `import::load_microcode` gives the driver the file that an older scanner takes at power-on.
 - **CLI**: `flexctl firmware import SOURCE [--root DIR] [--check]`, `flexctl firmware show`.
 - **App** (`crates/flexdrum/src/workspace/firmware.rs`): the "Scanner Firmware" sheet opens once
   on the first launch without firmware (not under the UI harness unless the script sets

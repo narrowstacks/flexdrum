@@ -1,14 +1,15 @@
 # flextight
 
-A driver for Hasselblad/Imacon Flextight film scanners (protocol 2: 848, 646, 949, X1, X5),
-reimplemented from FlexColor 4.8.13 for interoperability. Part of [Flexdrum](../../README.md);
+A driver for Hasselblad/Imacon Flextight film scanners, reimplemented from FlexColor 4.8.13 and 4.0.3 for interoperability. Part of [Flexdrum](../../README.md);
 the app, `flexctl` and the Python bindings all scan through it.
 
 Status: the Flextight 848 scans with it over FireWire on Windows (the `scsiscan` backend) and
 on macOS Big Sur (Apple's FireWire stack), including calibration, holder detection, previews,
 final scans and the autofocus sweep. The ASFireWire path for macOS 26 and later and the other
-models have not been run on hardware yet. Nothing in this crate writes to
-scanner flash.
+models have not been run on hardware yet, except the Flextight Photo, which scans over SCSI on
+Linux. The older SCSI scanners (Precision, Precision II and III, Progression and Progression III,
+film only) and the 646, 343, 949, 2848 (film only), X1 and
+X5 scan in their simulators. Nothing in this crate writes to scanner flash.
 
 ## Stable API
 
@@ -48,10 +49,11 @@ change in any release.
 | `discovery` | Lists Flextight targets from the transport |
 | `model`, `frames`, `holders`, `optics` | Models, the frame table, holder code reading, lens zoom steps |
 | `calibration`, `calib_cache`, `lines`, `pages` | Dark and white calibration, its reuse, line realignment and defective-column repair, the scanner's mode pages |
+| `protocol1` (private) | The older SCSI scanners: their ten commands, scan path, flash and firmware start |
 | `focus` | The autofocus sweep and focus measurement |
 | `firmware` | Firmware and FPGA check and load, import from FlexColor's Mac or Windows installers |
 | `cdb`, `sense`, `retry`, `state` | Commands, sense codes with what to do, bounded retries, session state |
-| `sim` | A simulated 848 for tests and development, configured from `FLEXDRUM_SIM_*` |
+| `sim` | A simulated scanner of each model but the RF, for tests and development, configured from `FLEXDRUM_SIM_*` |
 | `trace`, `bringup` | SCSI trace record and replay, and the hardware bring-up kit |
 | `usage`, `profiles` | The scanner's usage log, holder profiles |
 

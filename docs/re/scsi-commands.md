@@ -39,7 +39,7 @@ Notation: `aa` = argument byte, `LL..` = length, all CDB multi-byte fields big-e
 | 28 | READ(10) image/line data | `28 00 TT QQhi QQlo NN LL LL LL 00` | in | `ReadData` 00390ca4 | P2: `TT`=data type (1 = 16-bit image line; fixed-white reads use other codes and `code+0x10`), `QQ`=qualifier (always 1 from callers), `NN = !param_4`. P1: addr = `OSVersion()<<8`, giving `CDB[4]=0x28` on Mac. Length = `count*2` when `TT==1`. Semantics of `TT/QQ/NN`: **I**. Layout: **C** |
 | 2A | WRITE(10) firmware/FPGA | `2A 00 TT 00 00 01 LL LL LL 00` | out | `WriteData` 0038fe7e, `DownloadP8000Firmware` 003a7ff2 | Download = one 8-byte header to target `TT-1` (capped at 0x70): `LE32 length, LE32 byte-sum`, then 0x1000-byte chunks to target `TT`. Targets: 6 = OS code, 2 = main FPGA, 4 = CCD FPGA. **C** |
 | 3B | WRITE BUFFER | `3B 01 00 00 00 00 LL LL LL 00` | out, payload+10 | `WriteCodeNew` 003905d4 | 10-byte header `[0]=cmd char [1..4]=BE32 address [5..7]=0 [8]=p6 [9]=p7` + payload. Used by P1 firmware download (cmd 1, address `0x3000+off/16`), P1 flash write (cmd '0' (0x30) at 0xE0000000/0xD8000000) and `PowerDown` 00390fe8 (cmd 1, address 0x03180000, 1 data byte 0). `PowerDown` has no callers found. **C** |
-| 3C | READ BUFFER | `3C 00 A3 A2 A1 A0 LL LL LL 00` | in | `ReadBuffer` 003900e2, `GetCCDImprint` 003a9c46, `CheckFlashForCCDImprint` 003aad96, `Register` 003aae6c, `ReadFlashPositions` 003aaf7e, `WriteFlash` 003ab566, `ReadSerialNo` 003b179a, `ValidateDevice` 0039b3c8 | Address is a 32-bit flash address (0xD8000037 = 10-byte serial, 0xD8000400 = "Faul Pixs" CCD imprint, 0xE0000400, 0xD8000000 len 0x42 = "IMACON    "+serial). All of these are on the non-P2 branch. On P2 the same data comes from mode pages. **C** |
+| 3C | READ BUFFER | `3C 00 A3 A2 A1 A0 LL LL LL 00` | in | `ReadBuffer` 003900e2, `GetCCDImprint` 003a9c46, `CheckFlashForCCDImprint` 003aad96, `Register` 003aae6c, `ReadFlashPositions` 003aaf7e, `WriteFlash` 003ab566, `ReadSerialNo` 003b179a, `ValidateDevice` 0039b3c8 | Address is a 16-bit real-mode segment, then a 16-bit offset (`protocol-1-scanners.md`), so 0xD8000037 is D800:0037 (0xD8000037 = 10-byte serial, 0xD8000400 = "Faul Pixs" CCD imprint, 0xE0000400, 0xD8000000 len 0x42 = "IMACON    "+serial). All of these are on the non-P2 branch. On P2 the same data comes from mode pages. **C** |
 | 4D | LOG SENSE(10) | `4D 00 30 00 00 00 00 00 34 00` | in, 0x34 | `CLogPage::Read` 0032fcca, via `CLogPageInfo` (page 0x30) | Byte 2 = page code with PC bits 0; length BE16 in bytes 7..8. The usage log, section 3.4. Read by Scanner Info (`TScannerInfoWindow::GetData` 000f1e9e) and by `PreventiveMaintenanceScans` 003988aa on connect. Flexdrum reads it on connecting and when Settings > Scanner opens. **C** |
 | 55 | MODE SELECT(10) | `55 01 00 SS 00 00 LL LL LL 00` | out, whole page buffer | `CModePage::Write` 00334d08, via `CScannerSCSI::WriteModePage` 00392a66 | `SS` = page select (1 or 2) OR 0x10 when the bool argument is set. Byte 1 = 0x01. Section 3. **C** |
 | 5A | MODE SENSE(10) | `5A 00 PP SS 00 00 LL LL LL 00` | in | `CModePage::Read` 0033529c | `PP` = raw page code (no PC bits), `SS` = page select (default 1). Section 3. **C** |
@@ -49,7 +49,7 @@ Notation: `aa` = argument byte, `LL..` = length, all CDB multi-byte fields big-e
 | Op | Our name | CDB as sent | Dir / length | Used by (address) | Notes |
 |---|---|---|---|---|---|
 | CF | LED control | `CF 00 vv mm 00 00` | none | `TestLED(led, v)` 0039394c (P2) | `mm = 1<<led`, `vv` = state. Callers: led 3/4 (feeder windows), 5/6 (`TestFeederSwitches`), 7 (`SetupScanButton`, v = 1 or 2). **C**. Meaning of `vv`: **I** |
-| D0 | Reboot / start code | `D0 00 00 06 00 00` | none | `DownloadFirst128K` 0039281c, `DownloadFirmware` 003a8b48 | Sent after firmware download, followed by `Disconnect()` (release exclusive access) and a wait of 1000 ticks (P1 path) or 0x5DC ticks (25 s; 0x960 for model 9) (P2 path). **C** |
+| D0 | Reboot / start code | `D0 00 00 06 00 00` | none | `DownloadFirst128K` 0039281c, `DownloadFirmware` 003a8b48 | Sent after firmware download, followed by `Disconnect()` (release exclusive access) and a wait of 1000 ticks (`DownloadFirst128K`) or 0x5DC ticks (25 s; 0x960 for model 9) (P2 path). **C** |
 | D2 | Scan-button enable | `D2 00 00 ee 00 00` | none | `SetHWInterface` 003b1918 | `ee`=1 on attach, 0 on detach. Only if model option 0x10 (X1/X5 class). **Not sent to the 848.** **C** |
 | D3 | Read scan button | `D3 00 00 00 02 00` | in, 2 | `ReadScanButton` 00391ca6 | Byte 0 nonzero = pressed. Option 0x10 only, skipped while an async task is in flight (`hwi+0x5d`). **Not sent to the 848.** **C** |
 | D4 | Lamp | `D4 00 ll oo 00 00` | none | `SetLight(on)` 00392f88 (P2), `DarkCalibration` 003a23cc | `SetLight`: `ll = reflex(this+0x468) ? 2 : (model==9 ? 8 : 1)`. In `DarkCalibration`: `reflex ? 2 : (base==2 && cat==5 ? 8 : 1)`. `oo` = 1 off, 0 on. **C**. `ll` = lamp select: **I** |
@@ -383,7 +383,7 @@ The 96-byte INQUIRY result is copied to `this+0x4FC` (`CheckDevice` 003945f2). *
 | 5 | 848 |
 | 6 | Photo |
 | 7 | Progression |
-| 8 | Progression II |
+| 8 | Progression III |
 | 9 | 2848 |
 | 10 | 646 |
 | 11 | 343 |

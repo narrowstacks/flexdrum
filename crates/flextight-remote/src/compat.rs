@@ -26,11 +26,16 @@ use serde::{Deserialize, Serialize};
 
 /// The additions to the current major version this build has. Empty at a major version's start;
 /// a new command or event adds its name here, and the end that sends it checks the peer has it.
-pub const FEATURES: &[&str] = &[FIRMWARE, JOB_SCANNING];
+pub const FEATURES: &[&str] = &[FIRMWARE, JOB_SCANNING, FIRMWARE_KITS];
 
 /// The host reports its scanner firmware (`Welcome.firmware`, `ToClient::Firmware`) and takes
 /// a set from the app (`ToHost::SendFirmware`).
 pub const FIRMWARE: &str = "firmware";
+
+/// The host also keeps and reports the firmware of scanners that do not use the 848's
+/// (`HostFirmware.kits`), and takes it in `ToHost::SendFirmware`. An older host cannot read the
+/// message, because it does not know the names of those files.
+pub const FIRMWARE_KITS: &str = "firmware-kits";
 
 /// The host says when a batch job's image read begins, with its scan info
 /// (`Event::JobScanning`), so the app can offer the rows it received when the host never comes

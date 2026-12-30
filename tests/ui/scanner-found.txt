@@ -1,0 +1,61 @@
+# Find Scanners selects the scanners that are plugged in: in the welcome guide and in
+# Settings > Connect. Nothing looks again without a click.
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+expect sheet: Some(Setup)
+expect scanners: []
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
+click-id setup-choice-local
+expect-hidden setup-continue
+# Turned on while the guide asks: found only with a click.
+plug-in x5
+expect scanners: []
+expect-hidden scanner-found-x5
+shot scanner-find-guide.png
+click-id setup-find-scanners
+wait-for scanners: ["x5"] model=x5
+expect-visible scanner-found-x5
+expect-visible setup-continue
+shot scanner-found-guide.png
+# One more joins it, and one the person takes out stays out.
+plug-in x5 photo
+click-id setup-find-scanners
+wait-for scanners: ["x5", "photo"]
+click-id scanner-model-x5
+expect scanners: ["photo"]
+plug-in x5
+click-id setup-find-scanners
+wait-for plugged in: ["x5"]
+expect scanners: ["photo"]
+plug-in x5 photo
+click-id setup-find-scanners
+wait-for plugged in: ["x5", "photo"]
+expect scanners: ["photo"]
+keys escape
+expect sheet: None
+# Settings > Connect.
+keys secondary-,
+click-id pref-pane-connect
+plug-in photo precision3:loader
+scroll-to pref-find-scanners
+click-id pref-find-scanners
+wait-for scanners: ["photo", "precision"]
+scroll-to scanner-model-progression3
+expect-visible scanner-found-precision
+shot scanner-found-settings.png
+# Unplugged: the note goes, the selection stays.
+plug-in precision3:loader
+scroll-to pref-find-scanners
+click-id pref-find-scanners
+wait-for plugged in: ["precision"]
+expect-hidden scanner-found-photo
+expect scanners: ["photo", "precision"]
+# An older scanner tells its model only once it connects: that corrects the guess.
+firmware-fixture fw-fixture
+import-firmware fw-fixture
+wait-for real scanner: enabled
+keys escape
+click-id dev-0
+wait-for connected: Imacon FlexTight III
+expect scanners: ["photo", "precision3"] model=precision3

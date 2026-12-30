@@ -29,6 +29,10 @@ The Windows backend, the Linux backend (`SG_IO` on `/dev/sg*`) and the macOS bac
 FireWire stack (a Big Sur era iMac) have scanned with a real 848. The ASFireWire path has not run
 on hardware yet.
 
+A parallel SCSI bus does not report a scanner that is turned on after the computer. On Linux,
+`rescan()` asks the kernel to search those buses again. That needs root, the helper and the polkit
+policy that Flexdrum's `.deb` and `packaging/linux/scanner-access.sh` install, or a password (`Prompt`).
+
 ## License
 
 MIT: see [LICENSE](LICENSE). Hasselblad, Imacon, Flextight and FlexColor are trademarks of

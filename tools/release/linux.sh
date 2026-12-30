@@ -52,6 +52,9 @@ ARCH=$arch APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "$appdir" "$appimag
 deb="$work/deb"
 install_usr "$deb"
 install -Dm644 packaging/linux/60-flexdrum.rules "$deb/usr/lib/udev/rules.d/60-flexdrum.rules"
+# And what finds a SCSI scanner that was turned on after the computer, also without root.
+install -Dm755 crates/flextight-transport/src/rescan-scsi.sh "$deb/usr/lib/flexdrum/rescan-scsi"
+install -Dm644 packaging/linux/org.flexdrum.rescan-scsi.policy "$deb/usr/share/polkit-1/actions/org.flexdrum.rescan-scsi.policy"
 mkdir -p "$deb/DEBIAN"
 size=$(du -sk "$deb/usr" | cut -f1)
 cat > "$deb/DEBIAN/control" <<CONTROL
@@ -61,7 +64,7 @@ Architecture: $debarch
 Maintainer: Flexdrum <noreply@users.noreply.github.com>
 Installed-Size: $size
 Depends: libc6 (>= 2.35), libvulkan1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1, libfreetype6, libx11-xcb1, libxcb1, curl
-Recommends: mesa-vulkan-drivers
+Recommends: mesa-vulkan-drivers, pkexec | policykit-1
 Section: graphics
 Priority: optional
 Homepage: https://github.com/narrowstacks/flexdrum

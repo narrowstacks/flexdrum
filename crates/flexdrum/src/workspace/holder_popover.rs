@@ -1,13 +1,14 @@
 //! The holder and frame list: automatic detection, the standard frames by format, and custom
 //! holders.
 
-use flextight::frames::{FORMAT_GROUPS, FRAMES_848, Frame, format_group};
+use flextight::frames::{FORMAT_GROUPS, Frame, format_group};
 use flextight::optics;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::scanner_models::standard_frames;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::t;
@@ -36,8 +37,7 @@ impl Workspace {
     ) -> Stateful<Div> {
         let p = palette(cx);
         // Shown to the nearest 10: custom widths land a few dpi off the standard frames.
-        let dpi =
-            (optics::take_one_dpi(optics::clamp_field_width(f.width_mode1)) / 10.0).round() * 10.0;
+        let dpi = (optics::native_dpi(self.model(), f.width_mode1) / 10.0).round() * 10.0;
         let selected = f.id == self.frame.id;
         div()
             .id(id)
@@ -80,6 +80,7 @@ impl Workspace {
             .v_flex()
             .gap_px()
             .pb_3();
+        let model = self.model();
         for g in FORMAT_GROUPS {
             let collapsed = self.collapsed.contains(g);
             let name = g.to_string();
@@ -96,7 +97,7 @@ impl Workspace {
             if collapsed {
                 continue;
             }
-            for (i, f) in FRAMES_848
+            for (i, f) in standard_frames(model)
                 .iter()
                 .enumerate()
                 .filter(|(_, f)| format_group(f) == g)
@@ -210,8 +211,10 @@ impl Workspace {
             );
         }
 
-        let auto = self.settings.auto_detect_holder;
+        let auto = self.detects_holder();
+        let reads = model.reads_holder_code();
         let note = match (&self.detected, auto) {
+            _ if !reads => t!("holder-note-no-code", scanner = model.name()),
             (Some(d), true) => t!("holder-note-detected", detected = d.text.clone()),
             (None, true) => t!("holder-note-auto"),
             (_, false) => t!("holder-note-manual", frame = self.frame.name),
@@ -231,13 +234,15 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(tid(
-                "auto-holder",
-                checkbox("auto-holder")
-                    .label(t!("holder-auto"))
-                    .checked(auto)
-                    .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_auto_detect(cx))),
-            ))
+            .when(reads, |d| {
+                d.child(tid(
+                    "auto-holder",
+                    checkbox("auto-holder")
+                        .label(t!("holder-auto"))
+                        .checked(auto)
+                        .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_auto_detect(cx))),
+                ))
+            })
             .child(
                 div()
                     .text_role(TextRole::Caption, cx)
@@ -272,7 +277,7 @@ impl Workspace {
     /// list.
     pub(in crate::workspace) fn holder_pill(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
-        let auto = self.settings.auto_detect_holder;
+        let auto = self.detects_holder();
         // Detection failed (no holder, unknown code): the pill says so in the warning colour.
         let warn = auto && self.detected.as_ref().is_some_and(|d| !d.found);
         tid(

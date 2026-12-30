@@ -6,8 +6,6 @@ use flexdrum_library::stats::{
     Dimension, EventKind, Group, Outcome, Pass, Period, Summary, film_label, format_bytes,
     format_seconds,
 };
-use flextight::frames::FRAMES_848;
-use flextight::model::f848;
 use gpui_kit::component::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -19,9 +17,11 @@ use crate::widgets::{
     ButtonKind, ButtonSize, Unavailable, button, segment, segmented, tool_button,
 };
 use crate::workspace::Workspace;
+use crate::workspace::scanner_models::standard_frames;
 use crate::workspace::stats::today;
 use crate::workspace::testid::tid;
 use flexdrum_acquisition::report::{Fact, ScannerReport, count};
+use flextight::model::Protocol;
 
 /// Cleaning reminder steps: scans, and days (0 is off).
 const CLEAN_SCANS: [u32; 8] = [0, 5, 10, 25, 50, 100, 250, 500];
@@ -89,8 +89,33 @@ impl Workspace {
         div()
             .v_flex()
             .child(self.network_rows(cx))
+            .child(self.scanner_model_rows(cx))
             .child(self.firmware_prefs(cx))
             .child(self.scanner_info(report.as_ref(), cx))
+    }
+
+    /// The Flextights the person plans to use.
+    fn scanner_model_rows(&mut self, cx: &mut Context<Self>) -> Div {
+        div()
+            .v_flex()
+            .child(Self::pref_group(&t!("prefs-scanners-group"), cx))
+            .child(Self::pref_row_info(
+                &t!("prefs-scanners-models"),
+                Some(t!("prefs-scanners-models", "info")),
+                Self::text(t!("prefs-scanners-select"), cx),
+                None,
+                cx,
+            ))
+            .child(
+                div()
+                    .pt_2()
+                    .child(self.scanner_model_list(&self.settings.scanner_models(), cx)),
+            )
+            .child(
+                div()
+                    .pt_3()
+                    .child(self.find_scanners_row("pref-find-scanners", cx)),
+            )
     }
 
     /// Scanner care: cleaning and service, and the scan statistics.
@@ -210,7 +235,23 @@ impl Workspace {
     /// The scanner's own counters (LOG SENSE page 0x30), as FlexColor's Scanner Info shows them.
     fn usage_rows(&self, report: Option<&ScannerReport>, cx: &mut Context<Self>) -> Div {
         let d = div().v_flex();
+        let model = self.model();
         let report = match report {
+            // The older scanners keep no counters: that is no error.
+            Some(_) if model.protocol() == Protocol::One => {
+                return d.child(tid(
+                    "pref-scanner-usage",
+                    Self::pref_row(
+                        &t!("prefs-scanner-scanner-counters"),
+                        Self::text(t!("prefs-scanner-counters-unavailable"), cx),
+                        Some(Self::note(
+                            t!("prefs-scanner-counters-none", scanner = model.name()),
+                            cx,
+                        )),
+                        cx,
+                    ),
+                ));
+            }
             Some(r) if self.stats.usage.is_some() && r.usage.is_ok() => r,
             other => {
                 let (value, note) = match other
@@ -332,14 +373,16 @@ impl Workspace {
             .when(open, |d| d.child(tid("pref-holder-names", names)))
     }
 
-    /// Holders and resolutions: the same with or without a scanner (the driver knows the 848).
+    /// Holders and resolutions of the connected scanner, or of the one the person plans to use.
     fn holder_rows(&self, cx: &mut Context<Self>) -> Div {
-        let film: Vec<&str> = FRAMES_848
+        let model = self.model();
+        let frames = standard_frames(model);
+        let film: Vec<&str> = frames
             .iter()
             .filter(|f| !f.reflective)
             .map(|f| f.name)
             .collect();
-        let reflective = FRAMES_848.iter().filter(|f| f.reflective).count();
+        let reflective = frames.iter().filter(|f| f.reflective).count();
         let custom = self.profiles.read(cx).store.holders.len();
         let holders = if custom > 0 {
             t!(
@@ -366,21 +409,31 @@ impl Workspace {
             .child(Self::pref_row(
                 &t!("prefs-scanner-resolutions"),
                 Self::text(
-                    t!(
-                        "prefs-scanner-resolution-range",
-                        low = f848::MIN_DPI.round(),
-                        high = f848::MAX_DPI.round()
-                    ),
+                    // A lens that does not move has one resolution.
+                    if model.fixed_optics() {
+                        t!(
+                            "prefs-scanner-resolution-fixed",
+                            dpi = model.max_dpi().round()
+                        )
+                    } else {
+                        t!(
+                            "prefs-scanner-resolution-range",
+                            low = model.min_dpi().round(),
+                            high = model.max_dpi().round()
+                        )
+                    },
                     cx,
                 ),
-                Some(Self::note(
-                    t!(
-                        "prefs-scanner-resolution-note",
-                        dpi = self.native_dpi().round(),
-                        holder = self.frame.name
-                    ),
-                    cx,
-                )),
+                model.zooms_to_crop().then(|| {
+                    Self::note(
+                        t!(
+                            "prefs-scanner-resolution-note",
+                            dpi = self.native_dpi().round(),
+                            holder = self.frame.name
+                        ),
+                        cx,
+                    )
+                }),
                 cx,
             ))
     }

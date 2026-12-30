@@ -11,7 +11,7 @@ impl Workspace {
     /// the same `batch::resolution_choices` list it is built from.
     fn resolution_steps(&self) -> Vec<(f32, Resolution)> {
         let mut steps: Vec<(f32, Resolution)> =
-            batch::resolution_choices(self.native_dpi(), self.zoom)
+            batch::resolution_choices(self.native_dpi(), self.zooms(), self.model().max_dpi())
                 .into_iter()
                 // The dpi steps only: a percent choice repeats or undercuts them.
                 .filter(|c| c.enabled && !matches!(c.resolution, Resolution::Percent(_)))
