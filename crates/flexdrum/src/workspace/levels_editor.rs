@@ -82,6 +82,24 @@ fn places(c: &ImageCorrection, ch: usize) -> [f32; 3] {
     [lo, lo + (hi - lo) * mid, hi]
 }
 
+/// How many levels `end` of channel `ch` (0 all) can go down and up before a channel meets its
+/// other end or an end of the scale. A drag of all channels stops there: past it, their levels
+/// would lose their differences, and dragging back would not bring them again.
+fn room(c: &ImageCorrection, ch: usize, end: End) -> (i64, i64) {
+    let channels = if ch == 0 { 1..4 } else { ch..ch + 1 };
+    channels.fold((LEVEL_MAX, LEVEL_MAX), |(down, up), i| {
+        let (lo, hi) = (
+            tone::level(c, i, End::Shadow),
+            tone::level(c, i, End::Highlight),
+        );
+        let gap = (hi - lo - GAP).max(0);
+        match end {
+            End::Shadow => (down.min(lo), up.min(gap)),
+            End::Highlight => (down.min(gap), up.min(LEVEL_MAX - hi)),
+        }
+    })
+}
+
 /// Puts `handle` of channel `ch` at `to` (0..1 of the scale). False when nothing changed.
 fn move_handle(c: &mut ImageCorrection, ch: usize, handle: Handle, to: f32) -> bool {
     let level = (to * LEVEL_MAX as f32).round() as i64;
@@ -90,8 +108,14 @@ fn move_handle(c: &mut ImageCorrection, ch: usize, handle: Handle, to: f32) -> b
         tone::level(c, ch, End::Highlight),
     );
     match handle {
-        Handle::Shadow => tone::set_level(c, ch, End::Shadow, level.min(hi - GAP)),
-        Handle::Highlight => tone::set_level(c, ch, End::Highlight, level.max(lo + GAP)),
+        Handle::Shadow => {
+            let (down, up) = room(c, ch, End::Shadow);
+            tone::set_level(c, ch, End::Shadow, level.max(lo - down).min(lo + up))
+        }
+        Handle::Highlight => {
+            let (down, up) = room(c, ch, End::Highlight);
+            tone::set_level(c, ch, End::Highlight, level.max(hi - down).min(hi + up))
+        }
         Handle::Middle => {
             let lo = lo as f32 / LEVEL_MAX as f32;
             let room = (hi as f32 / LEVEL_MAX as f32 - lo).max(1e-3);
@@ -371,7 +395,9 @@ fn triangle(fill: Hsla, edge: Hsla) -> Canvas<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Handle, ImageCorrection, handle_at, move_handle, places, reset_handle};
+    use super::{
+        End, Handle, ImageCorrection, LEVEL_MAX, handle_at, move_handle, places, reset_handle, tone,
+    };
 
     #[test]
     fn a_handle_goes_where_it_is_put_and_keeps_the_order() {
@@ -395,6 +421,31 @@ mod tests {
             }
             let p = places(&c, ch);
             assert!(p[0] == 0.0 && p[2] == 1.0 && (p[1] - 0.5).abs() < 0.005);
+        }
+    }
+
+    #[test]
+    fn a_drag_of_all_channels_keeps_their_differences() {
+        let mut c = ImageCorrection::positive();
+        let ends = [(10, 250), (20, 200), (30, 150)];
+        for (ch, (lo, hi)) in (1..).zip(ends) {
+            tone::set_level(&mut c, ch, End::Shadow, lo);
+            tone::set_level(&mut c, ch, End::Highlight, hi);
+        }
+        let at = |c: &ImageCorrection| {
+            [1, 2, 3].map(|ch| {
+                (
+                    tone::level(c, ch, End::Shadow),
+                    tone::level(c, ch, End::Highlight),
+                )
+            })
+        };
+        let start = at(&c);
+        for (h, back) in [(Handle::Shadow, 10), (Handle::Highlight, 250)] {
+            for to in [1.0, 0.0, back as f32 / LEVEL_MAX as f32] {
+                move_handle(&mut c, 0, h, to);
+            }
+            assert_eq!(at(&c), start, "{h:?}");
         }
     }
 

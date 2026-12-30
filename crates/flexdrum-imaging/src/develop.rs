@@ -715,6 +715,18 @@ pub fn edit_levels(s: &mut ImageSetting, f: impl FnOnce(&mut ImageCorrection) ->
     true
 }
 
+/// Takes the Print levels away (not FlexColor's), for a fit that did not see them. False without
+/// any.
+pub fn clear_print_levels(s: &mut ImageSetting) -> bool {
+    s.extra.remove(LEVELS_KEY).is_some()
+}
+
+/// Makes the Print levels color nothing ([`crate::tone::even_levels`]), for a neutral balance, which
+/// is of the picture before them. False when nothing changed.
+pub fn even_print_levels(s: &mut ImageSetting) -> bool {
+    choice(s) != EngineChoice::Classic && edit_levels(s, crate::tone::even_levels)
+}
+
 /// How much of the dense-shadow recovery a slide on Print has, 0 to 1 (None for anything else).
 pub fn shadow_recovery(s: &ImageSetting) -> Option<f32> {
     slide_params(s)

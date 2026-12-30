@@ -122,6 +122,23 @@ mod tests {
     }
 
     #[test]
+    fn a_neutral_sample_takes_the_color_out_of_the_levels() {
+        let mut c = PrintLevels {
+            apply: false,
+            shadow: [0, 30, 60],
+            highlight: [60, 200, 250],
+            gray: [150, 128, 120],
+            ..PrintLevels::default()
+        }
+        .correction();
+        assert!(tone::even_levels(&mut c));
+        let l = PrintLevels::from_correction(&c);
+        assert_eq!((l.shadow, l.highlight), ([30; 3], [170; 3]));
+        assert_eq!((l.gray, l.apply), ([128; 3], false));
+        assert!(!tone::even_levels(&mut c));
+    }
+
+    #[test]
     fn levels_come_before_the_curves_on_negatives_slides_and_gray() {
         for film in [Film::ColorNegative, Film::Positive, Film::BwNegative] {
             let (s, img) = fitted(film, EngineKind::Print);

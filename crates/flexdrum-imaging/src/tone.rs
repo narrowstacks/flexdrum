@@ -265,6 +265,28 @@ pub fn reset_levels(c: &mut ImageCorrection) -> bool {
     changed | set_neutral(c, [128; 3])
 }
 
+/// Gives every channel the same levels, the mean of the three, and takes the neutral point away, so
+/// that they color nothing. Whether the levels apply stays. False when nothing changed.
+pub fn even_levels(c: &mut ImageCorrection) -> bool {
+    let apply = c.apply_histogram;
+    let mut changed = false;
+    // Highlight first: a mean highlight is above every mean shadow, but not above every shadow.
+    let mean = |end| [1, 2, 3].map(|ch| level(c, ch, end)).iter().sum::<i64>() / 3;
+    let (lo, hi) = (mean(End::Shadow), mean(End::Highlight));
+    for (end, v) in [
+        (End::Highlight, hi),
+        (End::Shadow, lo),
+        (End::Highlight, hi),
+    ] {
+        for ch in 1..4 {
+            changed |= set_level(c, ch, end, v);
+        }
+    }
+    changed |= set_neutral(c, [128; 3]);
+    c.apply_histogram = apply;
+    changed
+}
+
 /// Pixels a patch holds, at most: a measured area can be most of a scan.
 const PATCH_MAX: usize = 400_000;
 

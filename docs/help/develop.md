@@ -95,7 +95,9 @@ Drag a handle, or use the sliders below the histogram. Double-click a handle to 
 
 The levels change the picture first, and the curves then change the result. Thus the histogram behind the curve shows the tones after the levels.
 
-With **FlexColor**, **Auto** sets Shadow and Highlight from the histogram of the selected crop. With **Print**, the conversion fits the picture before the levels. Thus the levels start at 0 and 255, and **Auto** keeps the levels that you set. Each conversion keeps its own levels.
+With **FlexColor**, **Auto** sets Shadow and Highlight from the histogram of the selected crop. With **Print**, the conversion fits the picture before the levels. Thus the levels start at 0 and 255, and **Auto** keeps the levels that you set. **Sample neutral** gives all channels the same levels, because different levels would put a color cast back. A match to a reference removes the levels.
+
+When you change the conversion, the levels start again.
 
 Select **Red**, **Green** or **Blue** to set the levels of one channel. The gray handle is then the **Neutral point**: it sets the gray of that channel. With **FlexColor**, the **Gray** picker sets the same value.
 

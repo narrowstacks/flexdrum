@@ -653,7 +653,7 @@ impl Workspace {
         let p = palette(cx);
         let setting = d.setting();
         let gray = develop::is_gray(&setting);
-        let classic = develop::engine(&setting) == EngineKind::Classic;
+        let has_levels = develop::levels(&setting).is_some();
         let shown = self.shown(r.d, &self.base_now(d));
         // Why a reading has a bound, in words: no edit brings back what the scan does not have.
         let bound = |b| r.d.iter().any(|r| r.bound == b);
@@ -671,7 +671,11 @@ impl Workspace {
                 .unavailable(off)
         };
         let level_tip = |tip: String| {
-            if classic { tip } else { t!("dens-level-off") }
+            if has_levels {
+                tip
+            } else {
+                t!("dens-level-off")
+            }
         };
         let neutral_tip = if gray {
             t!("dens-neutral-off")
@@ -683,13 +687,13 @@ impl Workspace {
             "dens-black",
             t!("dens-black"),
             level_tip(t!("dens-black-tip")),
-            !classic,
+            !has_levels,
         );
         let white = act(
             "dens-white",
             t!("dens-white"),
             level_tip(t!("dens-white-tip")),
-            !classic,
+            !has_levels,
         );
         let base = act(
             "dens-set-base",
