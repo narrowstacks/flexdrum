@@ -39,8 +39,8 @@ pub enum ScanLook {
 }
 
 impl ScanLook {
-    /// The look of a scan made from a preview that has the setting `s`. A `single` scan, not one
-    /// of a batch, keeps the fit that the preview showed on Print or Flat, so its colors do not
+    /// The look of a scan made from a preview that has the setting `s`. A `single` scan, of
+    /// the preview's only crop, keeps the fit that the preview showed on Print or Flat, so its colors do not
     /// move. A strip's preview has one fit for all its pictures (a roll), so a scan from it is
     /// still fitted again, and so are the levels of the classic engine.
     pub fn of_preview(s: ImageSetting, single: bool) -> ScanLook {

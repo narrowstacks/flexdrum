@@ -288,7 +288,9 @@ impl Workspace {
                 self.job_plans.clear(id);
             }
         }
-        let single = planned.len() == 1 && !self.settings.batch.fit_each_scan_alone;
+        // Among several crops, the preview's fit may be for another one (Auto fits the selected).
+        let only_crop = target.as_ref().is_none_or(|(_, crops)| crops.len() <= 1);
+        let single = planned.len() == 1 && only_crop && !self.settings.batch.fit_each_scan_alone;
         let jobs: Vec<ScanJob> = planned
             .into_iter()
             .map(|(n, job)| {

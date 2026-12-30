@@ -38,7 +38,7 @@ pub(super) struct Again {
     /// What the scan starts from when it does not take the preview's look.
     pub(super) setup: Option<Arc<Setup>>,
     holder: Option<u16>,
-    /// Started alone, so it keeps the preview's fit ([`ScanLook::of_preview`]).
+    /// Its preview's only crop, so it keeps the preview's fit ([`ScanLook::of_preview`]).
     ///
     /// [`ScanLook::of_preview`]: flexdrum_acquisition::ScanLook::of_preview
     pub(super) single: bool,
@@ -77,7 +77,8 @@ impl Workspace {
         })
     }
 
-    /// What Again holds for the job `id` that is about to be queued; `single` when it starts alone.
+    /// What Again holds for the job `id` that is about to be queued; `single` when it
+    /// is its preview's only crop.
     pub(super) fn again_for(&self, id: u64, single: bool) -> Again {
         Again {
             crop: self.job_crops.get(&id).copied(),
