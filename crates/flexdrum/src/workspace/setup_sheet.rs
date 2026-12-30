@@ -31,8 +31,6 @@ pub(super) struct SetupUi {
     agreed: [bool; 2],
     /// Only the notice shows, for someone who saw the guide in an earlier version.
     notice_alone: bool,
-    /// The guide asked for a scanner search that has not answered yet.
-    looking: bool,
     /// The user accepted the output folder.
     folder_set: bool,
     /// The user selected Not Now on the Files question.
@@ -102,50 +100,15 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The next question, by Continue or Skip. With the firmware stored, the guide looks for a
-    /// local scanner at once.
+    /// The next question, by Continue or Skip.
     fn setup_next(&mut self, cx: &mut Context<Self>) {
         self.setup.flow.next();
-        if self.setup.flow.question() == Question::Firmware
-            && self.setup.flow.link() == Some(Link::Local)
-            && self.firmware_ready()
-        {
-            self.setup_look(cx);
-        }
         cx.notify();
     }
 
-    /// Looks for a scanner on this computer, showing it under the question.
-    fn setup_look(&mut self, cx: &mut Context<Self>) {
-        if self.connected.is_some() {
-            return;
-        }
-        self.setup.looking = true;
-        self.find_scanners(cx);
-    }
-
-    /// The guide asks which scanners the person has, for a scanner on this computer.
-    pub(super) fn setup_lists_scanners(&self) -> bool {
-        self.sheet == Some(Sheet::Setup)
-            && self.setup.flow.question() == Question::Scanners
-            && self.setup.flow.link() == Some(Link::Local)
-    }
-
-    /// A scanner search ended.
-    pub(super) fn setup_found(&mut self) {
-        self.setup.looking = false;
-    }
-
-    /// An import ended: on the Firmware question for a local scanner, look for it next.
+    /// An import ended: on the Firmware question for a network scanner, send the new set to a host
+    /// that has none.
     pub(super) fn setup_firmware_imported(&mut self, cx: &mut Context<Self>) {
-        if self.sheet == Some(Sheet::Setup)
-            && self.setup.flow.question() == Question::Firmware
-            && self.setup.flow.link() == Some(Link::Local)
-            && self.firmware_ready()
-        {
-            self.setup_look(cx);
-        }
-        // A network scanner: send the new set to a host that has none.
         if self.sheet == Some(Sheet::Setup)
             && self.setup.flow.question() == Question::Firmware
             && self.setup.flow.link() == Some(Link::Network)
@@ -188,7 +151,9 @@ impl Workspace {
             return Some(t!("setup-busy-sending"));
         }
         match self.setup.flow.question() {
-            Question::Firmware if self.setup.looking => Some(t!("setup-busy-looking")),
+            Question::Scanners | Question::Firmware if self.search.looking => {
+                Some(t!("setup-busy-looking"))
+            }
             Question::Pairing if self.network_pairing() => Some(t!("setup-busy-pairing")),
             Question::Files if self.scan_default.busy() => Some(t!("setup-busy-files")),
             _ => None,
@@ -745,7 +710,6 @@ impl Workspace {
     }
 
     fn setup_scanners(&mut self, cx: &mut Context<Self>) -> Div {
-        self.search_while_listed(cx);
         div()
             .v_flex()
             .gap_3()
@@ -754,6 +718,9 @@ impl Workspace {
                 Some(t!("setup-scanners-body")),
                 cx,
             ))
+            .when(self.setup.flow.link() == Some(Link::Local), |d| {
+                d.child(self.find_scanners_row("setup-find-scanners", cx))
+            })
             .child(self.scanner_model_list(&self.settings.named_scanners(), cx))
     }
 
@@ -787,6 +754,7 @@ impl Workspace {
                 .unavailable(importing)
                 .on_click(cx.listener(|this, _, _, cx| this.choose_firmware_source(cx))),
             ))
+            .children(self.firmware_folder_button("setup-fw-choose-folder", cx))
             .child(Self::download_button("setup-fw-download", cx));
         let mut page = div()
             .v_flex()
@@ -836,7 +804,7 @@ impl Workspace {
         page
     }
 
-    /// The scanners found on this computer, each with Connect, or Look Again.
+    /// The scanners found on this computer, each with Connect, and Find Scanners.
     fn setup_local_scanner(&mut self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         if let Some((name, _)) = &self.connected {
@@ -858,14 +826,6 @@ impl Workspace {
             .filter(|d| !d.simulated)
             .cloned()
             .collect();
-        if real.is_empty() && !self.setup.looking {
-            list = list.child(
-                div()
-                    .text_role(TextRole::Body, cx)
-                    .text_color(p.muted)
-                    .child(t!("setup-scanner-none")),
-            );
-        }
         for (i, d) in real.into_iter().enumerate() {
             let id = SharedString::from(format!("setup-connect-{i}"));
             let name = d.name.clone();
@@ -885,16 +845,7 @@ impl Workspace {
                     )),
             );
         }
-        list.child(
-            div().h_flex().child(tid(
-                "setup-look",
-                button("setup-look", ButtonKind::Secondary, ButtonSize::Small, cx)
-                    .icon(icon(IconName::RefreshCw))
-                    .label(t!("setup-look-again"))
-                    .unavailable(self.setup.looking)
-                    .on_click(cx.listener(|this, _, _, cx| this.setup_look(cx))),
-            )),
-        )
+        list.child(self.find_scanners_row("setup-look", cx))
     }
 
     fn setup_continue(cx: &mut Context<Self>) -> impl IntoElement {

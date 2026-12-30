@@ -62,6 +62,7 @@ pub mod usage;
 
 pub use discovery::{
     Candidate, Discovery, ReplaySource, ScannerSource, ScsiSource, SimSource, discover,
+    discover_rescanning,
 };
 pub use flextight_transport as transport;
 

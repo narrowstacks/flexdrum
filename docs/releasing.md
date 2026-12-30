@@ -16,8 +16,9 @@ one-item-appcast-per-release model.
 
 Every release also carries `SHA256SUMS`, and the install scripts `install.sh` and `install.ps1`
 (from `packaging/install/`) that the README's one-line commands run. The `.deb` installs the udev rule
-(`packaging/linux/60-flexdrum.rules`) that lets the logged-in user reach the scanner; AppImage users
-copy it by hand (instructions in the file).
+(`packaging/linux/60-flexdrum.rules`) that lets the logged-in user reach the scanner; and what
+finds a SCSI scanner that was turned on late. For the other installs,
+`packaging/linux/scanner-access.sh` installs the same files.
 
 ## How updates work
 
@@ -196,8 +197,8 @@ and later install casks and AppImages there), with the file for that system:
 - `flexctl`: the macOS zip, or the Linux zip for the machine's architecture, alone.
 
 On macOS the two conflict with each other, as both provide `flexctl`. Homebrew on Linux does not
-install the udev rule (that needs root); on Linux both casks print the commands that copy it from
-the release's tag.
+give access to the scanner (that needs root); on Linux both casks print the command that runs
+`packaging/linux/scanner-access.sh` from the release's tag.
 
 `.github/workflows/homebrew.yml` runs when a release is published (not on the tag, since releases
 start as drafts), skips prereleases, fills in the version and the hashes (the macOS file and both

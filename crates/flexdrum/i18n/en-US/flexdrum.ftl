@@ -1751,6 +1751,8 @@ firmware-import = Import the download
 firmware-import-note = Select the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed { -flexcolor }.app or { -flexcolor } folder.
 firmware-import-again = Import again...
 firmware-choose-installer = Select installer...
+# Beside "Select installer...", on Windows and Linux.
+firmware-choose-folder = Select folder...
 firmware-simulator-note = No scanner? The simulator works without firmware.
 firmware-use-simulator = Use simulator
 firmware-done = Done
@@ -1816,7 +1818,7 @@ setup-scanners-body = Select each scanner that you plan to use. If a scanner is 
 setup-fw-title = Add the scanner firmware.
 setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for your scanners from it and checks each file.
 setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
-setup-fw-select = Select File...
+setup-fw-select = Select file...
 setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.
 # $step: what the import does now.
 setup-busy-firmware = { -app-name } reads the installer: { $step }...
@@ -1826,9 +1828,8 @@ setup-busy-sending = { -app-name } sends the firmware to the host...
 setup-busy-files = { -app-name } changes the file setting...
 # $name: the scanner, such as "Imacon Flextight 848".
 setup-scanner-connected = Connected: { $name }
-setup-scanner-none = { -app-name } found no scanner. Turn on the scanner, then look again.
+setup-scanner-none = { -app-name } found no scanner. Turn on the scanner, then click Find Scanners.
 setup-connect = Connect
-setup-look-again = Look Again
 setup-pair-title = Which computer has the scanner?
 setup-pair-body = Select the computer, then type the code that it shows.
 setup-pair-none-found = { -app-name } found no scanner host on this network. On that computer, run flexctl serve --lan --pair.
@@ -2864,6 +2865,10 @@ accent-system = System
 ## Scanner connection and scan events
 
 scanner-none = No scanner found. Connect a scanner and turn it on, or use the simulator.
+# Linux, with a SCSI card, when the user may not search the bus.
+scanner-none-late = No scanner found. If you turned on a SCSI scanner after the computer, see "Problems and solutions" in Help.
+# Linux: the scanner is there, but the user may not use it.
+scanner-none-access = A scanner is connected, but your user account has no permission to use it. See "Problems and solutions" in Help.
 scanner-none-error = No scanner found ({ $error }). Check the scanner and its connection, or use the simulator.
 scanner-found = { $count ->
     [one] { $count } scanner found.

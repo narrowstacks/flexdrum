@@ -50,6 +50,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - The Welcome Guide starts with a notice: Flexdrum is beta software, it is not official Hasselblad software, and you use it at your own risk. Two boxes let you agree, and a button opens the GitHub page where you can report problems. If you used an earlier version, only the notice shows, one time ([#894](https://github.com/narrowstacks/flexdrum/pull/894)).
+- On Linux, Flexdrum and `flexctl` find a SCSI scanner that you turned on after the computer, with no restart: click **Find Scanners**. With the `.deb` package this needs no password. Other versions ask for it, until you run the setup command in **Problems and solutions** one time ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - The welcome guide and **Settings > Connect** ask which Flextights you plan to use, select the ones that are plugged in and turned on, show which of them Flexdrum can scan with, and import the firmware for each of them from one FlexColor download ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - The Library stays in step with the files: while Flexdrum runs, new 3F files in the folders that you imported join the Library, and renamed or moved scans keep their edits. For a missing file, **Locate...** lets you select the file at its new place, and **Remove from library...** removes scans from the Library but not from the disk ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).
 - When the archive check in the Library finds a damaged or changed scan, **Restore from Backup...** replaces it with a good copy from a backup folder and keeps the old file. **Problems only** shows just the scans with a problem. In `flexctl`, use `library restore` and `library list --problems` ([#593](https://github.com/narrowstacks/flexdrum/issues/593)).
@@ -97,6 +98,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- On Windows and Linux, the firmware import lets you select a file: the FlexColor .zip, the installer or one firmware file. Before, it showed only folders. A new button, **Select folder...**, selects a folder. In a folder, Flexdrum uses the firmware files that are there before it opens a .zip or an installer ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - When the source scan of a linked export is missing and you select a different scan with **Locate Scan...**, Flexdrum now asks before it uses that scan. Before, **Update Export** could put a different picture in the export ([#862](https://github.com/narrowstacks/flexdrum/issues/862)).
 - `flexctl update-export --source` stops when the file is not the scan that the export was made from. Before, it could put a different picture in the export. `--any-source` uses the file anyway ([#900](https://github.com/narrowstacks/flexdrum/issues/900)).
 - When a backup folder is not available, the archive check in the Library now names the folder. If you stop the search for backup copies, the status says so ([#863](https://github.com/narrowstacks/flexdrum/issues/863)).

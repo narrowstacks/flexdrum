@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use flextight::ScsiSource;
 use flextight::firmware::{Kit, import};
 use flextight::model::Model;
 use flextight::sim::SimSpeed;
@@ -662,7 +661,8 @@ impl Inner {
                 crate::session::sim_model(),
             ))),
             HostSource::Scanner => {
-                let found = flextight::discover(&[&ScsiSource]).candidates;
+                let found =
+                    flextight::discover_rescanning(flextight::transport::Prompt::Never).candidates;
                 match found.into_iter().next() {
                     Some(c) => {
                         self.route.lock().unwrap().scanner = Some(c.model);

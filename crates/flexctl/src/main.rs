@@ -57,14 +57,16 @@ use flexdrum_imaging::workflow;
 use flexdrum_imaging::workflow::ScanDetails;
 use flexdrum_library::export::{self, ExportJob, ScanData, Source, Write};
 use flexdrum_library::settings::ExportSettings;
+use flextight::SimSource;
 use flextight::api::{self, LinearScan, ScanSpec, Window};
+use flextight::discovery::Discovery;
 use flextight::firmware::{FirmwareSet, Kit};
 use flextight::frames;
 use flextight::model::Model;
 use flextight::optics::Calibration;
 use flextight::scanner::{Observer, ScanRequest, Scanner, plan_scan};
 use flextight::sim::{SimConfig, SimSpeed};
-use flextight::{ScsiSource, SimSource};
+use flextight::transport::{Prompt, Rescan};
 
 /// Exit code of a command that ran fine and found a problem: `library verify` found damaged or
 /// changed files, or `focus --fail-on-warning` got a warning. 2 is taken by the argument parser.
@@ -901,6 +903,40 @@ fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
     Ok(scanner)
 }
 
+/// The scanners on this computer, with one that was turned on after it. Asks for a password only
+/// where a person can answer.
+fn find_scanners() -> Discovery {
+    let found = flextight::discover_rescanning(Prompt::Never);
+    let person = std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stderr());
+    if found.rescan != Some(Rescan::NotAllowed) || !person {
+        return found;
+    }
+    eprintln!("no Flextight found; asking Linux to search the SCSI bus, which can need a password");
+    flextight::discover_rescanning(Prompt::Terminal)
+}
+
+/// What follows "no Flextight found" when this user may not search the SCSI bus for a scanner
+/// that was turned on after the computer, or may not use the one that is there.
+fn late_scanner_hint(rescan: Option<Rescan>) -> String {
+    match rescan {
+        Some(Rescan::NotAllowed) => {
+            // The full path: sudo does not look where Homebrew and install.sh put flexctl.
+            let exe = std::env::current_exe().unwrap_or_else(|_| "flexctl".into());
+            format!(
+                "\nA SCSI scanner that was turned on after the computer needs a search of the SCSI \
+                 bus, which needs root: run `sudo '{}' list` once, then try again.",
+                exe.display()
+            )
+        }
+        Some(Rescan::NoAccess) => "\nA Flextight is connected, but your user account may not use \
+             it: run the setup command once (see Scanner access on Linux in docs/cli.md), \
+             or run flexctl with sudo."
+            .into(),
+        _ => String::new(),
+    }
+}
+
 fn connect_scanner(dev: &DeviceArgs) -> Result<Scanner> {
     if let Some(dir) = record_dir(dev)? {
         let (device, _) = capabilities::find(None, dev.device.as_deref())?;
@@ -913,7 +949,7 @@ fn connect_scanner(dev: &DeviceArgs) -> Result<Scanner> {
     if dev.sim {
         return Ok(sim_source(dev).candidate().open()?);
     }
-    let found = flextight::discover(&[&ScsiSource]);
+    let found = find_scanners();
     let candidates: Vec<_> = match &dev.device {
         Some(id) => found.candidates.iter().filter(|c| &c.id == id).collect(),
         None => found.candidates.iter().collect(),
@@ -925,7 +961,8 @@ fn connect_scanner(dev: &DeviceArgs) -> Result<Scanner> {
         } else {
             errors.join("; ")
         };
-        return Err(format!("no Flextight found ({why})").into());
+        let hint = late_scanner_hint(found.rescan);
+        return Err(format!("no Flextight found ({why}){hint}").into());
     }
     let mut last_err = None;
     for c in candidates {
@@ -1648,9 +1685,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
                 return Ok(ExitCode::SUCCESS);
             }
+            let hint = late_scanner_hint(find_scanners().rescan);
             let devices = flextight_transport::enumerate()?;
             if devices.is_empty() {
                 eprintln!("no SCSI devices found (is the scanner on? use --sim for the simulator)");
+            }
+            if !hint.is_empty() {
+                eprintln!("{}", hint.trim_start());
             }
             for d in devices {
                 println!(

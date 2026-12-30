@@ -623,8 +623,16 @@ pub fn choose(
     Err(Error::Firmware(problems.join(" ")))
 }
 
+/// The sets for `models` when nothing better can turn up: all known files, with no warning.
+fn complete(source: &str, found: &[Found], models: &[Model]) -> Option<Vec<Checked>> {
+    let sets = choose(source, found, &[], models).ok()?;
+    let good = |c: &Checked| c.manifest.verified() && c.manifest.warnings.is_empty();
+    sets.iter().all(good).then_some(sets)
+}
+
 /// Looks through `source` (file or folder) for the files `models` need and checks them, writing
-/// nothing. One set for each kit. `progress` hears what is being read.
+/// nothing. One set for each kit. `progress` hears what is being read. In a folder, the files that
+/// lie there come first, and the archives are read only while something is missing.
 pub fn inspect(
     source: &Path,
     models: &[Model],
@@ -641,7 +649,22 @@ pub fn inspect(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| source.display().to_string());
     if source.is_dir() {
-        scan.walk(source, &name, 0)?;
+        let mut archives = Vec::new();
+        let walked = scan.walk(source, &name, 0, &mut archives);
+        if let Some(sets) = complete(&name, &scan.found, models) {
+            return Ok(sets);
+        }
+        walked?;
+        for (path, origin) in archives {
+            let Ok(mut file) = std::fs::File::open(&path) else {
+                scan.note(&format!("{origin} could not be opened."));
+                continue;
+            };
+            scan.consider(&origin, origin.clone(), &mut file, 0, false)?;
+            if let Some(sets) = complete(&name, &scan.found, models) {
+                return Ok(sets);
+            }
+        }
     } else {
         let mut file = std::fs::File::open(source)?;
         scan.consider(&name, name.clone(), &mut file, 0, true)?;
@@ -857,11 +880,27 @@ impl Scanner<'_> {
         }
     }
 
-    fn walk(&mut self, dir: &Path, origin: &str, depth: usize) -> Result<()> {
+    /// Keeps the firmware files in `dir` and below, and lists the archives there in `archives`,
+    /// with their origins. A file or folder that cannot be read is skipped, except the first.
+    fn walk(
+        &mut self,
+        dir: &Path,
+        origin: &str,
+        depth: usize,
+        archives: &mut Vec<(PathBuf, String)>,
+    ) -> Result<()> {
         if depth > MAX_DIR_DEPTH {
             return Ok(());
         }
-        let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if depth > 0 => {
+                log::debug!("skipping {origin}: {e}");
+                return Ok(());
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let mut entries: Vec<_> = entries.filter_map(|e| e.ok()).collect();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             self.count()?;
@@ -872,10 +911,16 @@ impl Scanner<'_> {
             };
             let origin = format!("{origin}/{name}");
             if meta.is_dir() {
-                self.walk(&path, &origin, depth + 1)?;
-            } else if meta.is_file() {
-                let file = std::fs::File::open(&path)?;
-                self.consider(&name, origin, &mut { file }, 0, false)?;
+                self.walk(&path, &origin, depth + 1, archives)?;
+            } else if meta.is_file() && Role::for_name(&name).is_some() {
+                let read = std::fs::File::open(&path)
+                    .map_err(Error::from)
+                    .and_then(|mut f| self.consider(&name, origin.clone(), &mut f, 0, false));
+                if let Err(e) = read {
+                    self.note(&format!("{origin} could not be read: {e}."));
+                }
+            } else if meta.is_file() && container_name(&name) {
+                archives.push((path, origin));
             }
         }
         Ok(())
@@ -1664,6 +1709,25 @@ mod tests {
         }
         entry("TRAILER!!!", &[], 0);
         out
+    }
+
+    /// ifeign's case (#889): the file next to an archive.
+    #[test]
+    fn a_file_beside_archives_is_found_before_they_are_read() {
+        let dir = tmp("beside");
+        std::fs::create_dir_all(&dir).unwrap();
+        let code = synthetic_microcode(Kit::Photo);
+        std::fs::write(dir.join("microcod.dtp"), &code).unwrap();
+        // One archive is damaged and one sorts before the file and holds another scanner's.
+        std::fs::write(dir.join("a.zip"), b"PK\x03\x04 cut short").unwrap();
+        let other = synthetic_microcode(Kit::Precision);
+        std::fs::write(dir.join("b.zip"), zip_of(&[("MICROCOD.3XX", &other)])).unwrap();
+        let sets = inspect(&dir, &[Model::Photo], &mut quiet()).unwrap();
+        assert_eq!(sets[0].data, [(Role::MicrocodePhoto, code)]);
+        // What the folder has, and what only an archive has.
+        let sets = inspect(&dir, &[Model::Photo, Model::Precision], &mut quiet()).unwrap();
+        assert_eq!(sets.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

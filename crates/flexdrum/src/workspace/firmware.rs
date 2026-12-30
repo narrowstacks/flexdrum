@@ -13,7 +13,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::pick::{PickKind, pick_path};
+use super::pick::{PickKind, mixes_files_and_folders, pick_path};
 use super::prefs::config_dir;
 use super::testid::tid;
 use super::{Sheet, Workspace};
@@ -364,12 +364,37 @@ impl Workspace {
     }
 
     pub(super) fn choose_firmware_source(&mut self, cx: &mut Context<Self>) {
-        pick_path(
-            cx,
-            PickKind::FilesOrFolders,
-            &t!("library-import-button"),
-            |w, path, cx| w.import_firmware(path, cx),
-        );
+        let kind = if mixes_files_and_folders(cx) {
+            PickKind::FilesOrFolders
+        } else {
+            PickKind::Files
+        };
+        self.pick_firmware(kind, cx);
+    }
+
+    fn pick_firmware(&mut self, kind: PickKind, cx: &mut Context<Self>) {
+        pick_path(cx, kind, &t!("library-import-button"), |w, path, cx| {
+            w.import_firmware(path, cx)
+        });
+    }
+
+    /// Selects a FlexColor folder, where the other button's dialog shows only files.
+    pub(super) fn firmware_folder_button(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        if mixes_files_and_folders(cx) {
+            return None;
+        }
+        Some(tid(
+            id,
+            button(id, ButtonKind::Secondary, ButtonSize::Small, cx)
+                .icon(icon(IconName::Folder))
+                .label(t!("firmware-choose-folder"))
+                .unavailable(self.fw.importing.is_some())
+                .on_click(cx.listener(|this, _, _, cx| this.pick_firmware(PickKind::Folders, cx))),
+        ))
     }
 
     /// Imports the firmware from a FlexColor download or install in the background.
@@ -591,19 +616,26 @@ impl Workspace {
                 "2",
                 &t!("firmware-import"),
                 &t!("firmware-import-note"),
-                tid(
-                    "fw-choose",
-                    button("fw-choose", ButtonKind::Primary, ButtonSize::Small, cx)
-                        .icon(icon(IconName::FolderOpen))
-                        .label(if ready {
-                            t!("firmware-import-again")
-                        } else {
-                            t!("firmware-choose-installer")
-                        })
-                        .unavailable(busy)
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_firmware_source(cx))),
-                )
-                .into_any_element(),
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(tid(
+                        "fw-choose",
+                        button("fw-choose", ButtonKind::Primary, ButtonSize::Small, cx)
+                            .icon(icon(IconName::FolderOpen))
+                            .label(if ready {
+                                t!("firmware-import-again")
+                            } else {
+                                t!("firmware-choose-installer")
+                            })
+                            .unavailable(busy)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.choose_firmware_source(cx)),
+                            ),
+                    ))
+                    .children(self.firmware_folder_button("fw-choose-folder", cx))
+                    .into_any_element(),
             ))
             .when(host, |d| {
                 let accepts = self.fw.host.as_ref().is_some_and(|h| h.accepts);

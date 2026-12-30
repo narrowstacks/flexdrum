@@ -33,7 +33,7 @@ cask "flexdrum" do
   on_linux do
     # The AppImage has no updater of its own (the app only says when a release is out), so
     # brew upgrade updates it. flexctl comes from its own cask, as the AppImage cannot link it;
-    # that cask's caveats give the udev rule.
+    # that cask's caveats give the command for scanner access.
     url "https://github.com/narrowstacks/flexdrum/releases/download/v#{version}/Flexdrum-#{version}-linux-#{arch}.AppImage"
 
     livecheck do

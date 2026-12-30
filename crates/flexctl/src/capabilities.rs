@@ -5,7 +5,7 @@ use flextight::api::{self, Capabilities, DeviceInfo, Film};
 use flextight::discovery::SimSource;
 use flextight::model::Model;
 
-use crate::{Result, num};
+use crate::{Result, find_scanners, late_scanner_hint, num};
 
 /// The `--film` value that asks for this film.
 fn film_flag(f: Film) -> &'static str {
@@ -19,6 +19,10 @@ fn film_flag(f: Film) -> &'static str {
 
 /// The simulated `sim`, or the device `--device` names, else the first supported Flextight found.
 pub fn find(sim: Option<Model>, device: Option<&str>) -> Result<(DeviceInfo, Capabilities)> {
+    let hint = match sim {
+        Some(_) => String::new(),
+        None => late_scanner_hint(find_scanners().rescan),
+    };
     let found = api::list_devices(sim.is_some())?;
     let sim_id = sim.map(SimSource::id);
     let pick = found.into_iter().find(|d| match device {
@@ -28,8 +32,13 @@ pub fn find(sim: Option<Model>, device: Option<&str>) -> Result<(DeviceInfo, Cap
     });
     let Some(dev) = pick else {
         return Err(match device {
-            Some(id) => format!("no Flextight with id {id:?} found (see flexctl list)").into(),
-            None => "no Flextight found (is the scanner on? use --sim for the simulator)".into(),
+            Some(id) => {
+                format!("no Flextight with id {id:?} found (see flexctl list){hint}").into()
+            }
+            None => {
+                format!("no Flextight found (is the scanner on? use --sim for the simulator){hint}")
+                    .into()
+            }
         });
     };
     match dev.capabilities() {
