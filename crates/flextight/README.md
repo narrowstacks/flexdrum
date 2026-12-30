@@ -6,8 +6,9 @@ the app, `flexctl` and the Python bindings all scan through it.
 Status: the Flextight 848 scans with it over FireWire on Windows (the `scsiscan` backend) and
 on macOS Big Sur (Apple's FireWire stack), including calibration, holder detection, previews,
 final scans and the autofocus sweep. The ASFireWire path for macOS 26 and later and the other
-models have not been run on hardware yet. The older SCSI scanners (Photo, Precision, Precision II
-and III, Progression and Progression III, film only) and the 646, 343, 949, 2848 (film only), X1 and
+models have not been run on hardware yet, except the Flextight Photo, which scans over SCSI on
+Linux. The older SCSI scanners (Precision, Precision II and III, Progression and Progression III,
+film only) and the 646, 343, 949, 2848 (film only), X1 and
 X5 scan in their simulators. Nothing in this crate writes to scanner flash.
 
 ## Stable API

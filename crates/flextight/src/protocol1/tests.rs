@@ -249,6 +249,24 @@ fn busy_answers_are_waited_out() {
     ));
 }
 
+#[test]
+fn a_tested_photo_still_scans_only_its_own_frames_within_its_reach() {
+    let cal = Calibration::for_model(Model::Photo);
+    let own = ScanRequest::whole_frame(frames::by_name(Model::Photo, "60x60").unwrap());
+    plan_scan(&own, &cal).unwrap();
+    let foreign = frames::for_model(Model::F848)
+        .iter()
+        .find(|f| f.reflective)
+        .unwrap();
+    assert!(plan_scan(&ScanRequest::whole_frame(*foreign), &cal).is_err());
+    let mut long = own;
+    long.crop_height = 18.0;
+    assert!(matches!(
+        plan_scan(&long, &cal),
+        Err(Error::InvalidRequest(_))
+    ));
+}
+
 struct CancelAfter(std::cell::Cell<u32>);
 
 impl Observer for CancelAfter {
@@ -306,12 +324,14 @@ fn lines_are_read_only_after_the_scanner_has_moved_on() {
             notice: ms(450),
             done: ms(9000),
             settle: ms(700),
+            stop: ms(6000),
         },
         // Done before anybody asks.
         Moves {
             notice: ms(1),
             done: ms(2),
             settle: ms(1200),
+            stop: ms(0),
         },
     ] {
         for model in MODELS {

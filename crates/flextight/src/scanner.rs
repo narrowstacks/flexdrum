@@ -21,7 +21,7 @@ use crate::focus::{self, FocusUse};
 use crate::frames::Frame;
 use crate::holders::{Detection, decode_strip};
 use crate::lines::{LineAssembler, LineResizer, decode_samples, mirror_pixels, window_bad_columns};
-use crate::model::{Inquiry, Model, Protocol, Support, f848};
+use crate::model::{Inquiry, Model, Protocol, f848};
 use crate::optics::{self, Calibration};
 use crate::pages::{self, Select};
 use crate::retry::{self, RetryPolicy};
@@ -1932,10 +1932,8 @@ fn field(req: &ScanRequest, cal: &Calibration) -> Result<(f32, f32)> {
         _ => frame_w,
     };
     let dpi1 = (ccd.pixels as f32 * 2.54 / field_w).round();
-    // Never send carriages past the range FlexColor uses on a model nobody has tried this on.
-    if model.support() != Support::Tested
-        && !(model.min_dpi() - 0.5..=model.max_dpi() + 0.5).contains(&dpi1)
-    {
+    // Never send carriages past the range FlexColor uses. Only the 848 is known to take more.
+    if model != Model::F848 && !(model.min_dpi() - 0.5..=model.max_dpi() + 0.5).contains(&dpi1) {
         return Err(Error::Unsupported(format!(
             "frame {} needs {dpi1:.0} dpi optics, which the {} does not have",
             frame.name,
@@ -1979,7 +1977,7 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
         (req.crop_left, req.crop_top, req.crop_width, req.crop_height)
     };
     // The 848 is the one scanner known to take whatever its frames ask for.
-    if model.support() != Support::Tested {
+    if model != Model::F848 {
         crate::protocol1::check_frame(model, frame, top + h)?;
     }
     let x_cm = left - field_left;

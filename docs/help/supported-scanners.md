@@ -17,10 +17,12 @@ The **Flextight 848** scans with Flexdrum through FireWire:
 
 Previews, final scans, holder reading, autofocus and the detail view work on this scanner.
 
+The **Flextight Photo** scans with Flexdrum through a SCSI card on Linux. One person tested it with `flexctl`, at 533, 800, 1600 and 3200 dpi, with the 36x24 and 60x60 frames. The other frames, and scans from the Flexdrum window, are not tested yet.
+
 ## Not tested
 
 - The Flextight 343, 646, 949, 2848, X1 and X5.
-- The Flextight Photo, Precision, Precision II, Precision III, Progression and Progression III.
+- The Flextight Precision, Precision II, Precision III, Progression and Progression III.
 - FireWire on macOS 26 and later. Apple removed its FireWire drivers in macOS 26. Flexdrum has its own path for these versions, but it did not run on a scanner yet.
 
 Flexdrum has a simulator for each of these models. Nobody used Flexdrum with the real scanners yet. On all of these models, Flexdrum scans film only: it does not use the flatbed or the slide feeder.

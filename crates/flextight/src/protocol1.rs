@@ -4,7 +4,8 @@
 //! lines: dark, white, image. Their firmware is lost at power-off, so the host sends it each
 //! time.
 //!
-//! UNVERIFIED ON HARDWARE. Every step follows FlexColor 4.0.3 and the firmware images. The
+//! Every step follows FlexColor 4.0.3 and the firmware images. A real Photo has scanned with it at
+//! 533, 800, 1600 and 3200 dpi (#851); THE PRECISION AND PROGRESSION ARE UNVERIFIED ON HARDWARE. The
 //! scanner's flash holds its factory calibration and its firmware has commands that erase it:
 //! [`write_buffer`] cannot build them, and nothing else here writes to the scanner.
 
@@ -147,7 +148,8 @@ pub(crate) fn check_frame(model: Model, frame: &Frame, bottom: f32) -> Result<()
 }
 
 /// READ of one line. Byte 4 names the host system (0x51, as FlexColor on a Mac): with it the
-/// scanner answers BUSY when no line is ready, instead of a short reply that could pass for data.
+/// firmware has BUSY for when no line is ready, instead of a short reply that could pass for data.
+/// A real Photo never said BUSY: its READ waited for the line, up to 0.75 s.
 fn read_line(bytes: usize) -> Cdb {
     let n = (bytes as u32).to_be_bytes();
     Cdb {

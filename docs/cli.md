@@ -270,7 +270,7 @@ scanner   Imacon Flextight 848 (F848)
 firmware  R185
 serial    SIM0000848
 FPGAs     main 10 ccd 3
-optics    defaults (no usable factory data)
+optics    FlexColor's default positions
 ```
 
 `--firmware DIR` points at a folder with `OSCode.BIN`, `P3Main.bit` and `P3CCD.bit` and adds
