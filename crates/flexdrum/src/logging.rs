@@ -101,7 +101,7 @@ impl Area {
         match crate_name {
             c if c.starts_with("flextight") => Area::Transport,
             "flexdrum_imaging" | "fff_format" | "flexdrum_library" => Area::Imaging,
-            "flexdrum_acquisition" => Area::Batch,
+            "flexdrum_acquisition" | "flexdrum_session" => Area::Batch,
             "flexdrum_app" | "flexdrum" | "flexdrum_uitest" => {
                 let module = target.split("::").nth(1).unwrap_or("");
                 match module {
@@ -388,6 +388,7 @@ mod tests {
         assert_eq!(Area::of("flexdrum_imaging::icc"), Area::Imaging);
         assert_eq!(Area::of("flexdrum_app::batch"), Area::Batch);
         assert_eq!(Area::of("flexdrum_app::session"), Area::Batch);
+        assert_eq!(Area::of("flexdrum_session::session"), Area::Batch);
         assert_eq!(Area::of("flexdrum_app::workspace::viewer"), Area::Ui);
         assert_eq!(Area::of("gpui::window"), Area::Other);
     }

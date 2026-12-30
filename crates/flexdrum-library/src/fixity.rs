@@ -152,7 +152,7 @@ pub struct FixitySummary {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BackupReport {
-    /// Backup folders that could not be read (not mounted).
+    /// Backup folders that could not be read (not mounted), or went away during the search.
     pub unavailable: Vec<PathBuf>,
     /// Files hashed in this run, and known ones kept from earlier runs.
     pub hashed: usize,
@@ -649,6 +649,11 @@ impl Library {
             }
         }
         progress(total, total, Path::new(""));
+        for f in &folders {
+            if !f.is_dir() && !rep.unavailable.contains(f) {
+                rep.unavailable.push(f.clone());
+            }
+        }
         if !rep.cancelled {
             // Forget copies that are gone, or no longer under a backup folder; keep those of a
             // folder that is not mounted right now.

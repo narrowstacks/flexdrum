@@ -146,10 +146,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                    d.save = match &result {
-                        Ok(_) => SaveState::Saved,
-                        Err(e) => SaveState::Failed(e.to_string()),
-                    };
+                    match &result {
+                        Ok(_) => d.save = SaveState::Saved,
+                        Err(e) => d.save_failed(e.to_string()),
+                    }
                     if result.is_ok() {
                         d.wrote(&path, Flavor::Flexdrum);
                     }
@@ -211,21 +211,45 @@ impl Workspace {
         let p = path.clone();
         // A second file of a scan that the library has is not a new scan of a followed folder.
         let library = self.library.library_of(id);
+        let all = self.library.lib.clone();
         self.run_task(
             task,
             cx,
             move || {
+                // It replaces another scan of the library, whose edits are not for this one.
+                let replaces = all.is_some_and(|l| matches!(l.scan_at(&p), Ok(Some(_))));
                 let saved = doc.save_with(&p, flavor, opts)?;
                 if let Some(Err(e)) = library.map(|l| l.leave_out(&p)) {
                     log::warn!("library: {e}");
                 }
-                Ok::<_, flexdrum_imaging::Error>(saved)
+                Ok::<_, flexdrum_imaging::Error>((saved, replaces))
             },
             move |w, result, cx| {
-                if result.is_ok() {
-                    if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                        d.written = Some(flavor);
+                let linked = w.library.is_linked(id);
+                if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
+                    match (&result, d.kind()) {
+                        // The scan had no good file, and none in the library: this one is its
+                        // file.
+                        (Ok((hashes, replaces)), _)
+                            if flavor == Flavor::Flexdrum && d.unwritten() && !linked =>
+                        {
+                            d.file_moved(path.clone());
+                            d.save = SaveState::Saved;
+                            d.wrote(&path, flavor);
+                            let (now, hashes) = (crate::clock::now(), Some(hashes.clone()));
+                            if !replaces {
+                                w.library_attach(id, path.clone(), now, hashes, cx);
+                            }
+                        }
+                        (Ok(_), _) => d.copied(flavor),
+                        // It wrote over the scan's own file.
+                        (Err(e), Kind::Scan { path: Some(p) }) if *p == path => {
+                            d.save_failed(e.to_string())
+                        }
+                        _ => {}
                     }
+                }
+                if result.is_ok() {
                     if flavor == Flavor::Flexdrum {
                         w.mark_saved(id, &path, cx);
                     }

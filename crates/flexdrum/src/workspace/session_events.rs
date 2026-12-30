@@ -80,6 +80,12 @@ impl Workspace {
                 }
                 self.follow_model();
                 self.host_firmware_needed();
+                if let Some(note) = self.take_unsaved_note() {
+                    if !self.status.ends_with('.') {
+                        self.status.push('.');
+                    }
+                    self.status += &note;
+                }
                 self.refresh_menus(cx);
             }
             Event::Disconnected {
@@ -278,8 +284,16 @@ impl Workspace {
                 info,
             } => 'scanned: {
                 let state = self.queue.iter().find(|q| q.id == job).map(|q| &q.state);
-                if matches!(state, Some(JobState::Saving | JobState::Done(_))) {
-                    log::info!("scan {job} arrived again from the scanner host; already saved");
+                // One that could not be saved is open, or the user closed it.
+                if matches!(
+                    state,
+                    Some(
+                        JobState::Saving
+                            | JobState::Done(_)
+                            | JobState::Failed(Failure::NotSaved(_))
+                    )
+                ) {
+                    log::info!("scan {job} arrived again from the scanner host; already here");
                     break 'scanned;
                 }
                 // The network dropped during the scan and the host finished it meanwhile.
@@ -410,7 +424,8 @@ impl Workspace {
     }
 
     /// Names, develops and saves a received scan (or the partial one the user chose to keep) as
-    /// a 3F, opens it and links it in the library.
+    /// a 3F, opens it and links it in the library. Without a place in the output folder (its
+    /// drive was unplugged) it still opens, as a scan that could not be saved.
     pub(super) fn save_received(
         &mut self,
         r: Received,
@@ -437,31 +452,24 @@ impl Workspace {
             self.batch_scan_landed(job, id);
         }
         let dir = self.output_dir();
-        let path = match self.scan_target(known, &name, plan.catalog.as_ref(), now) {
-            Ok(p) => p,
-            Err(e) => {
-                let msg = t!(
+        let target = self
+            .scan_target(known, &name, plan.catalog.as_ref(), now)
+            .map_err(|e| {
+                t!(
                     "scan-cannot-write",
                     dir = dir.display().to_string(),
                     error = e.to_string()
-                );
-                self.status = t!(
-                    "scan-status",
-                    what = what,
-                    job = job,
-                    message = msg.as_str()
-                );
-                match partial {
-                    Some(_) => self.partial_saved(job, Err(msg), now),
-                    None => self.set_job(job, JobState::Failed(Failure::NotSaved(msg)), now),
-                }
-                cx.notify();
-                return;
-            }
-        };
+                )
+            });
         if partial.is_none() {
             self.set_job(job, JobState::Saving, now);
         }
+        // The next scans of the batch could not be saved either, and each would stay in memory.
+        let skipped = if target.is_err() && partial.is_none() {
+            self.skip_waiting_jobs()
+        } else {
+            Vec::new()
+        };
         self.status = t!("scan-received", what = what, job = job);
         let hold = self.task_hold();
         cx.spawn(async move |this, cx| {
@@ -487,12 +495,14 @@ impl Workspace {
                 log::warn!("scan {job}: {w}");
             }
             let to_save = shown.doc.clone();
+            let path = target.as_ref().ok().cloned();
             let doc_name = path
-                .file_stem()
+                .as_ref()
+                .and_then(|p| p.file_stem())
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or(name);
             let _ = this.update(cx, |w, cx| {
-                let mut d = Doc::scan(id, doc_name, path.clone(), shown);
+                let mut d = Doc::scan(id, doc_name, path, shown);
                 d.save = SaveState::Saving;
                 // Scans develop in parallel and can finish out of order; keep them in
                 // the order they were scanned (ids rise with each scan).
@@ -513,33 +523,61 @@ impl Workspace {
                 w.ensure_render(i, cx);
                 cx.notify();
             });
-            let p = path.clone();
-            let result = cx
-                .background_executor()
-                .spawn(
-                    async move { flexdrum_pool::background(|| to_save.save(&p, Flavor::Flexdrum)) },
-                )
-                .await;
+            // Where it was saved and the file's hashes, or why not: for the job, then for the
+            // status line.
+            let result = match target {
+                Ok(path) => {
+                    let p = path.clone();
+                    let saved = cx
+                        .background_executor()
+                        .spawn(async move {
+                            flexdrum_pool::background(|| to_save.save(&p, Flavor::Flexdrum))
+                        })
+                        .await;
+                    match saved {
+                        Ok(hashes) => Ok((path, hashes)),
+                        Err(e) => Err((
+                            t!("scan-not-saved", error = e.to_string()),
+                            t!(
+                                "scan-save-failed",
+                                what = what,
+                                job = job,
+                                path = path.display().to_string(),
+                                error = e.to_string()
+                            ),
+                        )),
+                    }
+                }
+                Err(msg) => {
+                    let status = t!(
+                        "scan-status",
+                        what = what,
+                        job = job,
+                        message = msg.as_str()
+                    );
+                    Err((msg, status))
+                }
+            };
             let _ = this.update(cx, |w, cx| {
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                    d.save = match &result {
-                        Ok(_) => SaveState::Saved,
-                        Err(e) => SaveState::Failed(e.to_string()),
-                    };
-                    if result.is_ok() {
-                        d.wrote(&path, Flavor::Flexdrum);
+                    match &result {
+                        Ok((path, _)) => {
+                            d.save = SaveState::Saved;
+                            d.wrote(path, Flavor::Flexdrum);
+                        }
+                        Err((msg, _)) => d.save_failed(msg.clone()),
                     }
                 }
                 w.trim_pixels();
-                if let Ok(hashes) = &result {
+                if let Ok((path, hashes)) = &result {
                     w.library_attach(id, path.clone(), now, Some(hashes.clone()), cx);
                 }
                 if partial.is_some() {
                     w.partial_saved(
                         job,
                         match &result {
-                            Ok(_) => Ok(path.clone()),
-                            Err(e) => Err(t!("scan-not-saved", error = e.to_string())),
+                            Ok((path, _)) => Ok(path.clone()),
+                            Err((msg, _)) => Err(msg.clone()),
                         },
                         now,
                     );
@@ -552,29 +590,27 @@ impl Workspace {
                     w.set_job(
                         job,
                         match &result {
-                            Ok(_) => JobState::Done(path.clone()),
-                            Err(e) => {
-                                let msg = t!("scan-not-saved", error = e.to_string());
-                                JobState::Failed(Failure::NotSaved(msg))
-                            }
+                            Ok((path, _)) => JobState::Done(path.clone()),
+                            Err((msg, _)) => JobState::Failed(Failure::NotSaved(msg.clone())),
                         },
                         now,
                     );
                 }
+                let stopped = (w.queue.iter())
+                    .filter(|q| skipped.contains(&q.id))
+                    .filter(|q| matches!(q.state, JobState::Waiting | JobState::Removed))
+                    .count();
                 let mut status = match result {
-                    Ok(_) => t!(
+                    Ok((path, _)) => t!(
                         "scan-saved",
                         what = what,
                         job = job,
                         path = path.display().to_string()
                     ),
-                    Err(e) => t!(
-                        "scan-save-failed",
-                        what = what,
-                        job = job,
-                        path = path.display().to_string(),
-                        error = e.to_string()
-                    ),
+                    Err((_, status)) if stopped > 0 => {
+                        status + ". " + &t!("scan-batch-stopped", count = stopped)
+                    }
+                    Err((_, status)) => status,
                 };
                 if let Some(i) = w.collected.iter().position(|&j| j == job) {
                     w.collected.remove(i);
