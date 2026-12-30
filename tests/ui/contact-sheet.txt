@@ -40,6 +40,8 @@ expect layout=Custom { columns: 3, rows: None }
 # Fit to frames has no orientation.
 click-id lib-sheet-fit
 expect paper=Fit
+click-id lib-sheet-portrait
+expect paper=Fit landscape=true
 shot contact-sheet-custom.png
 # Every scan (both rolls and the loose one) as one JPEG page.
 keys escape

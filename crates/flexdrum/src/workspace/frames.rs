@@ -147,7 +147,7 @@ impl Workspace {
     }
 
     /// Finds the frames on the selected preview and puts crops on them: in place of its crops,
-    /// or with `add` next to those already there. One undo step.
+    /// or with `add` next to those already there. One undo step. Finding none leaves the crops.
     pub(super) fn detect_frames(&mut self, add: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected.filter(|&i| self.docs[i].is_preview()) else {
             return;
@@ -163,15 +163,17 @@ impl Workspace {
             .map(|(n, _)| (n + 1).to_string())
             .collect();
         let skewed: Vec<f32> = crops.iter().map(|c| c.skew).filter(|s| *s != 0.0).collect();
-        let all = if add {
+        let all = if add || crops.is_empty() {
             add_new(self.docs[i].crops(), crops.clone())
         } else {
             crops.clone()
         };
         let added = all.len() - if add { self.docs[i].crops().len() } else { 0 };
         let changed = self.docs[i].replace_crops(all);
-        self.crop_sel = None;
-        self.crop_pick.clear();
+        if !crops.is_empty() {
+            self.crop_sel = None;
+            self.crop_pick.clear();
+        }
         let mut msg = match (crops.len(), changed) {
             (0, _) => t!("frames-none"),
             (n, false) => t!("frames-unchanged", count = n),

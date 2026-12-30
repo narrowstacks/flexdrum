@@ -107,6 +107,12 @@ impl Workspace {
                 self.lost = None;
                 self.connected = Some((name, serial));
                 self.host_firmware_needed();
+                if let Some(note) = self.take_unsaved_note() {
+                    if !self.status.ends_with('.') {
+                        self.status.push('.');
+                    }
+                    self.status += &note;
+                }
                 self.refresh_menus(cx);
             }
             Event::Disconnected {

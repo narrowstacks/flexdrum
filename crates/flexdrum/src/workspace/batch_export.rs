@@ -123,6 +123,9 @@ pub(in crate::workspace) struct BatchExport {
     pub items: Vec<ExportItem>,
     next: u64,
     running: bool,
+    /// The first run queued since no export was active: the end of the last one counts the
+    /// failures from here.
+    batch_from: u64,
     /// The sheet's "move to the Trash" box; off every time the sheet opens.
     trash: bool,
     /// A run that waits for an answer about the disk space.
@@ -185,6 +188,14 @@ fn trash_with(items: &[ExportItem], k: usize) -> (Option<PathBuf>, Option<String
         Some(src) if !more => (Some(src.clone()), None),
         _ => (None, None),
     }
+}
+
+/// The failed exports of run `from` and the runs after it.
+fn failed_since(items: &[ExportItem], from: u64) -> usize {
+    items
+        .iter()
+        .filter(|e| e.run >= from && matches!(e.state, ExportState::Failed(_)))
+        .count()
 }
 
 /// Two files of one document in one run.
@@ -366,6 +377,9 @@ impl Workspace {
         }
         let now = crate::clock::now();
         let run_id = self.bx.next + 1;
+        if self.exports_active() == 0 {
+            self.bx.batch_from = run_id;
+        }
         let mut taken: HashSet<PathBuf> = HashSet::new();
         let mut queued = 0;
         for i in docs {
@@ -517,11 +531,7 @@ impl Workspace {
                         );
                     }
                     if !w.bx.items.iter().any(|e| e.state == ExportState::Waiting) {
-                        let failed =
-                            w.bx.items
-                                .iter()
-                                .filter(|e| matches!(e.state, ExportState::Failed(_)))
-                                .count();
+                        let failed = failed_since(&w.bx.items, w.bx.batch_from);
                         if failed > 0 {
                             w.status = t!("status-batch-done-failed", failed = failed);
                         }
@@ -785,7 +795,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::ExportOptions;
-    use super::{ExportItem, ExportState, keep_source_of, trash_with};
+    use super::{ExportItem, ExportState, failed_since, keep_source_of, trash_with};
     use super::{ExportJob, ExportPreset, ExportSettings, ExportSpec, Format, Kind, Library};
     use super::{LegacyBatchPreset, batch_presets, export_draft, preset_key};
     use super::{Source, Write, export_bytes, export_one, linked_source, source_3f};
@@ -841,6 +851,24 @@ mod tests {
             ..tiff.clone()
         };
         assert_eq!(export_bytes(&short, 1000, 500), 500 * 250 * 6 + pad);
+    }
+
+    #[test]
+    fn failures_of_earlier_batches_do_not_count() {
+        let run = |run, state| ExportItem {
+            run,
+            ..item(run, 1, state)
+        };
+        let failed = || ExportState::Failed("no".into());
+        let items = [
+            run(1, failed()),
+            run(3, failed()),
+            run(3, ExportState::Done),
+            run(5, failed()),
+        ];
+        assert_eq!(failed_since(&items, 1), 3);
+        assert_eq!(failed_since(&items, 3), 2);
+        assert_eq!(failed_since(&items, 6), 0);
     }
 
     #[test]
