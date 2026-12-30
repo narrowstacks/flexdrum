@@ -86,6 +86,8 @@
 //!                          can send it
 //!   plug-in [MODEL...]            as if the system found these scanners (`Model::key`s) and no
 //!                                 others; `MODEL:loader` one that still waits for its firmware
+//!   scanner-access missing|ok     as if Linux has no udev rule for the scanner, or has one (the
+//!                                 start: ok, on every OS)
 //!   net-found NAME ADDRESS [pair]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
 //!                          the one `host-start` started), in pairing mode with `pair`;
 //!                          Settings must have been opened once
@@ -1608,6 +1610,18 @@ impl Harness {
                 });
                 self.pump(200);
             }
+            "scanner-access" => {
+                let missing = match rest.trim() {
+                    "missing" => true,
+                    "ok" => false,
+                    _ => return Err("scanner-access missing|ok".into()),
+                };
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.pin_scanner_access(missing, cx))
+                });
+                self.pump(50);
+            }
             "net-found" => {
                 let mut parts = rest.split_whitespace();
                 let (Some(name), Some(address)) = (parts.next(), parts.next()) else {
@@ -2197,7 +2211,8 @@ fn main() {
     h.instant_sim();
     let e = h.entity.clone();
     h.cx.update(|cx| {
-        e.update(cx, |w, _| {
+        e.update(cx, |w, cx| {
+            w.pin_scanner_access(false, cx);
             w.pin_fx_lag();
             w.pin_arm();
             w.record_notifications();

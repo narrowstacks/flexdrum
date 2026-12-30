@@ -90,6 +90,7 @@ mod saved_scanners;
 mod scan_crop;
 mod scan_jobs;
 mod scan_progress;
+mod scanner_access;
 mod scanner_models;
 mod scanner_search;
 mod selective_color;
@@ -686,6 +687,8 @@ pub struct Workspace {
     devices: Vec<flextight::Candidate>,
     /// Finding plugged-in scanners and selecting them (`scanner_search.rs`).
     search: scanner_search::ScannerSearch,
+    /// Linux: whether this user may open a scanner (`scanner_access.rs`).
+    access: scanner_access::ScannerAccess,
     frame: Frame,
     profiles: Entity<Profiles>,
     settings: AppSettings,
@@ -1004,6 +1007,9 @@ impl Workspace {
             if window.is_window_active() && this.output_pane_open() {
                 this.check_scan_default(cx);
             }
+            if window.is_window_active() {
+                this.recheck_scanner_access(cx);
+            }
             // Live effects paused in the background (on Intel) start again.
             this.ensure_live_ticker(cx);
         }));
@@ -1054,6 +1060,7 @@ impl Workspace {
             updates: Default::default(),
             devices: Vec::new(),
             search: Default::default(),
+            access: Default::default(),
             frame: scanner_models::first_frame(flextight::model::Model::F848),
             profiles,
             settings,

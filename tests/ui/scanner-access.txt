@@ -1,0 +1,44 @@
+# Linux without the udev rule for the scanner (Homebrew, AppImage): the toolbar, the welcome guide
+# and Settings > Connect give the command that installs it.
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+expect sheet: Some(Setup)
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
+click-id setup-choice-local
+expect-hidden setup-access
+scanner-access missing
+expect-visible setup-access
+shot scanner-access-guide.png
+click-id setup-access-copy
+expect scanner access: missing=true copied=true
+keys escape
+expect sheet: None
+# The toolbar.
+expect-visible access-button
+click-id access-button
+expect-visible access-command
+shot scanner-access-toolbar.png
+click-id access-copy
+expect status: Command copied
+shot scanner-access-copied.png
+# Hidden there, Settings still shows it.
+click-id access-hide
+expect-hidden access-button
+keys secondary-,
+click-id pref-pane-connect
+expect-visible pref-access
+shot scanner-access-settings.png
+# The rule is there: nothing more to do.
+scanner-access ok
+expect-hidden pref-access
+expect status: Scanner access is set up
+scroll-to pref-find-scanners
+shot scanner-access-done.png
+# A scanner that opens without the rule needs none.
+scanner-access missing
+plug-in x5
+scroll-to pref-find-scanners
+click-id pref-find-scanners
+wait-for plugged in: ["x5"]
+expect-hidden pref-access

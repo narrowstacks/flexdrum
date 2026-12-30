@@ -3,7 +3,7 @@ title: Problems and solutions
 description: What to do when Flexdrum does not find the scanner, the firmware, the host or disk space.
 section: scanners-help
 order: 20
-elements:
+elements: access-button
 ---
 ## Flexdrum does not find the scanner
 
@@ -29,7 +29,7 @@ If Linux does not ask for the password, and Flexdrum does not find the scanner:
 
 ## Your user account has no permission to use the scanner
 
-On Linux, the .deb package gives you this permission. If you installed Flexdrum in a different way, type this command in a terminal one time:
+On Linux, the .deb package gives you this permission. If you installed Flexdrum in a different way, for example with Homebrew, the toolbar shows **Set up scanner access**. The Welcome Guide and **Settings > Connect** show it too. Click **Copy Command**, or type this command in a terminal one time:
 
 `curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh`
 
