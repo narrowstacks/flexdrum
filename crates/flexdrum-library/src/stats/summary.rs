@@ -241,12 +241,12 @@ impl Totals {
 
     /// Mean scanner seconds per saved frame.
     pub fn seconds_per_frame(&self) -> Option<f64> {
-        (self.frames > 0).then(|| self.frame_seconds / self.frames as f64)
+        (self.frames > 0).then_some(self.frame_seconds / self.frames as f64)
     }
 
     /// Mean bytes per saved frame.
     pub fn bytes_per_frame(&self) -> Option<f64> {
-        (self.frames > 0).then(|| self.scan_bytes as f64 / self.frames as f64)
+        (self.frames > 0).then_some(self.scan_bytes as f64 / self.frames as f64)
     }
 
     /// Mean megapixels per saved frame.
@@ -257,7 +257,7 @@ impl Totals {
     /// Failed scans and previews over all that ran, 0..1.
     pub fn failure_rate(&self) -> Option<f64> {
         let ran = self.scans + self.previews;
-        (ran > 0).then(|| self.failed as f64 / ran as f64)
+        (ran > 0).then_some(self.failed as f64 / ran as f64)
     }
 }
 

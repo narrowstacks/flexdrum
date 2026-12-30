@@ -306,7 +306,7 @@ fn join_picture_lines(seen: &[Seen], held: &mut [bool], px_mm: f32) {
                     .last()?;
                 let (dx, dy) = (tip.0 - far.0, tip.1 - far.1);
                 let len = dx.hypot(dy);
-                (len > 1.0).then(|| (tip, (dx / len, dy / len)))
+                (len > 1.0).then_some((tip, (dx / len, dy / len)))
             };
             let p = &s.line.points;
             let (first, last) = (*p.first()?, *p.last()?);
