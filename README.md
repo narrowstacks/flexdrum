@@ -111,8 +111,13 @@ Flexdrum, and we have not tested them.
 
 ## Credits
 
-The optional AI dust detector is [film-dust](https://github.com/gradusnikov/film-dust) by gradusnikov,
-under the MIT license. Flexdrum downloads it only when you ask for it.
+Two optional features use AI models that other people made. Both have the MIT license, and Flexdrum
+downloads them only when you ask for them.
+
+- AI dust detector: [film-dust](https://github.com/gradusnikov/film-dust) by gradusnikov
+- Automatic rotation:
+  [Deep Image Orientation](https://github.com/duartebarbosadev/deep-image-orientation-detection) by
+  Duarte Barbosa
 
 ## License
 
