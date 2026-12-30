@@ -8,7 +8,7 @@ use clap::{Args, ValueEnum};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::roundtrip::{Origin, read_origin};
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
-use flexdrum_library::{ExportState, Library, SourceLookup};
+use flexdrum_library::{ExportState, Library, SourceLookup, is_source};
 
 use crate::Result;
 
@@ -39,6 +39,9 @@ pub struct UpdateArgs {
     /// The source 3F, when the library and the recorded path cannot find it (a moved archive).
     #[arg(long)]
     pub source: Option<PathBuf>,
+    /// Use --source even if it is not the scan the export was made from.
+    #[arg(long, requires = "source")]
+    pub any_source: bool,
     /// Which setting to render.
     #[arg(long, value_enum, default_value = "library")]
     pub setting: SettingArg,
@@ -196,6 +199,32 @@ pub fn update(a: UpdateArgs) -> Result<()> {
         return Err(
             "no library to check the export against; use --force to update it anyway".into(),
         );
+    }
+
+    // The file that the lookup found by itself needs no question.
+    let same = |p: &Path, q: &Path| {
+        p.canonicalize()
+            .ok()
+            .is_some_and(|c| q.canonicalize().ok() == Some(c))
+    };
+    let resolved = match &found {
+        SourceLookup::Found(r) => Some(r.path.as_path()),
+        SourceLookup::Unregistered(p) => Some(p.as_path()),
+        SourceLookup::Missing => None,
+    };
+    if !a.any_source
+        && let Some(p) = &a.source
+        && !resolved.is_some_and(|r| same(p, r))
+        && !is_source(lib.as_ref(), &o.source, p)
+            .map_err(|e| format!("cannot read {}: {e}", p.display()))?
+    {
+        return Err(format!(
+            "{} is not the file {} was made from: a different scan, or the same scan with \
+             settings saved since. Use --any-source to render the export from it anyway",
+            p.display(),
+            a.file.display()
+        )
+        .into());
     }
 
     let mut doc: ScanDocument = crate::open_scan(&source_path)?;
