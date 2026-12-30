@@ -1,0 +1,20 @@
+# A frame has another size on another model, so a preview from one does not say where the other
+# scans (#855): the crop of the first scanner's preview is not used.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+expect preview 24x36x6
+drag 200 340 300 370
+expect crops=[(
+expect-not 7992 x 57544 px
+keys secondary-,
+click-id pref-pane-connect
+scroll-to scanner-model-precision
+click-id scanner-model-precision
+click-id scanner-model-848
+expect scanners: ["precision"]
+keys escape
+sim-hold
+sim
+wait-for model=precision
+expect readout=4800 dpi · 5984 x 43843 px
