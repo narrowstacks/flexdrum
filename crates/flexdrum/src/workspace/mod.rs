@@ -551,6 +551,8 @@ enum Sheet {
     UpdateExport,
     /// Opening an export whose source scan is not available.
     SourceMissing,
+    /// Using a file that is not the recorded scan as the source of an export.
+    OtherScan,
     /// Exporting the selected document: preset, kind, format, size and quality.
     Export,
     /// Exporting the marked documents at once.
@@ -591,6 +593,7 @@ impl Sheet {
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
             | Sheet::SourceMissing
+            | Sheet::OtherScan
             | Sheet::QuitWhileBusy => IconName::TriangleAlert,
         }
     }

@@ -46,6 +46,22 @@ pub enum ExportState {
     Missing,
 }
 
+/// Whether the file at `path` is the scan an export was made from: the same file, or, when `lib`
+/// has the scan, the same scan data with settings saved since. An export with no recorded hash
+/// has nothing to compare, so any file passes. Reads the whole file.
+pub fn is_source(lib: Option<&Library>, src: &SourceRef, path: &Path) -> Result<bool> {
+    let Some(want) = &src.hash else {
+        return Ok(true);
+    };
+    let size = std::fs::metadata(path)?.len();
+    let now = crate::fixity::hashes(path, size, None)?;
+    if now.content == *want {
+        return Ok(true);
+    }
+    let known = lib.map(|l| l.source_scan_data(src)).transpose()?.flatten();
+    Ok(known.is_some() && known == now.scan_data)
+}
+
 impl Library {
     /// The reference to put into an export of `scan`: its id, its file's content hash and path.
     pub fn source_ref(&self, scan: i64) -> Result<Option<SourceRef>> {
@@ -110,6 +126,22 @@ impl Library {
             return Ok(SourceLookup::Unregistered(src.path.clone()));
         }
         Ok(SourceLookup::Missing)
+    }
+
+    /// The hash of the scan data of the scan an export was made from, when the library has it.
+    fn source_scan_data(&self, src: &SourceRef) -> Result<Option<String>> {
+        let SourceLookup::Found(row) = self.find_source(src)? else {
+            return Ok(None);
+        };
+        Ok(self
+            .db()
+            .query_row(
+                "SELECT scan_data_hash FROM files WHERE id = ?1",
+                [row.file_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     /// Records that Flexdrum wrote the export at `path`, with its image data hash and choices.

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use flexdrum_imaging::roundtrip::{self, Origin, Render};
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
-use flexdrum_library::{ExportState, Library, SourceLookup, content_hash};
+use flexdrum_library::{ExportState, Library, SourceLookup, is_source};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
@@ -55,6 +55,9 @@ pub(super) struct RoundTripUi {
     prompt: Option<(u64, Why)>,
     /// The export whose source scan could not be found, while its sheet is up.
     missing: Option<(ExportLink, String)>,
+    /// An export and the file picked for its source that is not the recorded scan, while its
+    /// sheet is up.
+    other: Option<(ExportLink, PathBuf)>,
 }
 
 impl RoundTripUi {
@@ -62,6 +65,7 @@ impl RoundTripUi {
     pub fn clear_prompts(&mut self) {
         self.prompt = None;
         self.missing = None;
+        self.other = None;
     }
 }
 
@@ -461,40 +465,55 @@ impl Workspace {
     }
 
     /// The Locate button of the missing-source sheet: the scan file picked stands in for the
-    /// source, with a note when it is not the file the export recorded.
-    fn locate_source(&mut self, cx: &mut Context<Self>) {
-        let Some((link, _)) = self.round.missing.clone() else {
-            return;
-        };
+    /// source. Asks first when it is not the scan the export recorded.
+    fn locate_source(&mut self, link: ExportLink, cx: &mut Context<Self>) {
         pick_path(
             cx,
             PickKind::Files,
             &t!("roundtrip-use-scan"),
             move |w, path, cx| {
-                w.round.missing = None;
+                w.round.clear_prompts();
                 w.sheet = None;
-                let want = link.origin.source.hash.clone();
+                w.status = t!("status-roundtrip-checking", name = file_name(&path));
+                cx.notify();
+                let lib = w.library.lib.clone();
+                let src = link.origin.source.clone();
                 cx.spawn(async move |this, cx| {
                     let p = path.clone();
                     let same = cx
                         .background_executor()
-                        .spawn(async move {
-                            want.is_none_or(|h| content_hash(&p).is_ok_and(|now| now == h))
-                        })
+                        .spawn(async move { is_source(lib.as_deref(), &src, &p) })
                         .await;
-                    let _ = this.update(cx, |w, cx| {
-                        if !same {
-                            log::info!(
-                                "{} differs from the export's recorded source",
-                                path.display()
+                    let _ = this.update(cx, |w, cx| match same {
+                        Ok(true) => w.open_located(link, path, cx),
+                        Ok(false) => {
+                            w.status = t!(
+                                "status-roundtrip-other-scan",
+                                name = file_name(&path),
+                                export = file_name(&link.export)
                             );
+                            w.round.other = Some((link, path));
+                            w.sheet = Some(Sheet::OtherScan);
+                            cx.notify();
                         }
-                        w.open_export_source(link, Ok(SourceLookup::Unregistered(path)), cx);
+                        Err(e) => {
+                            w.status = t!(
+                                "status-library-open-failed",
+                                path = path.display().to_string(),
+                                error = e.to_string()
+                            );
+                            cx.notify();
+                        }
                     });
                 })
                 .detach();
             },
         );
+    }
+
+    /// Opens the file picked for the source of an export and links it.
+    fn open_located(&mut self, link: ExportLink, path: PathBuf, cx: &mut Context<Self>) {
+        self.open_export_source(link, Ok(SourceLookup::Unregistered(path)), cx);
     }
 
     // ---- sheets and panel ----------------------------------------------------------------
@@ -643,7 +662,71 @@ impl Workspace {
                         "source-locate",
                         button("source-locate", ButtonKind::Primary, ButtonSize::Small, cx)
                             .label(t!("roundtrip-locate"))
-                            .on_click(cx.listener(|this, _, _, cx| this.locate_source(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some((link, _)) = this.round.missing.clone() {
+                                    this.locate_source(link, cx);
+                                }
+                            })),
+                    )),
+            )
+    }
+
+    /// The sheet that asks before a file that is not the recorded scan becomes an export's source.
+    pub(super) fn other_scan_sheet(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let Some((link, path)) = &self.round.other else {
+            return div();
+        };
+        div()
+            .v_flex()
+            .gap_2()
+            .pt_2()
+            .child(div().text_role(TextRole::Body, cx).child(t!(
+                "roundtrip-other-scan",
+                name = file_name(path),
+                export = file_name(&link.export)
+            )))
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(t!("roundtrip-other-scan-help")),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .pt_2()
+                    .child(tid(
+                        "other-cancel",
+                        button("other-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
+                            .label(t!("export-cancel"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
+                            ),
+                    ))
+                    .child(tid(
+                        "other-use",
+                        button("other-use", ButtonKind::Secondary, ButtonSize::Small, cx)
+                            .label(t!("roundtrip-use-anyway"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let other = this.round.other.take();
+                                this.close_sheet(window, cx);
+                                if let Some((link, path)) = other {
+                                    this.open_located(link, path, cx);
+                                }
+                            })),
+                    ))
+                    .child(tid(
+                        "other-locate",
+                        button("other-locate", ButtonKind::Primary, ButtonSize::Small, cx)
+                            .label(t!("roundtrip-locate"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some((link, _)) = this.round.other.clone() {
+                                    this.locate_source(link, cx);
+                                }
+                            })),
                     )),
             )
     }

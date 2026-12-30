@@ -117,9 +117,46 @@ expect linked export: 2026-041 #1.jpg format=Jpeg hashed=true
 export gone.jpg
 wait-for Exported
 expect-file-has gone.jpg flexdrum:SourcePath
+copy-tree scans kept
 delete "scans/2026-041/2026-041 01.fff"
 open out:gone.jpg
 wait-for sheet: Some(SourceMissing)
 shot round-trip-missing.png
 click-id source-cancel
+expect sheet: None
+# Locate Scan with a different scan: the app asks before it links the export to it (issue 862).
+restart
+open out:gone.jpg
+wait-for sheet: Some(SourceMissing)
+answer "out:scans/2026-041/2026-041 02.fff"
+click-id source-locate
+wait-for sheet: Some(OtherScan)
+expect status: 2026-041 02.fff is not the recorded scan of gone.jpg
+expect linked export: none
+shot round-trip-other-scan.png
+click-id other-cancel
+expect sheet: None
+expect linked export: none
+# From the question, Locate Scan again takes the right file with no more questions.
+open out:gone.jpg
+wait-for sheet: Some(SourceMissing)
+answer "out:scans/2026-041/2026-041 02.fff"
+click-id source-locate
+wait-for sheet: Some(OtherScan)
+answer "out:kept/2026-041/2026-041 01.fff"
+click-id other-locate
+wait-for linked export: gone.jpg
+expect sheet: None
+expect-not is not the recorded scan
+click-id export-unlink
+# A person can still use the other scan on purpose.
+delete "kept/2026-041/2026-041 01.fff"
+restart
+open out:gone.jpg
+wait-for sheet: Some(SourceMissing)
+answer "out:scans/2026-041/2026-041 02.fff"
+click-id source-locate
+wait-for sheet: Some(OtherScan)
+click-id other-use
+wait-for linked export: gone.jpg
 expect sheet: None
