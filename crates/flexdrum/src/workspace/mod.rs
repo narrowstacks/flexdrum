@@ -874,6 +874,8 @@ pub struct Workspace {
     sliders: HashMap<KnobId, Entity<SliderState>>,
     syncing_sliders: bool,
     pending_slider_sync: bool,
+    /// The document and its undo steps when a slider was last pressed with a first click.
+    slider_press: Option<(u64, usize)>,
     _subscriptions: Vec<Subscription>,
     _events: Task<()>,
 }
@@ -1181,6 +1183,7 @@ impl Workspace {
             sliders,
             syncing_sliders: false,
             pending_slider_sync: false,
+            slider_press: None,
             _subscriptions: subs,
             _events: events_task,
         };
