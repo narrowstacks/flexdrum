@@ -1041,17 +1041,12 @@ impl Workspace {
                         .bg(p.raised)
                         .child(
                             div()
-                                .id(SharedString::from(format!("help-code-text{key}")))
-                                .overflow_x_scroll()
-                                // An up or down scroll over the code moves the page, not the code.
-                                .restrict_scroll_to_axis()
                                 .px_2()
                                 .py_1p5()
                                 .font_family(cx.theme().mono_font_family.clone())
-                                .whitespace_nowrap()
                                 .child(code.clone()),
                         )
-                        // Only under the pointer, so it does not cover the end of a long line.
+                        // Only under the pointer, so it does not cover the end of the first line.
                         .child(
                             div()
                                 .absolute()
@@ -1128,11 +1123,14 @@ impl Workspace {
         let (key, code) = (key.to_string(), code.to_string());
         tid(
             id.clone(),
-            tool_button(id, mark, tip).on_click(cx.listener(move |this, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
-                this.help.copied = Some(key.clone());
-                this.help_changed(cx);
-            })),
+            tool_button(id, mark, tip)
+                // Hidden away from the pointer, so Tab must not stop on it.
+                .tab_stop(false)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                    this.help.copied = Some(key.clone());
+                    this.help_changed(cx);
+                })),
         )
         .into_any_element()
     }
