@@ -1992,6 +1992,10 @@ viewer-zoom-out = Zoom out
 # $key: the zoom in shortcut; $modifier: Cmd or Ctrl.
 viewer-zoom-in = Zoom in ({ $key }, or { $modifier } + scroll)
 viewer-zoom-fit = Fit
+viewer-zoom-fit-tip = Fit to view
+# The button that shows the picture at its own pixels.
+viewer-zoom-actual = 100%
+viewer-zoom-actual-tip = Actual pixels
 viewer-compare = Before / after (\)
 viewer-clip-shadows = Show clipped shadows in blue (J: both)
 viewer-clip-highlights = Show clipped highlights in red (J: both)

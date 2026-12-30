@@ -92,6 +92,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - The Scan panel has a **Roll** row that shows the roll new scans go on, with its film, camera and next frame number. **Change...** opens the roll fields in Scan, so you do not have to go to **Edit > Info** before you scan ([#752](https://github.com/narrowstacks/flexdrum/issues/752)).
 - A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 - **Best resolution** in the **Info** tab measures a scan and tells you the lowest dpi that keeps all its detail, so you can scan the other frames of that film faster and with smaller files. `flexctl resolve` does the same ([#571](https://github.com/narrowstacks/flexdrum/issues/571)).
+- The bar in the viewer has the buttons **Fit** and **100%**, to see all of the picture or its actual pixels with one click ([#896](https://github.com/narrowstacks/flexdrum/pull/896)).
 
 ### Fixed
 
