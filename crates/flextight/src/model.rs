@@ -349,7 +349,7 @@ impl Model {
 
     pub fn support(self) -> Support {
         match self {
-            Model::F848 => Support::Tested,
+            Model::F848 | Model::Photo => Support::Tested,
             // The 2848 for film only, without its flatbed.
             Model::F646 | Model::F343 | Model::F949 | Model::F2848 | Model::X1 | Model::X5 => {
                 Support::Untested
@@ -470,7 +470,7 @@ mod tests {
             ("Progression", b"M532", 1, 0, Some(Model::Progression)),
             ("Progression III", b"M532", 1, 0, Some(Model::Progression3)),
             // The boot loader, before the firmware runs.
-            ("SCSI Loader", b"L300", 0, 1, Some(Model::Photo)),
+            ("SCSI Loader", b"L400", 0, 1, Some(Model::Photo)),
             ("SCSI Loader", b"L300", 0, 0, Some(Model::Precision)),
             ("SCSI Loader", b"L300", 0, b' ', Some(Model::Precision)),
             ("SCSI Loader (A3)", b"L300", 0, 2, Some(Model::Progression)),
@@ -486,7 +486,8 @@ mod tests {
     #[test]
     fn keys_and_names_find_their_model() {
         for m in Model::ALL {
-            assert_eq!(m.support() == Support::Tested, m == Model::F848);
+            let tested = matches!(m, Model::F848 | Model::Photo);
+            assert_eq!(m.support() == Support::Tested, tested);
             assert_eq!(Model::from_key(m.key()), Some(m));
             assert_eq!(Model::from_name(m.name()), Some(m), "{}", m.name());
             let reported = format!("Imacon {}", m.product());

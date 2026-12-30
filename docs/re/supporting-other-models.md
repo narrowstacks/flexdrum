@@ -1,8 +1,8 @@
 # Supporting every Flextight model
 
-What each Flextight needs, and what Flexdrum lacks for it. **Only the 848 has run with Flexdrum.**
-Everything about other models comes from FlexColor's code and firmware files, so each one needs a
-tester before we claim support.
+What each Flextight needs, and what Flexdrum lacks for it. **Only the 848 and the
+Photo have run with Flexdrum.** Everything about the other models comes from FlexColor's code and
+firmware files, so each one needs a tester before we claim support.
 
 Sources: FlexColor 4.0.3 (Windows), 4.8.9 (Windows) and 4.8.13 (Mac). "Mac" addresses are in the
 4.8.13 i386 binary, 0x70... addresses in the 4.0.3 DLL. Facts are read from code or data unless
@@ -110,9 +110,10 @@ has no INF entry and no default positions. Do not plan for it until somebody has
 ## 6. What Flexdrum lacks
 
 `Model` in `crates/flextight` holds the per-model table, and `Model::support` says how far each model
-is: tested on hardware (the 848 only), run in its simulator only, or planned.
+is: tested on hardware (the 848 and the Photo), run in its simulator only, or planned.
 
-The protocol 1 scanners scan film in their simulators (`protocol1.rs`, `sim/protocol1.rs`). Left out:
+The protocol 1 scanners scan film (`protocol1.rs`, `sim/protocol1.rs`), the Photo on hardware and the
+others in their simulators. Left out:
 
 - prints, and the Progression's flatbed: they need a white calibration that FlexColor stores
 - the slide mount and the focus correction per image
@@ -136,8 +137,8 @@ The line factor of the 646 and X1 also scales the gap between the R, G and B row
 
 ### Suggested order
 
-1. **Photo**, then the **Precision family** and **Progression** film: done, in simulators only. The
-   Photo has a tester.
+1. **Photo**: done, and tested on hardware (#851). Then the **Precision family** and **Progression**
+   film: done, in simulators only.
 2. **646, X1, 949, X5, 343** and the **2848**'s film path: done, in simulators only.
 3. **RF, and the flatbeds of the 2848 and Progression.** Each needs its own path.
 
@@ -146,7 +147,7 @@ The line factor of the 646 and X1 also scales the gap between the R, G and B row
 **From people with a scanner**, most useful first. The exact read-only commands are in
 [`protocol-1-scanners.md`](protocol-1-scanners.md) section 11.
 
-1. The 96-byte INQUIRY of any model that is not an 848. For protocol 1, before and after FlexColor
+1. The 96-byte INQUIRY of any model that is not an 848 or a Photo. For protocol 1, before and after FlexColor
    loads the firmware.
 2. A SCSI trace of FlexColor doing one preview and one small scan. For protocol 2 on Windows,
    `tools/re/scsiscan-trace` makes it. FlexColor on ASPI needs an ASPI logger, which we lack.

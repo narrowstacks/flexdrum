@@ -5,7 +5,9 @@ worked out in most detail. For the whole range and what Flexdrum lacks per model
 [`supporting-other-models.md`](supporting-other-models.md). For the 848 generation (protocol 2),
 see [`scsi-commands.md`](scsi-commands.md).
 
-**Nothing here has run on a real scanner.** It comes from code only.
+**A real Photo has scanned with Flexdrum** at 533, 800, 1600 and 3200 dpi, in the 36x24 and 60x60 frames
+(#851, Linux, Adaptec SCSI card, firmware `M414`). No Precision or Progression has. What the
+recordings of those scans showed is marked **R**; the rest comes from code only.
 
 Sources:
 
@@ -15,7 +17,8 @@ Sources:
 - The scanner firmware images `microcod.dtp` (Photo), `MICROCOD.3XX` (Precision) and
   `Microcod.a3` (Progression), disassembled as 16-bit x86. "Firmware" means this code.
 
-Evidence tags: **C** = confirmed (read directly from code or data), **I** = inferred.
+Evidence tags: **R** = seen on a real Photo, **C** = confirmed (read directly from code or data),
+**I** = inferred.
 
 ## 1. The short version
 
@@ -43,7 +46,8 @@ uses the revision field, bytes 32 to 35. **C**
 | other | rev[1] = `5` | product `Progression III`: 8; else Progression (7) |
 
 - Note the spelling: these scanners report `FlexTight`, protocol 2 scanners `Flextight`. **C**
-- The Photo reports product `FlexTight DTP`, revision `M414`. The Precision image says
+- The Photo reports product `FlexTight DTP`, revision `M414`. **R** Its boot loader reports
+  `SCSI Loader`, revision `L400`, with byte 59 = 1. **R** The Precision image says
   `FlexTight II` `M333`, the Progression image `FlexTight Prg` `M532`. **C** (firmware headers)
 - The firmware is running if rev[0] is one of `M R B A 8`, or the product starts with `FlexTight`
   (`CodeLoaded`). **C**
@@ -58,11 +62,16 @@ INQUIRY bytes that change while the firmware runs (**C** unless noted):
 |---|---|
 | 0 | peripheral type 0x06 (scanner); 0x7F if the CDB has LUN bits set |
 | 36 | sensor port 0x310; bit 0 is the drum home sensor (**I**) |
-| 37-40 / 41-44 | LE32 lines written to / read from the scanner's buffer |
+| 37-40 / 41-44 | LE32 lines written to / read from the scanner's buffer (see below) |
 | 45 | last opcode |
 | 48 | bit 0 = CCD type (section 6) |
 | 53 | scan state (section 7) |
 | 54 | SCSI phase |
+
+The counters did not match their names in the INQUIRY after two Photo scans (**R**). Bytes 41-44 were
+3 more than the image lines the host had read (1842 for 1839, 3681 for 3678), which is one less than
+all the lines of the scan with the firmware's own extra ones. Bytes 37-40 were higher by exactly the
+lines that fit in the 0x380000-byte buffer (152 and 76). Do not use them to see how full it is.
 
 ## 3. Firmware download
 
@@ -75,6 +84,9 @@ INQUIRY bytes that change while the firmware runs (**C** unless noted):
    `0x3000 + offset/16`, offset 0.
 4. Send WRITE BUFFER command 0 with address 0x3001:0x000E and no data. The scanner jumps there.
 5. Wait 330 ticks, reconnect, wait 20 ticks, send INQUIRY again. One tick is 17 ms on Windows.
+
+On a real Photo the firmware ran after step 5's first wait, and it still ran for later sessions
+without a new download. **R**
 
 WRITE BUFFER is `3B 01 00 00 00 00 LL LL LL 00`. `LL` includes this 10-byte header, which comes
 before the data:
@@ -126,7 +138,8 @@ FlexColor for Windows sends 0x28 (40) and Mac OS 0x51 (81). **C**
 - Any other value: SCSI status BUSY.
 
 BUSY is cleaner for Flexdrum: a short reply can look like data. Use 0x51, then resend after a
-short wait. **I**
+short wait. **I** A real Photo never said BUSY in about 8,000 READs with 0x51: the READ waited for
+its line, 743 ms at the longest. **R**
 
 Samples are u16 little-endian, RGB pixel by pixel. Unlike protocol 2 they are not shifted: the
 14-bit value is the sample. **C**
@@ -171,12 +184,15 @@ INQUIRY byte 48 bit 0 gives the CCD type. **C**
 | Line gap | 12 / take | 8 / take |
 
 - The Photo's take 1 is 3200 dpi. With CCD type 1 that gives 3200, 1600, 1067, 800, 533 and
-  267 dpi. **C** Which CCD type real Photos have is unknown.
-- The Photo's image is **mirrored**. **C**
+  267 dpi. **C** The one real Photo we know has type 1. **R**
+- The Photo's image is **mirrored**. **C** With the driver's correction, film edge text reads the
+  right way round, and the film's perforations measure within 1 % in both directions. **R**
 - The centre pixel is 4000 by default; a stored value is accepted from 3900 to 4100. **C**
-- Default drum position is 23000 for category 0 and 14000 for category 1. **C**
+- Default drum position is 23000 for category 0 and 14000 for category 1. **C** The real Photo's flash
+  holds the same two. **R**
 - At takes 1 and 2 the Photo reads from x = 0 and uses reference pixels at the edge to follow the
-  dark level during the scan (rolling average). **C**
+  dark level during the scan (rolling average). **C** Over a 6-minute scan at 3200 dpi they rose by
+  11 %, and the corrected black of the holder stayed level. **R**
 - The white target is 17406, and output is clamped to 14 bits (0x3FFF). **C**
 
 ### Window position and size
@@ -236,13 +252,28 @@ Host side (**C**):
 4. Wait 45 ticks, then poll `DF` until ready. Read 2 * gap + 1 lines to fill the colour-gap buffer. The firmware adds
    2 * gap + 4 lines to the window's lines itself, so they are there.
 5. Read the image, one line per READ. Send INQUIRY every 30 lines to see how full the scanner's
-   buffer is (0x380000 bytes).
+   buffer is (0x380000 bytes). Flexdrum does not.
 
 The polls matter. After the last dark and the last white line the firmware sets a busy flag (dtp
 3069, 330d), moves, and only then empties its line buffer and clears the flag (1a9e). READ does not
 look at the flag, so without the polls it hands out old lines as white or image lines. After the
-dark lines the flag can clear before the lamp is set, which the 45 ticks cover. **C** How long the
-moves take is not known.
+dark lines the flag can clear before the lamp is set, which the 45 ticks cover. **C**
+
+Times of a real Photo, from recordings of one scan each (**R**):
+
+| | 60x60, 800 dpi | 36x24, 1600 dpi | 36x24, 3200 dpi |
+|---|---|---|---|
+| SET WINDOW until ready | 1.5 s | 3.3 s | 1.5 s |
+| Last dark line until ready | 1.0 s | 2.8 s | 4.0 s |
+| Last white line until ready | 2.3 s | 2.8 s | 4.5 s |
+| One image line, median | 20 ms | 44 ms | 96 ms |
+| Stop until ready | 6.0 s | 3.0 s | 5.0 s |
+| Whole scan | 66 s | 112 s | 388 s |
+
+- The 1600 dpi scan came straight after the firmware download, which took 5.7 s more.
+- Image lines arrive at 506 KB/s at every take. The host adds less than 1 ms per line, so the
+  scanner sets the speed.
+- Raw levels: dark 205 to 315 of 16383, brightest white 14,200 to 14,500 (green).
 
 An input on the scanner ends a scan: READ gets CHECK CONDITION until the drum is home (1d55, 17d2,
 29d8), then BUSY. **C** The input is its button. **I** (When the scanner is idle, it switches the
@@ -342,6 +373,8 @@ The flash holds the scanner's serial number, so ask for it privately, not in a p
 - What the boot loader accepts. Its ROM is not in any package, so the state before the download is
   known only from what FlexColor sends.
 - WRITE BUFFER command 2.
-- Real timing, light levels and drum positions.
-- Whether a Photo that already runs the firmware can be used again without a power cycle. The code
-  says yes (`CodeLoaded`).
+- Real timing and light levels of the Precision and Progression.
+- Whether the drum starts at the same place each time. The holder's opening was 2.5 mm down in the
+  1600 dpi scan, the first after power-on, and 1.1 mm down in the 3200 dpi one. The holder may have
+  been put in again between them. Two scans that leave the holder alone would tell.
+- What INQUIRY bytes 37 to 44 count (section 2).

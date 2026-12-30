@@ -17,8 +17,9 @@ panel.
 > (Ubuntu) and on a Big Sur era iMac (previews, final scans, holder reading, autofocus and the
 > detail view). Local FireWire scanning on macOS 26 and later has not run on a scanner yet
 > ([#520](https://github.com/narrowstacks/flexdrum/issues/520)); on those Macs, scan over the
-> network from a host that can reach the scanner. The other models are untested, and parts of the
-> app have only run against the built-in 848 simulator. See
+> network from a host that can reach the scanner. `flexctl` also scans with a real Flextight Photo
+> over SCSI on Linux. The other models are untested, and parts of the app have only run against the
+> built-in simulators. See
 > [hardware bring-up](docs/roadmap/hardware-bring-up-848.md).
 
 ## Features
@@ -76,10 +77,10 @@ planned.
 
 ## Supported scanners
 
-The Flextight 848 is the first target and the only one tested: on Windows, on Linux and on macOS
-11 (Big Sur). The 343, 646, 949, 2848, X1 and X5, and the older SCSI scanners (Photo, Precision and
-Progression families), scan film in their simulators only: nobody has tried Flexdrum with the real
-scanners. The RF cannot scan yet.
+The Flextight 848 is the first target, tested on Windows, on Linux and on macOS 11 (Big Sur). The
+Flextight Photo is tested with `flexctl` on Linux, over SCSI, in the 36x24 and 60x60 frames. The 343,
+646, 949, 2848, X1 and X5, and the Precision and Progression families, scan film in their simulators
+only: nobody has tried Flexdrum with the real scanners. The RF cannot scan yet.
 
 On macOS 26 and later, FireWire scanners are reached through the ASFireWire driver's SCSI task
 interface. That path is not tested on a scanner yet

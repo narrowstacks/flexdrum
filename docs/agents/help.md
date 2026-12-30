@@ -56,7 +56,8 @@ The app reads a small Markdown subset; keep to it, so the app and the website sh
 - Text follows `docs/style/ui-text.md` (STE). `cargo test -p flexdrum --lib i18n` checks every
   topic, title, description and section title. Never use the em dash.
 - Name controls with the words the app shows, in bold: **Settings > Connect**.
-- Say what is tested and what is not. Only the 848 is tested with real hardware.
+- Say what is tested and what is not. Only the 848 and the Photo are tested with real
+  hardware.
 - A PR that changes what a person sees or does updates the topic that describes it.
 - `cargo test -p flexdrum --lib help` checks that links, sections, pictures and elements resolve.
 

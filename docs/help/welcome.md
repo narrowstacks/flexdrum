@@ -30,4 +30,4 @@ To see help for a part of the window, put the pointer on it and press F1. To see
 - [Export presets](help:export-presets)
 - [Problems and solutions](help:troubleshooting)
 
-Only the Flextight 848 is tested with Flexdrum. See [supported scanners](help:supported-scanners).
+Only the Flextight 848 and the Flextight Photo are tested with Flexdrum. See [supported scanners](help:supported-scanners).
