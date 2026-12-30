@@ -104,7 +104,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
-- **History** names more steps: saturation, crosstalk, sharpening, dust, curves, levels, LUT, **Auto** and roll fits. Before, many edits, most of all with **Flat**, showed only as "Edit" (PRLINK).
+- **History** names more steps: saturation, crosstalk, sharpening, dust, curves, levels, LUT, **Auto** and roll fits. Before, many edits, most of all with **Flat**, showed only as "Edit" ([#925](https://github.com/narrowstacks/flexdrum/pull/925)).
 - On Windows and Linux, the firmware import lets you select a file: the FlexColor .zip, the installer or one firmware file. Before, it showed only folders. A new button, **Select folder...**, selects a folder. In a folder, Flexdrum uses the firmware files that are there before it opens a .zip or an installer ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - When the source scan of a linked export is missing and you select a different scan with **Locate Scan...**, Flexdrum now asks before it uses that scan. Before, **Update Export** could put a different picture in the export ([#862](https://github.com/narrowstacks/flexdrum/issues/862)).
 - `flexctl update-export --source` stops when the file is not the scan that the export was made from. Before, it could put a different picture in the export. `--any-source` uses the file anyway ([#900](https://github.com/narrowstacks/flexdrum/issues/900)).
