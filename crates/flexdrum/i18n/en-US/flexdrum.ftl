@@ -1745,10 +1745,13 @@ firmware-step = { $step }...
 firmware-installed = { $scanner } firmware, { $status }: { $files }
 # $scanner: the scanners with no firmware (Flextight Photo). $files: the files they need (microcod.dtp).
 firmware-missing = No firmware for { $scanner }. Import { $files }.
+# $scanners: scanners that are not selected, but whose firmware is stored too (Flextight Photo).
+firmware-other-scanners = Also imported: the firmware for { $scanners }.
+firmware-all-scanners = Also imported: the firmware for all other Flextight scanners.
 # $source: the download or folder the firmware came from.
 firmware-from = From { $source }
 firmware-open-downloads = Open Hasselblad downloads
-firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer.
+firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer, for all scanners at the same time.
 firmware-download = Download { -flexcolor }
 firmware-download-note = The Mac download and the Windows download both work on all computers.
 firmware-import = Import the download
@@ -1776,7 +1779,7 @@ scanner-models-found = Found on this computer
 scanner-models-planned = { -app-name } cannot scan with it yet
 prefs-scanners-group = Your scanners
 prefs-scanners-models = Models
-    .info = { -app-name } imports the firmware for the scanners that you select here. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
+    .info = { -app-name } shows the correct holders and resolutions for the scanners that you select here, and makes sure that it has their firmware. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
 prefs-scanners-select = Select each scanner that you plan to use.
 
 ## Welcome guide (one question at a time)
@@ -1818,9 +1821,9 @@ setup-choice-network = On Another Computer
 setup-choice-none = No Scanner Now
     .note = Open files or use the simulator.
 setup-scanners-title = Which Flextight do you have?
-setup-scanners-body = Select each scanner that you plan to use. If a scanner is connected and turned on, { -app-name } selects it for you. { -app-name } then imports the correct firmware and shows the correct holders and resolutions.
+setup-scanners-body = Select each scanner that you plan to use. If a scanner is connected and turned on, { -app-name } selects it for you. { -app-name } then uses the correct firmware and shows the correct holders and resolutions.
 setup-fw-title = Add the scanner firmware.
-setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for your scanners from it and checks each file.
+setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for all scanners from it and checks each file.
 setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
 setup-fw-select = Select file...
 setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.

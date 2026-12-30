@@ -398,10 +398,11 @@ flexctl firmware import SOURCE [--model MODEL]... [--root DIR] [--check]
 flexctl firmware show [--root DIR]
 ```
 
-`import` copies the scanner firmware out of a FlexColor download (Mac or Windows, a `.zip`, an
-`.exe`, an installed `FlexColor.app` or program folder) after checking it. `--model` names the
-scanner to import for (`848`, the default, or `x1`, `949`, `photo` and so on); repeat it for more
-than one. Scanners that use the same files share one set. `--check` finds and
+`import` copies the firmware of every scanner out of a FlexColor download (Mac or Windows, a
+`.zip`, an `.exe`, an installed `FlexColor.app` or program folder) after checking it. `--model`
+names a scanner whose files must be there (`848`, `x1`, `949`, `photo` and so on), or nothing is
+imported; repeat it for more than one. A stored set of a scanner that you do not name is replaced
+only by files from a known, current release, and the command says which sets it kept or did not find. Scanners that use the same files share one set. `--check` finds and
 verifies the files and writes nothing. `show` prints the imported sets and their folders, or where
 to download FlexColor when there is none. `--root` overrides the firmware folder
 (default: `Firmware` in the config folder). Both print status, source, and for each file its
