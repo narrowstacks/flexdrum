@@ -445,8 +445,9 @@ impl Library {
             else {
                 continue;
             };
-            // On a drive that is not connected the folder can come back.
-            if f.parent().is_some_and(Path::is_dir) {
+            // On a drive that is not connected the folder can come back. The folders above it can
+            // be gone too when one of those was moved or deleted (#907).
+            if f.parent().is_some_and(Path::is_dir) || crate::import::disk_is_there(f) {
                 all.retain(|d| d != f);
             }
             if !all.contains(&to) {

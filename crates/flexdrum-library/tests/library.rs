@@ -645,6 +645,24 @@ fn a_missing_file_is_located_with_those_that_moved_with_it() {
 }
 
 #[test]
+fn a_folder_that_went_with_the_folder_above_it_is_followed_once() {
+    use flexdrum_library::Located;
+    // Two levels down: a folder whose disk may be away has at most a top folder above it.
+    let (_, scans, lib) = synced("locate-above/disk/photos");
+    let photos = scans.parent().unwrap().to_path_buf();
+    let moved = photos.with_file_name(format!("archive-{}", std::process::id()));
+    std::fs::rename(&photos, &moved).unwrap();
+    let first = lib.scans(&Filter::default()).unwrap().remove(0);
+    let at = moved.join(first.path.strip_prefix(&photos).unwrap());
+    let Located::Found(found) = lib.locate_file(first.id, &at, NOW).unwrap() else {
+        panic!("not found");
+    };
+    assert_eq!(found.len(), 6);
+    assert_eq!(lib.folders(), [moved.join("scans")]);
+    let _ = std::fs::remove_dir_all(&moved);
+}
+
+#[test]
 fn the_folder_watch_reports_what_the_os_sees() {
     use flexdrum_library::watch::FolderWatch;
     // One level down, as in moved_files_are_relinked_by_content_hash.

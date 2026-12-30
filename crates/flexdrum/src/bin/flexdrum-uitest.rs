@@ -2112,8 +2112,11 @@ fn main() {
     let mut throwaway = Vec::new();
     // Scans and saves go to a throwaway folder unless the caller chose one.
     if std::env::var_os("FLEXDRUM_OUTPUT_DIR").is_none() {
-        let dir = std::env::temp_dir().join(format!("flexdrum-uitest-{}", std::process::id()));
-        throwaway.push(dir.clone());
+        let own = std::env::temp_dir().join(format!("flexdrum-uitest-{}", std::process::id()));
+        throwaway.push(own.clone());
+        // One level down: the Library looks for missing scans in the folder above too, where the
+        // same made-up scans of scripts that run at the same time would be found (#907).
+        let dir = own.join("out");
         // SAFETY: single-threaded at this point, before any other thread is started.
         unsafe { std::env::set_var("FLEXDRUM_OUTPUT_DIR", &dir) };
         println!("output dir {}", dir.display());

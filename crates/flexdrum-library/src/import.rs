@@ -306,7 +306,14 @@ pub(crate) fn disk_is_there(path: &Path) -> bool {
     path.ancestors()
         .skip(1)
         .find(|d| d.is_dir())
-        .is_some_and(|d| d.components().count() > 3)
+        .is_some_and(|d| d.components().count() > 3 && !holds_disks(d))
+}
+
+/// Linux desktops mount disks in `/run/media/<user>` and network folders in
+/// `/run/user/<id>/gvfs`, which stay when the disk goes.
+fn holds_disks(dir: &Path) -> bool {
+    dir.parent() == Some(Path::new("/run/media"))
+        || (dir.starts_with("/run/user") && dir.ends_with("gvfs"))
 }
 
 /// `roots` without those inside another one, which are searched (or watched) with it.
