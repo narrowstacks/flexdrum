@@ -70,7 +70,8 @@ fn a_different_source_scan_needs_any_source() {
     drop(file);
     // The last update came from the copy, which still holds the scan.
     let done = ok(&["update-export", "a.jpg"]);
-    assert!(done.contains(&copy), "{done}");
+    // Its name alone: Windows gives the temp folder a short name, which the update spells out.
+    assert!(done.contains("copy.fff"), "{done}");
     // Without it, only the file with the other scan is left.
     std::fs::remove_file(&copy).unwrap();
     let before = std::fs::read(&export).unwrap();
