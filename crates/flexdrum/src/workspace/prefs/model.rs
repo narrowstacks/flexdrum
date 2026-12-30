@@ -330,6 +330,14 @@ pub struct AppSettings {
     /// The Flextights the person plans to use, as `Model::key`s in the order chosen. Empty until
     /// they answer; see `workspace/scanner_models.rs`.
     pub scanners: Vec<String>,
+    /// The Flextights the app selected in `scanners` because they were plugged in, or saw there.
+    /// Each is selected for the person once: one they take out again stays out.
+    #[serde(default)]
+    pub scanners_found: Vec<String>,
+    /// The ones in `scanners` that the app only guessed: an older scanner tells its model once it
+    /// connects, and the connection corrects them.
+    #[serde(default)]
+    pub scanners_guessed: Vec<String>,
     /// The user went through the start of the welcome guide, or an earlier version showed the
     /// guide or the firmware sheet on a first launch.
     #[serde(default)]
@@ -763,6 +771,8 @@ impl Default for AppSettings {
             include_serial: true,
             network: NetworkSettings::default(),
             scanners: Vec::new(),
+            scanners_found: Vec::new(),
+            scanners_guessed: Vec::new(),
             firmware_intro_seen: false,
             beta_notice_agreed: false,
             info_section_seen: true,

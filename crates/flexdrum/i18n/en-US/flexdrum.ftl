@@ -1765,10 +1765,12 @@ scanner-models-group-numbered = Numbered models and X series
 scanner-models-group-older = Photo, Precision and Progression
 scanner-models-tested = Tested
 scanner-models-untested = Not tested on a real scanner yet
+# Below a scanner that is plugged in and turned on.
+scanner-models-found = Found on this computer
 scanner-models-planned = { -app-name } cannot scan with it yet
 prefs-scanners-group = Your scanners
 prefs-scanners-models = Models
-    .info = { -app-name } imports the firmware for the scanners that you select here. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
+    .info = { -app-name } imports the firmware for the scanners that you select here. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
 prefs-scanners-select = Select each scanner that you plan to use.
 
 ## Welcome guide (one question at a time)
@@ -1810,7 +1812,7 @@ setup-choice-network = On Another Computer
 setup-choice-none = No Scanner Now
     .note = Open files or use the simulator.
 setup-scanners-title = Which Flextight do you have?
-setup-scanners-body = Select each scanner that you plan to use. { -app-name } then imports the correct firmware and shows the correct holders and resolutions.
+setup-scanners-body = Select each scanner that you plan to use. If a scanner is connected and turned on, { -app-name } selects it for you. { -app-name } then imports the correct firmware and shows the correct holders and resolutions.
 setup-fw-title = Add the scanner firmware.
 setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for your scanners from it and checks each file.
 setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.

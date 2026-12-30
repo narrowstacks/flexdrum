@@ -124,6 +124,13 @@ impl Workspace {
         self.find_scanners(cx);
     }
 
+    /// The guide asks which scanners the person has, for a scanner on this computer.
+    pub(super) fn setup_lists_scanners(&self) -> bool {
+        self.sheet == Some(Sheet::Setup)
+            && self.setup.flow.question() == Question::Scanners
+            && self.setup.flow.link() == Some(Link::Local)
+    }
+
     /// A scanner search ended.
     pub(super) fn setup_found(&mut self) {
         self.setup.looking = false;
@@ -737,7 +744,8 @@ impl Workspace {
             .child(list)
     }
 
-    fn setup_scanners(&self, cx: &mut Context<Self>) -> Div {
+    fn setup_scanners(&mut self, cx: &mut Context<Self>) -> Div {
+        self.search_while_listed(cx);
         div()
             .v_flex()
             .gap_3()

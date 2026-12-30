@@ -392,9 +392,13 @@ impl Workspace {
         out += &self.color_state();
         out += &self.fw.debug_line(&self.settings.scanner_models());
         out += &format!(
-            "scanners: {:?} model={}\n",
+            "scanners: {:?} model={}\nplugged in: {:?}\n",
             self.settings.scanners,
-            self.model().key()
+            self.model().key(),
+            self.devices
+                .iter()
+                .map(|d| d.model.key())
+                .collect::<Vec<_>>(),
         );
         out += &format!(
             "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={} rate={:?} interval_ms={}\nsim: simulated={} speed={}\n",
