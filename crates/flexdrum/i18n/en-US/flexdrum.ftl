@@ -77,7 +77,9 @@ action-open = Open
 action-clear-recent = Clear Menu
 menu-open-recent = Open Recent
 menu-recent-item = { $name } ({ $folder })
-menu-recent-missing = { $name } (not found)
+menu-recent-missing = { $name } (not found). Find...
+# The file dialog for a recent file that is not in its folder now.
+status-recent-find = { $name } is not in { $folder } now. Select the file to open it.
 menu-recent-none = No recent files
 action-save = Save
 action-save-as = Save As 3F
@@ -559,6 +561,7 @@ status-progress = { $task } { $percent }%
 library-empty-title = No scans in the library
 library-empty-body = Import folders of 3F or TIFF scans. Each scan that you make or open also goes into the library.
 library-import-scans = Import scans...
+library-import-folder = Import folder...
 
 ## Sheets (dialogs over the window)
 
@@ -1302,6 +1305,9 @@ library-missing-files = { $count ->
 }
 library-import = Import...
 library-import-tip = Add files or folders of 3F and TIFF scans. The files stay where they are.
+# On Windows and Linux, where one button is for files and one for folders.
+library-import-files-tip = Add 3F and TIFF scans. The files stay where they are.
+library-import-folder-tip = Add folders of 3F and TIFF scans. The files stay where they are.
 library-relink = Find moved files...
 library-relink-tip = Find missing files by their content
 library-rolls = Rolls
@@ -1722,6 +1728,7 @@ roundtrip-locate = Locate Scan...
 # $name: the file that the user selected. $export: the file name of the export.
 status-roundtrip-other-scan = { $name } is not the recorded scan of { $export }
 roundtrip-other-scan = { $name } is not the file that { $export } comes from. It can be a different scan, or the same scan with settings that were saved later.
+roundtrip-different-scan = { $name } is a different scan from the one that { $export } comes from.
 roundtrip-other-scan-help = If you use a different scan, Update Export replaces the picture in the export with that scan.
 roundtrip-use-anyway = Use Anyway
 roundtrip-unlink-tip = Stop the link to this export. The file stays on the disk.
@@ -2197,6 +2204,9 @@ setups-no-match = No setup matches the search.
 setups-from-flexcolor = From { -flexcolor }
 setups-from-flexcolor-tip = Import the setups of { -flexcolor } installed on this computer
 setups-import-tip = Import { -flexcolor } setup files (.xml, .xml_2) or folders of them
+# On Windows and Linux, where one button is for files and one for folders.
+setups-import-files-tip = Import { -flexcolor } setup files (.xml, .xml_2)
+setups-import-folder-tip = Import folders of { -flexcolor } setup files
 setups-origin-built-in = { -app-name }
 setups-origin-mine = Saved from a picture
 setups-origin-flexcolor = { -flexcolor }

@@ -8,7 +8,7 @@ use flexdrum_imaging::roundtrip::{Render, SourceRef, pixel_hash};
 use rusqlite::{OptionalExtension, params};
 
 use crate::scans::ScanRow;
-use crate::{Library, Result, content_hash, is_scan_file, now};
+use crate::{Library, Result, is_scan_file, now};
 
 /// Where an export's source scan is.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,6 +17,8 @@ pub enum SourceLookup {
     Found(Box<ScanRow>),
     /// Not in the library, but the file is at the recorded path.
     Unregistered(PathBuf),
+    /// Not found, and the file where it was holds another scan now.
+    Different(PathBuf),
     /// Neither: an archive drive that is not mounted, or a moved file.
     Missing,
 }
@@ -46,87 +48,137 @@ pub enum ExportState {
     Missing,
 }
 
-/// Whether the file at `path` is the scan an export was made from: the same file, or, when `lib`
-/// has that file on record, the same scan data with other settings. An export with no recorded hash
-/// has nothing to compare, so any file passes. Reads the whole file.
+/// Whether the file at `path` is the scan an export was made from: the same file, or the same scan
+/// data with other settings. An export from Flexdrum up to 0.1.2 has no hash of the scan data: then
+/// `lib` can tell when it has the recorded file on record. An export with no recorded hash has
+/// nothing to compare, so any file passes. Reads the whole file.
 pub fn is_source(lib: Option<&Library>, src: &SourceRef, path: &Path) -> Result<bool> {
-    let Some(want) = &src.hash else {
-        return Ok(true);
-    };
-    let size = std::fs::metadata(path)?.len();
-    let now = crate::fixity::hashes(path, size, None)?;
-    if now.content == *want {
+    if src.hash.is_none() && src.data.is_none() {
         return Ok(true);
     }
-    let known = lib
-        .map(|l| l.scan_data_of_content(want))
-        .transpose()?
-        .flatten();
-    Ok(known.is_some() && known == now.scan_data)
+    let size = std::fs::metadata(path)?.len();
+    let now = crate::fixity::hashes(path, size, None)?;
+    if src.hash.as_ref() == Some(&now.content) {
+        return Ok(true);
+    }
+    let want = match (&src.data, &src.hash, lib) {
+        (Some(d), ..) => Some(d.clone()),
+        (None, Some(h), Some(l)) => l.scan_data_of_content(h)?,
+        _ => None,
+    };
+    Ok(want.is_some() && want == now.scan_data)
+}
+
+/// Finds the scan an export was made from: in `lib` ([`Library::find_source`]), or with no library
+/// at its recorded path.
+pub fn find_source(lib: Option<&Library>, src: &SourceRef) -> Result<SourceLookup> {
+    match lib {
+        Some(l) => l.find_source(src),
+        None if !src.path.is_file() => Ok(SourceLookup::Missing),
+        None if is_other_scan(None, src, &src.path) => {
+            Ok(SourceLookup::Different(src.path.clone()))
+        }
+        None => Ok(SourceLookup::Unregistered(src.path.clone())),
+    }
+}
+
+/// Whether the file at `path` is known to hold another scan than `src`. An export without a hash of
+/// the scan data cannot tell another scan from new settings, and a file that cannot be read says so
+/// when it is opened: neither counts. Reads the file only when `lib` does not know it as it is now.
+fn is_other_scan(lib: Option<&Library>, src: &SourceRef, path: &Path) -> bool {
+    let Some(want) = &src.data else {
+        return false;
+    };
+    match lib.and_then(|l| l.scan_data_hash(path)) {
+        Some(now) => now != *want,
+        None => is_source(lib, src, path).is_ok_and(|same| !same),
+    }
 }
 
 impl Library {
-    /// The reference to put into an export of `scan`: its id, its file's content hash and path.
+    /// The reference to put into an export of `scan`: its id, its file's hashes and path.
     pub fn source_ref(&self, scan: i64) -> Result<Option<SourceRef>> {
         let Some(row) = self.scan(scan)? else {
             return Ok(None);
         };
-        let hash: Option<String> = self
-            .db()
-            .query_row(
-                "SELECT content_hash FROM files WHERE id = ?1",
-                [row.file_id],
-                |r| r.get(0),
-            )
-            .optional()?;
+        let (hash, data) = self.file_hashes(row.file_id)?;
         Ok(Some(SourceRef {
             scan: Some(scan),
             hash,
+            data,
             path: row.path,
         }))
     }
 
-    /// Finds the scan an export was made from: by id (when the file's hash or path agrees, since
-    /// ids differ between libraries), then by content hash, then by path.
+    /// The content hash and the scan data hash on record for a file.
+    fn file_hashes(&self, file: i64) -> Result<(Option<String>, Option<String>)> {
+        Ok(self
+            .db()
+            .query_row(
+                "SELECT content_hash, scan_data_hash FROM files WHERE id = ?1",
+                [file],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    /// Finds the scan an export was made from: by id (when one of the file's hashes or its path
+    /// agrees, since ids differ between libraries), then by content hash, by scan data hash, and by
+    /// path. A file that holds another scan now is passed over.
     pub fn find_source(&self, src: &SourceRef) -> Result<SourceLookup> {
+        let mut other = None;
+        let mut take = |row: Option<ScanRow>| {
+            let row = row.filter(|r| other.as_ref() != Some(&r.path))?;
+            if row.path.is_file() && is_other_scan(Some(self), src, &row.path) {
+                other.get_or_insert(row.path);
+                return None;
+            }
+            Some(SourceLookup::Found(Box::new(row)))
+        };
         if let Some(id) = src.scan
             && let Some(row) = self.scan(id)?
         {
-            let file_hash: Option<String> = self
-                .db()
-                .query_row(
-                    "SELECT content_hash FROM files WHERE id = ?1",
-                    [row.file_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if (src.hash.is_some() && file_hash == src.hash) || same_path(&row.path, &src.path) {
-                return Ok(SourceLookup::Found(Box::new(row)));
+            let (hash, data) = self.file_hashes(row.file_id)?;
+            let agrees = (src.hash.is_some() && hash == src.hash)
+                || (src.data.is_some() && data == src.data)
+                || same_path(&row.path, &src.path);
+            if let Some(found) = take(agrees.then_some(row)) {
+                return Ok(found);
             }
         }
-        if let Some(h) = &src.hash {
-            let id: Option<i64> = self
+        for (column, hash) in [("content_hash", &src.hash), ("scan_data_hash", &src.data)] {
+            let Some(h) = hash else { continue };
+            // Each of them: the first can be a file that another scan was saved over.
+            let ids: Vec<i64> = self
                 .db()
-                .query_row(
+                .prepare(&format!(
                     "SELECT s.id FROM scans s JOIN files f ON f.id = s.file_id
-                     WHERE f.content_hash = ?1 AND s.copy_of IS NULL
-                     ORDER BY f.missing, s.id LIMIT 1",
-                    [h],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if let Some(row) = id.and_then(|id| self.scan(id).transpose()).transpose()? {
-                return Ok(SourceLookup::Found(Box::new(row)));
+                     WHERE f.{column} = ?1 AND s.copy_of IS NULL
+                     ORDER BY f.missing, f.path != ?2, s.id"
+                ))?
+                .query_map(params![h, src.path.to_string_lossy()], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for id in ids {
+                if let Some(found) = take(self.scan(id)?) {
+                    return Ok(found);
+                }
             }
         }
         let canonical = crate::paths::try_canonical(&src.path).ok();
         for p in std::iter::once(&src.path).chain(canonical.as_ref()) {
-            if let Some(row) = self.scan_at(p)? {
-                return Ok(SourceLookup::Found(Box::new(row)));
+            if let Some(found) = take(self.scan_at(p)?) {
+                return Ok(found);
             }
         }
         if src.path.is_file() && is_scan_file(&src.path) {
-            return Ok(SourceLookup::Unregistered(src.path.clone()));
+            if !is_other_scan(Some(self), src, &src.path) {
+                return Ok(SourceLookup::Unregistered(src.path.clone()));
+            }
+            other.get_or_insert(src.path.clone());
+        }
+        if let Some(p) = other {
+            return Ok(SourceLookup::Different(p));
         }
         Ok(SourceLookup::Missing)
     }
@@ -205,8 +257,8 @@ impl Library {
     }
 }
 
-/// What an export of the scan file at `path` records as its source: the library's id and hash
-/// when the file is in `lib`, else the file's own hash (the whole file is read) and path.
+/// What an export of the scan file at `path` records as its source: the library's id and hashes
+/// when the file is in `lib`, else the file's own hashes (the whole file is read) and path.
 pub fn source_ref_of(lib: Option<&Library>, path: &Path) -> SourceRef {
     let canonical = crate::paths::canonical(path);
     if let Some(l) = lib
@@ -215,9 +267,14 @@ pub fn source_ref_of(lib: Option<&Library>, path: &Path) -> SourceRef {
     {
         return r;
     }
+    let hashes = std::fs::metadata(&canonical)
+        .map_err(crate::Error::from)
+        .and_then(|m| crate::fixity::hashes(&canonical, m.len(), None))
+        .ok();
     SourceRef {
         scan: None,
-        hash: content_hash(&canonical).ok(),
+        data: hashes.as_ref().and_then(|h| h.scan_data.clone()),
+        hash: hashes.map(|h| h.content),
         path: canonical,
     }
 }

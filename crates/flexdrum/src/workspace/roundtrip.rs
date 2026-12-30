@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use flexdrum_imaging::roundtrip::{self, Origin, Render};
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
-use flexdrum_library::{ExportState, Library, SourceLookup, is_source};
+use flexdrum_library::{ExportState, Library, SourceLookup, find_source, is_source};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
@@ -308,13 +308,7 @@ impl Workspace {
             let src = link.origin.source.clone();
             let found = cx
                 .background_executor()
-                .spawn(async move {
-                    match &lib {
-                        Some(l) => l.find_source(&src).map_err(|e| e.to_string()),
-                        None if src.path.is_file() => Ok(SourceLookup::Unregistered(src.path)),
-                        None => Ok(SourceLookup::Missing),
-                    }
-                })
+                .spawn(async move { find_source(lib.as_deref(), &src).map_err(|e| e.to_string()) })
                 .await;
             let _ = this.update(cx, |w, cx| w.open_export_source(link, found, cx));
         })
@@ -332,6 +326,7 @@ impl Workspace {
                 self.library_open_with(row.id, Some(link), cx);
             }
             Ok(SourceLookup::Unregistered(p)) => self.open_unregistered_source(p, link, cx),
+            Ok(SourceLookup::Different(p)) => self.ask_other_scan(link, p, cx),
             other => {
                 let why = match other {
                     Ok(SourceLookup::Found(row)) => {
@@ -486,20 +481,7 @@ impl Workspace {
                         .await;
                     let _ = this.update(cx, |w, cx| match same {
                         Ok(true) => w.open_located(link, path, cx),
-                        Ok(false) => {
-                            w.status = t!(
-                                "status-roundtrip-other-scan",
-                                name = file_name(&path),
-                                export = file_name(&link.export)
-                            );
-                            // A sheet opened during the check stays: nothing is linked, and
-                            // the status says why.
-                            if w.sheet.is_none() {
-                                w.round.other = Some((link, path));
-                                w.sheet = Some(Sheet::OtherScan);
-                            }
-                            cx.notify();
-                        }
+                        Ok(false) => w.ask_other_scan(link, path, cx),
                         Err(e) => {
                             w.status = t!(
                                 "status-library-open-failed",
@@ -513,6 +495,21 @@ impl Workspace {
                 .detach();
             },
         );
+    }
+
+    /// `path` is not the scan the export was made from: asks before it stands in for it.
+    fn ask_other_scan(&mut self, link: ExportLink, path: PathBuf, cx: &mut Context<Self>) {
+        self.status = t!(
+            "status-roundtrip-other-scan",
+            name = file_name(&path),
+            export = file_name(&link.export)
+        );
+        // A sheet opened during the check stays: nothing is linked, and the status says why.
+        if self.sheet.is_none() {
+            self.round.other = Some((link, path));
+            self.sheet = Some(Sheet::OtherScan);
+        }
+        cx.notify();
     }
 
     /// Opens the file picked for the source of an export and links it.
@@ -681,15 +678,17 @@ impl Workspace {
         let Some((link, path)) = &self.round.other else {
             return div();
         };
+        let (name, export) = (file_name(path), file_name(&link.export));
+        // Without a hash of the scan data, new settings look like another scan.
+        let text = match link.origin.source.data {
+            Some(_) => t!("roundtrip-different-scan", name = name, export = export),
+            None => t!("roundtrip-other-scan", name = name, export = export),
+        };
         div()
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(t!(
-                "roundtrip-other-scan",
-                name = file_name(path),
-                export = file_name(&link.export)
-            )))
+            .child(div().text_role(TextRole::Body, cx).child(text))
             .child(
                 div()
                     .text_role(TextRole::Caption, cx)

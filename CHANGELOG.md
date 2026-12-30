@@ -101,6 +101,13 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- **File > Open Recent**: when you click a file that is not found, Flexdrum asks you to select it at its new place, then opens it and corrects the list. Before, the click only showed an error ([#802](https://github.com/narrowstacks/flexdrum/issues/802)).
+- **Update Export** and `flexctl update-export` no longer use a different scan that was saved over the source scan of an export. Before, they could put a different picture in the export ([#903](https://github.com/narrowstacks/flexdrum/issues/903)).
+- On Windows and Linux, you can select files to import into the Library and into the setups, and select an application to open exports with. A new button next to **Import...** selects a folder. Before, the window showed only folders ([#905](https://github.com/narrowstacks/flexdrum/issues/905)).
+- On Linux, headings and other bold text show in bold again when the system font is one file for all weights, such as Adwaita Sans on GNOME. Flexdrum then uses its own font, IBM Plex Sans ([#915](https://github.com/narrowstacks/flexdrum/issues/915)).
+- Some scanners can report the name of a different model. Flexdrum now shows the model that it finds in the full reply of the scanner. This is not tested with a real Progression or Precision ([#906](https://github.com/narrowstacks/flexdrum/issues/906)).
+- 3F files that Flexdrum saves always say if **Remove dust** is on or off, so FlexColor does not have to assume it ([#830](https://github.com/narrowstacks/flexdrum/issues/830)).
+- On Windows, a scan that you rename in a followed folder keeps its edits every time ([#870](https://github.com/narrowstacks/flexdrum/issues/870)).
 - On Windows and Linux, the firmware import lets you select a file: the FlexColor .zip, the installer or one firmware file. Before, it showed only folders. A new button, **Select folder...**, selects a folder. In a folder, Flexdrum uses the firmware files that are there before it opens a .zip or an installer ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - When the source scan of a linked export is missing and you select a different scan with **Locate Scan...**, Flexdrum now asks before it uses that scan. Before, **Update Export** could put a different picture in the export ([#862](https://github.com/narrowstacks/flexdrum/issues/862)).
 - `flexctl update-export --source` stops when the file is not the scan that the export was made from. Before, it could put a different picture in the export. `--any-source` uses the file anyway ([#900](https://github.com/narrowstacks/flexdrum/issues/900)).

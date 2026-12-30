@@ -28,6 +28,16 @@ pub(super) fn mixes_files_and_folders(cx: &App) -> bool {
     cx.can_select_mixed_files_and_dirs()
 }
 
+/// What one button that takes files and folders asks for: both, or where one prompt cannot offer
+/// both, files. A second button, shown only there, asks for [`PickKind::Folders`].
+pub(super) fn files_or_folders(cx: &App) -> PickKind {
+    if mixes_files_and_folders(cx) {
+        PickKind::FilesOrFolders
+    } else {
+        PickKind::Files
+    }
+}
+
 /// Asks for one or more paths.
 pub(super) fn pick_paths(
     cx: &mut Context<Workspace>,

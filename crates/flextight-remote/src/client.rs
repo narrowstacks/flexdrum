@@ -491,12 +491,14 @@ impl Shared {
                             firmware,
                             simulated,
                             reconnected,
+                            model,
                         } => Event::Connected {
                             name,
                             serial,
                             firmware,
                             simulated,
                             reconnected: reconnected || std::mem::take(&mut t.reconnect),
+                            model,
                         },
                         e => e,
                     };

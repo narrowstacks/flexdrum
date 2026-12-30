@@ -13,7 +13,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::pick::{PickKind, mixes_files_and_folders, pick_path};
+use super::pick::{PickKind, files_or_folders, mixes_files_and_folders, pick_path};
 use super::prefs::config_dir;
 use super::testid::tid;
 use super::{Sheet, Workspace};
@@ -364,12 +364,7 @@ impl Workspace {
     }
 
     pub(super) fn choose_firmware_source(&mut self, cx: &mut Context<Self>) {
-        let kind = if mixes_files_and_folders(cx) {
-            PickKind::FilesOrFolders
-        } else {
-            PickKind::Files
-        };
-        self.pick_firmware(kind, cx);
+        self.pick_firmware(files_or_folders(cx), cx);
     }
 
     fn pick_firmware(&mut self, kind: PickKind, cx: &mut Context<Self>) {

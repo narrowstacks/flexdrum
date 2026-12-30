@@ -34,7 +34,7 @@ A stack opens with a short animation. To stop all animations in Flexdrum, set **
 
 ## New, moved and missing files
 
-Flexdrum follows the folders that you import with **Import...**, and the folders in them. **Folders** in the left panel shows the list.
+Flexdrum follows the folders that you import with **Import...**, and the folders in them. On Windows and Linux, **Import...** selects files. Click the folder button next to it to import a folder. **Folders** in the left panel shows the list.
 
 - A new 3F file in a followed folder joins the Library a few seconds after the copy or the scan is complete. New TIFF files do not join, because exports are also TIFF files. To add TIFF scans, use **Import...**.
 - When you rename or move a scan in the followed folders, the scan keeps its edits, rating and snapshots.

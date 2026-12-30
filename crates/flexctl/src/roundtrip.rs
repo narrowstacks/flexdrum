@@ -8,7 +8,7 @@ use clap::{Args, ValueEnum};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::roundtrip::{Origin, read_origin};
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
-use flexdrum_library::{ExportState, Library, SourceLookup, is_source};
+use flexdrum_library::{ExportState, Library, SourceLookup, find_source, is_source};
 
 use crate::Result;
 
@@ -108,6 +108,9 @@ fn lookup_text(l: &SourceLookup) -> String {
         }
         SourceLookup::Found(r) => format!("{} ({})", r.title(), r.path.display()),
         SourceLookup::Unregistered(p) => format!("{} (not in the library yet)", p.display()),
+        SourceLookup::Different(p) => {
+            format!("not found ({} is a different scan now)", p.display())
+        }
         SourceLookup::Missing => "not found (offline drive or moved file)".into(),
     }
 }
@@ -125,7 +128,7 @@ pub fn info(a: InfoArgs) -> Result<()> {
     if let Some(lib) = existing_library(a.library.as_deref()) {
         println!(
             "found source  {}",
-            lookup_text(&lib.find_source(&o.source)?)
+            lookup_text(&find_source(Some(&lib), &o.source)?)
         );
         println!(
             "export state  {}",
@@ -151,17 +154,22 @@ pub fn update(a: UpdateArgs) -> Result<()> {
         .into());
     };
     let lib = existing_library(a.library.as_deref());
-    let found = match &lib {
-        Some(l) => l.find_source(&o.source)?,
-        None if o.source.path.is_file() => SourceLookup::Unregistered(o.source.path.clone()),
-        None => SourceLookup::Missing,
-    };
+    let found = find_source(lib.as_ref(), &o.source)?;
     let (source_path, scan) = match (&a.source, &found) {
         (Some(p), _) => (p.clone(), None),
         (None, SourceLookup::Found(r)) if !r.missing && r.path.is_file() => {
             (r.path.clone(), Some(r.id))
         }
         (None, SourceLookup::Unregistered(p)) => (p.clone(), None),
+        (None, SourceLookup::Different(p)) => {
+            return Err(format!(
+                "{} is not the scan {} was made from: another scan was saved over it. Name the \
+                 scan with --source, or add --any-source to render the export from this one",
+                p.display(),
+                a.file.display()
+            )
+            .into());
+        }
         (None, other) => {
             return Err(format!(
                 "the source scan is not available: {} (recorded path {}). Connect the drive, \
@@ -210,7 +218,7 @@ pub fn update(a: UpdateArgs) -> Result<()> {
     let resolved = match &found {
         SourceLookup::Found(r) => Some(r.path.as_path()),
         SourceLookup::Unregistered(p) => Some(p.as_path()),
-        SourceLookup::Missing => None,
+        SourceLookup::Different(_) | SourceLookup::Missing => None,
     };
     if !a.any_source
         && let Some(p) = &a.source
@@ -218,9 +226,14 @@ pub fn update(a: UpdateArgs) -> Result<()> {
         && !is_source(lib.as_ref(), &o.source, p)
             .map_err(|e| format!("cannot read {}: {e}", p.display()))?
     {
+        // Without a hash of the scan data, new settings look like another scan.
+        let why = match o.source.data {
+            Some(_) => "it is a different scan",
+            None => "a different scan, or the same scan with settings saved since",
+        };
         return Err(format!(
-            "{} is not the file {} was made from: a different scan, or the same scan with \
-             settings saved since. Use --any-source to render the export from it anyway",
+            "{} is not the file {} was made from: {why}. Use --any-source to render the export \
+             from it anyway",
             p.display(),
             a.file.display()
         )

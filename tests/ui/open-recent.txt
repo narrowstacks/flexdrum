@@ -22,3 +22,25 @@ click-id empty-recent-1
 wait-for doc 0: imported [scan 
 expect recent: [imported.tif, imported scan.tif]
 expect fixtures/imported.tif]
+# A file that moved: the item asks where it is, and the new path takes its place (issue 802). As
+# the script starts, the file is still in its folder, so the first click finds out.
+library-fixture scans
+open out:scans/2026-041/2026-041 01.fff
+wait-for doc 1: 2026-041 01
+keys secondary-w
+keys secondary-w
+idle 30
+expect recent: [2026-041 01.fff, imported.tif, imported scan.tif] missing=0
+rename "scans/2026-041/2026-041 01.fff" moved.fff
+# Cancelled, it stays in the list, marked as missing.
+answer
+click-id empty-recent-0
+wait-for missing=1
+expect recent: [2026-041 01.fff, imported.tif, imported scan.tif]
+expect status: 2026-041 01.fff is not in
+expect-not doc 0:
+shot open-recent-missing.png
+answer out:moved.fff
+click-id empty-recent-0
+wait-for doc 0: moved
+expect recent: [moved.fff, imported.tif, imported scan.tif] missing=0

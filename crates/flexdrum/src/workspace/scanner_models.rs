@@ -45,11 +45,12 @@ fn toggled(models: &[Model], model: Model) -> Vec<Model> {
     out
 }
 
-/// The model to plan for: the connected scanner's (by the name it reports), else the first
-/// chosen one whose frames are known, else the 848.
-fn current(connected: Option<&str>, chosen: &[Model]) -> Model {
+/// The model to plan for: the connected scanner's, else the first chosen one whose frames are
+/// known, else the 848. The driver's word comes before the name that the scanner reports, which can
+/// stand for another model (issue 906); an older scanner host sends only the name.
+fn current(connected: Option<(&str, Option<Model>)>, chosen: &[Model]) -> Model {
     connected
-        .and_then(Model::from_name)
+        .and_then(|(name, model)| model.or_else(|| Model::from_name(name)))
         .or_else(|| {
             let known = |m: &Model| !frames::for_model(*m).is_empty();
             chosen.iter().copied().find(known)
@@ -139,7 +140,8 @@ impl AppSettings {
 impl Workspace {
     /// The scanner model that frames, resolutions and scan plans are for.
     pub(super) fn model(&self) -> Model {
-        let connected = self.connected.as_ref().map(|(name, _)| name.as_str());
+        let connected =
+            (self.connected.as_ref()).map(|(name, _)| (name.as_str(), self.search.model));
         current(connected, &self.settings.scanner_models())
     }
 
@@ -389,9 +391,17 @@ mod tests {
         let chosen = [Model::F848, Model::Photo];
         for m in Model::ALL {
             let name = format!("Imacon {}", m.product());
-            assert_eq!(current(Some(&name), &chosen), m);
+            assert_eq!(current(Some((&name, None)), &chosen), m);
         }
-        assert_eq!(current(Some("Unknown"), &chosen), Model::F848);
+        assert_eq!(current(Some(("Unknown", None)), &chosen), Model::F848);
+        // Names that stand for another model (issue 906): the driver knows better.
+        for (name, m) in [
+            ("Imacon FlexTight Prg", Model::Progression),
+            ("Imacon FlexTight II", Model::Precision),
+        ] {
+            assert_ne!(Model::from_name(name), Some(m));
+            assert_eq!(current(Some((name, Some(m))), &chosen), m);
+        }
         assert_eq!(current(None, &chosen), Model::F848);
         assert_eq!(current(None, &[]), Model::F848);
         // The first one with known frames, whichever models have them.

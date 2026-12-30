@@ -751,9 +751,11 @@ updated web.jpg (976 x 1200 px) from /Users/me/scans/neg.fff
 ```
 
 When the source cannot be found it exits 1 and suggests connecting the drive, `library relink`
-or `--source`. When `--source` names a different scan, or the same scan with settings saved since, it
-exits 1 and leaves the export as it is; `--any-source` uses the file anyway. The file that the command finds without `--source`
-is not compared, so naming it gives the same result as leaving `--source` out.
+or `--source`. When `--source` names a different scan, it exits 1 and leaves the export as it is;
+`--any-source` uses the file anyway. The command compares the scan data, so a scan that you saved
+again with new settings is still the same scan. It also stops when another scan was saved over the
+source file. Exports from Flexdrum 0.1.2 and earlier do not record the scan data: for them, the command
+compares the full file, or the record in the library.
 
 ## Rolls and names
 

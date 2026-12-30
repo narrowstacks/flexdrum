@@ -41,10 +41,12 @@ impl Workspace {
                 firmware,
                 simulated,
                 reconnected,
+                model,
             } => {
                 self.simulated = simulated;
                 self.search.connecting = false;
                 self.search.remote = self.session.is_remote();
+                self.search.model = model;
                 self.stats_connected(&name, &serial, &firmware, simulated, now);
                 self.firmware_revision = firmware;
                 if simulated {

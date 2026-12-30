@@ -1,5 +1,6 @@
 //! File > Open Recent (issue 754): the 3F files last opened or saved, newest first, kept in
-//! Settings. A file that was not found at the last check says so; clicking it checks again.
+//! Settings. A file that was not found at the last check says so. Clicking it checks again, and
+//! asks where the file is now when it is still not there (issue 802).
 
 use std::path::{Path, PathBuf};
 
@@ -8,6 +9,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::menus::ClearRecent;
+use super::pick::{PickKind, pick_path};
 use super::testid::tid;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
@@ -26,6 +28,12 @@ pub(super) struct OpenRecentFile {
     pub path: PathBuf,
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// `list` with `path` first: once, and at most `MAX_RECENT` files. A path that is not UTF-8 is
 /// left out, as Settings (JSON) cannot keep it.
 pub(super) fn push_recent(list: &mut Vec<PathBuf>, path: PathBuf) {
@@ -37,12 +45,20 @@ pub(super) fn push_recent(list: &mut Vec<PathBuf>, path: PathBuf) {
     list.truncate(MAX_RECENT);
 }
 
+/// Puts `new` in the place of `old`, once: the file was found there.
+fn replace_recent(list: &mut Vec<PathBuf>, old: &Path, new: PathBuf) {
+    if new.to_str().is_none() || new == old {
+        return;
+    }
+    list.retain(|p| p != &new);
+    if let Some(p) = list.iter_mut().find(|p| *p == old) {
+        *p = new;
+    }
+}
+
 /// A recent file's menu label: its name and its folder, with the home folder as `~`.
 fn recent_label(path: &Path, home: Option<&Path>, exists: bool) -> String {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = file_name(path);
     if !exists {
         return crate::t!("menu-recent-missing", name = name);
     }
@@ -90,6 +106,9 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
+                // The list can change during the check, such as when a file is found.
+                let mut missing = missing;
+                missing.retain(|p| w.settings.recent_files.contains(p));
                 if w.recent_missing != missing {
                     w.recent_missing = missing;
                     w.refresh_menus(cx);
@@ -108,11 +127,51 @@ impl Workspace {
         self.refresh_menus(cx);
     }
 
-    /// Opens a recent file. One that was not found is tried again (its drive can be back), and
-    /// the list is checked again.
+    /// Opens a recent file, or asks where it is now when it is gone (its drive can be back since
+    /// the last check). Checks the list again.
     pub(super) fn open_recent(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.open_paths(vec![path], cx);
-        self.check_recent_files(cx);
+        cx.spawn(async move |this, cx| {
+            let p = path.clone();
+            let there = cx
+                .background_executor()
+                .spawn(async move { p.exists() })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                if there {
+                    w.open_paths(vec![path], cx);
+                } else {
+                    w.find_recent(path, cx);
+                }
+                w.check_recent_files(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Asks where the recent file `old` is now and opens it from there. The Library keeps its own
+    /// path: it finds moved files itself.
+    fn find_recent(&mut self, old: PathBuf, cx: &mut Context<Self>) {
+        let folder = old.parent().unwrap_or(&old);
+        self.status = crate::t!(
+            "status-recent-find",
+            name = file_name(&old),
+            folder = super::export_draft::short_dir(folder, dirs::home_dir().as_deref())
+        );
+        cx.notify();
+        pick_path(
+            cx,
+            PickKind::Files,
+            &crate::t!("docs-open"),
+            move |w, new, cx| {
+                let new = std::path::absolute(&new).unwrap_or(new);
+                replace_recent(&mut w.settings.recent_files, &old, new.clone());
+                w.recent_missing.remove(&old);
+                w.status.clear();
+                w.save_settings(cx);
+                w.refresh_menus(cx);
+                w.open_paths(vec![new], cx);
+            },
+        );
     }
 
     /// The Open Recent submenu: each file with its folder (or "not found"), then Clear Menu.
@@ -183,11 +242,7 @@ impl Workspace {
             .settings
             .recent_files
             .iter()
-            .map(|p| {
-                p.file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            })
+            .map(|p| file_name(p))
             .collect();
         format!(
             "recent: [{}] missing={}\n",
@@ -199,7 +254,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_RECENT, push_recent};
+    use super::{MAX_RECENT, push_recent, replace_recent};
     use std::path::PathBuf;
 
     #[test]
@@ -214,6 +269,20 @@ mod tests {
         }
         assert_eq!(list.len(), MAX_RECENT);
         assert_eq!(list[0], PathBuf::from("19.fff"));
+    }
+
+    #[test]
+    fn a_found_file_takes_the_place_of_the_missing_one() {
+        let paths = |l: &[&str]| l.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let mut list = paths(&["a.fff", "b.fff", "c.fff"]);
+        replace_recent(&mut list, "b.fff".as_ref(), "new/b.fff".into());
+        assert_eq!(list, paths(&["a.fff", "new/b.fff", "c.fff"]));
+        // Already in the list under its new path: it stays there once.
+        replace_recent(&mut list, "a.fff".as_ref(), "c.fff".into());
+        assert_eq!(list, paths(&["c.fff", "new/b.fff"]));
+        // Back in its folder while the dialog was open.
+        replace_recent(&mut list, "c.fff".as_ref(), "c.fff".into());
+        assert_eq!(list, paths(&["c.fff", "new/b.fff"]));
     }
 
     #[cfg(unix)]

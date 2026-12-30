@@ -3,7 +3,7 @@
 //! rewrite the export in place ("Update export").
 //!
 //! The memory is a block of properties in Flexdrum's XMP namespace ([`Origin`]): the source
-//! scan's library id, content hash and path, the setting (a base64 binary plist, the same blob
+//! scan's library id, hashes and path, the setting (a base64 binary plist, the same blob
 //! the library keeps as a history step), and the export choices (format, depth, quality, size,
 //! sharpening, output space) with the pixel size. TIFF, JPEG, PNG and WebP carry the packet
 //! inside the file; AVIF has no XMP box in the encoder, so it gets a `name.flexdrum.xmp`
@@ -53,6 +53,9 @@ pub struct SourceRef {
     pub scan: Option<i64>,
     /// SHA-256 of the whole source file when the export was made (the library's content hash).
     pub hash: Option<String>,
+    /// The hash of the source's scan data, which a save of new settings leaves as it is
+    /// (`crate::hash`). None in an export from Flexdrum up to 0.1.2.
+    pub data: Option<String>,
     pub path: PathBuf,
 }
 
@@ -138,6 +141,9 @@ impl Origin {
         if let Some(h) = &self.source.hash {
             p.push(("SourceHash", h.clone()));
         }
+        if let Some(h) = &self.source.data {
+            p.push(("SourceDataHash", h.clone()));
+        }
         p.push((
             "SourcePath",
             self.source.path.to_string_lossy().into_owned(),
@@ -173,6 +179,7 @@ impl Origin {
             source: SourceRef {
                 scan: get("SourceScan").and_then(|s| s.parse().ok()),
                 hash: get("SourceHash").map(str::to_string),
+                data: get("SourceDataHash").map(str::to_string),
                 path,
             },
             setting: get("Setting").and_then(decode_setting),
@@ -901,6 +908,7 @@ mod tests {
         SourceRef {
             scan: Some(7),
             hash: Some("cd".repeat(32)),
+            data: Some("ef".repeat(32)),
             path: PathBuf::from("/archive/frame.fff"),
         }
     }

@@ -67,7 +67,8 @@ original raw 3F, and re-export over the same file with their catalog edits kept.
 - Link in the file (`crates/flexdrum-imaging/src/roundtrip.rs`): exports from the app, `flexctl
   --export` and `flexctl convert` write a block of properties in Flexdrum's XMP namespace
   (`FLEXDRUM_NS`): `RoundTrip` (format version), `SourceScan` (library id), `SourceHash` (SHA-256
-  of the source file, the library's content hash), `SourcePath`, `Setting` (the setting as a
+  of the source file, the library's content hash), `SourceDataHash` (SHA-256 of its scan data only,
+  which stays the same when settings are saved into the scan, #903), `SourcePath`, `Setting` (the setting as a
   base64 binary plist, the same blob a history step holds), `ExportSettings` (JSON: format, bits,
   quality, long edge, sharpening, output space, rounding, compression), `ExportSize` and
   `Exported`. TIFF, JPEG, PNG and WebP carry the packet inside the file. AVIF (the encoder writes
@@ -75,9 +76,10 @@ original raw 3F, and re-export over the same file with their catalog edits kept.
   scan without a roll now carries an XMP packet too (it did not before), because the link lives
   there.
 - Finding the source (`flexdrum-library`, `roundtrip.rs`): by library id when the file's hash or
-  path agrees (ids differ between libraries), then by content hash, then by path; a file at the
-  recorded path the library does not know is added to it. `SourceLookup::{Found, Unregistered,
-  Missing}`.
+  path agrees (ids differ between libraries), then by content hash, then by scan data hash, then by
+  path; a file at the recorded path the library does not know is added to it. A file that holds
+  another scan now (saved over the source) is passed over. `SourceLookup::{Found, Unregistered,
+  Different, Missing}`.
 - Safety: the library keeps a hash of each export's image data as Flexdrum wrote it (`exports`
   table, schema 3; `roundtrip::pixel_hash` hashes TIFF strips, the JPEG scan, PNG IDAT chunks and
   WebP image chunks). An update compares the file against it: a metadata edit (Lightroom keywords)
@@ -135,7 +137,8 @@ file into the catalog. `flexctl convert --export FILE --link` links one export w
 - Identifier: library id, content hash and path together, and the first two only count when one
   of them agrees with the library, since ids repeat across libraries. The hash is the library's
   whole-file hash, so a library built on another machine finds the same scan; the path covers a
-  3F that was saved after the export (its hash changed).
+  3F that was saved after the export (its hash changed). The scan data hash then tells that 3F from
+  another scan saved over it.
 - Where the link lives: XMP in the Flexdrum namespace for formats that can carry a packet, a
   sidecar named after the whole file (`frame.avif.flexdrum.xmp`, not `frame.flexdrum.xmp`, so
   exports of one frame in two formats do not share one) for AVIF. No EXIF or IPTC fields: other
