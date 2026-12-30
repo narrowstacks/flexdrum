@@ -122,8 +122,8 @@ copy-tree scans .kept
 # Another scan saved over the source is not opened by itself: the app asks (issue 903).
 copy-tree scans/2026-041 .over
 rename ".over/2026-041 02.fff" "scans/2026-041/2026-041 01.fff"
-# A copy keeps its time on macOS; this gives it a new one.
-flip-byte "scans/2026-041/2026-041 01.fff" -30
+# A copy keeps its time on macOS, and the scans of the fixture have the same one.
+touch "scans/2026-041/2026-041 01.fff"
 open out:gone.jpg
 wait-for sheet: Some(OtherScan)
 expect status: 2026-041 01.fff is not the recorded scan of gone.jpg

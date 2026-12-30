@@ -143,6 +143,7 @@
 //!                          The harness does not until a script asks for it
 //!   rename SRC DST         move or rename a file or folder (relative: in the output folder)
 //!   copy-tree SRC DST      copy a folder of files (relative: in the output folder), for a backup
+//!   touch PATH             gives a file the time of now, as another program that saves it does
 //!   flip-byte PATH OFFSET  flip one bit of the file at OFFSET (negative: from the end) and put
 //!                          its modification time back, as silent bit rot would (relative PATH:
 //!                          in the output folder)
@@ -1920,6 +1921,13 @@ impl Harness {
                 };
                 let offset: i64 = offset.parse().map_err(|_| "flip-byte: bad OFFSET")?;
                 flip_byte(&output_path(path), offset).map_err(|e| format!("flip-byte: {e}"))?;
+            }
+            "touch" => {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(output_path(rest.trim().trim_matches('"')))
+                    .and_then(|f| f.set_modified(std::time::SystemTime::now()))
+                    .map_err(|e| format!("touch: {e}"))?;
             }
             "restart" => {
                 let old = self.window;
