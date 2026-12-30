@@ -200,7 +200,10 @@ impl Setup {
                 _ => {}
             }
         }
-        if c.highlight.is_some() || c.shadow.is_some() {
+        if c.highlight.is_some()
+            || c.shadow.is_some()
+            || self.setting.extra.contains_key(develop::LEVELS_KEY)
+        {
             parts.push(SummaryPart::Levels);
         }
         if let Some(g) = &c.gradations {

@@ -167,6 +167,9 @@ pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
             }
         }
     }
+    if develop::print_levels(prev) != develop::print_levels(next) {
+        parts.push("Levels".into());
+    }
     if let (Some(r0), Some(r1)) = (
         develop::shadow_recovery(prev),
         develop::shadow_recovery(next),

@@ -5,6 +5,7 @@
 //! user-facing adjustments of each engine, orientation, and the render itself. The CLI, the
 //! document's exports and the app's viewer all develop through this module, so they agree.
 
+use std::borrow::Cow;
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -22,12 +23,13 @@ use crate::negative::{
 use crate::noise::{Denoise, Denoised};
 use crate::orient::Orient;
 use crate::pipeline::{self, EngineChoice};
+use crate::print_levels::PrintLevels;
 use crate::print_tone::PrintTone;
 use crate::rebate::{self, FilmSample};
 use crate::reference;
 use crate::repair::{self, Fill, Marks, Mask};
 use crate::roll;
-use crate::settings::{FilmType, ImageSetting};
+use crate::settings::{FilmType, ImageCorrection, ImageSetting};
 use crate::sharpen::modern::{ModernSharpen, Sharpened};
 pub use crate::slide::Fade;
 use crate::slide::{Recovery, SlideParams};
@@ -62,6 +64,8 @@ pub(crate) const SHARPEN_KEY: &str = "FlexdrumSharpen";
 /// Settings key for the Print and Flat engines' noise reduction ([`NoiseReduction`]). Dropped like
 /// `ENGINE_KEY`.
 pub(crate) const NOISE_KEY: &str = "FlexdrumNoise";
+/// The Print engine's levels ([`PrintLevels`]); none when they are at their defaults.
+pub(crate) const LEVELS_KEY: &str = "FlexdrumLevels";
 /// Settings key for the `.cube` LUT over a color negative on Print or Flat ([`CreativeLut`]).
 /// Dropped like `ENGINE_KEY`.
 pub(crate) const LUT_KEY: &str = "FlexdrumLut";
@@ -317,12 +321,7 @@ pub fn fit_with(
 /// find them, so clear sprocket holes, the carrier and the gaps between frames do not set the
 /// levels (FlexColor's own Auto on a 35 mm strip ignores them too; Windows bring-up 2026-12-08),
 /// else all of it. The histogram does not care how the pixels are laid out.
-fn levels_source<'a>(
-    preview: &'a Image,
-    film: Film,
-    hints: FitHints<'_>,
-) -> std::borrow::Cow<'a, Image> {
-    use std::borrow::Cow;
+fn levels_source<'a>(preview: &'a Image, film: Film, hints: FitHints<'_>) -> Cow<'a, Image> {
     let pictures = (!film.is_positive())
         .then(|| picture_pixels(preview, hints))
         .flatten();
@@ -668,6 +667,52 @@ pub fn print_tone(s: &ImageSetting) -> Option<PrintTone> {
         EngineChoice::Classic => return None,
     };
     matches!(output, NegOutput::Print { .. }).then_some(tone)
+}
+
+/// The levels of a Print setting (at their defaults when it has none stored); None for Flat and
+/// classic.
+pub fn print_levels(s: &ImageSetting) -> Option<PrintLevels> {
+    print_tone(s)?;
+    let stored = s.extra.get(LEVELS_KEY);
+    Some(
+        stored
+            .and_then(|v| plist::from_value(v).ok())
+            .unwrap_or_default(),
+    )
+}
+
+/// The correction that holds the levels a setting develops with, for [`crate::tone`] to read:
+/// its own for the classic engine, the Print engine's levels for Print. None for Flat.
+pub fn levels(s: &ImageSetting) -> Option<Cow<'_, ImageCorrection>> {
+    match choice(s) {
+        EngineChoice::Classic => Some(Cow::Borrowed(&s.correction)),
+        _ => print_levels(s).map(|l| Cow::Owned(l.correction())),
+    }
+}
+
+/// Edits the levels that [`levels`] reads: `f` changes the correction and says whether it did.
+/// False when nothing changed.
+pub fn edit_levels(s: &mut ImageSetting, f: impl FnOnce(&mut ImageCorrection) -> bool) -> bool {
+    if choice(s) == EngineChoice::Classic {
+        return f(&mut s.correction);
+    }
+    let Some(old) = print_levels(s) else {
+        return false;
+    };
+    let mut c = old.correction();
+    if !f(&mut c) {
+        return false;
+    }
+    let new = PrintLevels::from_correction(&c);
+    if new == old {
+        return false;
+    }
+    if new == PrintLevels::default() {
+        s.extra.remove(LEVELS_KEY);
+    } else if let Ok(v) = plist::to_value(&new) {
+        s.extra.insert(LEVELS_KEY.into(), v);
+    }
+    true
 }
 
 /// How much of the dense-shadow recovery a slide on Print has, 0 to 1 (None for anything else).
@@ -1550,7 +1595,7 @@ pub fn develop_repaired(
 /// The setting of a flat positive (docs/roadmap/flat-positive-output.md): the Flat engine with
 /// the setting's fit, exposure, balance, saturation, crosstalk and faded-dye restoration (a
 /// classic setting is fitted afresh), its black and white moved apart until next to nothing clips
-/// in `linear` (the scan), and no curves, sharpening or LUT, which belong to the editor it is
+/// in `linear` (the scan), and no levels, curves, sharpening or LUT, which belong to the editor it is
 /// graded in. Dust repair and orientation stay. A slide fitted afresh is fitted on the pictures that
 /// `hints` find.
 pub fn flat_positive(
@@ -1586,6 +1631,7 @@ pub fn flat_positive(
     out.correction.apply_curves = Some(false);
     out.extra.remove(SHARPEN_KEY);
     out.extra.remove(NOISE_KEY);
+    out.extra.remove(LEVELS_KEY);
     out.extra.remove(LUT_KEY);
     Ok((out, flat))
 }
@@ -1600,7 +1646,14 @@ pub fn render_engine(
     dpi: f64,
     scale: f32,
 ) -> Box<dyn pipeline::Engine> {
-    let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), scale);
+    let engine = pipeline::engine(
+        &choice(s),
+        &s.correction,
+        print_levels(s),
+        dark_std_dev,
+        gray_mix(s),
+        scale,
+    );
     let dpi = dpi * f64::from(scale);
     let engine = match noise_reduction(s).and_then(|n| Denoise::new(&n, dpi)) {
         Some(n) => Box::new(Denoised::new(engine, n)),
@@ -1623,7 +1676,14 @@ pub fn look_engine(s: &ImageSetting, dark_std_dev: f32) -> Box<dyn pipeline::Eng
     let mut c = s.correction.clone();
     c.apply_usm = Some(false);
     c.apply_color_noise = Some(false);
-    let engine = pipeline::engine(&choice(s), &c, dark_std_dev, gray_mix(s), 1.0);
+    let engine = pipeline::engine(
+        &choice(s),
+        &c,
+        print_levels(s),
+        dark_std_dev,
+        gray_mix(s),
+        1.0,
+    );
     cube_look::over(engine, s)
 }
 

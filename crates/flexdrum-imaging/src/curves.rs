@@ -3,6 +3,7 @@
 
 use std::sync::LazyLock;
 
+use crate::print_levels::PrintLevels;
 use crate::settings::{FilmType, Gradation, ImageCorrection};
 
 pub const MAX: i32 = 16383;
@@ -18,12 +19,24 @@ fn look(t: &Table, x: i32) -> i32 {
     t[x.clamp(0, MAX) as usize]
 }
 
+/// What the [`gamma`] curve takes the root of for Gamma `g`: 1 for the identity.
+pub fn gamma_exponent(g: f64) -> f64 {
+    let d = g - 1.0;
+    if d < 1.0 { 1.0 - 0.8 * (1.0 - d) } else { d }
+}
+
+/// The Gamma with this [`gamma_exponent`].
+pub fn gamma_of_exponent(d: f64) -> f64 {
+    if d < 1.0 {
+        2.0 - (1.0 - d) / 0.8
+    } else {
+        d + 1.0
+    }
+}
+
 /// `CGammaCurve`: Gamma 2.0 is the identity.
 pub fn gamma(g: f64) -> Table {
-    let mut d = g - 1.0;
-    if d < 1.0 {
-        d = 1.0 - 0.8 * (1.0 - d);
-    }
+    let d = gamma_exponent(g);
     (0..N)
         .map(|x| ((x as f64 / 16383.0).powf(1.0 / d) * 16383.0) as i32)
         .collect()
@@ -314,6 +327,28 @@ pub fn final_luts_with(c: &ImageCorrection, neutral_on: bool) -> [Vec<u16>; 3] {
         }
         lut
     })
+}
+
+/// What engines other than the classic one apply to their output, per channel: `levels`, then the
+/// gradation curves of `c` ([`gradation_luts`]). None when neither changes anything.
+pub fn output_luts(
+    c: &ImageCorrection,
+    levels: Option<PrintLevels>,
+    gray: bool,
+) -> Option<[Vec<u16>; 3]> {
+    let curves = gradation_luts(c, gray);
+    let Some(l) = levels.filter(|l| !l.changes_nothing()) else {
+        return curves;
+    };
+    let mut luts = final_luts(&if gray { l.for_gray() } else { l }.correction());
+    if let Some(curves) = curves {
+        for (lut, curve) in luts.iter_mut().zip(&curves) {
+            for v in lut {
+                *v = curve[usize::from(*v)];
+            }
+        }
+    }
+    Some(luts)
 }
 
 /// The gradation curves alone, composed per channel the way the final LUTs compose them

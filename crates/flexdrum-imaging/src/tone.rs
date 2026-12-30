@@ -3,13 +3,15 @@
 //! black, white and gray point pickers, the output levels and what happens beyond Shadow and
 //! Highlight (DotColor, EndPoints), and the gradation curves. Each edit writes FlexColor's own
 //! keys the way FlexColor's tool windows write them (docs/re/image-pipeline.md §I.1, §I.3, §I.4),
-//! so FlexColor shows the same picture. The curves also apply to the Print and Flat engines.
+//! so FlexColor shows the same picture. The curves also apply to the Print and Flat engines, and
+//! the same functions edit the Print engine's own levels ([`develop::edit_levels`]).
 
 use crate::curves;
 use crate::density::PixelRect;
 use crate::develop;
 use crate::image::{Image, gamma2_lut};
 use crate::pipeline::{self, EngineChoice};
+use crate::print_levels::PrintLevels;
 use crate::settings::{CurvePoint, FilmType, Gradation, ImageCorrection, ImageSetting};
 
 /// Highest level in FlexColor's 8-bit units (`SetHighlight(c, v)` stores `v << 6`).
@@ -238,6 +240,31 @@ pub fn set_midtone(c: &mut ImageCorrection, v: i64) -> bool {
     true
 }
 
+/// Where between Shadow and Highlight (0 to 1) the tone lies that Midtone `v` takes to the
+/// middle: the place of its handle under the histogram.
+pub fn midtone_place(v: i64) -> f32 {
+    0.5f64.powf(curves::gamma_exponent(v as f64 / 100.0 + 1.0)) as f32
+}
+
+/// The Midtone whose handle is at `place` (see [`midtone_place`]).
+pub fn midtone_at(place: f32) -> i64 {
+    let d = f64::from(place.clamp(0.001, 0.999)).ln() / 0.5f64.ln();
+    let v = curves::gamma_of_exponent(d) - 1.0;
+    ((v * 100.0).round() as i64).clamp(MIDTONE_RANGE.0, MIDTONE_RANGE.1)
+}
+
+/// Takes Shadow, Highlight, Midtone and the neutral point to values that change nothing. False
+/// when they are there already.
+pub fn reset_levels(c: &mut ImageCorrection) -> bool {
+    let mut changed = false;
+    for ch in 1..4 {
+        changed |= set_level(c, ch, End::Shadow, 0);
+        changed |= set_level(c, ch, End::Highlight, LEVEL_MAX);
+    }
+    changed |= set_midtone(c, 100);
+    changed | set_neutral(c, [128; 3])
+}
+
 /// Pixels a patch holds, at most: a measured area can be most of a scan.
 const PATCH_MAX: usize = 400_000;
 
@@ -262,15 +289,77 @@ pub fn picked(c: &ImageCorrection, which: Pick, patch: &[[u16; 3]]) -> [i64; 3] 
     let tables: [Vec<u16>; 3] = match which {
         Pick::Neutral => curves::final_luts_with(c, false),
         Pick::Shadow | Pick::Highlight => {
-            let neg = curves::gamma_neg(c.film(), c.enhanced_shadow.unwrap_or(false));
-            let t: Vec<u16> = neg
-                .iter()
-                .map(|&v| v.clamp(0, curves::MAX) as u16)
-                .collect();
+            let t = input_table(c);
             [t.clone(), t.clone(), t]
         }
     };
     mean_through(&tables, patch).map(|v| i64::from(v >> 6))
+}
+
+/// What the classic levels read, by gamma 2.0 scan value: the negative inversion alone.
+fn input_table(c: &ImageCorrection) -> Vec<u16> {
+    curves::gamma_neg(c.film(), c.enhanced_shadow.unwrap_or(false))
+        .iter()
+        .map(|&v| v.clamp(0, curves::MAX) as u16)
+        .collect()
+}
+
+/// Linear scan pixels as the levels of `s` read them, on their 14-bit scale: after the negative
+/// inversion for the classic engine, and the picture before levels and curves for Print. What
+/// the histogram over the levels counts.
+pub fn levels_input(s: &ImageSetting, dark_std_dev: f32, linear: &Image) -> Image {
+    if develop::choice(s) != EngineChoice::Classic {
+        return output_engine(s, None, dark_std_dev).render(linear);
+    }
+    let (g2, t) = (gamma2_lut(), input_table(&s.correction));
+    let mut out = linear.clone();
+    for v in &mut out.data {
+        *v = t[usize::from(g2[usize::from((*v).min(16383))])];
+    }
+    out
+}
+
+/// The Print or Flat engine of `s` with `levels` and no curves.
+fn output_engine(
+    s: &ImageSetting,
+    levels: Option<PrintLevels>,
+    dark_std_dev: f32,
+) -> Box<dyn pipeline::Engine> {
+    let mut plain = s.correction.clone();
+    plain.apply_curves = Some(false);
+    let mix = develop::gray_mix(s);
+    pipeline::engine(&develop::choice(s), &plain, levels, dark_std_dev, mix, 1.0)
+}
+
+/// `patch` as an image, one black pixel when it is empty.
+fn patch_image(patch: &[[u16; 3]]) -> Image {
+    let n = patch.len().max(1);
+    let mut d: Vec<u16> = patch.iter().flatten().copied().collect();
+    d.resize(n * 3, 0);
+    Image::from_interleaved(n, d)
+}
+
+/// The mean of each channel of `image`, on the 14-bit scale.
+fn mean(image: &Image) -> [i64; 3] {
+    let n = image.data.len().max(3) as i64 / 3;
+    let sum = |ch| image.data.iter().skip(ch).step_by(3).map(|&v| i64::from(v));
+    std::array::from_fn(|ch| sum(ch).sum::<i64>() / n)
+}
+
+/// `s` without its levels, curves and LUT: the same for any of them, so it can key what
+/// [`levels_input`] makes.
+pub fn without_levels(s: &ImageSetting) -> ImageSetting {
+    let mut s = without_curves(s);
+    s.extra.remove(develop::LEVELS_KEY);
+    let c = &mut s.correction;
+    c.apply_histogram = None;
+    c.shadow = None;
+    c.highlight = None;
+    c.gamma = None;
+    c.gray = None;
+    c.dot_color = None;
+    c.end_points = None;
+    s
 }
 
 /// The corrected 14-bit color FlexColor's selective color picker reads from linear scan pixels:
@@ -303,7 +392,29 @@ pub fn pick(c: &mut ImageCorrection, which: Pick, patch: &[[u16; 3]], per_channe
     // Read the color with the levels on, as they are after the pick.
     let mut on = c.clone();
     enable(&mut on.apply_histogram);
-    let mut v = picked(&on, which, patch);
+    let v = picked(&on, which, patch);
+    set_picked(c, which, v, per_channel)
+}
+
+/// The black or white point picker on a setting of either engine that has levels: [`pick`] for
+/// the classic one, and for Print the same with the picture before its levels. False when nothing
+/// changed.
+pub fn pick_level(
+    s: &mut ImageSetting,
+    dark_std_dev: f32,
+    which: Pick,
+    patch: &[[u16; 3]],
+    per_channel: bool,
+) -> bool {
+    if develop::choice(s) == EngineChoice::Classic {
+        return pick(&mut s.correction, which, patch, per_channel);
+    }
+    let v = mean(&levels_input(s, dark_std_dev, &patch_image(patch))).map(|v| v >> 6);
+    develop::edit_levels(s, |c| set_picked(c, which, v, per_channel))
+}
+
+/// Puts the picked 8-bit color `v` in the levels as [`pick`] says.
+fn set_picked(c: &mut ImageCorrection, which: Pick, mut v: [i64; 3], per_channel: bool) -> bool {
     let remove_cast = match which {
         Pick::Shadow => c.remove_cast_shadow.unwrap_or(false),
         Pick::Highlight => c.remove_cast_highlight.unwrap_or(false),
@@ -456,7 +567,7 @@ pub fn point_on_curve(c: &ImageCorrection, i: usize, v: i64) -> (i64, i64) {
 /// Where linear scan pixels enter gradation curve `k` (0..255, their mean over `patch`), for the
 /// gradation picker. Classic: after the negative inversion, the levels stretch and Midtone, and
 /// for a channel's curves after the master curve and negative shaping (§I.4.0). Print and Flat:
-/// the engine's output before the curves. The master curve reads the mean of the channels.
+/// the engine's output after the levels, before the curves. The master curve reads the mean of the channels.
 pub fn curve_input(s: &ImageSetting, dark_std_dev: f32, patch: &[[u16; 3]], k: usize) -> i64 {
     let c = &s.correction;
     let n = patch.len().max(1) as i64;
@@ -503,25 +614,9 @@ pub fn curve_input(s: &ImageSetting, dark_std_dev: f32, patch: &[[u16; 3]], k: u
                     / n
             })
         }
-        choice => {
-            let mut plain = c.clone();
-            plain.apply_curves = Some(false);
-            let e = pipeline::engine(&choice, &plain, dark_std_dev, develop::gray_mix(s), 1.0);
-            let img = Image::from_interleaved(patch.len().max(1), {
-                let mut d: Vec<u16> = patch.iter().flatten().copied().collect();
-                d.resize(patch.len().max(1) * 3, 0);
-                d
-            });
-            let out = e.render(&img);
-            std::array::from_fn(|ch| {
-                out.data
-                    .iter()
-                    .skip(ch)
-                    .step_by(3)
-                    .map(|&v| i64::from(v))
-                    .sum::<i64>()
-                    / n
-            })
+        _ => {
+            let e = output_engine(s, develop::print_levels(s), dark_std_dev);
+            mean(&e.render(&patch_image(patch)))
         }
     };
     let v = match k {
@@ -537,6 +632,18 @@ mod tests {
 
     fn positive() -> ImageCorrection {
         ImageCorrection::positive()
+    }
+
+    #[test]
+    fn the_midtone_handle_is_where_the_middle_comes_from() {
+        assert!((midtone_place(100) - 0.5).abs() < 1e-6);
+        for v in (MIDTONE_RANGE.0..=MIDTONE_RANGE.1).step_by(7) {
+            assert_eq!(midtone_at(midtone_place(v)), v);
+            let t = curves::gamma(v as f64 / 100.0 + 1.0);
+            let x = midtone_place(v) * curves::MAX as f32;
+            assert!((t[x as usize] - curves::MAX / 2).abs() < 40, "{v}");
+        }
+        assert_eq!((midtone_at(1.0), midtone_at(0.0)), MIDTONE_RANGE);
     }
 
     /// The selective color picker's sample: each pixel through gamma 2.0 and the final LUTs,

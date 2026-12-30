@@ -337,7 +337,7 @@ impl Workspace {
         self.settings.show_right = true;
         self.set_inspector_tab(InspectorTab::Develop, cx);
         self.set_develop_group(DevelopGroup::Tone, cx);
-        self.collapsed.remove("Curves");
+        self.reveal_section("Curves", cx);
         self.mark_on_curve(i, rect);
         cx.notify();
     }

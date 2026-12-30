@@ -12,10 +12,11 @@ use super::{BeforeOf, Doc, HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
 use crate::render::{self, Draft, HistSource, Histogram};
 
-/// A picture rendered without its gradation curves: what the histogram behind the curve editor
-/// counts, so that it stays put while a curve changes.
+/// A picture without its gradation curves, or without its levels too: what the histogram behind the
+/// curve editor, or the one over the levels, counts, so that it stays put while they change.
 pub(super) struct CurveRef {
-    /// The [`render::view_key`] of the setting without curves.
+    /// The [`render::view_key`] of the setting without curves, or the [`render::setting_key`] of the
+    /// one without levels.
     key: u64,
     /// The working copy it rendered, by address.
     view: usize,
@@ -119,6 +120,7 @@ impl Workspace {
         if d.rendered.is_some() && d.rendered_key == key {
             if !d.in_gesture() {
                 self.ensure_curve_ref(i, cx);
+                self.ensure_levels_input(i, cx);
             }
             return;
         }
@@ -246,6 +248,51 @@ impl Workspace {
                     // The settings may have moved on while this rendered.
                     if !w.docs[i].in_gesture() && !w.docs[i].rendering {
                         w.ensure_curve_ref(i, cx);
+                    }
+                }
+                w.notify_right(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Makes the picture before the levels of document `i` in the background, for the histogram over
+    /// them, when it has levels and the one there is not of its other settings.
+    fn ensure_levels_input(&mut self, i: usize, cx: &mut Context<Self>) {
+        let d = &mut self.docs[i];
+        let setting = d.render_setting();
+        if d.making_levels_input || develop::levels(&setting).is_none() {
+            return;
+        }
+        let setting = tone::without_levels(&setting);
+        let key = render::setting_key(&setting);
+        let view = d.view().clone();
+        if d.levels_input.as_ref().is_some_and(|c| c.is(key, &view)) {
+            return;
+        }
+        d.making_levels_input = true;
+        let (doc_id, dark) = (d.id, d.doc().dark_std_dev());
+        cx.spawn(async move |this, cx| {
+            let made = cx
+                .background_executor()
+                .spawn(async move {
+                    let output = tone::levels_input(&setting, dark, &render::subsample(&view));
+                    CurveRef {
+                        key,
+                        view: Arc::as_ptr(&view) as usize,
+                        draft: false,
+                        output: Arc::new(output),
+                        gray: develop::is_gray(&setting),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
+                    w.docs[i].levels_input = Some(made);
+                    w.docs[i].making_levels_input = false;
+                    // The settings may have moved on while this was made.
+                    if !w.docs[i].in_gesture() && !w.docs[i].rendering {
+                        w.ensure_levels_input(i, cx);
                     }
                 }
                 w.notify_right(cx);
