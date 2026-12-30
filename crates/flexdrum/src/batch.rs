@@ -1455,7 +1455,11 @@ mod estimate_tests {
         };
         // The X5 has one step for a 4x5: a limit it cannot reach ends the search.
         for model in [Model::F949, Model::X5] {
-            assert!(job(model, "4x5", Resolution::Native, Some(1)).plan.is_ok());
+            assert!(
+                job(model, "4\"x5\"", Resolution::Native, Some(1))
+                    .plan
+                    .is_ok()
+            );
         }
         // A strip is too long for the 646 at native resolution, and not at less.
         for model in [Model::F646, Model::X1] {
