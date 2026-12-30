@@ -8,6 +8,7 @@ use gpui_kit::*;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::{cube_look, develop, tone};
 
+use super::viewer::display_size;
 use super::{BeforeOf, Doc, HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
 use crate::render::{self, Draft, HistSource, Histogram};
@@ -117,6 +118,7 @@ impl Workspace {
         });
         let key = render::view_key(&setting, &color, draft.is_some());
         if d.rendered.is_some() && d.rendered_key == key {
+            d.stale_view = None;
             if !d.in_gesture() {
                 self.ensure_curve_ref(i, cx);
             }
@@ -129,7 +131,7 @@ impl Workspace {
         let mask_key = develop::mask_key(&setting, d.doc().dpi);
         let view = d.view().clone();
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
-        let doc_id = d.id;
+        let (doc_id, cropping, size) = (d.id, d.cropping(), display_size(d));
         let shown = view.clone();
         let (cache, repairs) = (d.view_cache.clone(), d.repairs.clone());
         cx.spawn(async move |this, cx| {
@@ -141,11 +143,22 @@ impl Workspace {
                     ((r, thumb), cache)
                 })
                 .await;
+            #[cfg(feature = "ui-test")]
+            super::render_hold::released().await;
             let (r, thumb) = r;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
                     let d = &mut w.docs[i];
                     d.rendering = false;
+                    // The crop view opened or closed meanwhile: this picture has the shape of
+                    // neither the view on screen nor, maybe, the one it waits for.
+                    if d.cropping() != cropping {
+                        d.full_dust.rendered(&mut d.rendered_key);
+                        w.ensure_render(i, cx);
+                        return cx.notify();
+                    }
+                    d.stale_view = None;
+                    d.rendered_size = Some(size);
                     if let Some(key) = ref_key
                         && !d
                             .curve_ref
@@ -439,6 +452,10 @@ impl Workspace {
         let (key, rect) = match (self.hist_source, crop) {
             // The whole rendered picture was counted with the render.
             (HistSource::Output, None) => return Some((d.histogram.clone()?, scope)),
+            // The picture is not the one the crop's place is in yet.
+            (HistSource::Output, Some(_)) if d.stale_view.is_some() => {
+                return Some((d.histogram.clone()?, scope));
+            }
             (HistSource::Output, Some((_, c))) => {
                 let c = c.to_view(d.orientation());
                 (d.rendered_key, (c.x, c.y, c.w, c.h))
