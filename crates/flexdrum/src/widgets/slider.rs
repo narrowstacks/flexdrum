@@ -7,8 +7,6 @@
 //! track's center at any text size but one (by 0.6 px at Normal). It is laid out at a fixed rem
 //! of 16 px, where the two centers meet on whole pixels, whatever the text size.
 
-use std::rc::Rc;
-
 use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
@@ -221,7 +219,9 @@ pub enum Lead<'a> {
 }
 
 /// A labelled slider on one row: the label (or the two colors), the track, the value and a
-/// reset button. A double-click on the track or its thumb resets too. `neutral` is where Reset
+/// reset button. `on_press` hears each press on the
+/// track or its thumb before the slider does, with its click count. The slider itself gets only
+/// first clicks, so that a double-click can reset it. `neutral` is where Reset
 /// puts the value and, with [`Fill::Neutral`], where the fill starts. `tint` colors the track from its low end to its high end (see
 /// [`slider_tinted`]).
 #[allow(clippy::too_many_arguments)]
@@ -233,12 +233,11 @@ pub fn slider_row(
     s: &Entity<SliderState>,
     neutral: f32,
     fill: Fill,
-    on_reset: impl Fn(&mut Window, &mut App) + 'static,
+    on_press: impl Fn(usize, &mut Window, &mut App) + 'static,
+    on_reset: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Div {
     let p = palette(cx);
-    let on_reset = Rc::new(on_reset);
-    let on_double_click = on_reset.clone();
     let (label, label_w, end) = match lead {
         Lead::Label(l) => (
             div().text_role(TextRole::Body, cx).child(l.to_string()),
@@ -278,13 +277,16 @@ pub fn slider_row(
             div()
                 .flex_1()
                 .min_w_0()
-                .mx(px(END_GAP))
+                // Padding, not a margin: the thumb at an end of its travel is pressed here too.
+                .px(px(END_GAP))
                 // The stock slider would move its thumb to the second click, so the press is
                 // taken on its way down.
                 .capture_any_mouse_down(move |ev, window, cx| {
-                    if ev.button == MouseButton::Left && ev.click_count >= 2 {
-                        cx.stop_propagation();
-                        on_double_click(window, cx);
+                    if ev.button == MouseButton::Left {
+                        if ev.click_count >= 2 {
+                            cx.stop_propagation();
+                        }
+                        on_press(ev.click_count, window, cx);
                     }
                 })
                 .child(slider_tinted(
@@ -316,7 +318,7 @@ pub fn slider_row(
                 "Reset",
             )
             .xsmall()
-            .on_click(move |_, window, cx| on_reset(window, cx)),
+            .on_click(on_reset),
         ))
 }
 

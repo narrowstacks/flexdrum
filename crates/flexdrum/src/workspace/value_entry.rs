@@ -114,6 +114,8 @@ impl Workspace {
                 div()
                     .w(px(ENTRY_W))
                     .flex_shrink_0()
+                    // The slider under it must not take a double-click on the text.
+                    .occlude()
                     .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                         if ev.keystroke.key == "escape" {
                             cx.stop_propagation();

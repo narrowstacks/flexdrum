@@ -17,10 +17,33 @@ expect undo=2 redo=0
 keys secondary-z
 idle 30
 expect-not exposure=+0.00
-# On the track, away from the thumb.
+# On the track, away from the thumb: also one step, back to the value before the double-click.
 double-click-id slider-exp -30
 idle 30
 expect exposure=+0.00
+expect undo=2
+keys secondary-z
+idle 30
+expect undo=1
+expect-not exposure=-
+expect-not exposure=+0.00
+# On the outer half of the thumb at the end of its travel.
+drag-id slider-exp 200 0
+idle 30
+expect undo=2
+double-click-id slider-exp 50
+idle 30
+expect exposure=+0.00
+# A double-click in the open value field selects its text and resets nothing.
+drag-id slider-exp 30 0
+idle 30
+click-id value-exp
+double-click-id value-entry-exp -32
+idle 30
+expect-not exposure=+0.00
+keys escape
+double-click-id slider-exp 30
+idle 30
 # One click still moves the thumb.
 drag-id slider-exp -30 0
 idle 30
