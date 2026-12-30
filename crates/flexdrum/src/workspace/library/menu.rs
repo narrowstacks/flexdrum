@@ -74,6 +74,12 @@ impl Workspace {
             action("lib-menu-unflag", menus::UnflagScan),
             Row::Separator,
         ];
+        // The scans whose files are there; a missing one among several fails on its own.
+        let export = act(
+            "lib-menu-export",
+            t!("library-menu-export"),
+            |w, window, cx| w.open_library_export(window, cx),
+        );
         let remove = act(
             "lib-menu-remove",
             t!("library-menu-remove"),
@@ -85,7 +91,8 @@ impl Workspace {
                 Row::Separator,
             ];
             rows.extend(marks);
-            rows.push(remove);
+            let there = self.library_selection_rows().iter().any(|r| !r.missing);
+            rows.extend([export.enabled(there), Row::Separator, remove]);
             return Some(rows);
         }
 
@@ -108,7 +115,7 @@ impl Workspace {
             t!("library-menu-virtual-copy"),
             move |w, _, cx| w.library_virtual_copy(scan, cx),
         ));
-        rows.push(Row::Separator);
+        rows.extend([Row::Separator, export.enabled(!missing), Row::Separator]);
         let shown = path.display().to_string();
         rows.push(if missing {
             act("lib-menu-locate", t!("library-locate"), move |w, _, cx| {

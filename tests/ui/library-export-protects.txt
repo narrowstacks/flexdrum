@@ -1,0 +1,33 @@
+# With the name policy Replace, an export from the Library never replaces a TIFF that is itself a
+# scan of the library, though the scan is not open.
+library-fixture scans
+click-id library
+library-import scans/loose.fff
+wait-for Library: 1 added
+right-click-id lib-scan-0
+click-id lib-menu-export
+click-id bx-start
+wait-for export 1: loose Done -> loose.tif
+library-import loose.tif
+wait-for Library: 1 added
+keys secondary-,
+click-id pref-pane-export
+click-id name-new
+click-id pref-file-names
+keys secondary-a
+type {name}
+click-id name-use-exports
+click-id name-conflict-overwrite
+click-id name-overwrite-confirm
+expect conflict=overwrite
+keys escape
+click-id lib-scan-0
+click-id lib-scan-1 secondary
+right-click-id lib-scan-0
+click-id lib-menu-export
+expect docs=2
+click-id bx-start
+wait-for export 3: loose Done
+expect export 2: loose Done -> loose 2.tif
+expect export 3: loose Done -> loose 3.tif
+expect library: ok open=true
