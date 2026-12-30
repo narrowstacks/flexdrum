@@ -81,9 +81,9 @@ If you type in the search field, click a scan first. Then the keys go to the gri
 
 ## Use the right-click menu
 
-In **Library**, right-click a scan to open a menu for it. You can open, rate, flag or reject the scan and make a virtual copy. You can also show the file, copy its path or remove the scan from the library. If the scan has virtual copies, **Open Stack** shows them. If its file is missing, **Locate...** lets you select the file at its new place.
+In **Library**, right-click a scan to open a menu for it. You can open, rate, flag or reject the scan and make a virtual copy. **Export...** exports the scan with its current edits, and you do not have to open it first ([Export and presets](help:export-presets)). You can also show the file, copy its path or remove the scan from the library. If the scan has virtual copies, **Open Stack** shows them. If its file is missing, **Locate...** lets you select the file at its new place.
 
-If you selected more than one scan, right-click one of them to use the menu on all of them. This menu has only **Survey**, the ratings, the flags and **Remove from Library...**.
+If you selected more than one scan, right-click one of them to use the menu on all of them. This menu has only **Survey**, the ratings, the flags, **Export...** and **Remove from Library...**.
 
 ## Flag and reject scans
 

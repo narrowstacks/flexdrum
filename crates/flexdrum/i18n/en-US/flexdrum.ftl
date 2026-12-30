@@ -1406,6 +1406,7 @@ library-stack-close = Close
 # In the right-click menu of a scan in the Library.
 library-menu-open-stack = Open Stack
 library-menu-virtual-copy = Make Virtual Copy
+library-menu-export = Export...
 library-menu-remove = Remove from Library...
 library-detail-hint = Click a scan to see its details. Double-click to open it.
 # The scans shown side by side.
@@ -1589,6 +1590,11 @@ export-space-settings = As in Settings
 
 export-unlinked-note = exported without a link
 status-batch-nothing = Nothing to export. Mark scans in the filmstrip first.
+status-batch-reading =
+    { $count ->
+        [one] Reading { $count } scan to export...
+       *[other] Reading { $count } scans to export...
+    }
 status-batch-exporting =
     { $count ->
         [one] Exporting { $count } file...
@@ -1621,6 +1627,17 @@ batch-documents-more =
     { $count ->
         [one] { $count } document: { $names } and { $more } more
        *[other] { $count } documents: { $names } and { $more } more
+    }
+# The same for scans selected in the Library.
+batch-scans =
+    { $count ->
+        [one] { $count } scan: { $names }
+       *[other] { $count } scans: { $names }
+    }
+batch-scans-more =
+    { $count ->
+        [one] { $count } scan: { $names } and { $more } more
+       *[other] { $count } scans: { $names } and { $more } more
     }
 # $preset: what the preset writes; $suffix: the end of the file names.
 batch-preset-suffix = { $preset }. File names end in { $suffix }

@@ -347,7 +347,7 @@ impl Workspace {
         if picks.several() {
             let place = self.ex.dest.clone().or(Some(self.suggested_place(i)));
             let run = ExportRun {
-                docs: vec![self.docs[i].id],
+                docs: vec![self.export_doc(i)],
                 presets: picks.to_write(),
                 place,
                 trash: false,
