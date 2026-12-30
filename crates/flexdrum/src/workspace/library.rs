@@ -19,8 +19,8 @@ use flexdrum_imaging::develop;
 use flexdrum_imaging::hash::FileHashes;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_library::{
-    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, Flag, History, HistoryEvent,
-    Library, Rolls, ScanHistory, ScanRow, Snapshot, Thumb,
+    BackupReport, Filter, FixityOptions, FixityProblem, FixityReport, FixityStatus, FixitySummary,
+    Flag, History, HistoryEvent, Library, Rolls, ScanHistory, ScanRow, Snapshot, Thumb,
 };
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
@@ -344,6 +344,44 @@ fn when(secs: i64, now: Now) -> String {
     }
 }
 
+/// The status after a search for backup copies and, when it ran, a check of the files: whether it
+/// was stopped, and which backup folders were not there.
+fn archive_status(backups: &BackupReport, checked: Option<&FixityReport>) -> String {
+    let result = match checked {
+        Some(r) if r.cancelled => t!(
+            "status-library-check-stopped",
+            checked = r.checked,
+            remaining = r.remaining
+        ),
+        Some(r) => {
+            let skipped = r.skipped_cloud.len() + r.skipped_offline + r.skipped_busy;
+            t!(
+                "status-library-checked",
+                ok = r.ok,
+                problems = r.problems.len(),
+                skipped = skipped
+            )
+        }
+        None if backups.cancelled => t!("status-library-backups-stopped"),
+        None if !backups.unavailable.is_empty() => t!("status-library-backups-partly"),
+        None => t!("status-library-backups-looked"),
+    };
+    if backups.unavailable.is_empty() {
+        return result;
+    }
+    let folders: Vec<String> = backups
+        .unavailable
+        .iter()
+        .map(|f| f.display().to_string())
+        .collect();
+    t!(
+        "status-library-backups-missing",
+        result = result,
+        count = folders.len(),
+        folders = folders.join(", ")
+    )
+}
+
 impl Workspace {
     // ---- the library itself ---------------------------------------------------------------
 
@@ -630,7 +668,7 @@ impl Workspace {
                             .unwrap_or_default()
                     };
                     let tx2 = tx.clone();
-                    lib.scan_backups(&cancel, &mut |done, total, f| {
+                    let backups = lib.scan_backups(&cancel, &mut |done, total, f| {
                         let _ = tx2.try_send(t!(
                             "library-backups-progress",
                             done = done,
@@ -638,8 +676,8 @@ impl Workspace {
                             file = name(f)
                         ));
                     })?;
-                    if !verify || cancel.load(Ordering::Relaxed) {
-                        return Ok(None);
+                    if !verify || backups.cancelled {
+                        return Ok((backups, None));
                     }
                     let opts = FixityOptions {
                         due_days: None,
@@ -653,28 +691,14 @@ impl Workspace {
                             file = name(f)
                         ));
                     })
-                    .map(Some)
+                    .map(|checked| (backups, Some(checked)))
                 })
                 .await;
             let _: Result<(), _> = this.update(cx, |w, cx| {
                 w.library.busy = None;
                 w.library.check_cancel = None;
                 w.status = match out {
-                    Ok(Some(r)) if r.cancelled => t!(
-                        "status-library-check-stopped",
-                        checked = r.checked,
-                        remaining = r.remaining
-                    ),
-                    Ok(Some(r)) => {
-                        let skipped = r.skipped_cloud.len() + r.skipped_offline + r.skipped_busy;
-                        t!(
-                            "status-library-checked",
-                            ok = r.ok,
-                            problems = r.problems.len(),
-                            skipped = skipped
-                        )
-                    }
-                    Ok(None) => t!("status-library-backups-looked"),
+                    Ok((backups, checked)) => archive_status(&backups, checked.as_ref()),
                     Err(e) => t!("status-library-check-failed", error = e.to_string()),
                 };
                 w.refresh_library(cx);
@@ -925,7 +949,7 @@ impl Workspace {
                 match loaded {
                     Ok((shown, history)) => {
                         let id = w.alloc_doc();
-                        let mut d = Doc::scan(id, row.title(), row.path.clone(), shown);
+                        let mut d = Doc::scan(id, row.title(), Some(row.path.clone()), shown);
                         d.opened = true;
                         w.docs.push(d);
                         let i = w.docs.len() - 1;
@@ -2759,9 +2783,44 @@ mod tests {
 
     use flexdrum_imaging::settings::ImageSetting;
     use flexdrum_imaging::workflow;
-    use flexdrum_library::{Library, ScanHistory};
+    use flexdrum_library::{BackupReport, FixityReport, Library, ScanHistory};
 
-    use super::{drain_events, when};
+    use super::{archive_status, drain_events, when};
+
+    #[test]
+    fn the_archive_status_names_missing_folders_and_a_stop() {
+        let done = BackupReport::default();
+        let stopped = BackupReport {
+            cancelled: true,
+            ..Default::default()
+        };
+        let away = BackupReport {
+            unavailable: vec!["/Volumes/A".into(), "/Volumes/B".into()],
+            ..Default::default()
+        };
+        let checked = FixityReport {
+            checked: 3,
+            ok: 3,
+            ..Default::default()
+        };
+        assert_eq!(
+            archive_status(&done, None),
+            "Search for backup copies complete"
+        );
+        assert_eq!(
+            archive_status(&stopped, None),
+            "Search for backup copies stopped before the end"
+        );
+        assert_eq!(
+            archive_status(&away, None),
+            "Search for backup copies not complete. \
+             Backup folders not available: /Volumes/A, /Volumes/B"
+        );
+        let both = archive_status(&away, Some(&checked));
+        assert!(both.starts_with("Archive checked: 3 files correct"));
+        assert!(both.ends_with("not available: /Volumes/A, /Volumes/B"));
+        assert!(!archive_status(&done, Some(&checked)).contains("available"));
+    }
 
     #[test]
     fn times_show_the_clock_not_now() {

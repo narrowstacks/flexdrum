@@ -93,6 +93,8 @@ A disk can damage a file and give no warning. Flexdrum can find the damage, beca
 2. Click **Add backup folder...** and select a folder that has copies of your scans.
 3. Click **Check all files**. Flexdrum reads each file and compares it with the record. The list shows the files with problems.
 
+When a backup folder is not available, for example because its disk is not connected, the status bar shows the name of the folder. Connect the disk and check again. The number of backup copies includes the copies that Flexdrum found there before.
+
 To show only these scans in the grid, click **Problems only**. The filter shows files that are missing, damaged or changed by another application.
 
 If a damaged or changed file has a good backup copy, you can restore it:

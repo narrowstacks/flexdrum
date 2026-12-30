@@ -68,6 +68,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - After you click **Auto**, the button shows a check mark until the next change. A new preview already has the automatic fit, so **Auto** does not change it, and Flexdrum now says so ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
 - History moved from a section in the Develop tab to its own tab, next to Develop and Info. The new clock button in the toolbar shows it ([#725](https://github.com/narrowstacks/flexdrum/issues/725)).
 - The bar in the viewer is shorter. Focus map, grid, histogram and densitometer are in its new menu (the three dots) ([#748](https://github.com/narrowstacks/flexdrum/issues/748)).
+- The bar in the viewer has a **100%** button, to see the actual pixels with one click. The arrows icon is now a **Fit** button ([#896](https://github.com/narrowstacks/flexdrum/pull/896)).
 - The contact sheet options moved from the Library sidebar to their own window (**File > Contact Sheet...**), and the archive health is one line that opens the details ([#731](https://github.com/narrowstacks/flexdrum/issues/731)).
 - The Export window shows the folder and file name before you export, with **Change...** to use a different folder, and the approximate size of TIFF, PNG and raw files ([#740](https://github.com/narrowstacks/flexdrum/issues/740)).
 - The Library shows the full path of the selected scan, with **Show in Finder** and **Copy Path** buttons ([#732](https://github.com/narrowstacks/flexdrum/issues/732)).
@@ -88,6 +89,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Fixed
 
 - **Stop and Quit** saves every scan that has arrived before Flexdrum quits, however long that takes. Before, a scan that had just arrived was lost ([#860](https://github.com/narrowstacks/flexdrum/issues/860)).
+- If a scan could not be saved, for example because the disk is full, Flexdrum asks before you quit or close the scan. Before, it quit without a question and the scan was lost ([#867](https://github.com/narrowstacks/flexdrum/issues/867)).
+- A scan that arrives when the output folder is not available, for example because its drive was unplugged, opens as not saved, and **Save As 3F** can save it to a different folder. Before, the scan was lost ([#871](https://github.com/narrowstacks/flexdrum/issues/871)).
+- When the source scan of a linked export is missing and you select a different scan with **Locate Scan...**, Flexdrum asks before it uses that scan. Before, **Update Export** could put a different picture in the export ([#862](https://github.com/narrowstacks/flexdrum/issues/862)).
+- **Detect Frames** no longer removes your crops when it finds no frames ([#861](https://github.com/narrowstacks/flexdrum/issues/861)).
 - With the **Privacy** option on, the diagnostics bundle, **Copy diagnostics** and **Copy details** no longer contain the serial number of your scanner. The bundle never contains a network secret ([#859](https://github.com/narrowstacks/flexdrum/issues/859)).
 - A crop with a fine rotation gives a scan with the aspect ratio that you select ([#833](https://github.com/narrowstacks/flexdrum/issues/833)).
 - **Print** keeps the color of bright, strong colors on slides, such as yellow in sunlight. Before, they became almost white ([#838](https://github.com/narrowstacks/flexdrum/issues/838)).
@@ -117,6 +122,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - The Library details show the conversion as **FlexColor**, not "Classic" ([#729](https://github.com/narrowstacks/flexdrum/issues/729)).
 - The **Scan** button no longer changes width while the scan percent counts up ([#669](https://github.com/narrowstacks/flexdrum/pull/669)).
 - **Settings > Notifications** shows the **Dock icon** switch only on macOS. On Windows and Linux it did nothing ([#891](https://github.com/narrowstacks/flexdrum/issues/891)).
+- When a backup folder is not available, the archive check in the Library names the folder. If you stop the search for backup copies, the status says so ([#863](https://github.com/narrowstacks/flexdrum/issues/863)).
+- The dust brush, its sizes and the orientation of a contact sheet no longer change when you click them while they show in gray ([#864](https://github.com/narrowstacks/flexdrum/issues/864)).
+- After you pair with a scanner host from the toolbar, the status line tells you when the secret is not saved ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
+- The count of failed files after a batch export no longer includes failures of earlier batches ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
 - An empty filmstrip is a thin bar, so the viewer gets more space ([#711](https://github.com/narrowstacks/flexdrum/issues/711)).
 
 ## [0.1.2] - 2026-12-14

@@ -354,6 +354,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Has the session skip the jobs that the scanner has not started; it reports each as
+    /// removed, and their crops stay ready to scan. Gives their ids: the scanner can have
+    /// started the first one already.
+    pub(super) fn skip_waiting_jobs(&self) -> Vec<u64> {
+        let waiting: Vec<u64> = (self.queue.iter())
+            .filter(|q| matches!(q.state, JobState::Waiting))
+            .map(|q| q.id)
+            .collect();
+        for &job in &waiting {
+            self.session.skip(job);
+        }
+        waiting
+    }
+
     pub(super) fn clear_finished_jobs(&mut self, cx: &mut Context<Self>) {
         self.clear_finished_exports();
         self.queue.retain(|q| {
