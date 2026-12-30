@@ -198,10 +198,16 @@ pub enum Fill {
     Neutral,
 }
 
+/// Free space at the two ends of a [`slider_row`]'s track. At either end of its travel the thumb
+/// goes past the track by half its width, and it must not touch the label or the value.
+const END_GAP: f32 = THUMB / 2.;
 /// Width of a [`slider_row`]'s label; a longer label wraps to a second line.
 const LABEL_W: f32 = 88.;
 /// Width of a [`slider_row`]'s value, so tracks line up from row to row.
 const VALUE_W: f32 = 50.;
+/// Width of the color name at the left end of a two-color slider. It gives the row's end gaps back
+/// to the track, which is short already: there are names on both sides of it.
+const LOW_W: f32 = LABEL_W - 2. * END_GAP;
 /// Width of the color name at the right end of a two-color slider, so those rows line up.
 const END_W: f32 = 52.;
 
@@ -215,8 +221,10 @@ pub enum Lead<'a> {
 }
 
 /// A labelled slider on one row: the label (or the two colors), the track, the value and a
-/// reset button. `neutral` is where Reset puts the value and, with [`Fill::Neutral`], where the
-/// fill starts. `tint` colors the track from its low end to its high end (see
+/// reset button. `on_press` hears each press on the
+/// track or its thumb before the slider does, with its click count. The slider itself gets only
+/// first clicks, so that a double-click can reset it. `neutral` is where Reset
+/// puts the value and, with [`Fill::Neutral`], where the fill starts. `tint` colors the track from its low end to its high end (see
 /// [`slider_tinted`]).
 #[allow(clippy::too_many_arguments)]
 pub fn slider_row(
@@ -227,13 +235,15 @@ pub fn slider_row(
     s: &Entity<SliderState>,
     neutral: f32,
     fill: Fill,
+    on_press: impl Fn(usize, &mut Window, &mut App) + 'static,
     on_reset: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Div {
     let p = palette(cx);
-    let (label, end) = match lead {
+    let (label, label_w, end) = match lead {
         Lead::Label(l) => (
             div().text_role(TextRole::Body, cx).child(l.to_string()),
+            LABEL_W,
             None,
         ),
         Lead::Ends(low, high) => (
@@ -244,6 +254,7 @@ pub fn slider_row(
                 .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
                 .child(low.to_string()),
+            LOW_W,
             Some(
                 div()
                     .w(px(END_W))
@@ -262,15 +273,30 @@ pub fn slider_row(
         // A full panel must not squeeze the row, or a label of two lines runs into the next row.
         .flex_shrink_0()
         .min_h(px(TRACK_H + 4.))
-        .child(label.w(px(LABEL_W)).flex_shrink_0())
+        .child(label.w(px(label_w)).flex_shrink_0())
         .child(tid(
             format_args!("slider-{id}"),
-            div().flex_1().min_w_0().child(slider_tinted(
-                s,
-                (fill == Fill::Neutral).then_some(neutral),
-                tint,
-                cx,
-            )),
+            div()
+                .flex_1()
+                .min_w_0()
+                // Padding, not a margin: the thumb at an end of its travel is pressed here too.
+                .px(px(END_GAP))
+                // The stock slider would move its thumb to the second click, so the press is
+                // taken on its way down.
+                .capture_any_mouse_down(move |ev, window, cx| {
+                    if ev.button == MouseButton::Left {
+                        if ev.click_count >= 2 {
+                            cx.stop_propagation();
+                        }
+                        on_press(ev.click_count, window, cx);
+                    }
+                })
+                .child(slider_tinted(
+                    s,
+                    (fill == Fill::Neutral).then_some(neutral),
+                    tint,
+                    cx,
+                )),
         ))
         .children(end)
         .child(

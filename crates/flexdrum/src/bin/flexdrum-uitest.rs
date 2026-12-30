@@ -26,6 +26,8 @@
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
 //!   right-click-id ID      right click on ID (opens its context menu)
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
+//!   double-click-id ID [DX]
+//!                          double-click DX points right of the center of ID (default 0)
 //!   drag X1 Y1 X2 Y2 [MODS]
 //!                          left-button drag in 12 steps, MODS held throughout
 //!   move X Y               mouse move
@@ -633,6 +635,35 @@ impl Harness {
         Ok(m)
     }
 
+    /// A left double-click: a click, then a second with a click count of 2.
+    fn double_click_at(&mut self, at: Point<Pixels>) {
+        let w = self.window;
+        self.cx
+            .simulate_mouse_move(w, at, None, Modifiers::default());
+        for click_count in [1, 2] {
+            self.cx.simulate_event(
+                w,
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count,
+                    first_mouse: false,
+                },
+            );
+            self.cx.simulate_event(
+                w,
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count,
+                },
+            );
+        }
+        self.pump(50);
+    }
+
     fn click_at(&mut self, at: Point<Pixels>, m: Modifiers) {
         self.cx.simulate_mouse_move(self.window, at, None, m);
         self.cx.simulate_click(self.window, at, m);
@@ -1200,31 +1231,17 @@ impl Harness {
             }
             "double-click" => {
                 let n = nums()?;
-                let at = Self::point(n[0], n[1]);
-                self.cx
-                    .simulate_mouse_move(w, at, None, Modifiers::default());
-                for click_count in [1, 2] {
-                    self.cx.simulate_event(
-                        w,
-                        MouseDownEvent {
-                            button: MouseButton::Left,
-                            position: at,
-                            modifiers: Modifiers::default(),
-                            click_count,
-                            first_mouse: false,
-                        },
-                    );
-                    self.cx.simulate_event(
-                        w,
-                        MouseUpEvent {
-                            button: MouseButton::Left,
-                            position: at,
-                            modifiers: Modifiers::default(),
-                            click_count,
-                        },
-                    );
-                }
-                self.pump(50);
+                self.double_click_at(Self::point(n[0], n[1]));
+            }
+            "double-click-id" => {
+                let mut parts = rest.split_whitespace();
+                let id = parts.next().ok_or("double-click-id ID [DX]")?;
+                let dx: f32 = match parts.next() {
+                    Some(v) => v.parse().map_err(|e| format!("double-click-id: {e}"))?,
+                    None => 0.0,
+                };
+                let c = self.reveal(id)?.bounds.center();
+                self.double_click_at(point(c.x + px(dx), c.y));
             }
             "wheel" | "pinch" => {
                 let n = nums()?;

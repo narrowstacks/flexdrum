@@ -11,7 +11,7 @@ expect negative: crosstalk=0.70
 expect exposure=+0.00
 click-id mode-edit
 click-id tab-develop
-drag-id slider-exp 30 0
+drag-id slider-exp 26 0
 idle 30
 drag-id slider-red 20 0
 idle 30
