@@ -53,7 +53,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
-- **Levels** in Edit has a histogram with handles for the shadow, the midtone and the highlight, for all channels together or for one channel. It works with **FlexColor** and now also with **Print**, together with the curves ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- **Levels** in Edit has a histogram with handles for the shadow, the midtone and the highlight, for all channels together or for one channel. It works with **FlexColor** and now also with **Print**, together with the curves ([#923](https://github.com/narrowstacks/flexdrum/pull/923)).
 - The Welcome Guide starts with a notice: Flexdrum is beta software, it is not official Hasselblad software, and you use it at your own risk. Two boxes let you agree, and a button opens the GitHub page where you can report problems. If you used an earlier version, only the notice shows, one time ([#894](https://github.com/narrowstacks/flexdrum/pull/894)).
 - On Linux, when Flexdrum was installed with Homebrew or as an AppImage and the setup for scanner access was not done, the toolbar, the welcome guide and **Settings > Connect** show the command that does it, with **Copy Command** ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - Flexdrum can scan with a Flextight Photo. It is tested with a real scanner on Linux, with the app and with `flexctl` ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
