@@ -82,6 +82,7 @@ pub fn fit(frames: &[RollFrame<'_>], film: Film, output: NegOutput) -> NegativeP
         output,
         output.fit_clip(),
     );
+    p.keep_rebate();
     if film == Film::ColorNegative {
         p.level_grays(&regions);
         p.limit_stretch();

@@ -46,7 +46,7 @@ A 3F file is exported alone, so its presets have no checkbox.
 
 ## Presets
 
-The preset **Flat positive** makes a 16-bit TIFF with low contrast and no clipped tones, from negatives and from slides. Use it when you finish the picture in a different application.
+The preset **Flat positive** makes a 16-bit TIFF with low contrast and no clipped tones, from negatives and from slides. On negatives, the holder and open light around the film can clip, so that the picture keeps more of its tones. Use it when you finish the picture in a different application.
 
 To make your own preset:
 

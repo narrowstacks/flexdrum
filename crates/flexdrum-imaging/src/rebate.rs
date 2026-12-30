@@ -27,6 +27,78 @@ const BAND: f32 = 0.15;
 /// beside them, not the neighbouring frames that show in a crop beyond it.
 const REBATE_CM: f32 = 0.2;
 
+/// Density of the holder in every channel, with the light that spills around its edges, D.
+const HOLDER_D: f32 = 1.75;
+/// How far the channel densities of the holder lie apart at most, D. Dense color negative film is
+/// never this neutral: its base alone is about 0.5 D denser in blue than in red.
+const HOLDER_SPREAD: f32 = 0.35;
+/// How far the light spills over the edges of the holder and of open light, work pixels.
+const SPILL: usize = 3;
+
+/// Which parts of a scan show film: not the holder, and not open light beside the film or in its
+/// perforations.
+pub(crate) struct FilmMask {
+    film: Vec<bool>,
+    /// Size of the mask, and of the scan it is for.
+    size: (usize, usize),
+    scan: (usize, usize),
+}
+
+impl FilmMask {
+    /// Finds the film on a linear scan. The holder is dense, neutral and reaches the edge of the
+    /// scan, so a dense highlight inside a picture stays film. All of the scan is film when
+    /// nothing else is left.
+    pub fn find(scan: &Image) -> FilmMask {
+        let work = scan.downscale(WORK_SIDE);
+        let (w, h) = (work.width, work.height);
+        let density: Vec<[f32; 3]> = crate::negative::pixels(&work)
+            .iter()
+            .map(|p| p.map(|v| SCALE.density(f32::from(v))))
+            .collect();
+        let min = |d: &[f32; 3]| d.iter().copied().fold(f32::INFINITY, f32::min);
+        let max = |d: &[f32; 3]| d.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let dense = |d: &[f32; 3]| min(d) > HOLDER_D && max(d) - min(d) < HOLDER_SPREAD;
+
+        let mut other: Vec<bool> = density.iter().map(|d| max(d) < OPEN_D).collect();
+        let mut next: Vec<usize> = (0..w * h)
+            .filter(|i| i % w == 0 || i % w == w - 1 || i / w == 0 || i / w == h - 1)
+            .collect();
+        while let Some(i) = next.pop() {
+            if other[i] || !dense(&density[i]) {
+                continue;
+            }
+            other[i] = true;
+            let (x, y) = (i % w, i / w);
+            next.extend((x > 0).then(|| i - 1));
+            next.extend((x + 1 < w).then_some(i + 1));
+            next.extend((y > 0).then(|| i - w));
+            next.extend((y + 1 < h).then_some(i + w));
+        }
+
+        let mut film = vec![true; w * h];
+        for i in (0..w * h).filter(|&i| other[i]) {
+            let (x, y) = (i % w, i / w);
+            for yy in y.saturating_sub(SPILL)..(y + SPILL + 1).min(h) {
+                film[yy * w + x.saturating_sub(SPILL)..yy * w + (x + SPILL + 1).min(w)].fill(false);
+            }
+        }
+        if !film.contains(&true) {
+            film.fill(true);
+        }
+        FilmMask {
+            film,
+            size: (w, h),
+            scan: (scan.width, scan.height),
+        }
+    }
+
+    /// Whether the scan's pixel shows film.
+    pub fn is_film(&self, x: usize, y: usize) -> bool {
+        let (w, h) = self.size;
+        self.film[y * h / self.scan.1 * w + x * w / self.scan.0]
+    }
+}
+
 /// What sampling the film found.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FilmSample {
@@ -274,6 +346,30 @@ mod tests {
 
     /// Transmittance of a color negative: orange base, then `d` more density in every channel.
     const BASE: [f32; 3] = [0.70, 0.45, 0.22];
+
+    /// The holder around the film and open light are not film; a dense neutral spot inside the
+    /// film is.
+    #[test]
+    fn the_film_mask_leaves_out_the_holder_and_open_light() {
+        let mut img = Image::new(100, 80);
+        for y in 0..80 {
+            for x in 0..100 {
+                let t = match (x, y) {
+                    (0..15, _) => [0.004, 0.003, 0.003],
+                    (90.., _) => [0.98; 3],
+                    (50..56, 40..46) => [0.004, 0.003, 0.003],
+                    _ => BASE,
+                };
+                img.data[(y * 100 + x) * 3..][..3].copy_from_slice(&px(t));
+            }
+        }
+        let mask = FilmMask::find(&img);
+        assert!(!mask.is_film(5, 40) && !mask.is_film(95, 40));
+        assert!(!mask.is_film(17, 40), "light spills over the edge");
+        assert!(mask.is_film(25, 40) && mask.is_film(80, 40) && mask.is_film(52, 42));
+        let holder = Image::from_interleaved(4, px([0.003; 3]).repeat(4));
+        assert!(FilmMask::find(&holder).is_film(0, 0), "never nothing");
+    }
 
     #[test]
     fn film_filter_matches_density_checks_at_every_level() {
