@@ -4,6 +4,7 @@ idle 60
 click-id preview
 idle 60
 expect-visible zoom-fit
+expect-visible zoom-actual
 expect-visible view-rotate-left
 expect-visible view-rotate-right
 expect-visible view-flip

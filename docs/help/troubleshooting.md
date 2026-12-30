@@ -30,6 +30,12 @@ Sometimes a message is too long for its line. To see all of it, click the status
 
 Make some space free, select a different output folder in **Settings > Export**, or scan fewer crops or at a lower resolution.
 
+## The output folder is not available
+
+If Flexdrum cannot write to the output folder, for example because its drive was unplugged, the finished scan opens as **NOT SAVED** in the filmstrip. Select it and use **File > Save As 3F** to save it to a different folder. Do this before you quit, because the scan is only in memory.
+
+The other scans of the batch do not start. Connect the drive or select a different output folder in **Settings > Export**, then click **Scan** again.
+
 ## The scanner host does not connect
 
 See [pair with a scanner host](help:pair-network-scanner).

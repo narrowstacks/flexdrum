@@ -16,6 +16,7 @@
 //! Scripts run under the Full performance profile, whatever the machine, unless
 //! FLEXDRUM_UITEST_PROFILE says `reduced` or `auto`.
 //! FLEXDRUM_UITEST_GUIDE_SEEN starts as someone who saw the welcome guide before its beta notice.
+//! FLEXDRUM_UITEST_NO_SECRETS makes the credential store refuse every secret.
 //!
 //! Script commands, one per line (a lone `#` starts a comment, see `strip_comment`; coordinates are window points
 //! of the macOS layout, below the Windows and Linux menu row: see `menu_row`):

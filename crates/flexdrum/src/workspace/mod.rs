@@ -221,6 +221,8 @@ struct Doc {
     save: SaveState,
     /// The flavor of this session's last write of the document (any destination).
     written: Option<Flavor>,
+    /// No file holds the whole scan, see [`Self::unwritten`].
+    only_copy: bool,
     /// Pictures of a preview's crops for the filmstrip, cut from `rendered`: per crop, what
     /// it was cut from and how, and the picture.
     crop_thumbs: RefCell<Vec<Option<CropThumb>>>,
@@ -277,8 +279,8 @@ const FILM_IMAGE_SIDE: u32 = 1200;
 
 impl Doc {
     /// The scan at `path`, as [`crate::scan_cache`] landed or opened it.
-    fn scan(id: u64, name: String, path: PathBuf, shown: crate::scan_cache::Shown) -> Doc {
-        let kind = Kind::Scan { path: Some(path) };
+    fn scan(id: u64, name: String, path: Option<PathBuf>, shown: crate::scan_cache::Shown) -> Doc {
+        let kind = Kind::Scan { path };
         let mut d = Doc::with_view(id, name, kind, shown.doc, shown.view);
         d.focus = shown.focus;
         d
@@ -316,6 +318,7 @@ impl Doc {
             reference: None,
             save: SaveState::None,
             written: None,
+            only_copy: false,
             crop_thumbs: RefCell::new(Vec::new()),
             film_image: RefCell::new(None),
             tiles: crate::tiles::Tiles::default(),
@@ -326,13 +329,33 @@ impl Doc {
         }
     }
 
+    /// A file of `flavor` was written. FlexColor's rounds the pixels, so it is no full copy.
+    fn copied(&mut self, flavor: Flavor) {
+        self.written = Some(flavor);
+        if flavor == Flavor::Flexdrum {
+            self.only_copy = false;
+        }
+    }
+
     /// The document was written to `path` in `flavor`: remembered for saving again, and a
     /// lossless file becomes where its full pixels are read back from.
     fn wrote(&mut self, path: &std::path::Path, flavor: Flavor) {
-        self.written = Some(flavor);
+        self.copied(flavor);
         if let Err(e) = self.pixels_mut().written(path, flavor) {
             log::warn!("{}: {e}", path.display());
         }
+    }
+
+    /// A save of this scan failed, which can also damage the file it wrote over, and no 3F has
+    /// been written since: its pixels are only in memory. While a new save runs, not yet known.
+    fn unwritten(&self) -> bool {
+        self.only_copy && self.save != SaveState::Saving
+    }
+
+    /// Saving to the scan's own file failed.
+    fn save_failed(&mut self, error: String) {
+        self.save = SaveState::Failed(error);
+        self.only_copy = true;
     }
 
     /// What the memory budget needs to know of this document; `selected` always stays.
@@ -552,6 +575,8 @@ enum Sheet {
     UpdateExport,
     /// Opening an export whose source scan is not available.
     SourceMissing,
+    /// Using a file that is not the recorded scan as the source of an export.
+    OtherScan,
     /// Exporting the selected document: preset, kind, format, size and quality.
     Export,
     /// Exporting the marked documents at once.
@@ -592,6 +617,7 @@ impl Sheet {
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
             | Sheet::SourceMissing
+            | Sheet::OtherScan
             | Sheet::QuitWhileBusy => IconName::TriangleAlert,
         }
     }
@@ -1196,6 +1222,16 @@ pub(crate) fn film_name(f: Film) -> String {
     }
 }
 
+/// Document names for a sheet: the first six, and how many more there are.
+fn names_shown<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
+    let more = names.len().saturating_sub(6);
+    let shown = names.take(6).collect::<Vec<_>>().join(", ");
+    match more {
+        0 => shown,
+        _ => crate::t!("names-and-more", names = shown, more = more),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the GPUI prelude's `test` attribute would shadow the standard one.
@@ -1224,8 +1260,18 @@ mod tests {
         d.save = SaveState::Saving;
         assert!(!d.held(false).may_unload);
         // The save failed: they stay, whatever the budget.
-        d.save = SaveState::Failed("disk full".into());
+        d.save_failed("disk full".into());
         assert!(!d.held(false).may_unload);
+        assert!(d.unwritten());
+        // A FlexColor file is no full copy; Save As 3F is, also with a FlexColor file after it.
+        d.copied(Flavor::FlexColor);
+        assert!(d.unwritten());
+        d.copied(Flavor::Flexdrum);
+        d.copied(Flavor::FlexColor);
+        assert!(!d.unwritten());
+        // Saving again over its file failed: that file can be cut short.
+        d.save_failed("disk full".into());
+        assert!(d.unwritten());
         // Saved: they may go, unless the scan is selected.
         d.doc().save(&path, Flavor::Flexdrum).unwrap();
         d.save = SaveState::Saved;
