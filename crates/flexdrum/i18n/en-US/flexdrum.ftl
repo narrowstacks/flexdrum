@@ -572,6 +572,7 @@ sheet-unsaved-changes = Unsaved Changes
 sheet-update-export = Update Export
 sheet-remove-scans = Remove from Library
 sheet-source-missing = Source Scan Not Found
+sheet-other-scan = Different Scan File
 sheet-export = Export
 sheet-export-marked = Export Marked
 sheet-disk-space = Not Enough Disk Space
@@ -1249,6 +1250,13 @@ status-library-checked = Archive checked: { $ok ->
    *[other] { $ok } files correct
 }, { $problems } with problems, { $skipped } skipped
 status-library-backups-looked = Search for backup copies complete
+status-library-backups-stopped = Search for backup copies stopped before the end
+status-library-backups-partly = Search for backup copies not complete
+# $result: one of the archive messages above. $folders: paths, separated by commas.
+status-library-backups-missing = { $result }. { $count ->
+    [one] Backup folder not available: { $folders }
+   *[other] Backup folders not available: { $folders }
+}
 status-library-check-failed = Archive check failed: { $error }
 library-stopping = Stopping...
 # Confirm button of the folder picker for a backup folder.
@@ -1707,6 +1715,11 @@ roundtrip-source-missing = { $name } comes from a scan that is not available: { 
 roundtrip-source-missing-help = If the scan is on a drive that is not connected, connect the drive and open the export again. After Find Moved Files, also open the export again.
 roundtrip-find-moved = Find Moved Files...
 roundtrip-locate = Locate Scan...
+# $name: the file that the user selected. $export: the file name of the export.
+status-roundtrip-other-scan = { $name } is not the recorded scan of { $export }
+roundtrip-other-scan = { $name } is not the file that { $export } comes from. It can be a different scan, or the same scan with settings that were saved later.
+roundtrip-other-scan-help = If you use a different scan, Update Export replaces the picture in the export with that scan.
+roundtrip-use-anyway = Use Anyway
 roundtrip-unlink-tip = Stop the link to this export. The file stays on the disk.
 roundtrip-linked-note = { $format } export. Update Export renders this scan again into the file and keeps its keywords and ratings.
 
