@@ -146,10 +146,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                    d.save = match &result {
-                        Ok(_) => SaveState::Saved,
-                        Err(e) => SaveState::Failed(e.to_string()),
-                    };
+                    match &result {
+                        Ok(_) => d.save = SaveState::Saved,
+                        Err(e) => d.save_failed(e.to_string()),
+                    }
                     if result.is_ok() {
                         d.wrote(&path, Flavor::Flexdrum);
                     }
@@ -222,10 +222,17 @@ impl Workspace {
                 Ok::<_, flexdrum_imaging::Error>(saved)
             },
             move |w, result, cx| {
-                if result.is_ok() {
-                    if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                        d.written = Some(flavor);
+                if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
+                    match (&result, d.kind()) {
+                        (Ok(_), _) => d.copied(flavor),
+                        // It wrote over the scan's own file.
+                        (Err(e), Kind::Scan { path: Some(p) }) if *p == path => {
+                            d.save_failed(e.to_string())
+                        }
+                        _ => {}
                     }
+                }
+                if result.is_ok() {
                     if flavor == Flavor::Flexdrum {
                         w.mark_saved(id, &path, cx);
                     }

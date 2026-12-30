@@ -92,11 +92,19 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - The Scan panel has a **Roll** row that shows the roll new scans go on, with its film, camera and next frame number. **Change...** opens the roll fields in Scan, so you do not have to go to **Edit > Info** before you scan ([#752](https://github.com/narrowstacks/flexdrum/issues/752)).
 - A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 - **Best resolution** in the **Info** tab measures a scan and tells you the lowest dpi that keeps all its detail, so you can scan the other frames of that film faster and with smaller files. `flexctl resolve` does the same ([#571](https://github.com/narrowstacks/flexdrum/issues/571)).
+- The bar in the viewer has the buttons **Fit** and **100%**, to see all of the picture or its actual pixels with one click ([#896](https://github.com/narrowstacks/flexdrum/pull/896)).
 
 ### Fixed
 
 - When the source scan of a linked export is missing and you select a different scan with **Locate Scan...**, Flexdrum now asks before it uses that scan. Before, **Update Export** could put a different picture in the export ([#862](https://github.com/narrowstacks/flexdrum/issues/862)).
 - When a backup folder is not available, the archive check in the Library now names the folder. If you stop the search for backup copies, the status says so ([#863](https://github.com/narrowstacks/flexdrum/issues/863)).
+- **Detect Frames** no longer removes your crops when it finds no frames ([#861](https://github.com/narrowstacks/flexdrum/issues/861)).
+- The dust brush, its sizes and the orientation of a contact sheet no longer change when you click them while they show in gray ([#864](https://github.com/narrowstacks/flexdrum/issues/864)).
+- After you pair with a scanner host from the toolbar, the status line tells you when the secret is not saved ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
+- The count of failed files after a batch export no longer includes failures of earlier batches ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
+- When Flexdrum is too old for the scanner host and the build cannot update itself, the message no longer tells you to click a button that is not there ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
+- The tooltip of the button that closes the help shows the shortcut that you set ([#865](https://github.com/narrowstacks/flexdrum/issues/865)).
+- The log file now contains the messages of the **Batch** area about the scanner connection, such as a reconnect ([#869](https://github.com/narrowstacks/flexdrum/issues/869)).
 - **Settings > Notifications** shows the **Dock icon** switch only on macOS. On Windows and Linux it did nothing ([#891](https://github.com/narrowstacks/flexdrum/issues/891)).
 - With the **Privacy** option on, the diagnostics bundle, **Copy diagnostics** and **Copy details** no longer contain the serial number of your scanner. The bundle never contains a network secret ([#859](https://github.com/narrowstacks/flexdrum/issues/859)).
 - When you quit Flexdrum in **Library** or **Edit**, the scans of the library show again when you start it. Before, the Library looked empty until you changed the mode ([#592](https://github.com/narrowstacks/flexdrum/issues/592)).
@@ -123,6 +131,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - **Auto** dust removal no longer removes power lines and other wires that cross the sky on a negative, also where they go through an insulator or in front of a roof ([#676](https://github.com/narrowstacks/flexdrum/pull/676)).
 - The **Scan** button no longer changes width while the scan percent counts up ([#669](https://github.com/narrowstacks/flexdrum/pull/669)).
 - **Stop and Quit** now saves every scan that has arrived before Flexdrum quits, however long that takes. Before, a scan that had just arrived was lost ([#860](https://github.com/narrowstacks/flexdrum/issues/860)).
+- If a scan could not be saved, for example because the disk is full, Flexdrum now asks before you quit or close the scan. Before, it quit without a question and the scan was lost ([#867](https://github.com/narrowstacks/flexdrum/issues/867)).
 
 ## [0.1.2] - 2026-12-14
 

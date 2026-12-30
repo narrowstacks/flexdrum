@@ -155,9 +155,12 @@ impl Workspace {
     pub(super) fn unsaved_among(&self, ids: &[u64]) -> usize {
         self.docs
             .iter()
-            .filter(|d| ids.contains(&d.id) && (d.is_dirty() || d.save == SaveState::Saving))
-            // The library keeps a linked scan's edits.
-            .filter(|d| d.save == SaveState::Saving || !self.library.is_linked(d.id))
+            .filter(|d| ids.contains(&d.id))
+            .filter(|d| d.is_dirty() || d.unwritten() || d.save == SaveState::Saving)
+            // The library keeps a linked scan's edits, but not its pixels.
+            .filter(|d| {
+                d.save == SaveState::Saving || d.unwritten() || !self.library.is_linked(d.id)
+            })
             .count()
     }
 

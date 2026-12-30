@@ -107,6 +107,12 @@ impl Workspace {
                 self.lost = None;
                 self.connected = Some((name, serial));
                 self.host_firmware_needed();
+                if let Some(note) = self.take_unsaved_note() {
+                    if !self.status.ends_with('.') {
+                        self.status.push('.');
+                    }
+                    self.status += &note;
+                }
                 self.refresh_menus(cx);
             }
             Event::Disconnected {
@@ -547,10 +553,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                    d.save = match &result {
-                        Ok(_) => SaveState::Saved,
-                        Err(e) => SaveState::Failed(e.to_string()),
-                    };
+                    match &result {
+                        Ok(_) => d.save = SaveState::Saved,
+                        Err(e) => d.save_failed(e.to_string()),
+                    }
                     if result.is_ok() {
                         d.wrote(&path, Flavor::Flexdrum);
                     }

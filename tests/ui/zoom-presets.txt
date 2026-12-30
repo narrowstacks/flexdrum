@@ -1,0 +1,21 @@
+# Fit and 100% in the viewer's bar.
+sim
+idle 60
+click-id preview
+idle 60
+expect view_zoom: 1.00
+click-id zoom-actual
+expect view_percent: 100
+click-id zoom-in
+click-id zoom-actual
+expect view_percent: 100
+shot zoom-actual.png
+click-id zoom-fit
+expect view_zoom: 1.00
+shot zoom-fit.png
+# A picture smaller than the viewer: 100% is off, and a click on it does nothing.
+open tests/ui/fixtures/dusty.tif
+idle 60
+click-id zoom-actual
+expect view_zoom: 1.00
+shot zoom-small.png
