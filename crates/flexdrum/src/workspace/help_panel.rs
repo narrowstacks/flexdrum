@@ -1057,7 +1057,15 @@ impl Workspace {
                                 .bg(p.raised)
                                 .opacity(0.)
                                 .group_hover(group, |d| d.opacity(1.))
-                                .child(self.copy_code_button(key, code, cx)),
+                                // A gray tile sets the button apart from the code it covers.
+                                .child(
+                                    div()
+                                        .rounded(px(p.radius.control))
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .bg(p.raised.blend(p.fg.opacity(0.14)))
+                                        .child(self.copy_code_button(key, code, cx)),
+                                ),
                         ),
                 )
                 .into_any_element()
