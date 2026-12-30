@@ -166,7 +166,7 @@ While you move a slider, Flexdrum shows a smaller, less sharp picture without du
 
 ## History
 
-The **History** tab shows the steps of the selected picture, with the newest step at the top. Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
+The **History** tab shows the steps of the selected picture, with the newest step at the top. The name of a step says what changed, for example "Saturation 120%". Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
 
 You can also click the clock button in the toolbar or select **View > History** to show the tab. Do it again to go back to the tab that you used before.
 
