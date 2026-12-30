@@ -226,7 +226,7 @@ pub fn compare(ours: &Image, theirs: &Image) -> crate::Result<Comparison> {
         channels,
         hist: bands.map(|k| k as f64 * 100.0 / ours.data.len() as f64),
         signed: signed.map(|s| s as f64 / n as f64),
-        by_tone: tone.map(|bins| bins.map(|(s, k)| (k >= 50).then(|| s as f64 / k as f64))),
+        by_tone: tone.map(|bins| bins.map(|(s, k)| (k >= 50).then_some(s as f64 / k as f64))),
     })
 }
 

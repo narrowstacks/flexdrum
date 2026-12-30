@@ -253,7 +253,7 @@ impl Workspace {
         let (iw, ih) = display_size(d);
         let s = self.fit_scale(iw, ih);
         let full = d.doc().image.width() as f32 / d.view().width.max(1) as f32;
-        (s > 0.0).then(|| full / s)
+        (s > 0.0).then_some(full / s)
     }
 
     fn max_zoom(&self) -> f32 {
