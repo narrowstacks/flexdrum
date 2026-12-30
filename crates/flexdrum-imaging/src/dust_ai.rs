@@ -18,6 +18,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use tract_onnx::prelude::*;
@@ -83,6 +84,8 @@ static PLACE: Mutex<Option<Place>> = Mutex::new(None);
 static MEMORY: Mutex<Vec<(String, Arc<Found>)>> = Mutex::new(Vec::new());
 /// Held while the network runs: a second caller waits, then finds the first one's result.
 static RUN: Mutex<()> = Mutex::new(());
+/// How many [`find_first`] calls wait or run: a run of [`find`] makes way for them.
+static FIRST: AtomicUsize = AtomicUsize::new(0);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -341,19 +344,57 @@ fn remember(key: &str, found: &Arc<Found>) {
     let mut m = lock(&MEMORY);
     m.retain(|(k, _)| k != key);
     m.push((key.into(), found.clone()));
-    if m.len() > IN_MEMORY {
-        m.remove(0);
+    // A result that someone holds (an open scan) stays, so it is there for each render.
+    while m.len() > IN_MEMORY
+        && let Some(i) = m.iter().position(|(_, f)| Arc::strong_count(f) == 1)
+    {
+        m.remove(i);
     }
+}
+
+/// [`find`] for a caller that the user waits for (an export): a run of [`find`] on any scan
+/// stops for it, with [`Error::Stopped`].
+pub fn find_first(linear: &Image, dpi: f64, threads: usize) -> Result<Arc<Found>, Error> {
+    struct First;
+    impl Drop for First {
+        fn drop(&mut self) {
+            FIRST.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    FIRST.fetch_add(1, Ordering::SeqCst);
+    let _first = First;
+    find_when(linear, dpi, threads, &|_| true, &|| lock(&RUN))
 }
 
 /// What the network finds on a scan at `dpi`: the kept result, else a run on `threads` threads,
 /// then kept. `progress` hears the part done, from any of the threads, and stops the run with
-/// false. Slow: never on the main thread.
+/// false. It also stops for a [`find_first`]. Slow: never on the main thread.
 pub fn find(
     linear: &Image,
     dpi: f64,
     threads: usize,
     progress: &(dyn Fn(f32) -> bool + Sync),
+) -> Result<Arc<Found>, Error> {
+    let alone = || FIRST.load(Ordering::SeqCst) == 0;
+    find_when(linear, dpi, threads, &|p| alone() && progress(p), &|| {
+        loop {
+            let run = lock(&RUN);
+            if alone() {
+                return run;
+            }
+            drop(run);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    })
+}
+
+/// [`find`], with `turn` to wait for the network.
+fn find_when(
+    linear: &Image,
+    dpi: f64,
+    threads: usize,
+    progress: &(dyn Fn(f32) -> bool + Sync),
+    turn: &dyn Fn() -> MutexGuard<'static, ()>,
 ) -> Result<Arc<Found>, Error> {
     let p = place().ok_or(Error::NotInstalled)?;
     let k = step(dpi);
@@ -361,7 +402,7 @@ pub fn find(
     if let Some(f) = kept_under(&p, &key, linear, k) {
         return Ok(f);
     }
-    let _one = lock(&RUN);
+    let _one = turn();
     // The run waited for could have been this scan's.
     if let Some(f) = kept_under(&p, &key, linear, k) {
         return Ok(f);
@@ -370,6 +411,7 @@ pub fn find(
         return Err(Error::Stopped);
     }
     let network = match &p.network {
+        Some(_) if !p.model.exists() => return Err(Error::NotInstalled),
         Some(n) => n.clone(),
         None => load(&p.model)?,
     };

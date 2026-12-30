@@ -192,30 +192,33 @@ impl Workspace {
             stop: stop.clone(),
             percent: percent.clone(),
         });
+        let stopped = stop.clone();
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
                 .spawn(async move {
                     let heard = |part: f32| {
                         percent.store((part * 100.0) as u32, Ordering::Relaxed);
-                        !stop.load(Ordering::Relaxed)
+                        !stopped.load(Ordering::Relaxed)
                     };
                     // Threads of its own, at low priority: renders still get the pool.
                     let threads = flexdrum_pool::threads().saturating_sub(1).max(1);
                     flexdrum_pool::background(|| dust_ai::find(&linear, dpi, threads, &heard))
-                        .map(|_| ())
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.ai_dust.run = None;
                 if let Some(i) = w.docs.iter().position(|d| d.id == id) {
                     match found {
-                        Ok(()) => w.docs[i].set_ai_ready(),
-                        // Not downloaded says so by itself; a download tries again.
-                        Err(Error::Stopped | Error::NotInstalled) => {}
+                        Ok(found) => w.docs[i].set_ai_found(found),
+                        // No longer wanted, or it made way for an export: tried again below.
+                        Err(Error::Stopped) => {}
+                        // A download tries again.
                         Err(e) => {
-                            log::warn!("AI dust: {e}");
-                            w.docs[i].ai_dust_failed = Some(e.to_string());
+                            if e != Error::NotInstalled {
+                                log::warn!("AI dust: {e}");
+                            }
+                            w.docs[i].ai_dust_failed = Some(e);
                         }
                     }
                     w.ensure_render(i, cx);
@@ -228,11 +231,11 @@ impl Workspace {
             });
         })
         .detach();
-        self.watch_ai_dust(cx);
+        self.watch_ai_dust(stop, cx);
     }
 
     /// Shows how far the run is, and stops it when its scan is closed or no longer wants it.
-    fn watch_ai_dust(&self, cx: &mut Context<Self>) {
+    fn watch_ai_dust(&self, stop: Arc<AtomicBool>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let mut shown = 0;
             loop {
@@ -240,7 +243,12 @@ impl Workspace {
                     .timer(Duration::from_millis(500))
                     .await;
                 let going = this.update(cx, |w, cx| {
-                    let Some(run) = &w.ai_dust.run else {
+                    let Some(run) = w
+                        .ai_dust
+                        .run
+                        .as_ref()
+                        .filter(|r| Arc::ptr_eq(&r.stop, &stop))
+                    else {
                         return false;
                     };
                     let doc = w.docs.iter().position(|d| d.id == run.doc);
@@ -315,8 +323,12 @@ impl Workspace {
             } else if let Some(run) = self.ai_dust.run.as_ref().filter(|r| r.doc == d.id) {
                 let percent = run.percent.load(Ordering::Relaxed);
                 t!("ai-dust-runs", percent = percent)
-            } else if let Some(e) = &d.ai_dust_failed {
-                t!("ai-dust-failed", error = e.as_str())
+            } else if let Some(e) = d
+                .ai_dust_failed
+                .as_ref()
+                .filter(|e| **e != Error::NotInstalled)
+            {
+                t!("ai-dust-failed", error = e.to_string())
             } else if self.ai_dust.installed {
                 t!("ai-dust-waits")
             } else {

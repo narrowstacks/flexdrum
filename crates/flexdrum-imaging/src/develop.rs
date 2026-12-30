@@ -6,6 +6,7 @@
 //! document's exports and the app's viewer all develop through this module, so they agree.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::io;
 
 use serde::{Deserialize, Serialize};
@@ -1374,6 +1375,16 @@ pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<RepairPlan> {
     })
 }
 
+thread_local! {
+    static AUTO_STOOD_IN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether Auto stood in for the AI detector in an export rendered on this thread since the last
+/// call, because the network could not run.
+pub fn take_auto_stood_in() -> bool {
+    AUTO_STOOD_IN.take()
+}
+
 /// What the plan's detector finds, before the brush edits: no detector makes a full-size mask.
 /// With the AI detector, what it found on these pixels before, else Auto's: `run_ai` lets the
 /// network run now, which takes a minute or more.
@@ -1387,8 +1398,11 @@ fn plan_detection(linear: &Image, plan: &RepairPlan, run_ai: bool) -> Marks {
         DustDetector::Ai => {
             let (dpi, level) = (plan.p.dpi, plan.p.level);
             let found = if run_ai {
-                dust_ai::find(linear, dpi, flexdrum_pool::threads(), &|_| true)
-                    .inspect_err(|e| log::warn!("AI dust: {e}. The Auto detector is used."))
+                dust_ai::find_first(linear, dpi, flexdrum_pool::threads())
+                    .inspect_err(|e| {
+                        log::warn!("AI dust: {e}. The Auto detector is used.");
+                        AUTO_STOOD_IN.set(true);
+                    })
                     .ok()
             } else {
                 dust_ai::kept(linear, dpi)

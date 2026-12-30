@@ -41,3 +41,14 @@ drag-id slider-dust-level 60 0
 idle 60
 expect ready=true
 expect fit=full
+# Remove the model: this scan keeps its result.
+keys secondary-,
+click-id pref-pane-application
+scroll-to pref-ai-dust-remove
+click-id pref-ai-dust-remove
+idle 30
+expect ai dust: installed=false
+click-id sheet-close
+idle 30
+expect fit=full
+expect-hidden ai-dust-note

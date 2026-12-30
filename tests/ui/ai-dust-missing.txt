@@ -1,0 +1,41 @@
+# A scan set to the AI detector on a computer without it: Auto finds the dust, the Dust section
+# offers the download, and nothing runs until then. Under the Reduced tile cache the fit view
+# still shows the AI marks of the whole scan once there are some.
+# env: FLEXDRUM_UITEST_PROFILE=reduced
+dusty-fixture dusty-large.fff
+open out:dusty-large.fff
+idle 60
+click-id mode-edit
+click-id tab-develop
+click-id film-neg
+idle 30
+click-id devgroup-detail
+scroll-to ai-dust-get
+click-id ai-dust-get
+idle 30
+expect ai dust: installed=true error=false
+# At level 0 nothing asks for the detector yet.
+click-id dust-on
+drag-id slider-dust-level -60 0
+expect level=0
+click-id dust-ai
+idle 30
+keys secondary-,
+click-id pref-pane-application
+scroll-to pref-ai-dust-remove
+click-id pref-ai-dust-remove
+idle 30
+click-id sheet-close
+drag-id slider-dust-level 60 0
+# With a loop here the window would not get idle.
+idle 60
+expect detector=Ai
+expect ready=false
+expect-visible ai-dust-note
+expect-not marked=0
+shot ai-dust-missing.png
+click-id ai-dust-get
+idle 60
+expect ready=true
+expect fit=full
+expect-hidden ai-dust-note

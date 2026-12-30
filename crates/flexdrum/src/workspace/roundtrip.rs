@@ -116,7 +116,7 @@ impl Workspace {
         opts: flexdrum_imaging::document::ExportOptions,
         cx: &mut Context<Self>,
     ) {
-        let doc = self.docs[i].doc().clone();
+        let doc = self.docs[i].export_doc();
         let id = self.docs[i].id;
         // Linking is opt-in; off, the export is a plain file and the library is not involved.
         let source = self.export_source(i).filter(|_| self.settings.link_exports);
@@ -157,6 +157,7 @@ impl Workspace {
                     Err(e) => t!("status-export-error", error = e.to_string()),
                 };
                 if let Ok(done) = result {
+                    w.note_auto_dust(&done);
                     w.stats_export(&path, format, None, crate::clock::now());
                     w.exported(id, &path, cx);
                     w.export_written(id, &path, &done);
@@ -165,6 +166,17 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Adds to the status that Auto found the dust of an export set to the AI detector.
+    fn note_auto_dust(&mut self, done: &Exported) {
+        if done.auto_dust {
+            self.status = t!(
+                "status-with-note",
+                status = self.status.clone(),
+                note = t!("ai-dust-export-auto")
+            );
+        }
     }
 
     /// After an export of document `id` to `path`: notes go to the log, and a linked export
@@ -274,6 +286,7 @@ impl Workspace {
                             width = done.size.0,
                             height = done.size.1
                         );
+                        w.note_auto_dust(&done);
                         w.export_written(id, &t.path, &done);
                     }
                     Err(e) => {

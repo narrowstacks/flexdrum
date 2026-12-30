@@ -269,6 +269,11 @@ fn export_one(
             ),
         },
     });
+    let auto = matches!(&checked, Ok(done) if done.auto_dust);
+    let note = match (auto.then(|| crate::t!("ai-dust-export-auto")), note) {
+        (Some(a), Some(n)) => Some(format!("{a} {n}")),
+        (a, n) => a.or(n),
+    };
     (checked, note)
 }
 

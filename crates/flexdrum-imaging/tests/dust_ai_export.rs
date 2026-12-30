@@ -4,6 +4,8 @@
 use flexdrum_imaging::develop::{self, Dust, DustDetector, Film};
 use flexdrum_imaging::{dust_ai, image::Image, workflow};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 #[test]
 fn an_export_runs_the_network_and_the_screen_does_not() {
@@ -38,6 +40,7 @@ fn an_export_runs_the_network_and_the_screen_does_not() {
     dust_ai::use_dirs(&dir, &dir.join("results"));
     // Without the model the export uses Auto's marks.
     export();
+    assert!(develop::take_auto_stood_in());
     assert!(dust_ai::kept(&scan, 3200.0).is_none());
 
     dust_ai::use_network(Arc::new(|rgb: &[f32]| {
@@ -51,8 +54,48 @@ fn an_export_runs_the_network_and_the_screen_does_not() {
     assert!(mask.is_some(), "Auto's marks stand in");
     assert!(dust_ai::kept(&scan, 3200.0).is_none());
     export();
+    assert!(!develop::take_auto_stood_in());
     let found = dust_ai::kept(&scan, 3200.0).expect("the export kept its result");
     let marks = dust_ai::detect_marks(&scan, 3200.0, 0.5, &found).to_mask();
     assert_ne!(marks.data[303 * SIZE + 303], 0);
+
+    // A background run makes way for an export, which reads its scan first.
+    let other = Image {
+        data: vec![7000; SIZE * SIZE * 3],
+        ..scan.clone()
+    };
+    let last = Image {
+        data: vec![6000; SIZE * SIZE * 3],
+        ..other
+    };
+    let started = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let background = s.spawn(|| {
+            dust_ai::find(&other, 3200.0, 1, &|_| {
+                started.store(true, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(200));
+                true
+            })
+        });
+        while !started.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        dust_ai::find_first(&last, 3200.0, 1).unwrap();
+        assert_eq!(
+            background.join().unwrap().unwrap_err(),
+            dust_ai::Error::Stopped
+        );
+    });
+
+    // A result that is held stays in memory without its file.
+    std::fs::remove_dir_all(dir.join("results")).unwrap();
+    for value in 1000..1010 {
+        let more = Image {
+            data: vec![value; SIZE * SIZE * 3],
+            ..other
+        };
+        dust_ai::find_first(&more, 3200.0, 1).unwrap();
+    }
+    assert!(Arc::ptr_eq(&dust_ai::kept(&scan, 3200.0).unwrap(), &found));
     std::fs::remove_dir_all(dir).unwrap();
 }

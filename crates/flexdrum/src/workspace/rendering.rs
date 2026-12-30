@@ -121,6 +121,7 @@ impl Workspace {
         if d.rendered.is_some() && d.rendered_key == key {
             d.stale_view = None;
             if !d.in_gesture() {
+                self.ensure_full_dust(i, cx);
                 self.ensure_ai_dust(cx);
                 self.ensure_curve_ref(i, cx);
                 self.ensure_levels_input(i, cx);

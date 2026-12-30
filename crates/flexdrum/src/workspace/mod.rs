@@ -218,7 +218,7 @@ struct Doc {
     /// The working copy's dust repair made from the whole scan's.
     full_dust: full_dust::FullDust,
     /// Why the AI dust detector could not run on this scan.
-    ai_dust_failed: Option<String>,
+    ai_dust_failed: Option<flexdrum_imaging::dust_ai::Error>,
     /// The render key of `rendered`: its setting, view color, and whether it is a draft.
     rendered_key: u64,
     rendering: bool,

@@ -2620,6 +2620,10 @@ ai-dust-previews = Auto finds the dust on previews. The AI detector works on sca
 # $percent: a number from 0 to 100.
 ai-dust-runs = The AI detector reads the scan: { $percent }%. Until then, you see the marks from Auto.
 ai-dust-waits = The AI detector waits for the scan. Until then, you see the marks from Auto.
+# In place of the count of spots.
+ai-dust-soon = The marks from Auto show until the AI marks are ready.
+# After an export, in the status bar.
+ai-dust-export-auto = The AI dust detector could not run, thus Auto found the dust.
 ai-dust-missing = The AI detector is not downloaded. Auto finds the dust until you download it.
 # $error: why the detector failed.
 ai-dust-failed = The AI detector could not read this scan: { $error }. Auto finds the dust.

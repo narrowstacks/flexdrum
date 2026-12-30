@@ -534,6 +534,7 @@ impl Workspace {
             .when(on, |d| {
                 d.child(caption(
                     match spots {
+                        _ if self.auto_stands_in(i) => t!("ai-dust-soon"),
                         Some(n) => t!("dust-spots-note", spots = spot_count(n)),
                         None => t!("dust-spots-pending"),
                     },
