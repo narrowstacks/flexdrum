@@ -57,6 +57,7 @@ pub mod sense;
 pub mod sim;
 pub mod state;
 pub mod trace;
+pub mod traits;
 pub mod usage;
 
 pub use discovery::{

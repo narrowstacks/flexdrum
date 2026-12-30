@@ -12,9 +12,7 @@ use crate::calib_cache::{Clock, SystemClock};
 use crate::firmware::{self, Kit, MICROCODE_LEN};
 use crate::model::{Model, f848};
 use crate::optics::Calibration;
-use crate::protocol1::{
-    CODE_ENTRY, CODE_SEGMENT, FLASH_COPIES, FLASH_LEN, SIMULATED, Window, mirrored,
-};
+use crate::protocol1::{CODE_ENTRY, CODE_SEGMENT, FLASH_COPIES, FLASH_LEN, SIMULATED, Window};
 
 /// Lines the firmware scans past the window's and the color gap's.
 const EXTRA_LINES: u32 = 4;
@@ -239,7 +237,7 @@ impl SimProtocol1 {
                     let light = image.map_or(if weak { 0.3 } else { 1.0 }, |n| {
                         // The B row sees film line n, G line n - gap, R line n - 2 gap.
                         let y = (w.y + n) as f32 - (2 - c as u32) as f32 * gap as f32;
-                        let x = if mirrored(self.model) {
+                        let x = if self.model.mirrored() {
                             full - 1 - px
                         } else {
                             px

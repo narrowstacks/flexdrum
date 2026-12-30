@@ -1,5 +1,6 @@
-//! Resolution and motor-position math for the 848 (docs/re/scan-flow.md §5,
-//! docs/re/scanner-lifecycle.md §3.5).
+//! Resolution and motor-position math (docs/re/scan-flow.md §5,
+//! docs/re/scanner-lifecycle.md §3.5). The models share the math and differ in the numbers
+//! ([`crate::traits`]).
 
 use crate::model::{Model, f848};
 use crate::pages::FocusPoint;
@@ -40,6 +41,9 @@ pub fn choose_take(takes: &[u8], take_one_dpi: f32, target_dpi: f32, limit: f32)
         .unwrap_or(1)
 }
 
+/// Default optical center pixel at take 1, the same on every model.
+const X_CENTER: u32 = 4000;
+
 /// The four fitted constants of the zoom/focus model (`CalcOpticalConstants` 0x395802).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OpticalConstants(pub [f32; 4]);
@@ -55,7 +59,7 @@ pub struct Calibration {
     pub x_center: u32,
     /// Drum position of the first scan line for film (slot 1 value).
     pub drum_start: u32,
-    /// The same for the Photo's long 60x180 holder (slot 0 value); others do not use it.
+    /// The same for the long 60x180 holder of the Photo and the 343 (slot 0 value); others do not use it.
     pub drum_start_long: u32,
 }
 
@@ -69,7 +73,7 @@ impl Calibration {
             (309000, 514000),
             (51000, 203000),
         ],
-        x_center: 4000,
+        x_center: X_CENTER,
         drum_start: 15500,
         drum_start_long: 15500,
     };
@@ -111,9 +115,13 @@ impl Calibration {
                 67000,
             ),
             _ => {
+                let t = model.scan_traits();
                 return Calibration {
                     model,
-                    ..Calibration::DEFAULT
+                    points: t.default_points,
+                    x_center: X_CENTER,
+                    drum_start: t.drum_start,
+                    drum_start_long: t.drum_start_long,
                 };
             }
         };
@@ -140,14 +148,19 @@ impl Calibration {
         }
     }
 
-    /// Builds from the Focus page (4 entries, written in slot order 3, 16, 7, 18).
-    pub fn from_focus_page(points: &[FocusPoint], x_center: u16) -> Option<Calibration> {
-        if points.len() != 4 {
+    /// Builds from the Focus page: the four film entries, written in slot order 3, 16, 7, 18,
+    /// and on a 2848 four more for its flatbed. None unless it has as many as `model` should.
+    pub fn from_focus_page(
+        model: Model,
+        points: &[FocusPoint],
+        x_center: u16,
+    ) -> Option<Calibration> {
+        if points.len() != usize::from(model.scan_traits().focus_points) {
             return None;
         }
-        let mut c = Calibration::DEFAULT;
-        for (i, p) in points.iter().enumerate() {
-            c.points[i] = (p.ccd_pos, p.optic_pos);
+        let mut c = Calibration::for_model(model);
+        for (film, p) in c.points.iter_mut().zip(points) {
+            *film = (p.ccd_pos, p.optic_pos);
         }
         if x_center != 0 {
             c.x_center = u32::from(x_center);
@@ -155,8 +168,12 @@ impl Calibration {
         Some(c)
     }
 
-    /// Reproduces `ValidatePositions` (0x391290): every point within 10 % of the default.
+    /// Reproduces `ValidatePositions` (0x391290): every point within 10 % of the default. Without
+    /// carriage optics only the center pixel is checked, within 99 of the default (0x3aaf7e).
     pub fn plausible(&self) -> bool {
+        if self.model.scan_traits().focus_points == 0 {
+            return self.x_center.abs_diff(X_CENTER) <= 99;
+        }
         self.points
             .iter()
             .zip(Calibration::for_model(self.model).points.iter())
@@ -259,20 +276,28 @@ mod tests {
     #[test]
     fn optics_model_reproduces_default_points() {
         // The fitted model must send the carriages back near the calibration points they came from.
-        let cal = Calibration::DEFAULT;
-        let k = cal.constants();
-        for (&(ccd, optic), &dpi) in cal
-            .points
-            .iter()
-            .zip([5760.0f32, 2800.0, 1440.0, 960.0].iter())
-        {
-            let (pc, po) = (k.ccd_pos(dpi), k.optic_pos(dpi));
-            let err = |a: u32, b: u32| (a as f64 - b as f64).abs() / b as f64;
-            assert!(err(po, optic) < 0.05, "optic {po} vs {optic} at {dpi}");
-            assert!(
-                err(pc, ccd) < 0.10 || (pc as i64 - ccd as i64).abs() < 15000,
-                "ccd {pc} vs {ccd} at {dpi}"
-            );
+        // The 2848's default points fit the lens model a little less well.
+        for (model, tolerance) in [(Model::F848, 0.05), (Model::F2848, 0.055)] {
+            let cal = Calibration::for_model(model);
+            for (&(ccd, optic), &dpi_x100) in cal
+                .points
+                .iter()
+                .zip(&model.scan_traits().default_points_dpi)
+            {
+                let dpi = dpi_x100 as f32 / 100.0;
+                let k = cal.constants();
+                let (pc, po) = (k.ccd_pos(dpi), k.optic_pos(dpi));
+                let err = |a: u32, b: u32| (a as f64 - b as f64).abs() / b as f64;
+                assert!(err(po, optic) < tolerance, "optic {po} vs {optic} at {dpi}");
+                assert!(
+                    err(pc, ccd) < 0.10 || (pc as i64 - ccd as i64).abs() < 15000,
+                    "ccd {pc} vs {ccd} at {dpi}"
+                );
+            }
         }
+        assert_eq!(Calibration::for_model(Model::F848), Calibration::DEFAULT);
+        // Fixed optics have no points, and get position 0.
+        let k = Calibration::for_model(Model::F343).constants();
+        assert_eq!((k.ccd_pos(3200.0), k.optic_pos(3200.0)), (0, 0));
     }
 }

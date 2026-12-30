@@ -44,6 +44,9 @@ pub(super) const PHOTO: &[Frame] = &[
     photo(16, "Standard", 16, -1, 0.0, 17.2, 0),
 ];
 
+/// The 343's frames: the Photo's without "Standard".
+pub(super) const HOLDERS_343: &[Frame] = PHOTO.split_at(PHOTO.len() - 1).0;
+
 /// The film frames of the Precision and Progression families: the 848's, as wide as `model`'s
 /// sensor sees them. Left out are frames these scanners lack, prints (their white calibration
 /// is stored by FlexColor, not made in the scan) and the slide mount (its own focus).

@@ -3,9 +3,11 @@
 //! Every Flextight holder carries a 15-bit code strip that the CCD reads in transmitted light: 33
 //! cells of 0.08 cm centered across the field. Cells 0 and 32 are bright marks, odd cells are dark,
 //! and data bit i is cell 30 - 2i (`CFrameManager::FrameId` 0x2daaf6). The code then maps to the
-//! holder's frame through FlexColor's holder table (`_kStdHolderTable`, rows for the 848 only).
+//! holder's frame through FlexColor's holder table (`_kStdHolderTable`, rows for the 848, whose codes the 646, 949,
+//! X1, X5 and 2848 share).
 
-use crate::frames::{FRAMES_848, Frame};
+use crate::frames::{self, Frame};
+use crate::model::Model;
 
 /// One row of the holder table: what a code means for one aperture of a holder.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -114,15 +116,23 @@ pub fn holder_frame(code: u16) -> Option<i32> {
         .map(|r| r.holder_frame)
 }
 
-/// The frame a detection names: a standard holder first, then the user's custom holders.
-/// `None` for an empty drum, an unreadable strip or an unknown code.
-pub fn resolve(d: &Detection, custom: &[(u16, Frame)]) -> Option<Frame> {
+/// [`resolve`] for any `model`: a standard code names a frame only if the model has that frame.
+/// FlexColor's holder table marks each code with exactly the models of its holder frame. The one
+/// exception is 120x170 on the X1, which FlexColor accepts as a courtesy.
+pub fn resolve_for(model: Model, d: &Detection, custom: &[(u16, Frame)]) -> Option<Frame> {
     let Detection::Code(code) = *d else {
         return None;
     };
     holder_frame(code)
-        .and_then(|id| FRAMES_848.iter().find(|f| f.id == id).copied())
+        .and_then(|id| frames::for_model(model).iter().find(|f| f.id == id))
+        .copied()
         .or_else(|| custom.iter().find(|(c, _)| *c == code).map(|(_, f)| *f))
+}
+
+/// The frame a detection names on an 848: a standard holder first, then the user's custom holders.
+/// `None` for an empty drum, an unreadable strip or an unknown code.
+pub fn resolve(d: &Detection, custom: &[(u16, Frame)]) -> Option<Frame> {
+    resolve_for(Model::F848, d, custom)
 }
 
 /// What one read of the code strip found.
@@ -233,6 +243,7 @@ fn longest(v: &[u16], f: impl Fn(u16) -> bool) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frames::FRAMES_848;
 
     /// A green line with the strip centered: holder body dark, bright cells at `white`.
     fn line(code: Option<u16>, px_per_cell: f32, len: usize, white: u16) -> Vec<u16> {
@@ -289,6 +300,23 @@ mod tests {
         assert_eq!(resolve(&Detection::Code(0x1235), &custom), None);
         assert_eq!(resolve(&Detection::Empty, &custom), None);
         assert_eq!(resolve(&Detection::Unreadable, &custom), None);
+    }
+
+    #[test]
+    fn a_code_counts_only_on_the_models_that_take_the_holder() {
+        let named = |m, code| resolve_for(m, &Detection::Code(code), &[]).map(|f| f.id);
+        // 60x60 / 60x45, 120x170, 24x36x6, the 35 mm slide holder, A4.
+        for (model, codes) in [
+            (Model::F848, [true, true, true, true, true]),
+            (Model::F646, [true, true, true, false, true]),
+            (Model::X1, [true, true, true, true, false]),
+            (Model::F949, [true, false, true, true, true]),
+            (Model::X5, [true, false, true, true, true]),
+            (Model::F2848, [true, true, false, false, false]),
+        ] {
+            let found = [0x760a, 0x7705, 0x770c, 0x7715, 0x7608].map(|c| named(model, c).is_some());
+            assert_eq!(found, codes, "{model:?}");
+        }
     }
 
     #[test]

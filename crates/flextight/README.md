@@ -7,8 +7,8 @@ Status: the Flextight 848 scans with it over FireWire on Windows (the `scsiscan`
 on macOS Big Sur (Apple's FireWire stack), including calibration, holder detection, previews,
 final scans and the autofocus sweep. The ASFireWire path for macOS 26 and later and the other
 models have not been run on hardware yet. The older SCSI scanners (Photo, Precision, Precision II
-and III, Progression and Progression III, film only) scan in their simulators. Nothing in this crate writes to
-scanner flash.
+and III, Progression and Progression III, film only) and the 646, 343, 949, 2848 (film only), X1 and
+X5 scan in their simulators. Nothing in this crate writes to scanner flash.
 
 ## Stable API
 
@@ -52,7 +52,7 @@ change in any release.
 | `focus` | The autofocus sweep and focus measurement |
 | `firmware` | Firmware and FPGA check and load, import from FlexColor's Mac or Windows installers |
 | `cdb`, `sense`, `retry`, `state` | Commands, sense codes with what to do, bounded retries, session state |
-| `sim` | A simulated 848, and one of each older SCSI scanner, for tests and development, configured from `FLEXDRUM_SIM_*` |
+| `sim` | A simulated scanner of each model but the RF, for tests and development, configured from `FLEXDRUM_SIM_*` |
 | `trace`, `bringup` | SCSI trace record and replay, and the hardware bring-up kit |
 | `usage`, `profiles` | The scanner's usage log, holder profiles |
 

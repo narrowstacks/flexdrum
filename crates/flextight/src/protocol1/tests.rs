@@ -410,8 +410,9 @@ fn a_scanner_that_restarts_in_a_scan_is_not_a_cancel() {
         sim.restart_after = Some(after);
         let (mut s, _) = open(sim);
         let r = s.acquire(&small_scan(Model::Photo, "60x60", 4), &mut ());
-        let e = r.unwrap_err().to_string();
-        assert!(e.contains("restarted"), "after {after}: {e}");
+        let e = r.unwrap_err();
+        assert!(e.connection_lost(), "after {after}: {e}");
+        assert!(e.to_string().contains("restarted"), "after {after}: {e}");
         assert!(s.needs_code());
     }
 }
