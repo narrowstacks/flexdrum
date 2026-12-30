@@ -41,7 +41,7 @@ You can crop a saved scan without a new scan. Open the scan in **Edit**.
 1. Click the crop button in the bar at the bottom left of the viewer, or press C. The viewer shows the full scan.
 2. Drag on the picture to make the crop. Drag the crop to move it, or drag its handles to change its size.
 3. To keep a fixed shape, select an aspect ratio in the bar. The button next to it changes between landscape and portrait.
-4. Click **Done**, or press C or Esc. The viewer shows only the crop.
+4. Click **Done**, or press Enter. C and Esc do the same. The viewer shows only the crop.
 
 The crop is one of the adjustments of the scan. The file always keeps the full scan, so you can change or remove the crop at any time. To keep the crop in the file, save the file. Exports, thumbnails and contact sheets show only the crop. **Edit > Undo** goes back one step.
 

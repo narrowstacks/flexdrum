@@ -69,6 +69,9 @@
 //!                          `holder-after=READS:CODE|none` (swap it during a scan),
 //!                          `slow-lines=N` (scans N lines per command), `line-counter-off`,
 //!                          `lit-dark` (dark reads lit until the drum is moved home)
+//!   render-hold            keep new renders of the viewer's picture back until `render-release`, to
+//!                          see what shows until one is ready (no `idle` in between)
+//!   render-release         let held renders land
 //!   notify-advance SECS    check the running batch for a stall as if SECS seconds had passed
 //!   notify-click N         click the Nth notification (from 1) recorded so far: opens the queue
 //!                          on its job. Notifications are only recorded here, never posted; they
@@ -1554,6 +1557,11 @@ impl Harness {
             "sim-step" => {
                 let f: f32 = rest.trim().parse().map_err(|e| format!("sim-step: {e}"))?;
                 self.hold().release_to(f);
+                self.pump(50);
+            }
+            "render-hold" => flexdrum_app::workspace::render_hold::hold_renders(true),
+            "render-release" => {
+                flexdrum_app::workspace::render_hold::hold_renders(false);
                 self.pump(50);
             }
             "sim-release" => {

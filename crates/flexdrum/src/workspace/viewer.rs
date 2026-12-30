@@ -62,6 +62,28 @@ pub(super) fn display_size(d: &Doc) -> (f32, f32) {
     }
 }
 
+/// Dims what crop `c` (as shown) leaves out of the picture at `rect`.
+fn dim_outside(mut v: Stateful<Div>, c: Crop, (x, y, w, h): Rect) -> Stateful<Div> {
+    let (r, b) = (c.x + c.w, c.y + c.h);
+    for (l, t, dw, dh) in [
+        (0.0, 0.0, 1.0, c.y),
+        (0.0, b, 1.0, 1.0 - b),
+        (0.0, c.y, c.x, c.h),
+        (r, c.y, 1.0 - r, c.h),
+    ] {
+        v = v.child(
+            div()
+                .absolute()
+                .left(px(x + l * w))
+                .top(px(y + t * h))
+                .w(px(dw.max(0.0) * w))
+                .h(px(dh.max(0.0) * h))
+                .bg(gpui_kit::black().opacity(0.55)),
+        );
+    }
+    v
+}
+
 impl Workspace {
     // ---- geometry ----------------------------------------------------------------------
 
@@ -563,6 +585,10 @@ impl Workspace {
             return;
         }
         let Some(i) = self.selected else { return };
+        // The picture on screen is not laid out as the crop is yet.
+        if self.docs[i].stale_view.is_some() {
+            return;
+        }
         let local = self.local(ev.position);
         let Some((x, _, w, _)) = self.selected_rect() else {
             return;
@@ -867,7 +893,7 @@ impl Workspace {
         )
     }
 
-    fn on_up(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn on_up(&mut self, cx: &mut Context<Self>) {
         self.crop_entry.drag.end();
         let Some(g) = self.gesture.take() else { return };
         if let (Gesture::Brush, Some((_, _, w, _))) = (g, self.selected_rect()) {
@@ -1065,7 +1091,7 @@ impl Workspace {
             return v.child(self.empty_state(cx));
         };
         let d = &self.docs[i];
-        let (iw, ih) = display_size(d);
+        let (iw, ih) = d.stale_view.map_or_else(|| display_size(d), |s| s.size);
         let (x, y, w, h) = self.image_rect(iw, ih);
         if let Some(img_src) = d.rendered.clone() {
             v = v.child(tid(
@@ -1078,6 +1104,14 @@ impl Workspace {
                     .h(px(h))
                     .child(img(ImageSource::Render(img_src)).size_full()),
             ));
+        }
+        // The crop view opened or closed, and the picture for it is on its way: the one before
+        // stays as it was. The layers below are laid out for the new one.
+        if let Some(stale) = d.stale_view {
+            if let Some(c) = stale.crop {
+                v = dim_outside(v, c, (x, y, w, h));
+            }
+            return self.viewer_input(v, cx);
         }
         if let Some(c) = d.clipping.clone() {
             for (on, mask) in [
@@ -1551,23 +1585,7 @@ impl Workspace {
                     _ => shown.first().copied(),
                 };
                 if let Some(c) = c {
-                    let (r, b) = (c.x + c.w, c.y + c.h);
-                    for (l, t, dw, dh) in [
-                        (0.0, 0.0, 1.0, c.y),
-                        (0.0, b, 1.0, 1.0 - b),
-                        (0.0, c.y, c.x, c.h),
-                        (r, c.y, 1.0 - r, c.h),
-                    ] {
-                        v = v.child(
-                            div()
-                                .absolute()
-                                .left(px(x + l * w))
-                                .top(px(y + t * h))
-                                .w(px(dw.max(0.0) * w))
-                                .h(px(dh.max(0.0) * h))
-                                .bg(gpui_kit::black().opacity(0.55)),
-                        );
-                    }
+                    v = dim_outside(v, c, (x, y, w, h));
                 }
             }
             let mut overlays = Vec::new();
@@ -1609,6 +1627,11 @@ impl Workspace {
                     .child(t!("viewer-rendering")),
             );
         }
+        self.viewer_input(v, cx)
+    }
+
+    /// The viewer's pointer gestures, its bar and its histogram, over the picture's layers `v`.
+    fn viewer_input(&self, mut v: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         v = v
             .on_mouse_down(
                 MouseButton::Left,
