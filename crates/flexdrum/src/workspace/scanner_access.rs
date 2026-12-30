@@ -217,6 +217,6 @@ mod tests {
     #[test]
     fn help_gives_the_same_command() {
         let help = include_str!("../../../../docs/help/troubleshooting.md");
-        assert!(help.contains(&format!("`{}`", super::COMMAND)));
+        assert!(help.lines().any(|line| line == super::COMMAND));
     }
 }

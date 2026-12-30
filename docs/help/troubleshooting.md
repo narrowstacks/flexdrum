@@ -24,14 +24,21 @@ With the .deb package, Linux does not ask for a password. If you installed Flexd
 
 If Linux does not ask for the password, and Flexdrum does not find the scanner:
 
-1. Type this command in a terminal: `echo "- - -" | sudo tee $(ls /sys/class/spi_host | sed 's|.*|/sys/class/scsi_host/&/scan|')`
+1. Type this command in a terminal:
+
+   ```sh
+   echo "- - -" | sudo tee $(ls /sys/class/spi_host | sed 's|.*|/sys/class/scsi_host/&/scan|')
+   ```
+
 2. Select **Scanner > Find Scanners**.
 
 ## Your user account has no permission to use the scanner
 
 On Linux, the .deb package gives you this permission. If you installed Flexdrum in a different way, for example with Homebrew, the toolbar shows **Set up scanner access**. The Welcome Guide and **Settings > Connect** show it too. Click **Copy Command**, or type this command in a terminal one time:
 
-`curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh`
+```sh
+curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh
+```
 
 Then select **Scanner > Find Scanners**.
 

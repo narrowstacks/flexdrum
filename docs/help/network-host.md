@@ -11,9 +11,25 @@ This is useful when a new computer has no FireWire. An old Mac with FireWire can
 
 ## On the scanner host
 
-1. Install `flexctl`. On macOS or Linux, type `curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh` in a terminal. On Windows, type `irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex` in PowerShell.
+1. Install `flexctl`. On macOS or Linux, type this command in a terminal:
+
+   ```sh
+   curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh
+   ```
+
+   On Windows, type this command in PowerShell:
+
+   ```powershell
+   irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex
+   ```
+
 2. Connect the scanner and turn it on.
-3. Type `flexctl serve --lan --pair`.
+3. Start the host:
+
+   ```sh
+   flexctl serve --lan --pair
+   ```
+
 4. If a firewall asks, let `flexctl` accept connections on port 48848.
 
 `flexctl serve` shows a code for pairing. The host stays in pairing mode for five minutes, or until one computer pairs.
