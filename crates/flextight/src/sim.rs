@@ -1439,8 +1439,9 @@ impl Sim848 {
         self.faults.holder_override().unwrap_or(self.holder)
     }
 
-    /// Steps closer that the film of the inserted holder is sharp, on the scanners whose
-    /// 24x36 holders need it ([`crate::scanner::closer_steps`]).
+    /// Steps closer that the film of the inserted holder is sharp
+    /// ([`crate::scanner::closer_steps`]). It goes with the holder, not the frame asked for, so
+    /// 24x36x4 planned with another holder in the drum is out of focus until autofocus.
     fn film_closer(&self) -> u32 {
         let code = self.held().map(crate::holders::Detection::Code);
         code.and_then(|d| crate::holders::resolve_for(self.model, &d, &[]))

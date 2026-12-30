@@ -1944,16 +1944,15 @@ pub fn resolutions(req: &ScanRequest, cal: &Calibration) -> Result<Vec<f32>> {
     Ok(takes.iter().map(|&t| dpi1 / f32::from(t)).collect())
 }
 
-/// Steps both carriages sit closer for the 24x36 frames of a strip holder (`SetCurrentPositions`,
-/// Win 70285620 and Mac 39f446). A real X1's recording shows it for 24x36x4
-/// (`tests/recorded_x1.rs`). FlexColor's code has it for the other protocol 2 models too, but
-/// nobody has seen it there, so they scan without it.
+/// Steps both carriages sit closer for some 24x36 frames (`SetCurrentPositions`, Win 70285620 and
+/// Mac 39f446): 24x36, 24x36x2 and 24x36x4. On protocol 2 only the X1 with 24x36x4 has it here,
+/// because a recording of a real X1 shows it (`tests/recorded_x1.rs`). FlexColor's code has it for
+/// the other two frames and the other models too, but no recording shows those.
 pub(crate) fn closer_steps(model: Model, frame: &Frame) -> u32 {
-    let shifted = model.protocol() == Protocol::One || model == Model::X1;
-    if shifted && matches!(frame.id, 0 | 9 | 10) {
-        1000
-    } else {
-        0
+    match (model.protocol(), frame.id) {
+        (Protocol::One, 0 | 9 | 10) => 1000,
+        _ if model == Model::X1 && frame.id == 10 => 1000,
+        _ => 0,
     }
 }
 
