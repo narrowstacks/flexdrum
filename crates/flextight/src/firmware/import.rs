@@ -1,6 +1,6 @@
-//! Firmware import: finds the firmware files of the user's scanners in the FlexColor download the
+//! Firmware import: finds the firmware files of every scanner family in the FlexColor download the
 //! user picked, checks them and keeps a copy in the app's support folder, one folder with a
-//! manifest for each [`Kit`].
+//! manifest for each [`Kit`]. The user's own scanners decide only what must be there.
 //!
 //! Nothing here downloads anything. The user gets FlexColor from Hasselblad's own page
 //! ([`DOWNLOAD_PAGE`]) and points the app at it; only the firmware files are copied out,
@@ -597,24 +597,44 @@ fn choose_kit(kit: Kit, source: &str, found: &[Found]) -> std::result::Result<Ch
     })
 }
 
-/// The checked sets of the kits `models` need, in [`Kit::ALL`] order. Errors name what is missing
-/// or invalid for which model; files of other models do not matter.
+/// The checked set of every kit that is complete in `found`, in [`Kit::ALL`] order, and why each
+/// other kit is not.
+fn sets_in(source: &str, found: &[Found]) -> (Vec<Checked>, Vec<(Kit, String)>) {
+    let mut sets = Vec::new();
+    let mut left_out = Vec::new();
+    for kit in Kit::ALL {
+        match choose_kit(kit, source, found) {
+            Ok(c) => sets.push(c),
+            Err(e) => left_out.push((kit, e)),
+        }
+    }
+    (sets, left_out)
+}
+
+/// The checked set of every kit that is complete in `found`, in [`Kit::ALL`] order. The kits
+/// `models` need must be among them: errors name what is missing or invalid for which model. Other
+/// kits are left out when they are not complete. With no `models`, any one kit will do.
 pub fn choose(
     source: &str,
     found: &[Found],
     notes: &[String],
     models: &[Model],
 ) -> Result<Vec<Checked>> {
-    let mut sets = Vec::new();
-    let mut problems = Vec::new();
-    for kit in Kit::for_models(models) {
-        match choose_kit(kit, source, found) {
-            Ok(c) => sets.push(c),
-            Err(e) => problems.push(format!(
-                "No usable {} firmware in {source}: {e}.",
-                model_names(kit, models)
-            )),
-        }
+    let needed = Kit::for_models(models);
+    let (sets, left_out) = sets_in(source, found);
+    // With no `models`, the kits that some file was there for say what is wrong with it.
+    let nothing = needed.is_empty() && sets.is_empty();
+    let tried = |kit: Kit| found.iter().any(|f| kit.roles().contains(&f.role));
+    let mut problems: Vec<String> = left_out
+        .into_iter()
+        .filter(|(kit, _)| needed.contains(kit) || nothing && tried(*kit))
+        .map(|(kit, e)| {
+            let names = model_names(kit, models);
+            format!("No usable {names} firmware in {source}: {e}.")
+        })
+        .collect();
+    if nothing && problems.is_empty() {
+        problems.push(format!("No usable firmware in {source}."));
     }
     if problems.is_empty() {
         return Ok(sets);
@@ -623,16 +643,28 @@ pub fn choose(
     Err(Error::Firmware(problems.join(" ")))
 }
 
-/// The sets for `models` when nothing better can turn up: all known files, with no warning.
-fn complete(source: &str, found: &[Found], models: &[Model]) -> Option<Vec<Checked>> {
-    let sets = choose(source, found, &[], models).ok()?;
-    let good = |c: &Checked| c.manifest.verified() && c.manifest.warnings.is_empty();
-    sets.iter().all(good).then_some(sets)
+/// All known files, with no warning: no other set of the kit is better.
+fn best_possible(set: &Checked) -> bool {
+    set.manifest.verified() && set.manifest.warnings.is_empty()
 }
 
-/// Looks through `source` (file or folder) for the files `models` need and checks them, writing
-/// nothing. One set for each kit. `progress` hears what is being read. In a folder, the files that
-/// lie there come first, and the archives are read only while something is missing.
+/// Nothing better than `found` can turn up for `models` (for any kit when there are none).
+fn complete(source: &str, found: &[Found], models: &[Model]) -> bool {
+    let (sets, _) = sets_in(source, found);
+    let needed = match models {
+        [] => Kit::ALL.to_vec(),
+        _ => Kit::for_models(models),
+    };
+    needed.iter().all(|k| {
+        sets.iter()
+            .any(|s| s.manifest.kit() == Some(*k) && best_possible(s))
+    })
+}
+
+/// Looks through `source` (file or folder) for the firmware of every scanner and checks it, writing
+/// nothing. One set for each kit; the ones `models` need must be there (see [`choose`]).
+/// `progress` hears what is being read and which kits are left out. In a folder, the files that lie there come first, and the
+/// archives are read only while something that `models` need is missing.
 pub fn inspect(
     source: &Path,
     models: &[Model],
@@ -651,18 +683,19 @@ pub fn inspect(
     if source.is_dir() {
         let mut archives = Vec::new();
         let walked = scan.walk(source, &name, 0, &mut archives);
-        if let Some(sets) = complete(&name, &scan.found, models) {
-            return Ok(sets);
+        if complete(&name, &scan.found, models) {
+            archives.clear();
+        } else {
+            walked?;
         }
-        walked?;
         for (path, origin) in archives {
             let Ok(mut file) = std::fs::File::open(&path) else {
                 scan.note(&format!("{origin} could not be opened."));
                 continue;
             };
             scan.consider(&origin, origin.clone(), &mut file, 0, false)?;
-            if let Some(sets) = complete(&name, &scan.found, models) {
-                return Ok(sets);
+            if complete(&name, &scan.found, models) {
+                break;
             }
         }
     } else {
@@ -670,12 +703,23 @@ pub fn inspect(
         scan.consider(&name, name.clone(), &mut file, 0, true)?;
     }
     (scan.progress)("Checking files");
-    let Scanner { found, notes, .. } = scan;
-    choose(&name, &found, &notes, models)
+    let Scanner {
+        found,
+        notes,
+        progress,
+        ..
+    } = scan;
+    let sets = choose(&name, &found, &notes, models)?;
+    for (kit, e) in sets_in(&name, &found).1 {
+        progress(&format!("No {} firmware: {e}", model_names(kit, &[])));
+    }
+    Ok(sets)
 }
 
-/// Imports what `models` need from `source` into `root`, a folder for each kit, replacing what was
-/// there only when every set is complete. Returns the manifests written.
+/// Imports the firmware of every scanner from `source` into `root`, a folder for each kit. Writes
+/// nothing when a set that `models` need is not complete. A set that none of `models` needs does not
+/// replace a stored one, unless it is known and has no warning, and does not fail the import when
+/// it cannot be stored. `progress` hears about both. Returns the manifests written.
 pub fn import(
     source: &Path,
     root: &Path,
@@ -684,10 +728,41 @@ pub fn import(
 ) -> Result<Vec<Manifest>> {
     let sets = inspect(source, models, progress)?;
     progress("Storing");
-    for checked in &sets {
-        store(checked, root)?;
+    let needed = Kit::for_models(models);
+    let (own, other): (Vec<_>, Vec<_>) = sets
+        .into_iter()
+        .partition(|s| s.manifest.kit().is_some_and(|k| needed.contains(&k)));
+    let mut stored = Vec::new();
+    for set in own {
+        store(&set, root)?;
+        stored.push(set.manifest);
     }
-    Ok(sets.into_iter().map(|c| c.manifest).collect())
+    let mut failed = None;
+    for set in other {
+        let Some(kit) = set.manifest.kit() else {
+            continue;
+        };
+        let name = model_names(kit, &[]);
+        if !best_possible(&set) && matches!(installed(root, kit), Ok(Some(_))) {
+            progress(&format!(
+                "Kept the stored {name} firmware: this one is older or not a known release"
+            ));
+            continue;
+        }
+        match store(&set, root) {
+            Ok(()) => stored.push(set.manifest),
+            Err(e) => {
+                log::warn!("the {name} firmware was not stored: {e}");
+                progress(&format!("The {name} firmware was not stored: {e}"));
+                failed = Some(e);
+            }
+        }
+    }
+    // With no `models` and nothing stored, the failure is the result.
+    match failed {
+        Some(e) if stored.is_empty() => Err(e),
+        _ => Ok(stored),
+    }
 }
 
 /// Writes a checked set to its kit's folder in `root` with its manifest.
@@ -1509,28 +1584,39 @@ mod tests {
     }
 
     #[test]
-    fn one_import_stores_what_the_chosen_models_need() {
+    fn one_import_stores_the_firmware_of_every_scanner() {
         let (src, root) = (tmp("kits-src"), tmp("kits-root"));
         write_synthetic_all(&src, 185).unwrap();
         // FlexColor's folder also has a ccd.bit that is no 949 file.
         std::fs::write(src.join("ccd.bit"), b"something else").unwrap();
-        let models = [Model::Photo, Model::X1, Model::F848, Model::X5];
-        let stored = import(&src, &root, &models, &mut quiet()).unwrap();
+        let stored = import(&src, &root, &[Model::F848], &mut quiet()).unwrap();
         let folders: Vec<&str> = stored.iter().map(|m| m.model.as_str()).collect();
-        assert_eq!(folders, ["848", "949", "photo"]);
-        for kit in Kit::ALL {
-            let want = Kit::for_models(&models).contains(&kit);
-            assert_eq!(installed(&root, kit).unwrap().is_some(), want, "{kit:?}");
+        assert_eq!(folders, Kit::ALL.map(Kit::folder));
+        // The set of the chosen scanner is stored first.
+        std::fs::remove_dir_all(&root).unwrap();
+        let stored = import(&src, &root, &[Model::Photo], &mut quiet()).unwrap();
+        assert_eq!(stored[0].kit(), Some(Kit::Photo));
+        assert_eq!(stored.len(), Kit::ALL.len());
+        // Each family gets its own files.
+        for (model, kit) in [
+            (Model::Photo, Kit::Photo),
+            (Model::Precision2, Kit::Precision),
+            (Model::Progression3, Kit::Progression),
+        ] {
+            assert_eq!(
+                load_microcode(&root, model).unwrap(),
+                synthetic_microcode(kit)
+            );
         }
-        assert_eq!(
-            load_microcode(&root, Model::Photo).unwrap(),
-            synthetic_microcode(Kit::Photo)
-        );
-        let e = load_microcode(&root, Model::Precision2).unwrap_err();
-        assert!(e.to_string().contains("Flextight Precision II"), "{e}");
         assert!(load_microcode(&root, Model::F848).is_err());
+        let version = |kit, role| {
+            let set = installed(&root, kit).unwrap().unwrap();
+            set.manifest.file(role).unwrap().version.clone()
+        };
+        assert_eq!(version(Kit::P3, Role::MainFpga), "v10");
+        assert_eq!(version(Kit::P949, Role::MainFpga949), "v13");
         // Each set goes to a scanner host as a set of its own.
-        for kit in Kit::for_models(&models) {
+        for kit in Kit::ALL {
             let files = installed_files(&installed(&root, kit).unwrap().unwrap()).unwrap();
             assert_eq!(receive("Mac", files).unwrap().manifest.kit(), Some(kit));
         }
@@ -1556,7 +1642,76 @@ mod tests {
         );
         // Nothing is stored when a set is missing.
         assert!(installed(&root, Kit::P3).unwrap().is_none());
+        let e = load_microcode(&root, Model::Precision2).unwrap_err();
+        assert!(e.to_string().contains("Flextight Precision II"), "{e}");
         let _ = std::fs::remove_dir_all(&src);
+    }
+
+    #[test]
+    fn with_no_model_any_set_will_do() {
+        let (src, root) = (tmp("any-src"), tmp("any-root"));
+        let e = import(&src, &root, &[], &mut quiet()).unwrap_err();
+        assert!(e.to_string().contains("No usable firmware"), "{e}");
+        let file = src.join(Role::MicrocodePhoto.file_name());
+        std::fs::write(&file, synthetic_microcode(Kit::Photo)).unwrap();
+        let stored = import(&src, &root, &[], &mut quiet()).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].kit(), Some(Kit::Photo));
+        // What is left out is said, and a damaged file is named when there is nothing else.
+        std::fs::write(src.join("oscode.bin"), b"cut short").unwrap();
+        let mut said = Vec::new();
+        import(&src, &root, &[], &mut |m: &str| said.push(m.to_string())).unwrap();
+        assert!(
+            said.iter()
+                .any(|m| m.contains("Flextight 848") && m.contains("9 bytes")),
+            "{said:?}"
+        );
+        std::fs::remove_file(&file).unwrap();
+        let e = import(&src, &root, &[], &mut quiet()).unwrap_err();
+        assert!(e.to_string().contains("9 bytes"), "{e}");
+        for d in [src, root] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn a_scanner_nobody_chose_does_not_stop_the_import() {
+        let (src, root) = (tmp("block-src"), tmp("block-root"));
+        write_synthetic_all(&src, 185).unwrap();
+        // A file where the 848's folder goes: that set cannot be stored.
+        std::fs::write(root.join("848"), b"in the way").unwrap();
+        let stored = import(&src, &root, &[Model::Photo], &mut quiet()).unwrap();
+        assert_eq!(stored.len(), Kit::ALL.len() - 1);
+        assert!(installed(&root, Kit::Photo).unwrap().is_some());
+        assert!(import(&src, &root, &[Model::F848], &mut quiet()).is_err());
+        for d in [src, root] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn a_set_nobody_asked_for_does_not_replace_a_stored_one() {
+        let (src, root) = (tmp("keep-src"), tmp("keep-root"));
+        write_synthetic_all(&src, 185).unwrap();
+        import(&src, &root, &[Model::F848], &mut quiet()).unwrap();
+        // An older FlexColor for the Photo: the 848's and the 949's sets stay.
+        write_synthetic_all(&src, 181).unwrap();
+        let stored = import(&src, &root, &[Model::Photo], &mut quiet()).unwrap();
+        assert_eq!(stored.len(), 1);
+        // Nor with no scanner named.
+        assert!(import(&src, &root, &[], &mut quiet()).unwrap().is_empty());
+        let os = |kit| {
+            let set = installed(&root, kit).unwrap().unwrap();
+            set.manifest.file(Role::OsCode).unwrap().version.clone()
+        };
+        assert_eq!((os(Kit::P3), os(Kit::P949)), ("R185".into(), "R185".into()));
+        // The 848 is asked for now, and the damaged set of the 949 is replaced too.
+        std::fs::write(root.join("949").join(OS_CODE), b"x").unwrap();
+        import(&src, &root, &[Model::F848], &mut quiet()).unwrap();
+        assert_eq!((os(Kit::P3), os(Kit::P949)), ("R181".into(), "R181".into()));
+        for d in [src, root] {
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 
     #[test]

@@ -14,21 +14,22 @@ use crate::Result;
 
 #[derive(Subcommand)]
 pub enum FirmwareCmd {
-    /// Copy the firmware out of a FlexColor installer (Mac or Windows download, .zip, .exe, an
-    /// installed FlexColor.app or program folder) after checking it.
+    /// Copy the firmware of every scanner out of a FlexColor installer (Mac or Windows download,
+    /// .zip, .exe, an installed FlexColor.app or program folder) after checking it.
     Import {
         source: PathBuf,
         /// Firmware folder (default: the app's, see `flexctl firmware show`).
         #[arg(long)]
         root: Option<PathBuf>,
-        /// The scanner to import for, such as 848, x1 or photo. Repeat it for more than one.
-        #[arg(long = "model", value_parser = model, default_value = "848")]
+        /// A scanner whose firmware must be there, such as 848, x1 or photo: without it, import
+        /// nothing. Repeat it for more than one.
+        #[arg(long = "model", value_parser = model)]
         models: Vec<Model>,
         /// Only find and check the files; write nothing.
         #[arg(long)]
         check: bool,
     },
-    /// Show the imported set and where it is.
+    /// Show the imported sets and where they are.
     Show {
         /// Firmware folder (default: the app's).
         #[arg(long)]
