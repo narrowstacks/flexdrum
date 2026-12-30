@@ -59,10 +59,18 @@ fn threshold(level: f64) -> f32 {
 const BAND: usize = 1024;
 /// Side of the central crop the noise levels are measured on.
 const SAMPLE: usize = 1024;
+/// Distance between the places the speck search measures its noise at, mm, and its limits in
+/// pixels: more than one picture area wide, and enough pixels for a robust measure.
+const LOCAL_MM: f64 = 6.0;
+const LOCAL_PX: std::ops::RangeInclusive<usize> = 256..=1024;
+/// Least noise of a place, as a share of the central crop's: blank film or clipped light has next
+/// to none, and a speck there would grow over everything around it.
+const LOCAL_LEAST: f32 = 0.25;
 
 /// Marks dust (state 8) and scratches (state 2) on linear 14-bit RGB at `dpi`.
 ///
-/// The noise levels come from a central crop and the image is worked on in bands of a fixed
+/// The noise levels come from a central crop, and the speck search's from places all over the scan
+/// where the film is smoother than there ([`SpeckNoise`]). The image is worked on in bands of a fixed
 /// size, so the mask of a scan is the same however its render is split up, and memory stays
 /// bounded at full resolution: a band's filters run a row at a time, holding only the rows they
 /// still need. Each stage runs on every core, splitting only where pixels are independent, so the
@@ -190,6 +198,7 @@ fn search_in(
     let mut report = Report::default();
     let t = threshold(level);
     let levels = Levels::measure(linear, dpi);
+    let noise = SpeckNoise::measure(linear, dpi, &levels);
     let m = margin(dpi);
     let mut cands = Vec::new();
     let mut axis = Vec::new();
@@ -198,7 +207,7 @@ fn search_in(
         let (c0, c1) = (y0.saturating_sub(m), (y1 + m).min(h));
         let hb = c1 - c0;
         let dens = Dens::new(linear, c0);
-        let mut class = classify(linear, c0, hb, dpi, t, &levels);
+        let mut class = classify(linear, c0, hb, dpi, t, &levels, &noise);
         // The scan's own border is where the film or the holder ends.
         let reach = speck_reach(dpi);
         let on_edge = |x: usize, y: usize| {
@@ -218,7 +227,7 @@ fn search_in(
             s
         }));
         let rgb = &linear.data[c0 * w * 3..c1 * w * 3];
-        let found = specks(dens, &mut class, rgb, w, hb, dpi, t, &levels);
+        let found = specks(dens, &mut class, rgb, (w, hb, c0), dpi, t, &levels, &noise);
         for f in found {
             // A speck near a band's seam is found from both bands; the band holding its first
             // pixel keeps it.
@@ -300,17 +309,8 @@ impl Levels {
         let (x0, y0) = ((linear.width - w) / 2, (linear.height - h) / 2);
         let lut = lut();
         let d = cropped(linear, (x0, x0 + w), (y0, y0 + h), |p| px_density(lut, p));
-        let (smin, smax) = speck_sigmas(dpi);
-        let dog = dog_scales(smin, smax)
-            .map(|(fine, coarse)| {
-                noise(&sub(
-                    &gaussian_blur(&d, w, h, fine),
-                    &gaussian_blur(&d, w, h, coarse),
-                    w,
-                ))
-            })
-            .collect();
-        let excess = noise(&excess(&d, w, h, smax));
+        let (_, smax) = speck_sigmas(dpi);
+        let (dog, excess) = speck_noise(&d, w, h, dpi);
         let raw = [true, false].map(|vertical| ridge(&d, w, h, vertical));
         let ridge = [0, 1].map(|i| noise(&raw[i]));
         let along = [0, 1].map(|i| noise(&along(&raw[i], w, h, ridge[i], dpi, i == 0)));
@@ -339,6 +339,101 @@ impl Levels {
             geometry,
             lines,
         }
+    }
+}
+
+/// The noise of the density `d` at each scale of the speck search, and above the background.
+fn speck_noise(d: &[f32], w: usize, h: usize, dpi: f64) -> (Vec<f32>, f32) {
+    let (smin, smax) = speck_sigmas(dpi);
+    let mut fine = gaussian_blur(d, w, h, smin);
+    let dog = dog_scales(smin, smax)
+        .map(|(_, sigma)| {
+            let coarse = gaussian_blur(d, w, h, sigma);
+            let n = noise(&sub(&fine, &coarse, w));
+            fine = coarse;
+            n
+        })
+        .collect();
+    (dog, noise(&excess(d, w, h, smax)))
+}
+
+/// The speck search's noise over the scan, measured on a grid of places and interpolated between
+/// them. A picture's detail counts as noise where it is measured, so one level for the whole
+/// scan, from a central subject with much detail, hides dust on smooth film elsewhere. Where the
+/// film is rougher than the central crop, that crop's level stays: the score weighs the texture
+/// there ([`Candidate::texture`]).
+struct SpeckNoise {
+    /// Pixels a grid cell covers, and the grid's columns and rows.
+    cell: (f32, f32),
+    cols: usize,
+    rows: usize,
+    /// Per place, row by row: each difference-of-Gaussians scale, then the excess density.
+    places: Vec<Vec<f32>>,
+}
+
+impl SpeckNoise {
+    /// Rows that share one set of levels.
+    const STEP: usize = 16;
+
+    fn measure(linear: &Image, dpi: f64, central: &Levels) -> SpeckNoise {
+        let (w, h) = (linear.width, linear.height);
+        let apart = ((LOCAL_MM * dpi / 25.4) as usize).clamp(*LOCAL_PX.start(), *LOCAL_PX.end());
+        let (cols, rows) = (w.div_ceil(apart), h.div_ceil(apart));
+        let cell = (w as f32 / cols as f32, h as f32 / rows as f32);
+        // Half the distance each way, so a quarter of the scan is measured.
+        let side = (apart / 2).max(*LOCAL_PX.start() / 2);
+        let span = |k: usize, cell: f32, len: usize| {
+            let side = side.min(len);
+            let from = ((k as f32 + 0.5) * cell) as usize;
+            let from = from.saturating_sub(side / 2).min(len - side);
+            (from, from + side)
+        };
+        let most: Vec<f32> = central
+            .dog
+            .iter()
+            .copied()
+            .chain([central.excess])
+            .collect();
+        let lut = lut();
+        let places = flexdrum_pool::map(0..cols * rows, |i| {
+            let (xs, ys) = (span(i % cols, cell.0, w), span(i / cols, cell.1, h));
+            let d = cropped(linear, xs, ys, |p| px_density(lut, p));
+            let (dog, excess) = speck_noise(&d, xs.1 - xs.0, ys.1 - ys.0, dpi);
+            dog.into_iter()
+                .chain([excess])
+                .zip(&most)
+                .map(|(n, &most)| n.clamp(LOCAL_LEAST * most, most))
+                .collect()
+        });
+        SpeckNoise {
+            cell,
+            cols,
+            rows,
+            places,
+        }
+    }
+
+    /// The two grid lines around `at` (pixels) and how far it is from the first to the second.
+    fn between(at: usize, cell: f32, n: usize) -> (usize, usize, f32) {
+        let p = ((at as f32 + 0.5) / cell - 0.5).clamp(0.0, (n - 1) as f32);
+        let a = p as usize;
+        (a, (a + 1).min(n - 1), p - a as f32)
+    }
+
+    /// Level `k` at a pixel of the scan.
+    fn at(&self, k: usize, x: usize, y: usize) -> f32 {
+        let (x0, x1, fx) = Self::between(x, self.cell.0, self.cols);
+        let (y0, y1, fy) = Self::between(y - y % Self::STEP, self.cell.1, self.rows);
+        let row = |y: usize| {
+            let v = |x: usize| self.places[y * self.cols + x][k];
+            v(x0) + (v(x1) - v(x0)) * fx
+        };
+        row(y0) + (row(y1) - row(y0)) * fy
+    }
+
+    /// The grain's excess density at a pixel of the scan.
+    fn excess(&self, x: usize, y: usize) -> f32 {
+        self.at(self.places[0].len() - 1, x, y)
     }
 }
 
@@ -490,7 +585,15 @@ fn class(v: f32, hi: f32, lo: f32) -> u8 {
 /// The filters of the scratch and speck searches over rows `c0..c0 + h` of `linear`, in
 /// classes for their [`components`], one byte a pixel ([`LINES_V`], [`LINES_H`], [`SPECKS`]).
 /// Each filter runs down the band a row at a time on a thread of its own.
-fn classify(linear: &Image, c0: usize, h: usize, dpi: f64, t: f32, levels: &Levels) -> Pages<u8> {
+fn classify(
+    linear: &Image,
+    c0: usize,
+    h: usize,
+    dpi: f64,
+    t: f32,
+    levels: &Levels,
+    noise: &SpeckNoise,
+) -> Pages<u8> {
     use stream::{Density, Down, Gauss, Map, Rows};
     let w = linear.width;
     let r = line_len(dpi) / 2;
@@ -542,7 +645,6 @@ fn classify(linear: &Image, c0: usize, h: usize, dpi: f64, t: f32, levels: &Leve
     }
     let mut out = Pages::<u8>::zeroed(w * h);
     let (hv, hh) = (levels.along[0], levels.along[1]);
-    let n = levels.excess;
     // Clamped edges bias a blur within about three sigmas of the border; that scale does not
     // look there.
     let bounds: Vec<usize> = scales
@@ -551,17 +653,27 @@ fn classify(linear: &Image, c0: usize, h: usize, dpi: f64, t: f32, levels: &Leve
         .collect();
     let lut = lut();
     let mut z = vec![0f32; w];
+    // The noise along the row: each scale's, then the excess density's.
+    let mut near = vec![vec![0f32; w]; scales.len() + 1];
     stream::zip(streams, w, h, |y, rows| {
         let (lines, rest) = rows.split_at(2);
         let (blurs, bg) = rest.split_at(rest.len() - 1);
+        if y == 0 || (c0 + y).is_multiple_of(SpeckNoise::STEP) {
+            for (k, row) in near.iter_mut().enumerate() {
+                for (x, n) in row.iter_mut().enumerate() {
+                    *n = noise.at(k, x, c0 + y);
+                }
+            }
+        }
+        let (dog, grain) = near.split_at(scales.len());
         z.fill(0.0);
-        for ((&b, dn), pair) in bounds.iter().zip(&levels.dog).zip(blurs.windows(2)) {
+        for ((&b, dn), pair) in bounds.iter().zip(dog).zip(blurs.windows(2)) {
             if y < b || y >= h - b {
                 continue;
             }
             let (fine, coarse) = (&pair[0], &pair[1]);
             for x in b..w - b {
-                z[x] = z[x].max((fine[x] - coarse[x]) / dn);
+                z[x] = z[x].max((fine[x] - coarse[x]) / dn[x]);
             }
         }
         let d = linear.row(c0 + y).as_chunks::<3>().0;
@@ -571,7 +683,7 @@ fn classify(linear: &Image, c0: usize, h: usize, dpi: f64, t: f32, levels: &Leve
             let ext = if z[x] > t && e > min_excess(t) {
                 f32::MAX
             } else {
-                e / n
+                e / grain[0][x]
             };
             *o = class(lines[0][x] / hv, t, t * 0.6) << LINES_V
                 | class(lines[1][x] / hh, t, t * 0.6) << LINES_H
@@ -590,11 +702,11 @@ fn specks(
     d: Dens,
     class: &mut [u8],
     rgb: &[u16],
-    w: usize,
-    h: usize,
+    (w, h, c0): (usize, usize, usize),
     dpi: f64,
     t: f32,
     levels: &Levels,
+    noise: &SpeckNoise,
 ) -> Vec<Found> {
     let k = px_per_um(dpi);
     let max_area =
@@ -608,7 +720,7 @@ fn specks(
         });
         let too_big = comp.len() > max_area || x1 - x0 >= 2 * reach || y1 - y0 >= 2 * reach;
         let measured = (!too_big)
-            .then(|| measure(d, rgb, w, h, &comp, levels, t))
+            .then(|| measure(d, rgb, (w, h, c0), &comp, levels, noise, t))
             .flatten();
         Found {
             first: comp[0],
@@ -638,14 +750,14 @@ fn specks(
 }
 
 /// One speck candidate of Auto and its cues. Densities are of the scan (full scale); grain units
-/// are the pixel-level grain of the scan's excess density.
+/// are the pixel-level grain of the excess density near it ([`SpeckNoise`]).
 #[derive(Clone, Debug, Default)]
 pub struct Candidate {
     /// Centroid, pixels.
     pub x: f32,
     pub y: f32,
     pub area: usize,
-    /// Densest pixel over the densest small patch around it, in units of the scan's grain.
+    /// Densest pixel over the densest small patch around it, in units of the grain there.
     pub contrast: f32,
     /// Roughness of the film in a ring around it: differences of neighboring pixels there
     /// against the same on the whole scan. About 1 on plain film, more in textured picture.
@@ -699,13 +811,12 @@ impl Candidate {
 fn measure(
     d: Dens,
     rgb: &[u16],
-    w: usize,
-    h: usize,
+    (w, h, c0): (usize, usize, usize),
     comp: &[usize],
     levels: &Levels,
+    local: &SpeckNoise,
     t: f32,
 ) -> Option<Candidate> {
-    let grain = levels.excess;
     let top = comp
         .iter()
         .copied()
@@ -715,6 +826,7 @@ fn measure(
         .iter()
         .fold((0usize, 0usize), |(a, b), &i| (a + i % w, b + i / w));
     let (cx, cy) = ((sx / comp.len()) as isize, (sy / comp.len()) as isize);
+    let grain = local.excess(cx as usize, c0 + cy as usize);
     let r = ((comp.len() as f32 / std::f32::consts::PI).sqrt() + 3.0).round() as isize;
     let patch = |x: isize, y: isize| {
         let mut s = 0.0;
@@ -1543,6 +1655,50 @@ mod tests {
         assert!(scratch > 0.9, "scratch coverage {scratch}");
         assert!(err(&out, &hit) < err(&img, &hit) * 0.1);
         assert!(err(&out, &line) < err(&img, &line) * 0.5);
+    }
+
+    /// Detail in the middle of the scan does not hide faint specks on smooth film beside it, and
+    /// adds no marks on the grain there.
+    #[test]
+    fn a_rough_center_does_not_hide_dust_on_smooth_film() {
+        let (w, h) = (2400, 1000);
+        let mut img = grainy(w, h, 5);
+        let scale = |img: &mut Image, x: usize, y: usize, k: f64| {
+            for v in &mut img.data[(y * w + x) * 3..][..3] {
+                *v = (f64::from(*v) * k) as u16;
+            }
+        };
+        for y in 0..h {
+            for x in 700..1700 {
+                let (fx, fy) = (x as f64, y as f64);
+                let wave = (fx * 0.9).sin() * (fy * 0.8).cos();
+                scale(&mut img, x, y, 10f64.powf(-0.12 * (wave + 1.0)));
+            }
+        }
+        let clean = detect(&img, 3200.0, 0.5);
+        let specks: Vec<(usize, usize)> = (100..h - 100)
+            .step_by(100)
+            .flat_map(|y| (100..500).step_by(100).map(move |x| (x, y)))
+            .collect();
+        for &(x, y) in &specks {
+            for (dx, dy) in (0..9).map(|i| (i % 3, i / 3)) {
+                scale(&mut img, x + dx, y + dy, 0.7);
+            }
+        }
+        let m = detect(&img, 3200.0, 0.5);
+        let found = specks
+            .iter()
+            .filter(|&&(x, y)| m.get(x + 1, y + 1) == state::DUST)
+            .count();
+        assert!(
+            found * 10 >= specks.len() * 9,
+            "{found} of {}",
+            specks.len()
+        );
+        let smooth = (0..w * h)
+            .filter(|i| i % w < 600 && clean.data[*i] != state::CLEAN)
+            .count();
+        assert!(smooth < 40, "{smooth} false marks");
     }
 
     /// What the fixture holds: (center x, center y) of each object, by kind.

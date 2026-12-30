@@ -322,6 +322,31 @@ microphone stands, cables, the truss and the stage's edge.
   the one real line on the four others still is. Still marked at times: short sharp pieces of
   strings and cables, about ten on the five stage scans.
 
+## Done (local noise, 2026-12-30)
+
+The speck search measures its noise at places 6 mm apart (256 to 1024 px) and interpolates
+between them (`dust::SpeckNoise`), instead of using the central 1024 px square for the whole scan.
+On a Flextight Photo scan at 1600 dpi that square held the subject, a torn strip and coarse
+texture, so its noise was 0.044 D against 0.020 D on smooth ground beside it, and specks under
+about 0.17 D there were missed that FlexColor's detector marks.
+
+- A place's level is never above the central crop's, so rough picture is searched as before (the
+  score weighs its texture), and never under a quarter of it.
+- Scratches, the texture cue and the black-and-white tint still use the central crop.
+- At level 50, on three color negatives from the Photo (numbers only):
+
+| Scan | Specks kept before | After | Marked before | After |
+| --- | --- | --- | --- | --- |
+| 35 mm, 1600 dpi | 306 | 502 | 0.094 % | 0.157 % |
+| 35 mm, 3200 dpi | 666 | 1459 | 0.085 % | 0.203 % |
+| 6x4.5, 800 dpi | 75 | 99 | 0.057 % | 0.078 % |
+
+  On the 1600 dpi scan, marked pixels on the smooth ground rose from 506 to 2456, and on the
+  coarse texture they stayed at 211. The new marks looked at on a crop were specks. Of the 1047 specks kept
+  before, 45 are no longer kept: a lower noise level lets a speck grow into the film around it,
+  which changes its cues or makes it too big.
+- Not checked on the 848, nor on black-and-white film.
+
 ## Decisions
 
 - Scoring sits after today's tests (size, isolated and neutral): it can only remove marks, so
