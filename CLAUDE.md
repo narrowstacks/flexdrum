@@ -21,7 +21,7 @@ A Rust + GPUI replacement for Hasselblad FlexColor, the software for Flextight s
 
 ## What the code doesn't tell you
 
-- Only the Flextight 848 and the Flextight Photo (`flexctl` on Linux, #851) have run on real hardware, and local FireWire on macOS 26 and later has not (#520), so claim no hardware support that nobody tested. Without a scanner, use the built-in simulator (`just sim`, `flexctl scan --sim`), and say in the PR what still needs a real scan.
+- Only the Flextight 848 and the Flextight Photo (`flexctl` and the app on Linux, #851) have run on real hardware, and local FireWire on macOS 26 and later has not (#520), so claim no hardware support that nobody tested. Without a scanner, use the built-in simulator (`just sim`, `flexctl scan --sim`), and say in the PR what still needs a real scan.
 - The version lives only in the root `Cargo.toml`, and the tag must be `v<version>`. Cloud sessions cannot push tags: Aaron tags and publishes. A release never publishes the MIT crates; they keep their own versions and go out by hand (`docs/releasing.md`).
 
 ## Code rules
