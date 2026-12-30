@@ -224,6 +224,14 @@ impl Workspace {
             move |w, result, cx| {
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
                     match (&result, d.kind()) {
+                        // The scan had no file yet: this one is its file.
+                        (Ok(hashes), _) if flavor == Flavor::Flexdrum && d.unwritten() => {
+                            d.file_moved(path.clone());
+                            d.save = SaveState::Saved;
+                            d.wrote(&path, flavor);
+                            let (now, hashes) = (crate::clock::now(), Some(hashes.clone()));
+                            w.library_attach(id, path.clone(), now, hashes, cx);
+                        }
                         (Ok(_), _) => d.copied(flavor),
                         // It wrote over the scan's own file.
                         (Err(e), Kind::Scan { path: Some(p) }) if *p == path => {

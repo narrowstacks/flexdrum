@@ -122,6 +122,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - The **Scan** button no longer changes width while the scan percent counts up ([#669](https://github.com/narrowstacks/flexdrum/pull/669)).
 - **Stop and Quit** now saves every scan that has arrived before Flexdrum quits, however long that takes. Before, a scan that had just arrived was lost ([#860](https://github.com/narrowstacks/flexdrum/issues/860)).
 - If a scan could not be saved, for example because the disk is full, Flexdrum now asks before you quit or close the scan. Before, it quit without a question and the scan was lost ([#867](https://github.com/narrowstacks/flexdrum/issues/867)).
+- A scan that arrives when the output folder is not available, for example because its drive was unplugged, now opens as not saved, and **Save As 3F** can save it to a different folder. Before, the scan was lost ([#871](https://github.com/narrowstacks/flexdrum/issues/871)).
 
 ## [0.1.2] - 2026-12-14
 

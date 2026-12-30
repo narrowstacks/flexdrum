@@ -278,8 +278,8 @@ const FILM_IMAGE_SIDE: u32 = 1200;
 
 impl Doc {
     /// The scan at `path`, as [`crate::scan_cache`] landed or opened it.
-    fn scan(id: u64, name: String, path: PathBuf, shown: crate::scan_cache::Shown) -> Doc {
-        let kind = Kind::Scan { path: Some(path) };
+    fn scan(id: u64, name: String, path: Option<PathBuf>, shown: crate::scan_cache::Shown) -> Doc {
+        let kind = Kind::Scan { path };
         let mut d = Doc::with_view(id, name, kind, shown.doc, shown.view);
         d.focus = shown.focus;
         d

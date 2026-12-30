@@ -315,7 +315,7 @@ impl Workspace {
                                 .map(|s| s.to_string_lossy().into_owned())
                                 .unwrap_or_default();
                             let id = w.alloc_doc();
-                            let mut d = Doc::scan(id, name, path.clone(), shown);
+                            let mut d = Doc::scan(id, name, Some(path.clone()), shown);
                             d.opened = true;
                             w.docs.push(d);
                             let i = w.docs.len() - 1;

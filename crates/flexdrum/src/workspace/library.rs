@@ -925,7 +925,7 @@ impl Workspace {
                 match loaded {
                     Ok((shown, history)) => {
                         let id = w.alloc_doc();
-                        let mut d = Doc::scan(id, row.title(), row.path.clone(), shown);
+                        let mut d = Doc::scan(id, row.title(), Some(row.path.clone()), shown);
                         d.opened = true;
                         w.docs.push(d);
                         let i = w.docs.len() - 1;
