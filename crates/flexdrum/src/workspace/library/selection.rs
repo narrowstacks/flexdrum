@@ -264,8 +264,7 @@ impl Workspace {
             None => ui.selected.filter(|_| self.in_library() && !ui.report.open),
         };
         let Some(scan) = scan else { return };
-        let stacked = |c: &super::stack::Cell| c.copies() > 0 && ui.results[c.row()].id == scan;
-        if ui.survey.is_none() && ui.stack.open.is_none() && ui.cells.iter().any(stacked) {
+        if ui.survey.is_none() && ui.is_closed_stack(scan) {
             self.open_stack(scan, cx);
         } else {
             self.library_open(scan, cx);

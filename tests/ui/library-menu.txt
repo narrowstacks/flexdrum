@@ -1,0 +1,114 @@
+# The right-click menu of a scan in the Library: it selects the scan, works on all scans of a
+# selection of several, and knows stacks and missing files.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
+click-id lib-scan-0
+# One scan: the menu selects it.
+right-click-id lib-scan-2
+expect-not library selection
+expect-visible lib-menu-open
+expect-visible lib-menu-virtual-copy
+expect-visible lib-menu-remove
+expect-hidden lib-menu-survey
+expect-hidden lib-menu-open-stack
+expect-hidden lib-menu-locate
+shot library-menu.png
+click-id lib-menu-flag
+expect lib 2: 2026-041 #1 | stock=Portra 400 film=ColorNegative
+expect flag=Picked
+right-click-id lib-scan-2
+click-id lib-menu-unflag
+expect-not flag=Picked
+right-click-id lib-scan-2
+click-id lib-menu-copy-path
+expect status: The file path
+# With the keys in the search field, the menu still acts on the scan.
+click-id lib-search
+right-click-id lib-scan-3
+click-id lib-menu-reject
+expect flag=Rejected
+# After the menu the keys go to the grid, not back to the search field.
+keys u
+expect-not flag=Rejected
+click-id lib-search
+right-click-id lib-scan-3
+keys escape
+keys x
+expect flag=Rejected
+expect shown=6
+# Several scans: a right click on one of them keeps the selection.
+click-id lib-scan-0
+click-id lib-scan-1 secondary
+right-click-id lib-scan-0
+expect library selection: 2
+expect-visible lib-menu-survey
+expect-hidden lib-menu-open
+expect-hidden lib-menu-virtual-copy
+shot library-menu-several.png
+# Rating from the keyboard: Down to Survey and Rating, Right into it, Down to three stars.
+keys down down right
+wait 100
+click-id strip-rate-3
+expect lib 0: 2026-042 #1 | stock=HP5 Plus film=BwNegative rating=3
+expect lib 1: 2026-042 #2 | stock=HP5 Plus film=BwNegative rating=3
+right-click-id lib-scan-1
+click-id lib-menu-survey
+expect-not survey: none
+keys escape
+expect survey: none
+# Remove asks first, for all of them.
+right-click-id lib-scan-1
+click-id lib-menu-remove
+expect removing=2
+click-id remove-cancel
+expect scans=6
+# A right click outside the selection selects that scan alone.
+right-click-id lib-scan-4
+expect-not library selection
+expect-visible lib-menu-open
+keys escape
+# A copy makes a stack: its menu opens the stack or the scan, and works in the open stack too.
+right-click-id lib-scan-2
+click-id lib-menu-virtual-copy
+expect scans=7
+expect-hidden lib-scan-3
+right-click-id lib-scan-2
+expect-visible lib-menu-open
+shot library-menu-stack.png
+click-id lib-menu-open-stack
+expect-visible stack-close
+right-click-id stack-scan-1
+expect-visible lib-menu-open
+expect-hidden lib-menu-open-stack
+# The click that closes the menu leaves the stack open.
+click-id lib-search
+expect-visible stack-close
+right-click-id stack-scan-1
+expect-visible lib-menu-reveal
+click-id lib-menu-copy-path
+expect-visible stack-close
+keys escape
+expect open=none
+# A missing file: nothing to open or show, but to locate.
+library-watch
+rename scans/loose.fff .kept/loose.fff
+wait-for missing=1 shown
+right-click-id lib-scan-6
+expect-visible lib-menu-locate
+expect-hidden lib-menu-reveal
+shot library-menu-missing.png
+click-id lib-menu-open
+expect library: ok open=true
+keys escape
+answer "out:.kept/loose.fff"
+right-click-id lib-scan-6
+click-id lib-menu-locate
+wait-for missing=0 shown
+# Open goes to Edit.
+right-click-id lib-scan-0
+click-id lib-menu-open
+wait-for linked doc
+expect library: ok open=false
