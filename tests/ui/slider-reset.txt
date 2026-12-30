@@ -1,0 +1,33 @@
+# A double-click on a slider resets it, on its thumb and on its track. The thumb has room at the
+# ends of its travel, so it does not touch the label.
+sim
+idle 60
+click-id mode-edit
+click-id tab-develop
+expect exposure=+0.00
+drag-id slider-exp 40 0
+idle 30
+expect-not exposure=+0.00
+expect undo=1 redo=0
+# On the thumb: one undo step, and Undo brings the value back.
+double-click-id slider-exp 40
+idle 30
+expect exposure=+0.00
+expect undo=2 redo=0
+keys secondary-z
+idle 30
+expect-not exposure=+0.00
+# On the track, away from the thumb.
+double-click-id slider-exp -30
+idle 30
+expect exposure=+0.00
+# One click still moves the thumb.
+drag-id slider-exp -30 0
+idle 30
+expect-not exposure=+0.00
+# FlexColor's sliders: Shadow depth starts at the left end of its track, next to its long label.
+click-id film-pos
+idle 30
+expect engine: Classic
+scroll-to slider-sdepth
+shot slider-reset-flexcolor.png

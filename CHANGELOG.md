@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- Double-click a slider in Edit to set it back to its start value. Slider handles no longer touch the names next to them, such as **Shadow depth** ([#912](https://github.com/narrowstacks/flexdrum/pull/912)).
 - When a preview of a negative has only one crop, with **Print** or **Flat**, its scan keeps the automatic color fit of the preview. Before, it got a new fit from the crop alone and could look cooler or darker than the preview ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - Text across the app is shorter and clearer. Warnings about files, exports and linked scans say what you can lose, and errors say what to do next ([#858](https://github.com/narrowstacks/flexdrum/pull/858)).
 - `flexctl inspect` now reads only the file information and the previews it needs, so it can check large 3F files faster ([#577](https://github.com/narrowstacks/flexdrum/issues/577)).

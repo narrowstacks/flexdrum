@@ -344,7 +344,11 @@ impl Workspace {
         } else {
             Fill::Left
         };
-        let reset = cx.listener(move |this, _, window, cx| this.reset_knob(id, window, cx));
+        let ws = cx.weak_entity();
+        let reset = move |window: &mut Window, cx: &mut App| {
+            // The workspace is gone only when its window is.
+            let _ = ws.update(cx, |this, cx| this.reset_knob(id, window, cx));
+        };
         // The color sliders show their colors on the track, low end to high end (issue 722).
         // A higher balance is less of its channel (`NegativeParams::place`), so the channel's
         // color is at the low end and its opposite at the high end; the color balance knobs
