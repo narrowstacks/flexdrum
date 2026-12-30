@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
-use super::{JobState, SaveState, Sheet, Workspace};
+use super::{Doc, JobState, SaveState, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -55,6 +55,8 @@ pub(super) struct TasksUi {
     next: u64,
     /// Quit Anyway was chosen: the app quits once the scanner stopped and the scans are saved.
     quitting: bool,
+    /// The scans that could not be saved when Quit Anyway was chosen: the user gave them up.
+    given_up: Vec<u64>,
     /// The wait after Quit Anyway ended (the harness reads it: quitting does not end it).
     quit: bool,
     hold: TaskHold,
@@ -288,9 +290,20 @@ impl Workspace {
             .count()
     }
 
+    /// Open scans whose save failed: quitting loses them.
+    fn unwritten(&self) -> impl Iterator<Item = &Doc> {
+        self.docs.iter().filter(|d| d.unwritten())
+    }
+
+    /// Whether quitting would lose a scan that the user has not given up.
+    fn would_lose_scans(&self) -> bool {
+        let given_up = &self.tasks.given_up;
+        self.unwritten().any(|d| !given_up.contains(&d.id))
+    }
+
     /// Quit: at once when nothing would be lost, else the quit sheet asks.
     pub(super) fn request_quit(&mut self, cx: &mut Context<Self>) {
-        if self.guarding_tasks(cx) == 0 {
+        if self.guarding_tasks(cx) == 0 && !self.would_lose_scans() {
             quit_now(cx);
             return;
         }
@@ -298,10 +311,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closing the window: allowed unless tasks run, in which case the quit sheet asks. After
-    /// Quit Anyway only saves hold it.
+    /// Closing the window: allowed unless tasks run or a scan could not be saved, in which case
+    /// the quit sheet asks. After Quit Anyway only saves and new failures hold it.
     fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.guarding_tasks(cx) == 0 || (self.tasks.quitting && !self.saving()) {
+        let stopped = self.guarding_tasks(cx) == 0 || (self.tasks.quitting && !self.saving());
+        if stopped && !self.would_lose_scans() {
             return true;
         }
         self.sheet = Some(Sheet::QuitWhileBusy);
@@ -312,12 +326,14 @@ impl Workspace {
     /// The quit sheet closed without quitting: a wait after Quit Anyway ends.
     pub(super) fn keep_running(&mut self) {
         self.tasks.quitting = false;
+        self.tasks.given_up.clear();
     }
 
     /// Quit Anyway: cancels the scan and a restore, gives them a moment to stop, lets saves
-    /// finish, then quits.
+    /// finish, then quits. When one of those saves fails, it asks again instead.
     fn quit_anyway(&mut self, cx: &mut Context<Self>) {
         self.tasks.quitting = true;
+        self.tasks.given_up = self.unwritten().map(|d| d.id).collect();
         self.release_export_names();
         if self.busy {
             self.session.cancel();
@@ -328,7 +344,7 @@ impl Workspace {
         let mut since = Instant::now();
         cx.spawn(async move |this, cx| {
             loop {
-                let ready = this.update(cx, |w, _| {
+                let ready = this.update(cx, |w, cx| {
                     // Keep Running: stay open.
                     if !w.tasks.quitting {
                         return None;
@@ -336,6 +352,11 @@ impl Workspace {
                     let saving = w.saving();
                     if saving {
                         since = Instant::now();
+                    } else if w.would_lose_scans() {
+                        w.keep_running();
+                        w.sheet = Some(Sheet::QuitWhileBusy);
+                        cx.notify();
+                        return None;
                     }
                     let stopping = w.busy || w.restoring() || w.library.linking();
                     Some(may_quit(saving, stopping, since.elapsed()))
@@ -452,12 +473,15 @@ impl Workspace {
             .into_iter()
             .filter(|t| t.guards_quit)
             .collect();
+        let unwritten: Vec<&Doc> = self.unwritten().collect();
         let text = if self.tasks.quitting {
-            t!("quit-stopping")
-        } else if tasks.is_empty() {
-            t!("quit-all-done")
+            Some(t!("quit-stopping"))
+        } else if !tasks.is_empty() {
+            Some(t!("quit-tasks-running"))
+        } else if unwritten.is_empty() {
+            Some(t!("quit-all-done"))
         } else {
-            t!("quit-tasks-running")
+            None
         };
         let mut rows = div().v_flex().py_1();
         for (n, t) in tasks.iter().enumerate() {
@@ -467,7 +491,22 @@ impl Workspace {
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(text))
+            .when(!unwritten.is_empty(), |d| {
+                let names = unwritten.iter().map(|d| d.name.as_str());
+                d.child(
+                    div()
+                        .text_role(TextRole::Body, cx)
+                        .child(t!("quit-not-saved", count = unwritten.len())),
+                )
+                .child(tid(
+                    "quit-not-saved",
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.danger)
+                        .child(super::names_shown(names)),
+                ))
+            })
+            .children(text.map(|text| div().text_role(TextRole::Body, cx).child(text)))
             .when(!tasks.is_empty(), |d| {
                 d.child(
                     div()
@@ -495,7 +534,7 @@ impl Workspace {
                         "quit-anyway",
                         button(
                             "quit-anyway",
-                            if tasks.is_empty() {
+                            if tasks.is_empty() && unwritten.is_empty() {
                                 ButtonKind::Primary
                             } else {
                                 ButtonKind::Danger
@@ -503,7 +542,9 @@ impl Workspace {
                             ButtonSize::Small,
                             cx,
                         )
-                        .label(if tasks.is_empty() {
+                        .label(if !unwritten.is_empty() {
+                            t!("quit-without-saving")
+                        } else if tasks.is_empty() {
                             t!("quit-quit")
                         } else {
                             t!("quit-stop-and-quit")

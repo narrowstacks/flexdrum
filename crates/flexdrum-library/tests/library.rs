@@ -993,6 +993,31 @@ mod fixity {
             .scan_backups(&AtomicBool::new(false), &mut |_, _, _| {})
             .unwrap();
         assert_eq!((rep.hashed, rep.cached), (0, 3));
+        // A folder that is not there, or a search that was stopped, is reported, and the copies
+        // that are already known stay.
+        let away = dir.join("unplugged");
+        std::fs::rename(&other, &away).unwrap();
+        let rep = lib
+            .scan_backups(&AtomicBool::new(false), &mut |_, _, _| {})
+            .unwrap();
+        assert_eq!(rep.unavailable.len(), 1, "{rep:?}");
+        assert!(rep.unavailable[0].ends_with("backup2") && !rep.cancelled);
+        assert_eq!(lib.fixity_summary().unwrap().many_backups, 1);
+        std::fs::rename(&away, &other).unwrap();
+        let rep = lib
+            .scan_backups(&AtomicBool::new(true), &mut |_, _, _| {})
+            .unwrap();
+        assert!(rep.cancelled && rep.unavailable.is_empty(), "{rep:?}");
+        // One that goes away during the search is reported too.
+        let rep = lib
+            .scan_backups(&AtomicBool::new(false), &mut |i, _, _| {
+                if i == 0 {
+                    std::fs::rename(&other, &away).unwrap();
+                }
+            })
+            .unwrap();
+        assert_eq!(rep.unavailable.len(), 1, "{rep:?}");
+        std::fs::rename(&away, &other).unwrap();
         lib.remove_backup_folder(&other).unwrap();
         assert_eq!(lib.fixity_summary().unwrap().many_backups, 0);
         assert_eq!(lib.fixity_summary().unwrap().one_backup, 1);

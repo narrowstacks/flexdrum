@@ -17,6 +17,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::help_window::{self, HelpWindow};
+use super::shortcuts;
 use super::testid::tid;
 use crate::help::{self, Block, Inline, Target, Topic};
 use crate::icons::IconName;
@@ -594,8 +595,12 @@ impl Workspace {
             ))
             .child(tid(
                 "help-close",
-                tool_button("help-close", IconName::X, crate::t!("help-close"))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_help(window, cx))),
+                tool_button(
+                    "help-close",
+                    IconName::X,
+                    shortcuts::with_hint(&crate::t!("help-close"), "ToggleHelp", cx),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_help(window, cx))),
             ));
         let search = self.help.search.as_ref().map(|input| {
             div()

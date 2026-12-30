@@ -436,7 +436,9 @@ impl Workspace {
         ] {
             brush = brush.child(
                 segment(id, &label, None, self.dust_ui.brush == b, !can_brush, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_brush(b, cx))),
+                    .when(can_brush, |s| {
+                        s.on_click(cx.listener(move |this, _, _, cx| this.set_brush(b, cx)))
+                    }),
             );
         }
         let mut sizes = segmented(cx);
@@ -448,11 +450,14 @@ impl Workspace {
             ][n]
                 .clone();
             sizes = sizes.child(
-                segment(id, &label, None, self.dust_ui.size == size, !can_brush, cx).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.dust_ui.size = size;
-                        cx.notify();
-                    }),
+                segment(id, &label, None, self.dust_ui.size == size, !can_brush, cx).when(
+                    can_brush,
+                    |s| {
+                        s.on_click(cx.listener(move |this, _, _, cx| {
+                            this.dust_ui.size = size;
+                            cx.notify();
+                        }))
+                    },
                 ),
             );
         }
@@ -463,7 +468,11 @@ impl Workspace {
                     switch("dust-on", cx)
                         .label(t!("dust-on"))
                         .checked(on)
-                        .on_click(cx.listener(|this, _: &bool, _, cx| {
+                        .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                            // The brush buttons go gray: nothing else could put it away.
+                            if on {
+                                this.put_brush_away();
+                            }
                             this.set_dust(|d| d.on = !d.on, Step::New, cx)
                         })),
                 )),

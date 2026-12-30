@@ -713,7 +713,7 @@ state skipped`. A file with no record exits 1 with `not a Flexdrum export`.
 ### update-export
 
 ```sh
-flexctl update-export FILE [--library DB] [--source SCAN.fff] [--setting library|export] [--force]
+flexctl update-export FILE [--library DB] [--source SCAN.fff [--any-source]] [--setting library|export] [--force]
 ```
 
 Re-renders an export in place from its source scan, with the same format, size and color
@@ -725,6 +725,7 @@ the command line side of "Edit in Flexdrum" from Lightroom or Capture One.
 | `--setting library` | Render the scan's current setting in the library, its latest edits (default). |
 | `--setting export` | Render the setting stored in the export, the same picture again. |
 | `--source FILE` | The source 3F, when neither the library nor the recorded path finds it (a moved archive). |
+| `--any-source` | Use the `--source` file even when it is not the scan that the export was made from. |
 | `--force` | Rewrite the file even when its image data was edited in another program, the library has no record of writing it, or there is no library to check against. |
 
 ```
@@ -733,7 +734,9 @@ updated web.jpg (976 x 1200 px) from /Users/me/scans/neg.fff
 ```
 
 When the source cannot be found it exits 1 and suggests connecting the drive, `library relink`
-or `--source`.
+or `--source`. When `--source` names a different scan, or the same scan with settings saved since, it
+exits 1 and leaves the export as it is; `--any-source` uses the file anyway. The file that the command finds without `--source`
+is not compared, so naming it gives the same result as leaving `--source` out.
 
 ## Rolls and names
 

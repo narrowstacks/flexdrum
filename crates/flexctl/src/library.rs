@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 use flexdrum_library::cache::DEFAULT_CAP_BYTES;
-use flexdrum_library::{Cache, ConfigDir, Filter, FixityOptions, Library, Restored};
+use flexdrum_library::{BackupReport, Cache, ConfigDir, Filter, FixityOptions, Library, Restored};
 
 use crate::Result;
 
@@ -124,6 +124,16 @@ enum LibraryCmd {
 fn progress_line(tty: bool, done: usize, total: usize, file: &Path) {
     if tty && !file.as_os_str().is_empty() {
         eprint!("\r{done}/{total} {}\x1b[K", file.display());
+    }
+}
+
+/// Clears the progress line and names the backup folders that the search could not read.
+fn backups_not_searched(rep: &BackupReport, tty: bool) {
+    if tty {
+        eprint!("\r\x1b[K");
+    }
+    for d in &rep.unavailable {
+        eprintln!("not available: {}", d.display());
     }
 }
 
@@ -304,7 +314,8 @@ pub fn run(args: LibraryArgs) -> Result<()> {
             let tty = std::io::stderr().is_terminal();
             let never = std::sync::atomic::AtomicBool::new(false);
             if backups {
-                lib.scan_backups(&never, &mut |d, t, f| progress_line(tty, d, t, f))?;
+                let rep = lib.scan_backups(&never, &mut |d, t, f| progress_line(tty, d, t, f))?;
+                backups_not_searched(&rep, tty);
             }
             let opts = FixityOptions {
                 due_days: if all {
@@ -419,12 +430,7 @@ pub fn run(args: LibraryArgs) -> Result<()> {
                 let tty = std::io::stderr().is_terminal();
                 let never = std::sync::atomic::AtomicBool::new(false);
                 let rep = lib.scan_backups(&never, &mut |d, t, f| progress_line(tty, d, t, f))?;
-                if tty {
-                    eprint!("\r\x1b[K");
-                }
-                for d in &rep.unavailable {
-                    eprintln!("not available: {}", d.display());
-                }
+                backups_not_searched(&rep, tty);
                 println!("{} copies hashed, {} already known", rep.hashed, rep.cached);
             }
             backup_summary(&lib)?;

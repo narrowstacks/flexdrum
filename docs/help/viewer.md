@@ -12,6 +12,7 @@ Previews stay at the left end of the filmstrip, so you can always select a previ
 Right-click a picture in the filmstrip to open a menu for that picture: rotate or flip, copy and paste adjustments, reset the edits, export and close. If you selected more than one picture, right-click one of them to use the menu on all of them. **Copy Adjustments** copies only from the picture that you right-click. The menu of a crop turns or deletes that crop. In **Edit**, a Library scan that is not open has a short menu: **Open**, **Rating** and the location of the file.
 
 - Scroll or pinch to zoom. At 100%, each pixel of the scan is one pixel on the screen.
+- In the bar, click **Fit** to see all of the picture, or **100%** to see its actual pixels. **100%** is not available when the picture is smaller than the viewer.
 - Drag to move the picture when you zoom in.
 - Drag on a preview to add a crop. Each crop's number, size and resolution show next to the crop, not on the picture. The selected crop also shows its size in pixels, and its turn and flip buttons.
 - Press Z to zoom to the selected crop, and Z again to see all of the picture. Press ] or [ to go to the next or previous crop at the same zoom.
