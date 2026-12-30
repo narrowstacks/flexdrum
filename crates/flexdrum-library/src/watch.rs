@@ -17,6 +17,9 @@ use crate::{Library, SyncReport};
 
 /// A path is looked at once nothing happened to it for this long.
 const QUIET: Duration = Duration::from_secs(2);
+/// Changes this close together are looked at as one. Windows and Linux report a rename as two
+/// changes, the old name and the new one: apart, the scan would be missing for a moment.
+const TOGETHER: Duration = Duration::from_millis(500);
 /// A file that is still being written, or locked, is looked at less and less often.
 const MAX_WAIT: Duration = Duration::from_secs(60);
 /// How often it checks whether a folder came back or went away.
@@ -46,10 +49,14 @@ impl Pending {
         self.0.entry(path).or_insert((now + wait, wait));
     }
 
-    /// Takes the paths that are due, with how long each one waited.
+    /// Takes the paths that are due, with how long each one waited. Those due `TOGETHER` with
+    /// them come too.
     fn due(&mut self, now: Instant) -> Vec<(PathBuf, Duration)> {
+        if self.next().is_none_or(|at| at > now) {
+            return Vec::new();
+        }
         let due: Vec<_> = (self.0.iter())
-            .filter(|(_, (at, _))| *at <= now)
+            .filter(|(_, (at, _))| *at <= now + TOGETHER)
             .map(|(p, (_, wait))| (p.clone(), *wait))
             .collect();
         for (p, _) in &due {
@@ -306,6 +313,20 @@ mod tests {
         assert_eq!(p.due(t + QUIET * 2), [(a.clone(), QUIET * 2)]);
         p.again(a.clone(), MAX_WAIT, t);
         assert_eq!(p.due(t + MAX_WAIT), [(a, MAX_WAIT)]);
+    }
+
+    #[test]
+    fn both_names_of_a_rename_are_looked_at_together() {
+        let t = Instant::now();
+        let (old, new) = (PathBuf::from("/s/roll"), PathBuf::from("/s/Roll 7"));
+        let mut p = Pending::default();
+        p.changed(old.clone(), t);
+        p.changed(new.clone(), t + Duration::from_millis(20));
+        p.changed(PathBuf::from("/s/later.fff"), t + QUIET / 2);
+        let mut due: Vec<_> = p.due(t + QUIET).into_iter().map(|(p, _)| p).collect();
+        due.sort();
+        assert_eq!(due, [new, old]);
+        assert_eq!(p.next(), Some(t + QUIET / 2 + QUIET));
     }
 
     #[test]

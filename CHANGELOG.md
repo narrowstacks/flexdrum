@@ -146,6 +146,13 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - **Stop and Quit** now saves every scan that has arrived before Flexdrum quits, however long that takes. Before, a scan that had just arrived was lost ([#860](https://github.com/narrowstacks/flexdrum/issues/860)).
 - If a scan could not be saved, for example because the disk is full, Flexdrum now asks before you quit or close the scan. Before, it quit without a question and the scan was lost ([#867](https://github.com/narrowstacks/flexdrum/issues/867)).
 - A scan that arrives when the output folder is not available, for example because its drive was unplugged, now opens as not saved, and **Save As 3F** can save it to a different folder. Before, the scan was lost ([#871](https://github.com/narrowstacks/flexdrum/issues/871)).
+- **File > Open Recent**: when you click a file that is not found, Flexdrum asks you to select it at its new place, then opens it and corrects the list. Before, the click only showed an error ([#802](https://github.com/narrowstacks/flexdrum/issues/802)).
+- **Update Export** and `flexctl update-export` no longer use a different scan that was saved over the source scan of an export. Before, they could put a different picture in the export ([#903](https://github.com/narrowstacks/flexdrum/issues/903)).
+- On Windows and Linux, you can select files to import into the Library and into the setups, and select an application to open exports with. A new button next to **Import...** selects a folder. Before, the window showed only folders ([#905](https://github.com/narrowstacks/flexdrum/issues/905)).
+- On Linux, headings and other bold text show in bold again when the system font is one file for all weights, such as Adwaita Sans on GNOME. Flexdrum then uses its own font, IBM Plex Sans ([#915](https://github.com/narrowstacks/flexdrum/issues/915)).
+- Some scanners can report the name of a different model. Flexdrum now shows the model that it finds in the full reply of the scanner, and plans the scans for it. This is not tested with a real Progression or Precision ([#906](https://github.com/narrowstacks/flexdrum/issues/906)).
+- 3F files that Flexdrum saves always say if **Remove dust** is on or off, so FlexColor does not have to assume it ([#830](https://github.com/narrowstacks/flexdrum/issues/830)).
+- On Windows, a scan that you rename in a followed folder keeps its edits every time ([#870](https://github.com/narrowstacks/flexdrum/issues/870)).
 
 ## [0.1.2] - 2026-12-14
 

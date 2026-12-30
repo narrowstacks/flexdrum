@@ -862,6 +862,8 @@ pub struct Workspace {
     last_crops: Option<last_crops::LastCrops>,
     /// Open Recent's files that were not found at the last check (issue 754).
     recent_missing: std::collections::HashSet<PathBuf>,
+    /// A missing recent file and the file that was selected for it, until that one opens.
+    recent_found: Option<(PathBuf, PathBuf)>,
     /// The Check focus popover's state; None when closed.
     focus_check: Option<focus_check::FocusCheck>,
     /// The Detail view's scan over a preview; None when there is none.
@@ -1193,6 +1195,7 @@ impl Workspace {
             crop_pick: Default::default(),
             last_crops: None,
             recent_missing: Default::default(),
+            recent_found: None,
             focus_check: None,
             detail: None,
             aspect: Aspect::Free,

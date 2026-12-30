@@ -113,6 +113,9 @@ pub enum Event {
         simulated: bool,
         /// A connection lost earlier came back (by itself or with [`Command::Reconnect`]).
         reconnected: bool,
+        /// The model as the driver knows it, from the whole inquiry. The name alone can stand for
+        /// another one ([`Model::from_name`]). None from an older host.
+        model: Option<Model>,
     },
     Rows(RowBand),
     /// The connection ended: asked for (`reason` None), or lost because the scanner went away

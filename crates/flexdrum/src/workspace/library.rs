@@ -27,7 +27,7 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::pick::{PickKind, pick_path, pick_paths};
+use super::pick::{PickKind, files_or_folders, mixes_files_and_folders, pick_path, pick_paths};
 use super::prefs::config_dir;
 use super::strip_menu::StripCell;
 use super::tasks::Task;
@@ -568,13 +568,12 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn choose_library_import(&mut self, cx: &mut Context<Self>) {
-        pick_paths(
-            cx,
-            PickKind::FilesOrFolders,
-            &t!("library-import-button"),
-            |w, paths, cx| w.library_import(paths, cx),
-        );
+    /// Asks for the scans to import: files, folders or, where one dialog has both, either
+    /// ([`files_or_folders`]).
+    pub(super) fn choose_library_import(&mut self, kind: PickKind, cx: &mut Context<Self>) {
+        pick_paths(cx, kind, &t!("library-import-button"), |w, paths, cx| {
+            w.library_import(paths, cx)
+        });
     }
 
     /// Looks for missing files in `root` (and near where they were).
@@ -1484,10 +1483,33 @@ impl Workspace {
                     button("lib-import", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::FolderInput))
                         .label(t!("library-import"))
-                        .tooltip(t!("library-import-tip"))
+                        .tooltip(if mixes_files_and_folders(cx) {
+                            t!("library-import-tip")
+                        } else {
+                            t!("library-import-files-tip")
+                        })
                         .disabled(ui.busy.is_some())
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_library_import(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choose_library_import(files_or_folders(cx), cx)
+                        })),
                 ))
+                .when(!mixes_files_and_folders(cx), |d| {
+                    d.child(tid(
+                        "lib-import-folder",
+                        button(
+                            "lib-import-folder",
+                            ButtonKind::Secondary,
+                            ButtonSize::XSmall,
+                            cx,
+                        )
+                        .icon(icon(IconName::Folder))
+                        .tooltip(t!("library-import-folder-tip"))
+                        .disabled(ui.busy.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choose_library_import(PickKind::Folders, cx)
+                        })),
+                    ))
+                })
                 .child(tid(
                     "lib-relink",
                     button("lib-relink", ButtonKind::Ghost, ButtonSize::XSmall, cx)

@@ -743,7 +743,7 @@ the command line side of "Edit in Flexdrum" from Lightroom or Capture One.
 | `--setting library` | Render the scan's current setting in the library, its latest edits (default). |
 | `--setting export` | Render the setting stored in the export, the same picture again. |
 | `--source FILE` | The source 3F, when neither the library nor the recorded path finds it (a moved archive). |
-| `--any-source` | Use the `--source` file even when it is not the scan that the export was made from. |
+| `--any-source` | Use the `--source` file, or the file at the recorded path, even when it is not the scan that the export was made from. |
 | `--force` | Rewrite the file even when its image data was edited in another program, the library has no record of writing it, or there is no library to check against. |
 
 ```
@@ -752,9 +752,12 @@ updated web.jpg (976 x 1200 px) from /Users/me/scans/neg.fff
 ```
 
 When the source cannot be found it exits 1 and suggests connecting the drive, `library relink`
-or `--source`. When `--source` names a different scan, or the same scan with settings saved since, it
-exits 1 and leaves the export as it is; `--any-source` uses the file anyway. The file that the command finds without `--source`
-is not compared, so naming it gives the same result as leaving `--source` out.
+or `--source`. When `--source` names a different scan, it exits 1 and leaves the export as it is;
+`--any-source` uses the file anyway. The command compares the scan data, so a scan that you saved
+again with new settings is still the same scan. If you saved it in the other flavor, the command
+cannot compare it and also stops. It also stops when another scan was saved over the
+source file. Exports from Flexdrum 0.1.2 and earlier do not record the scan data: for them, the command
+compares the full file, or the record in the library.
 
 ## Rolls and names
 
