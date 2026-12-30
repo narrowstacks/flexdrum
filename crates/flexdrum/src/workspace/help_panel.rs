@@ -131,6 +131,9 @@ pub(super) struct HelpState {
     scroll: ScrollHandle,
     /// The help window, while it is open (`Settings::help_window`).
     window: Option<(AnyWindowHandle, WeakEntity<HelpWindow>)>,
+    /// The code box that was copied last, by its place in the shown topic: its button shows a
+    /// check mark until another copy or another topic.
+    copied: Option<String>,
 }
 
 /// The tagged elements under the pointer, outermost first.
@@ -437,6 +440,7 @@ impl Workspace {
     /// Shows the place `to`, scrolled as it says.
     fn arrive(&mut self, to: Visit, cx: &mut Context<Self>) {
         self.help.topic = to.topic;
+        self.help.copied = None;
         self.help.scroll.set_offset(point(px(0.), px(to.scroll)));
         self.help_changed(cx);
     }
@@ -1027,19 +1031,42 @@ impl Workspace {
                 .border_color(p.border)
                 .children(self.help_blocks(key, blocks, cx))
                 .into_any_element(),
-            Block::Code(code) => text
-                .id(SharedString::from(format!("help-code{key}")))
-                .overflow_x_scroll()
-                // An up or down scroll over the code moves the page, not the code.
-                .restrict_scroll_to_axis()
-                .px_2()
-                .py_1p5()
-                .rounded(px(p.radius.control))
-                .bg(p.raised)
-                .font_family(cx.theme().mono_font_family.clone())
-                .whitespace_nowrap()
-                .child(code.clone())
-                .into_any_element(),
+            Block::Code(code) => {
+                let group = SharedString::from(format!("help-code{key}"));
+                tid(
+                    group.clone(),
+                    text.relative()
+                        .group(group.clone())
+                        .rounded(px(p.radius.control))
+                        .bg(p.raised)
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("help-code-text{key}")))
+                                .overflow_x_scroll()
+                                // An up or down scroll over the code moves the page, not the code.
+                                .restrict_scroll_to_axis()
+                                .px_2()
+                                .py_1p5()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .whitespace_nowrap()
+                                .child(code.clone()),
+                        )
+                        // Only under the pointer, so it does not cover the end of a long line.
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .right_0()
+                                .p(px(3.))
+                                .rounded(px(p.radius.control))
+                                .bg(p.raised)
+                                .opacity(0.)
+                                .group_hover(group, |d| d.opacity(1.))
+                                .child(self.copy_code_button(key, code, cx)),
+                        ),
+                )
+                .into_any_element()
+            }
             Block::Rule => div()
                 .my_1()
                 .h(px(1.))
@@ -1089,6 +1116,25 @@ impl Workspace {
             },
             Block::Link { label, url } => self.help_web_link(key, label, url.clone(), cx),
         }
+    }
+
+    /// The button that puts a code box on the clipboard.
+    fn copy_code_button(&self, key: &str, code: &str, cx: &mut Context<Self>) -> AnyElement {
+        let id = SharedString::from(format!("help-copy{key}"));
+        let (mark, tip) = match self.help.copied.as_deref() == Some(key) {
+            true => (IconName::Check, crate::t!("help-code-copied")),
+            false => (IconName::Copy, crate::t!("help-code-copy")),
+        };
+        let (key, code) = (key.to_string(), code.to_string());
+        tid(
+            id.clone(),
+            tool_button(id, mark, tip).on_click(cx.listener(move |this, _, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                this.help.copied = Some(key.clone());
+                this.help_changed(cx);
+            })),
+        )
+        .into_any_element()
     }
 
     /// A line that is only a link to another topic: a row with an arrow, as in the topic list.

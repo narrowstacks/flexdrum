@@ -47,8 +47,8 @@ strikethrough and bare links).
   item above it.
 - Inline `**bold**` for the names of controls, `` `code` `` for commands, file names and typed
   text, `*italic*`, `~~strikethrough~~` and `[label](target)` links.
-- Code blocks between ```` ``` ```` lines for commands to copy, `> ` quotes, and `---` for a line
-  between parts.
+- Code blocks between ```` ``` ```` lines for commands to copy (each one has a copy button in the
+  app), `> ` quotes, and `---` for a line between parts.
 - Tables, kept to two or three short columns, because the help panel is 300 pixels wide.
 - Link targets: `help:<topic id>` for another topic, `https://...` for a web page. A line that is
   only a link shows as a button.
