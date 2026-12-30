@@ -53,7 +53,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
-- An optional AI dust detector finds hairs and lint on negatives that the other detectors can miss. It is a 12 MB download from the Dust section, the welcome guide or **Settings > Application**, and it works on your computer ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- An optional AI dust detector finds hairs and lint on negatives that the other detectors can miss. It is a 12 MB download from the Dust section, the welcome guide or **Settings > Application**, and it works on your computer ([#928](https://github.com/narrowstacks/flexdrum/pull/928)).
 - The Welcome Guide starts with a notice: Flexdrum is beta software, it is not official Hasselblad software, and you use it at your own risk. Two boxes let you agree, and a button opens the GitHub page where you can report problems. If you used an earlier version, only the notice shows, one time ([#894](https://github.com/narrowstacks/flexdrum/pull/894)).
 - On Linux, when Flexdrum was installed with Homebrew or as an AppImage and the setup for scanner access was not done, the toolbar, the welcome guide and **Settings > Connect** show the command that does it, with **Copy Command** ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - Flexdrum can scan with a Flextight Photo. It is tested with a real scanner on Linux, with the app and with `flexctl` ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
