@@ -15,7 +15,7 @@ one-item-appcast-per-release model.
 | macOS 10.13+, Windows, Linux | `flexctl-<v>-<platform>.zip`: `flexctl` alone, for machines without the app (platform `macos`, `windows-x64`, `windows-arm64`, `linux-x86_64`, `linux-aarch64`) | `flexctl self-update`, from `flexctl.json` |
 
 Every release also carries `SHA256SUMS`, and the install scripts `install.sh` and `install.ps1`
-(from `packaging/install/`) that the README's one-line commands run. The `.deb` installs the udev rule
+(from `packaging/install/`) that the one-line commands in `docs/cli.md` run. The `.deb` installs the udev rule
 (`packaging/linux/60-flexdrum.rules`) that lets the logged-in user reach the scanner; and what
 finds a SCSI scanner that was turned on late. For the other installs,
 `packaging/linux/scanner-access.sh` installs the same files.
