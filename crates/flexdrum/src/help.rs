@@ -400,8 +400,9 @@ impl Reader<'_> {
             Node::Blockquote(q) => Block::Quote(self.blocks(&q.children)),
             Node::Code(c) => Block::Code(c.value.clone()),
             Node::ThematicBreak(_) => Block::Rule,
-            Node::Table(t) => Block::Table(
-                t.children
+            Node::Table(t) => {
+                let mut rows: Vec<Vec<Vec<Run>>> = t
+                    .children
                     .iter()
                     .filter_map(Node::children)
                     .map(|cells| {
@@ -410,8 +411,12 @@ impl Reader<'_> {
                             .map(|c| self.runs(c.children().map_or(&[], Vec::as_slice)))
                             .collect()
                     })
-                    .collect(),
-            ),
+                    .collect();
+                // As on GitHub, the header sets the number of cells in each row.
+                let columns = rows.first().map_or(0, Vec::len);
+                rows.iter_mut().for_each(|r| r.resize(columns, Vec::new()));
+                Block::Table(rows)
+            }
             other => Block::Paragraph(vec![Run {
                 text: self.unknown(other),
                 marks: Marks::default(),
@@ -724,6 +729,20 @@ mod tests {
                 "flexctl scan\n  --sim",
                 "A B 1 2"
             ]
+        );
+    }
+
+    #[test]
+    fn table_rows_have_the_cells_of_the_header() {
+        let b = blocks("| A | B |\n| - | - |\n| 1 |\n| 1 | 2 | 3 |\n");
+        let cell = |s: &str| vec![text(s)];
+        assert_eq!(
+            b,
+            vec![Block::Table(vec![
+                vec![cell("A"), cell("B")],
+                vec![cell("1"), vec![]],
+                vec![cell("1"), cell("2")],
+            ])]
         );
     }
 

@@ -294,11 +294,14 @@ fn help_follows_the_ui_text_style() {
     }
     for topic in help::topics() {
         let mut variants = vec![topic.title.to_string(), topic.description.to_string()];
-        help::walk(topic.blocks(), &mut |b| {
+        help::walk(topic.blocks(), &mut |b| match b {
             // Lines of code are not sentences.
-            if !matches!(b, help::Block::Code(_)) {
-                variants.push(b.text());
+            help::Block::Code(_) => {}
+            // Each cell stands alone, so a table is not one long sentence.
+            help::Block::Table(rows) => {
+                variants.extend(rows.iter().flatten().map(|c| help::plain(c)));
             }
+            _ => variants.push(b.text()),
         });
         let text = Text {
             id: topic.id.to_string(),

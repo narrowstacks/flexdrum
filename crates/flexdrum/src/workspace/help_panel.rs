@@ -1030,6 +1030,8 @@ impl Workspace {
             Block::Code(code) => text
                 .id(SharedString::from(format!("help-code{key}")))
                 .overflow_x_scroll()
+                // An up or down scroll over the code moves the page, not the code.
+                .restrict_scroll_to_axis()
                 .px_2()
                 .py_1p5()
                 .rounded(px(p.radius.control))
