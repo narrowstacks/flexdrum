@@ -58,6 +58,7 @@ mod selection;
 mod stack;
 mod thumbs;
 
+pub(super) use export::refreshed;
 pub(super) use menu::ScanTarget;
 pub(super) use restore::InUse;
 pub(super) use selection::Move;

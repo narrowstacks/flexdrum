@@ -22,7 +22,7 @@ use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use super::export_draft;
-use super::library::InUse;
+use super::library::{InUse, refreshed};
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Kind;
@@ -80,8 +80,8 @@ struct Snapshot {
     opts: ExportOptions,
     /// The scan to link to; none with Link exports off.
     source: Option<(PathBuf, Option<i64>)>,
-    /// Keeps a restore away from the file until its pixels are read.
-    _held: Option<Arc<InUse>>,
+    /// A Library scan that is not open: keeps a restore away from its file.
+    held: Option<Arc<InUse>>,
 }
 
 /// What an [`ExportDoc`] is written from.
@@ -505,7 +505,7 @@ impl Workspace {
                         doc,
                         opts: self.export_options_for(settings),
                         source: source.clone(),
-                        _held: d.held.clone(),
+                        held: d.held.clone(),
                     }),
                     reserved,
                     trash: d.trash.clone().filter(|_| run.trash),
@@ -523,7 +523,12 @@ impl Workspace {
                 }
             }
         }
-        self.status = t!("status-batch-exporting", count = queued);
+        self.status = if queued > 0 {
+            t!("status-batch-exporting", count = queued)
+        } else {
+            let failed = failed_since(&self.bx.items, self.bx.batch_from);
+            t!("status-batch-done-failed", failed = failed)
+        };
         self.peek_drawer(cx);
         self.run_exports(cx);
     }
@@ -547,7 +552,7 @@ impl Workspace {
                 doc,
                 opts,
                 source,
-                _held: held,
+                held,
             }) = self.bx.items[k].snapshot.take()
             else {
                 self.bx.items.remove(k);
@@ -566,7 +571,10 @@ impl Workspace {
                 let (result, note) = cx
                     .background_executor()
                     .spawn(async move {
-                        let _held = held;
+                        let doc = match &held {
+                            Some(file) => refreshed(doc, file),
+                            None => doc,
+                        };
                         let job = ExportJob {
                             doc: &doc,
                             path: &path,

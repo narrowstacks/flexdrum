@@ -367,6 +367,17 @@ impl Workspace {
             .any(|d| matches!(d.kind(), Kind::Scan { path: Some(q) } if q == p))
     }
 
+    /// Whether `p` is a scan that no export may replace: open in the window or in the library,
+    /// which exports scans that are not open.
+    fn is_scan(&self, p: &Path) -> bool {
+        let known = |lib: &std::sync::Arc<flexdrum_library::Library>| {
+            // An answer that cannot be read counts as yes: the export gets a number.
+            lib.has_file(&flexdrum_library::paths::canonical(p))
+                .unwrap_or(true)
+        };
+        self.is_open(p) || self.library.lib.as_ref().is_some_and(known)
+    }
+
     /// Reserves the file a finished scan is saved to: the scans' preset with the job's roll and
     /// frame and the counters (advanced only now that a file is written), under its policy.
     /// A file that appeared since the batch started gets a number rather than being skipped.
@@ -473,7 +484,7 @@ impl Workspace {
         let p = self.presets().export_preset();
         let t = parse_or_default(&format!("{}{suffix}", p.template));
         let dir = self.output_dir();
-        let open = |p: &Path| self.is_open(p);
+        let open = |p: &Path| self.is_scan(p);
         let place = Place {
             dir: &dir,
             ext,
@@ -493,7 +504,7 @@ impl Workspace {
         place: Option<&(PathBuf, String)>,
     ) -> Vec<std::io::Result<Target>> {
         let conflict = self.presets().export_preset().conflict;
-        let open = |p: &Path| self.is_open(p);
+        let open = |p: &Path| self.is_scan(p);
         let (dir, stem) = place.cloned().unwrap_or_else(|| {
             // The same time as the first file, for a name with the time in it.
             let (e, _) = self.export_name_of(fields.clone());

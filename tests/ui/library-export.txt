@@ -40,3 +40,11 @@ expect export 4: loose Failed
 expect library: ok open=true
 expect-visible export-row-4
 shot library-export-queue.png
+# A file that went away just now, alone: the status says that the export failed.
+rename "scans/2026-041/2026-041 01.fff" ".kept/2026-041 01.fff"
+click-id lib-scan-2
+right-click-id lib-scan-2
+click-id lib-menu-export
+click-id bx-start
+wait-for export 5: 2026-041 #1 Failed
+expect status: Batch export complete, 1 failed
