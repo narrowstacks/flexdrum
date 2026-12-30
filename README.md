@@ -5,6 +5,8 @@ Free, open source scanning software for Hasselblad and Imacon Flextight film sca
 FlexColor, the software that came with these scanners, was made for much older computers and no longer runs on the latest versions of macOS, and has antiquated UI standards. Flexdrum
 is a modern alternative for it, written in Rust using GPUI and GPUI Kit. It runs on macOS, Windows and Linux.
 
+Flexdrum also comes with `flexctl`, a lightweight command-line tool that can run the whole process, from scan to finished file. It can also share a scanner over your network, so an older computer with FireWire or SCSI can stay connected to the scanner while you control it from Flexdrum on a newer one.
+
 **It works with your FlexColor files, in both directions.** Flexdrum opens the 3F files that
 FlexColor made, with their settings. It can also save 3F files that FlexColor 4.8 can open. See
 [how to open and save FlexColor files](https://flexdrum.narrowstacks.dev/docs/open-3f-files).
