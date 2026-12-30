@@ -125,10 +125,6 @@ impl Workspace {
         let this = cx.weak_entity();
         cell.context_menu(move |menu, window, cx| {
             let Ok((rows, target)) = this.update(cx, |w, cx| {
-                if let StripCell::Library(_) = of {
-                    // As a click does: the keys go to the grid, not on to the search field.
-                    window.focus(&w.focus, cx);
-                }
                 let rows = w.strip_menu_rows(of, cx);
                 w.sync_sliders(window, cx);
                 let target = match of {

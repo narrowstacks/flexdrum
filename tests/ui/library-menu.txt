@@ -30,6 +30,15 @@ click-id lib-search
 right-click-id lib-scan-3
 click-id lib-menu-reject
 expect flag=Rejected
+# After the menu the keys go to the grid, not back to the search field.
+keys u
+expect-not flag=Rejected
+click-id lib-search
+right-click-id lib-scan-3
+keys escape
+keys x
+expect flag=Rejected
+expect shown=6
 # Several scans: a right click on one of them keeps the selection.
 click-id lib-scan-0
 click-id lib-scan-1 secondary

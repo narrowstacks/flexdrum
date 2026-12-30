@@ -2363,6 +2363,14 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().truncate().child(one_line(sub)))
                     .children(stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s))),
             );
+        // The keys go to the grid here too. Before the menu opens: when it closes, it gives the
+        // focus back to what had it then.
+        let cell =
+            cell.capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                if ev.button == MouseButton::Right {
+                    window.focus(&this.focus, cx);
+                }
+            }));
         let cell = self.with_strip_menu(cell, StripCell::Library(scan), cx);
         if copies == 0 {
             return cell.into_any_element();
