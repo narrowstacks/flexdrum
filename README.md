@@ -91,6 +91,24 @@ brew install --cask narrowstacks/flexdrum/flexdrum
 - [Roadmap](docs/roadmap/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
 
+## Related Projects
+
+Other people also work on software for these scanners and their files. These projects are not part of
+Flexdrum, and we have not tested them.
+
+- [X1-Scan-ARM](https://github.com/balyves/X1-Scan-ARM): scanning software for the Flextight X1 on
+  Macs with Apple silicon. It is a research project, so read its warnings before you connect a scanner.
+- [Virtual Drum Stack](https://github.com/eigenshell/flextight-shenanigans): scan from a web browser,
+  with a server that runs on Linux, Windows or a Raspberry Pi Pico 2 W. It started with a Flextight
+  Precision II.
+- [FlexColor Reborn](https://github.com/zhoumengyang17/FlexColor-Reborn): opens, converts and edits 3F
+  files on Windows and macOS. It simulates a scanner and uses Flexdrum's
+  [notes on FlexColor](docs/re) as one of its sources.
+- [fcusb](https://github.com/aidanc/fcusb): lets FlexColor 4.0.3 use a Flextight Precision II through an
+  Adaptec USB2Xchange adapter on Windows 10 and 11. It is experimental and for advanced users.
+- [X5 Crop](https://github.com/rrriiicccooo/X5-Crop): cuts TIFF scans of whole film holders from the
+  Flextight X5 into single pictures.
+
 ## License
 
 The app is free software under the [GNU General Public License](LICENSE), version 3 or later. The
