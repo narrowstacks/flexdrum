@@ -75,6 +75,8 @@ impl Workspace {
     pub(super) fn accept_crop(&mut self, cx: &mut Context<Self>) -> bool {
         let accept = self.cropping() && self.sheet.is_none() && !self.holder_open;
         if accept {
+            // A box still being drawn is the crop to accept.
+            self.on_up(cx);
             self.end_cropping(cx);
         }
         accept

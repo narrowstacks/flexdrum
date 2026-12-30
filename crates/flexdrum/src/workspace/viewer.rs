@@ -893,7 +893,7 @@ impl Workspace {
         )
     }
 
-    fn on_up(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn on_up(&mut self, cx: &mut Context<Self>) {
         self.crop_entry.drag.end();
         let Some(g) = self.gesture.take() else { return };
         if let (Gesture::Brush, Some((_, _, w, _))) = (g, self.selected_rect()) {

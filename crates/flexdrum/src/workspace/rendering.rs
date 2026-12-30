@@ -8,6 +8,7 @@ use gpui_kit::*;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::{cube_look, develop, tone};
 
+use super::viewer::display_size;
 use super::{BeforeOf, Doc, HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
 use crate::render::{self, Draft, HistSource, Histogram};
@@ -130,7 +131,7 @@ impl Workspace {
         let mask_key = develop::mask_key(&setting, d.doc().dpi);
         let view = d.view().clone();
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
-        let (doc_id, cropping) = (d.id, d.cropping());
+        let (doc_id, cropping, size) = (d.id, d.cropping(), display_size(d));
         let shown = view.clone();
         let (cache, repairs) = (d.view_cache.clone(), d.repairs.clone());
         cx.spawn(async move |this, cx| {
@@ -152,10 +153,12 @@ impl Workspace {
                     // The crop view opened or closed meanwhile: this picture has the shape of
                     // neither the view on screen nor, maybe, the one it waits for.
                     if d.cropping() != cropping {
+                        d.full_dust.rendered(&mut d.rendered_key);
                         w.ensure_render(i, cx);
                         return cx.notify();
                     }
                     d.stale_view = None;
+                    d.rendered_size = Some(size);
                     if let Some(key) = ref_key
                         && !d
                             .curve_ref

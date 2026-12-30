@@ -563,8 +563,11 @@ pub fn context(action: &str, keys: &str) -> Option<&'static str> {
     if action == "OpenScan" && is_plain(keys) {
         return Some("Workspace && Library && Idle && !Input");
     }
+    // A slider keeps the focus after a click, and Enter does nothing on it.
     if action == "AcceptCrop" && is_plain(keys) {
-        return Some("Workspace && !Library && Idle && !Input");
+        return Some(
+            "(Workspace && !Library && Idle && !Input) || ((Workspace && !Library) > Slider)",
+        );
     }
     Some(match (is_plain(keys), library_scope(action)) {
         (true, None) => "Workspace && !Input",
@@ -778,7 +781,7 @@ mod tests {
     fn enter_opens_a_scan_in_library_and_accepts_the_crop_elsewhere() {
         assert_eq!(
             context("AcceptCrop", "enter"),
-            Some("Workspace && !Library && Idle && !Input")
+            Some("(Workspace && !Library && Idle && !Input) || ((Workspace && !Library) > Slider)")
         );
         let binds = defaults();
         assert!(conflicts(&binds, "enter", "OpenScan").is_empty());

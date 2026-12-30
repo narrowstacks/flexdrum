@@ -170,11 +170,9 @@ impl Workspace {
                             format!(" crop={x},{y},{w}x{h}")
                         }),
                     if d.cropping() { " cropping" } else { "" },
-                    if d.stale_view.is_some() {
-                        " old-picture"
-                    } else {
-                        ""
-                    }
+                    d.stale_view.map_or(String::new(), |s| {
+                        format!(" old-picture={}x{}", s.size.0, s.size.1)
+                    })
                 ),
             };
             let size = d.doc().scan_size();

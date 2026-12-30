@@ -40,3 +40,11 @@ idle 20
 expect cropping
 expect-not old-picture
 expect view render fresh: Some(true)
+# Turned and closed before a picture is ready: the one on screen keeps its own shape.
+render-hold
+keys secondary-] enter
+expect old-picture=256x176
+render-release
+idle 20
+expect-not old-picture
+expect view render fresh: Some(true)

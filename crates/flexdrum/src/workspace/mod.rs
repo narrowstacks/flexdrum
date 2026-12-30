@@ -215,6 +215,8 @@ struct Doc {
     /// The render key of `rendered`: its setting, view color, and whether it is a draft.
     rendered_key: u64,
     rendering: bool,
+    /// The [`viewer::display_size`] of the setting that `rendered` is of.
+    rendered_size: Option<(f32, f32)>,
     /// While `rendered` is still of the other crop view (see [`Doc::set_cropping`]).
     stale_view: Option<StaleView>,
     before: Option<Arc<RenderImage>>,
@@ -251,7 +253,7 @@ struct Doc {
 /// until the picture for the new view lands, or the old one would show stretched to the new shape.
 #[derive(Clone, Copy)]
 struct StaleView {
-    /// Its [`viewer::display_size`].
+    /// [`Doc::rendered_size`].
     size: (f32, f32),
     /// The crop box that it had, as shown.
     crop: Option<Crop>,
@@ -328,6 +330,7 @@ impl Doc {
             full_dust: full_dust::FullDust::default(),
             rendered_key: 0,
             rendering: false,
+            rendered_size: None,
             stale_view: None,
             before: None,
             before_for: None,
@@ -352,9 +355,12 @@ impl Doc {
         if self.open.cropping() == on {
             return false;
         }
+        let size = viewer::display_size(self);
+        let shown = self.rendered_size.unwrap_or(size);
         let old = StaleView {
-            size: viewer::display_size(self),
-            crop: self.view_crops().first().copied(),
+            size: shown,
+            // Just turned, and not rendered so yet: the box is not where the picture has it.
+            crop: (self.view_crops().first().copied()).filter(|_| shown == size),
         };
         if !self.open.set_cropping(on) {
             return false;
