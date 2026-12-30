@@ -88,6 +88,7 @@ impl Workspace {
         let report = self.scanner_report();
         div()
             .v_flex()
+            .children(self.access_card("pref-access", cx))
             .child(self.network_rows(cx))
             .child(self.scanner_model_rows(cx))
             .child(self.firmware_prefs(cx))
