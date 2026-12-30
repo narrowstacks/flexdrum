@@ -10,6 +10,7 @@ mod adjust;
 mod ai_dust;
 mod appearance;
 mod appearance_preview;
+mod auto_rotate;
 mod batch_export;
 mod batch_roll;
 mod batch_start;
@@ -24,6 +25,7 @@ mod densitometer;
 mod detail;
 mod disk_space;
 mod documents;
+mod downloads;
 mod drawer;
 mod dust;
 mod dx;
@@ -219,6 +221,8 @@ struct Doc {
     full_dust: full_dust::FullDust,
     /// Why the AI dust detector could not run on this scan.
     ai_dust_failed: Option<flexdrum_imaging::dust_ai::Error>,
+    /// The turn that automatic rotation gave this scan.
+    auto_turned: Option<auto_rotate::Turned>,
     /// The render key of `rendered`: its setting, view color, and whether it is a draft.
     rendered_key: u64,
     rendering: bool,
@@ -338,6 +342,7 @@ impl Doc {
             repairs: render::RepairCache::default(),
             full_dust: full_dust::FullDust::default(),
             ai_dust_failed: None,
+            auto_turned: None,
             rendered_key: 0,
             rendering: false,
             rendered_size: None,
@@ -799,6 +804,8 @@ pub struct Workspace {
     help: help_panel::HelpState,
     /// The optional AI dust detector: its download and its run.
     ai_dust: ai_dust::AiDust,
+    /// Automatic rotation: its download and its run.
+    auto_rotate: auto_rotate::AutoRotate,
     /// The menu bar above the toolbar on Windows and Linux, which have no native one; None on
     /// macOS.
     menu_bar: Option<Entity<gpui_kit::component::menu::AppMenuBar>>,
@@ -952,6 +959,7 @@ impl Workspace {
         !self.busy
             && !self.setup_preview.busy()
             && !self.ai_dust.busy()
+            && !self.auto_rotate.busy()
             && self.docs.iter().all(|d| {
                 !d.rendering
                     && !d.rendering_before
@@ -1162,6 +1170,7 @@ impl Workspace {
             file_drag: false,
             help: Default::default(),
             ai_dust: ai_dust::AiDust::start(),
+            auto_rotate: auto_rotate::AutoRotate::start(),
             menu_bar: (!crate::platform::MAC)
                 .then(|| gpui_kit::component::menu::AppMenuBar::new(cx)),
             drawer_open: false,

@@ -1,7 +1,6 @@
 //! The optional AI dust detector: gradusnikov's film-dust network (MIT,
 //! <https://github.com/gradusnikov/film-dust>), run by the pure Rust `tract`. The model is not part
-//! of Flexdrum. The user downloads it ([`URL`]), [`install`] checks it against the size and SHA-256
-//! here before it is stored, and it is checked again each time it is loaded.
+//! of Flexdrum: the user downloads it ([`URL`], [`crate::model_file`]).
 //!
 //! The network reads linear transmission in tiles and answers how sure it is that each pixel is
 //! dust. That takes a minute or more on a whole scan, so [`find`] keeps what it found ([`Found`]:
@@ -21,21 +20,24 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use tract_onnx::prelude::*;
 
 use crate::helpers::{Pages, gaussian_blur_exact, gaussian_reach};
 use crate::image::Image;
+pub use crate::model_file::{Error, Network};
+use crate::model_file::{Installed, ModelFile, hex, lock, write};
 use crate::repair::Marks;
 
-/// The model's address: a file of a fixed release, whose content [`SHA256`] pins.
+/// The model's address: a file of a fixed release, whose content is pinned below.
 pub const URL: &str =
     "https://github.com/gradusnikov/film-dust/releases/download/v0.8.0/model.onnx";
 /// The project's page, for credit.
 pub const PROJECT_URL: &str = "https://github.com/gradusnikov/film-dust";
-/// The model's size in bytes.
-pub const SIZE: u64 = 12_251_351;
-const SHA256: &str = "cc800dc64b43312a8f31e89368c708805136e2b28443da5add10ab5d4a4581d2";
-const FILE: &str = "film-dust-v0.8.0.onnx";
+static MODEL: ModelFile = ModelFile {
+    file: "film-dust-v0.8.0.onnx",
+    size: 12_251_351,
+    sha256: "cc800dc64b43312a8f31e89368c708805136e2b28443da5add10ab5d4a4581d2",
+    input: [1, 3, TILE, TILE],
+};
 
 /// Side of the square tiles the network reads, and how far neighbors overlap.
 pub const TILE: usize = 512;
@@ -56,28 +58,11 @@ const WINDOW: f32 = 8.0;
 const IN_MEMORY: usize = 6;
 const ON_DISK: usize = 300;
 
-/// The network: a tile's linear RGB (0 to 1), plane by plane, to its confidences.
-pub type Network = dyn Fn(&[f32]) -> Result<Vec<f32>, String> + Send + Sync;
-
-/// Why there is no result.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum Error {
-    #[error("the AI dust detector is not downloaded")]
-    NotInstalled,
-    #[error("the file is not the expected model")]
-    WrongFile,
-    #[error("stopped")]
-    Stopped,
-    #[error("{0}")]
-    Failed(String),
-}
-
-/// Where the model and the results are, and the network to use in place of the model (tests).
+/// Where the model and the results are.
 #[derive(Clone)]
 struct Place {
-    model: PathBuf,
+    model: Installed,
     results: PathBuf,
-    network: Option<Arc<Network>>,
 }
 
 static PLACE: Mutex<Option<Place>> = Mutex::new(None);
@@ -87,17 +72,12 @@ static RUN: Mutex<()> = Mutex::new(());
 /// How many [`find_first`] calls wait or run: a run of [`find`] makes way for them.
 static FIRST: AtomicUsize = AtomicUsize::new(0);
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// Says where the model is kept (`models`, the user's) and where results are (`results`, a
 /// cache). Nothing is found before this.
 pub fn use_dirs(models: &Path, results: &Path) {
     *lock(&PLACE) = Some(Place {
-        model: models.join(FILE),
+        model: Installed::new(&MODEL, models),
         results: results.to_path_buf(),
-        network: None,
     });
 }
 
@@ -105,7 +85,7 @@ pub fn use_dirs(models: &Path, results: &Path) {
 /// the model.
 pub fn use_network(network: Arc<Network>) {
     if let Some(p) = lock(&PLACE).as_mut() {
-        p.network = Some(network);
+        p.model.use_network(network);
     }
 }
 
@@ -115,75 +95,17 @@ fn place() -> Option<Place> {
 
 /// Whether the model is downloaded (a file of its size; [`find`] checks its content).
 pub fn installed() -> bool {
-    place().is_some_and(|p| {
-        std::fs::metadata(&p.model).is_ok_and(|m| m.len() == SIZE || p.network.is_some())
-    })
-}
-
-fn check(data: &[u8]) -> Result<(), Error> {
-    let right = data.len() as u64 == SIZE && hex(&Sha256::digest(data)) == SHA256;
-    right.then_some(()).ok_or(Error::WrongFile)
+    place().is_some_and(|p| p.model.is_there())
 }
 
 /// Stores the downloaded model when it is the expected file.
 pub fn install(data: &[u8]) -> Result<(), Error> {
-    let p = place();
-    if p.as_ref().is_none_or(|p| p.network.is_none()) {
-        check(data)?;
-    }
-    let p = p.ok_or(Error::NotInstalled)?;
-    write(&p.model, data).map_err(|e| Error::Failed(e.to_string()))
+    place().ok_or(Error::NotInstalled)?.model.install(data)
 }
 
 /// Deletes the model. Results stay: a scan the detector already looked at still has its marks.
 pub fn uninstall() -> io::Result<()> {
-    match place().map(|p| std::fs::remove_file(p.model)) {
-        Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
-}
-
-/// Writes `data` beside `path`, then moves it there, so a stopped write leaves no half file.
-fn write(path: &Path, data: &[u8]) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let part = path.with_extension(format!("part{}", std::process::id()));
-    let done = std::fs::write(&part, data).and_then(|()| std::fs::rename(&part, path));
-    if done.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    done
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// The model, checked and ready to run.
-fn load(path: &Path) -> Result<Arc<Network>, Error> {
-    let data = std::fs::read(path).map_err(|e| match e.kind() {
-        io::ErrorKind::NotFound => Error::NotInstalled,
-        _ => Error::Failed(e.to_string()),
-    })?;
-    check(&data)?;
-    let shape = [1, 3, TILE, TILE];
-    let failed = |e: TractError| Error::Failed(e.to_string());
-    let model = tract_onnx::onnx()
-        .model_for_read(&mut &data[..])
-        .and_then(|m| m.with_input_fact(0, f32::fact(shape).into()))
-        .and_then(|m| m.into_optimized())
-        .and_then(|m| m.into_runnable())
-        .map_err(failed)?;
-    Ok(Arc::new(move |rgb: &[f32]| {
-        let run = || -> TractResult<Vec<f32>> {
-            let input = Tensor::from_shape(&shape, rgb)?;
-            let out = model.run(tvec!(input.into()))?;
-            let out = out[0].cast_to::<f32>()?.into_owned();
-            Ok(out.to_plain_array_view::<f32>()?.iter().copied().collect())
-        };
-        run().map_err(|e| e.to_string())
-    }))
+    place().map_or(Ok(()), |p| p.model.uninstall())
 }
 
 /// How many pixels a side of the scan make one the network reads.
@@ -198,7 +120,10 @@ fn key(linear: &Image, k: usize) -> String {
         Sha256::digest(bytemuck::cast_slice::<u16, u8>(c))
     });
     let mut all = Sha256::new();
-    all.update(format!("{SHA256} {} {} {k}", linear.width, linear.height));
+    all.update(format!(
+        "{} {} {} {k}",
+        MODEL.sha256, linear.width, linear.height
+    ));
     for p in parts {
         all.update(p);
     }
@@ -410,11 +335,7 @@ fn find_when(
     if !progress(0.0) {
         return Err(Error::Stopped);
     }
-    let network = match &p.network {
-        Some(_) if !p.model.exists() => return Err(Error::NotInstalled),
-        Some(n) => n.clone(),
-        None => load(&p.model)?,
-    };
+    let network = p.model.network()?;
     let found = Arc::new(run(linear, k, &*network, threads, progress)?);
     remember(&key, &found);
     if let Err(e) = write(&p.results.join(&key), &found.to_bytes()) {
@@ -797,11 +718,5 @@ mod tests {
             run(&scan, 1, &broken, 2, &|_| true),
             Err(Error::Failed("no".into()))
         );
-    }
-
-    #[test]
-    fn only_the_expected_file_is_installed() {
-        assert_eq!(install(b"not a model"), Err(Error::WrongFile));
-        assert_eq!(install(&vec![0; SIZE as usize]), Err(Error::WrongFile));
     }
 }

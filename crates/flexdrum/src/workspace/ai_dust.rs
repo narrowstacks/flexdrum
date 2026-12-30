@@ -1,5 +1,5 @@
-//! The optional AI dust detector in the app (`flexdrum_imaging::dust_ai`): its download, which
-//! starts from the Dust section, the welcome guide or Settings, and its run on the selected scan.
+//! The optional AI dust detector in the app (`flexdrum_imaging::dust_ai`), an optional
+//! download (`downloads.rs`): what the Dust section says of it, and its run on the selected scan.
 //!
 //! The network takes a minute or more on a scan, so it runs once in the background at low
 //! priority. Until it ends the scan renders with Auto's marks
@@ -12,27 +12,20 @@ use std::time::Duration;
 
 use flexdrum_imaging::develop;
 use flexdrum_imaging::dust_ai::{self, Error};
-use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::component::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::downloads::{Download, Extra, caption};
 use super::prefs::config_dir;
 use super::testid::tid;
-use crate::icons::IconName;
 use crate::t;
-use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button};
-
-/// How long the download can take on a slow connection.
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+use crate::widgets::ButtonKind;
 
 #[derive(Default)]
 pub(super) struct AiDust {
-    installed: bool,
-    downloading: bool,
-    /// Why the last download or removal failed.
-    error: Option<String>,
+    pub(super) download: Download,
     run: Option<Run>,
 }
 
@@ -45,16 +38,8 @@ struct Run {
 }
 
 impl AiDust {
-    pub(super) fn installed(&self) -> bool {
-        self.installed
-    }
-
-    pub(super) fn downloading(&self) -> bool {
-        self.downloading
-    }
-
     pub(super) fn busy(&self) -> bool {
-        self.downloading || self.run.is_some()
+        self.download.downloading || self.run.is_some()
     }
 
     /// Finds the model and the kept results in the user's folders.
@@ -64,20 +49,8 @@ impl AiDust {
         #[cfg(feature = "ui-test")]
         dust_ai::use_network(Arc::new(stand_in));
         AiDust {
-            installed: dust_ai::installed(),
-            ..AiDust::default()
-        }
-    }
-
-    /// The state in a few words, for the welcome guide's Status panel; None when there is
-    /// nothing to say.
-    pub(super) fn note(&self) -> Option<String> {
-        if self.downloading {
-            Some(t!("ai-dust-downloading"))
-        } else if self.installed {
-            Some(t!("ai-dust-downloaded"))
-        } else {
-            self.error.as_ref().map(|_| t!("ai-dust-not-downloaded"))
+            download: Download::start(Extra::Dust),
+            run: None,
         }
     }
 }
@@ -93,27 +66,9 @@ fn stand_in(rgb: &[f32]) -> Result<Vec<f32>, String> {
         .collect())
 }
 
-/// Downloads the model and stores it. Blocking.
-fn download() -> Result<(), String> {
-    #[cfg(feature = "ui-test")]
-    let data = Ok::<_, String>(b"model".to_vec());
-    #[cfg(not(feature = "ui-test"))]
-    let data = flexdrum_update::http_get(
-        dust_ai::URL,
-        DOWNLOAD_TIMEOUT,
-        concat!("Flexdrum/", env!("CARGO_PKG_VERSION")),
-    );
-    #[cfg(feature = "ui-test")]
-    let _ = DOWNLOAD_TIMEOUT;
-    dust_ai::install(&data?).map_err(|e| match e {
-        Error::WrongFile => t!("ai-dust-wrong-file"),
-        e => e.to_string(),
-    })
-}
-
 impl Workspace {
     pub(super) fn ai_dust_state(&self) -> String {
-        let a = &self.ai_dust;
+        let a = &self.ai_dust.download;
         format!(
             "ai dust: installed={} error={} hidden={} ready={}\n",
             a.installed,
@@ -123,44 +78,12 @@ impl Workspace {
         )
     }
 
-    pub(super) fn download_ai_dust(&mut self, cx: &mut Context<Self>) {
-        if self.ai_dust.downloading || self.ai_dust.installed {
-            return;
-        }
-        self.ai_dust.downloading = true;
-        self.ai_dust.error = None;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let done = cx.background_executor().spawn(async { download() }).await;
-            let _ = this.update(cx, |w, cx| {
-                w.ai_dust.downloading = false;
-                w.ai_dust.installed = dust_ai::installed();
-                match done {
-                    Ok(()) => {
-                        w.status = t!("ai-dust-done");
-                        // A scan that a damaged file failed on gets another try.
-                        w.docs.iter_mut().for_each(|d| d.ai_dust_failed = None);
-                    }
-                    Err(e) => {
-                        log::warn!("AI dust download: {e}");
-                        w.status = t!("ai-dust-download-failed", error = e.as_str());
-                        w.ai_dust.error = Some(e);
-                    }
-                }
-                w.ensure_ai_dust(cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn remove_ai_dust(&mut self, cx: &mut Context<Self>) {
-        self.ai_dust.error = None;
-        if let Err(e) = dust_ai::uninstall() {
-            self.status = t!("ai-dust-remove-failed", error = e.to_string());
-        }
-        self.ai_dust.installed = dust_ai::installed();
-        cx.notify();
+    /// The detector is there now.
+    pub(super) fn ai_dust_downloaded(&mut self, cx: &mut Context<Self>) {
+        self.status = t!("ai-dust-done");
+        // A scan that a damaged file failed on gets another try.
+        self.docs.iter_mut().for_each(|d| d.ai_dust_failed = None);
+        self.ensure_ai_dust(cx);
     }
 
     /// Whether document `i` waits for the network: a scan of a negative with the AI detector on.
@@ -271,29 +194,6 @@ impl Workspace {
         .detach();
     }
 
-    /// The button that starts the download, or says that it runs.
-    pub(super) fn ai_dust_download_button(
-        &self,
-        id: &'static str,
-        kind: ButtonKind,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let busy = self.ai_dust.downloading;
-        tid(
-            id,
-            button(id, kind, ButtonSize::Small, cx)
-                .icon(icon(IconName::HardDriveDownload))
-                .label(if busy {
-                    t!("ai-dust-downloading")
-                } else {
-                    t!("ai-dust-download")
-                })
-                .loading(busy)
-                .on_click(cx.listener(|this, _, _, cx| this.download_ai_dust(cx))),
-        )
-        .into_any_element()
-    }
-
     /// The Dust section's part about the detector: the offer to download it, or what it does on
     /// the selected scan. None when there is nothing to say.
     pub(super) fn ai_dust_notice(&self, i: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -301,18 +201,7 @@ impl Workspace {
         let setting = d.setting();
         let dust = develop::dust(&setting);
         let slide = develop::film(&setting).is_positive();
-        let p = palette(cx);
-        let text = |t: String, cx: &App| {
-            div()
-                .text_role(TextRole::Caption, cx)
-                .text_color(palette(cx).muted)
-                .child(t)
-        };
-        let error = self
-            .ai_dust
-            .error
-            .as_ref()
-            .map(|e| t!("ai-dust-download-failed", error = e.as_str()));
+        let installed = self.ai_dust.download.installed;
         if dust.on && dust.level > 0 && dust.detector == develop::DustDetector::Ai {
             let note = if slide {
                 t!("ai-dust-slides")
@@ -329,12 +218,12 @@ impl Workspace {
                 .filter(|e| **e != Error::NotInstalled)
             {
                 t!("ai-dust-failed", error = e.to_string())
-            } else if self.ai_dust.installed {
+            } else if installed {
                 t!("ai-dust-waits")
             } else {
                 t!("ai-dust-missing")
             };
-            let missing = !self.ai_dust.installed && !slide;
+            let missing = !installed && !slide;
             return Some(
                 tid(
                     "ai-dust-note",
@@ -343,113 +232,45 @@ impl Workspace {
                         .items_start()
                         .gap_1p5()
                         .py_1()
-                        .child(text(note, cx))
+                        .child(caption(note, cx))
                         .when(missing, |v| {
-                            v.children(error.map(|e| text(e, cx))).child(
-                                self.ai_dust_download_button(
+                            v.children(self.extra_error(Extra::Dust).map(|e| caption(e, cx)))
+                                .child(self.extra_get_button(
+                                    Extra::Dust,
                                     "ai-dust-get",
                                     ButtonKind::Secondary,
                                     cx,
-                                ),
-                            )
+                                ))
                         }),
                 )
                 .into_any_element(),
             );
         }
-        if self.ai_dust.installed || self.settings.ai_dust_notice_hidden || slide {
+        if installed || self.settings.ai_dust_notice_hidden || slide {
             return None;
         }
-        let card = div()
-            .v_flex()
-            .gap_2()
-            .my_1()
-            .p_2p5()
-            .rounded(px(8.))
-            .bg(p.raised)
-            .child(
-                div()
-                    .v_flex()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_role(TextRole::Label, cx)
-                            .child(t!("ai-dust-offer")),
-                    )
-                    .child(text(t!("ai-dust-offer", "note"), cx))
-                    .child(text(t!("ai-dust-offer", "settings"), cx))
-                    .children(error.map(|e| text(e, cx))),
-            )
-            .child(
-                div()
-                    .h_flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(self.ai_dust_download_button("ai-dust-get", ButtonKind::Secondary, cx))
-                    .child(tid(
-                        "ai-dust-hide",
-                        button("ai-dust-hide", ButtonKind::Ghost, ButtonSize::Small, cx)
-                            .label(t!("ai-dust-hide"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.settings.ai_dust_notice_hidden = true;
-                                this.status = t!("ai-dust-hidden");
-                                this.save_settings(cx);
-                            })),
-                    )),
-            );
-        Some(tid("ai-dust-offer", card).into_any_element())
+        Some(self.extra_offer(
+            Extra::Dust,
+            t!("ai-dust-offer"),
+            t!("ai-dust-offer", "note"),
+            |s| &mut s.ai_dust_notice_hidden,
+            cx,
+        ))
     }
 
-    /// The Settings group: get, look at or remove the detector.
-    pub(super) fn ai_dust_rows(&self, cx: &mut Context<Self>) -> Div {
-        let installed = self.ai_dust.installed;
-        let control = div()
-            .h_flex()
-            .flex_wrap()
-            .gap_2()
-            .when(!installed, |d| {
-                d.child(self.ai_dust_download_button("pref-ai-dust-get", ButtonKind::Secondary, cx))
-            })
-            .when(installed, |d| {
-                d.child(tid(
-                    "pref-ai-dust-remove",
-                    button(
-                        "pref-ai-dust-remove",
-                        ButtonKind::Secondary,
-                        ButtonSize::Small,
-                        cx,
-                    )
-                    .label(t!("ai-dust-remove"))
-                    .on_click(cx.listener(|this, _, _, cx| this.remove_ai_dust(cx))),
-                ))
-            })
-            .child(tid(
-                "pref-ai-dust-about",
-                button(
-                    "pref-ai-dust-about",
-                    ButtonKind::Ghost,
-                    ButtonSize::Small,
-                    cx,
-                )
-                .icon(icon(IconName::ExternalLink).small())
-                .label(t!("ai-dust-about"))
-                .tooltip(dust_ai::PROJECT_URL)
-                .on_click(cx.listener(|_, _, _, cx| cx.open_url(dust_ai::PROJECT_URL))),
-            ));
-        let note = match &self.ai_dust.error {
-            Some(e) => t!("ai-dust-download-failed", error = e.as_str()),
-            None if installed => t!("ai-dust-use"),
+    /// The row in Settings > Application > Optional downloads.
+    pub(super) fn ai_dust_row(&self, cx: &mut Context<Self>) -> Div {
+        let note = match self.extra_error(Extra::Dust) {
+            Some(e) => e,
+            None if self.ai_dust.download.installed => t!("ai-dust-use"),
             None => t!("ai-dust-size"),
         };
-        div()
-            .v_flex()
-            .child(Self::pref_group(&t!("prefs-group-downloads"), cx))
-            .child(Self::pref_row_info(
-                &t!("prefs-ai-dust"),
-                Some(t!("prefs-ai-dust", "info")),
-                control,
-                Some(Self::note(note, cx)),
-                cx,
-            ))
+        div().child(Self::pref_row_info(
+            &t!("prefs-ai-dust"),
+            Some(t!("prefs-ai-dust", "info")),
+            self.extra_control(Extra::Dust, t!("ai-dust-about"), cx),
+            Some(Self::note(note, cx)),
+            cx,
+        ))
     }
 }

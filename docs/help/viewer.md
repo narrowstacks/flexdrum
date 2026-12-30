@@ -3,7 +3,7 @@ title: The viewer
 description: Zoom, pan and compare in the viewer.
 section: scanning
 order: 10
-elements: viewer-card
+elements: viewer-card, auto-rotate
 ---
 The viewer shows the preview or the scan that you select in the filmstrip. Flexdrum shows the picture with color management, in the colors of your display profile.
 
@@ -33,6 +33,21 @@ The button has the accent color while the focus map, the grid or the densitomete
 Use the **View** menu to show the histogram and the clipping overlays. In Scan mode, the histogram starts as one line with a small plot. Click the line to open the histogram, and click its title to close it again. The corners under the histogram show **Shadows** and **Highlights**. When more than 0.5 % of the pixels are clipped at one end, its corner shows a warning sign and the percentage of clipped pixels. Click a corner to show or hide its clipping overlay.
 
 To see the picture at full size, press Tab or select **View > Hide Panels**. The inspector, the filmstrip, the help panel and the histogram close. In Scan mode, Preview and Scan float at the bottom right of the picture. Press Tab again to show the same panels. When a field or a control has the keyboard focus, Tab moves the focus as usual.
+
+## Automatic rotation
+
+Flexdrum can turn your scans upright. This is an optional 77 MB download. To get it, click **Download** below **Film** in **Edit**, in the Welcome Guide or in **Settings > Application**. If you click **Hide** in **Edit**, automatic rotation is still available in **Settings > Application**. You can also remove it there.
+
+After the download, Flexdrum looks at each new scan and turns it before it saves the file. Some scans do not change:
+
+- A scan of a crop that you turned or flipped keeps your setting.
+- If Flexdrum is not sure which side is up, the scan stays as it is. This can occur with abstract pictures, close views, and pictures that look straight down.
+
+If a turn is wrong, open the scan in **Edit** and click **Undo Rotation** below **Film**. After you close the scan, use the rotate buttons of the viewer. To keep the download but not turn new scans, turn off **Turn new scans upright** in **Settings > Application**.
+
+To turn scans that you already have, select them in the filmstrip and select **Image > Rotate Automatically**. Each scan gets one step in its history, so you can undo it.
+
+Automatic rotation works on your computer and sends nothing. It cannot find film that is back to front in the holder. The network is [Deep Image Orientation](https://github.com/duartebarbosadev/deep-image-orientation-detection) by Duarte Barbosa, with the MIT license.
 
 ## Crop a finished scan
 

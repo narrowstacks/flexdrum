@@ -322,8 +322,18 @@ impl Workspace {
     /// FlexColor's keys, a preview on screen only.
     pub(super) fn orient_doc(&mut self, turns: i64, mirror: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
+        self.turn_doc(i, turns, mirror, cx);
+    }
+
+    /// Rotates or flips document `i`, shown or not.
+    pub(super) fn turn_doc(&mut self, i: usize, turns: i64, mirror: bool, cx: &mut Context<Self>) {
         self.docs[i].rotate(turns, mirror);
-        self.view_turned(i, cx);
+        if self.selected == Some(i) {
+            return self.view_turned(i, cx);
+        }
+        self.docs[i].before = None;
+        self.ensure_render(i, cx);
+        cx.notify();
     }
 
     /// Draws document `i`, the selected one, again after it turned on screen.

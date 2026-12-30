@@ -46,7 +46,7 @@ expect-visible setup-files-yes
 expect-visible setup-files-no
 shot welcome-guide-files.png
 click-id setup-files-no
-click-id setup-dust-no
+click-id setup-extras-no
 # Appearance: the theme, Flat or Rich, the unscanned-area effect and the scan line glow, over
 # a preview that runs a made-up scan with them.
 expect-visible setup-look-preview

@@ -394,7 +394,7 @@ impl Workspace {
         let mut seg = segmented(cx);
         // The AI detector is an optional download for negatives.
         let slide = develop::film(&setting).is_positive();
-        let ai = self.ai_dust.installed() || d.detector == DustDetector::Ai;
+        let ai = self.ai_dust.download.installed || d.detector == DustDetector::Ai;
         let ai = ai.then(|| ("dust-ai", t!("dust-detector-ai"), DustDetector::Ai));
         for (id, label, det) in [
             (
