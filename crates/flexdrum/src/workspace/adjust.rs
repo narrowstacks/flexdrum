@@ -125,6 +125,29 @@ impl Workspace {
         self.apply_knob(id, Step::New, cx);
     }
 
+    /// A press on a knob's slider, `clicks` long. A double-click resets the knob, as one undo step:
+    /// its first click can move the thumb, and that move is taken back.
+    pub(super) fn press_knob(
+        &mut self,
+        id: KnobId,
+        clicks: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(i) = self.selected else { return };
+        let now = (self.docs[i].id, self.docs[i].history_len().0);
+        if clicks < 2 {
+            self.slider_press = Some(now);
+            return;
+        }
+        if self.slider_press == Some((now.0, now.1.wrapping_sub(1))) && self.docs[i].undo() {
+            self.pending_slider_sync = true;
+            self.ensure_render(i, cx);
+        }
+        self.reset_knob(id, window, cx);
+        cx.notify();
+    }
+
     /// Picks a film type by hand: this also ends film type Auto.
     pub(super) fn set_film(&mut self, f: Film, cx: &mut Context<Self>) {
         let was_auto = self.film_auto;
