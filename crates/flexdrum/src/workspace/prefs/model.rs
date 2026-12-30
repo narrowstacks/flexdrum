@@ -349,6 +349,10 @@ pub struct AppSettings {
     pub beta_notice_agreed: bool,
     /// The user hid the Dust section's offer of the AI detector. Settings still has it.
     pub ai_dust_notice_hidden: bool,
+    /// Turn new scans upright, when automatic rotation is downloaded.
+    pub auto_rotate: bool,
+    /// The user hid Edit's offer of automatic rotation. Settings still has it.
+    pub auto_rotate_notice_hidden: bool,
     /// The Info section starts collapsed once; after that the user's choice is kept.
     #[serde(default)]
     pub info_section_seen: bool,
@@ -782,6 +786,8 @@ impl Default for AppSettings {
             firmware_intro_seen: false,
             beta_notice_agreed: false,
             ai_dust_notice_hidden: false,
+            auto_rotate: true,
+            auto_rotate_notice_hidden: false,
             info_section_seen: true,
             live_effect: LiveEffect::default(),
             glow_line: true,

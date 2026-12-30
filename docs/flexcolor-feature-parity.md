@@ -374,6 +374,7 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Auto dust and scratch detector** with a mask overlay, a brush to edit the mask and
   click-to-reject for false detections, saved in the Flexdrum flavor (`img/dust.rs`, `img/dust_edits.rs`).
 - **Optional AI dust detector** for negatives, a download that finds hairs and lint (`img/dust_ai.rs`).
+- **Optional automatic rotation**, a download that turns new scans upright (`img/auto_rotate.rs`).
 - **Densitometer** with film base, Dmin, Dmax, range and gray balance (`img/density.rs`).
 - **Library**: SQLite catalog, search, filters, ratings, snapshots, virtual copies (stacked under
   their scan in the grid), relinking by content hash, imported folders followed for new, renamed

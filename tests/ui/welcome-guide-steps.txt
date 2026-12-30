@@ -24,11 +24,11 @@ click-id setup-folder-use
 expect setup: q=Files step=Some(3) of 5
 shot welcome-guide-steps-files.png
 click-id setup-files-no
-expect setup: q=Dust step=Some(4) of 5
+expect setup: q=Extras step=Some(4) of 5
 expect-visible setup-dust-get
 expect-visible setup-skip
-shot welcome-guide-steps-dust.png
-click-id setup-dust-no
+shot welcome-guide-steps-extras.png
+click-id setup-extras-no
 expect ai dust: installed=false
 expect setup: q=Appearance step=Some(5) of 5
 expect-visible setup-continue

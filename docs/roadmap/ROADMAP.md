@@ -148,7 +148,7 @@ running copy (#530), Sparkle updates, the `flextight` Python package, Homebrew c
 | [Theme and icons](theme-and-icons.md) | Lucide icons, neutral theme with brightness/accent/text size; follow-up: contrast checks | done | S | none |
 | [Native menu bar](native-menu-bar.md) | App/File/Edit/Scanner/Image/View/Window/Help, shortcuts sheet | done | S | none |
 | [Preferences](preferences.md) | Settings sheet with sidebar panes in workflow order, with search (#532), and a Language setting (#479); follow-ups: scanner section, versioned file | done | S | theme, naming |
-| [Rotate and mirror](rotate-and-mirror.md) | Rotate/flip for scans stored as FlexColor does; follow-up: fine rotation | done | S | none |
+| [Rotate and mirror](rotate-and-mirror.md) | Rotate/flip for scans stored as FlexColor does; an optional download turns new scans upright; follow-up: fine rotation | done | S | none |
 | [Per-crop rotation](per-crop-rotation.md) | Quarter turns and flip per crop, carried into the batch scans; preview, overlays and live scan display rotate too | done | M | crop editing, live scan preview |
 | [Device enumeration](device-enumeration.md) | Background enumeration, reconnect after a lost connection or power cycle; follow-ups: hot-plug notifications | done | M | robust transport |
 | [Job notifications](job-notifications.md) | System notifications for batch done, job failed, stalled, disconnected or holder changed; optional webhook to a phone | done-partly | S | batch queue, robust transport |

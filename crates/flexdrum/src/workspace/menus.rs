@@ -123,6 +123,7 @@ declare_actions! {
     "Image" RotateRight crate::t!("action-rotate-right");
     "Image" RotateAllLeft crate::t!("action-rotate-all-left");
     "Image" RotateAllRight crate::t!("action-rotate-all-right");
+    "Image" RotateAutomatically crate::t!("action-rotate-automatically");
     "Image" FlipHorizontal crate::t!("action-flip-horizontal");
     "Image" RateNone crate::t!("action-rate-none");
     "Image" Rate1 crate::t!("action-rate", stars = 1);
@@ -471,6 +472,7 @@ impl Workspace {
                 menu_item(RotateAllLeft).disabled(!doc),
                 menu_item(RotateAllRight).disabled(!doc),
                 menu_item(FlipHorizontal).disabled(!doc),
+                menu_item(RotateAutomatically).disabled(!doc),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: crate::t!("menu-rating").into(),
@@ -743,6 +745,8 @@ impl Workspace {
         let d = on!(d, RotateRight, |this, window, cx| this.orient(1, false, cx));
         let d = on!(d, RotateAllLeft, |this, window, cx| this.orient_all(-1, cx));
         let d = on!(d, RotateAllRight, |this, window, cx| this.orient_all(1, cx));
+        let d = on!(d, RotateAutomatically, |this, window, cx| this
+            .rotate_automatically(cx));
         let d = on!(d, FlipHorizontal, |this, window, cx| this
             .orient(0, true, cx));
         // In the Library, the zoom keys change the size of the grid's cells (issue 756).

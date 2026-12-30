@@ -490,6 +490,7 @@ impl Workspace {
             InspectorTab::Develop => match self.settings.develop_group {
                 DevelopGroup::Basic => {
                     let panel = self.film_section(panel, cx);
+                    let panel = panel.children(self.auto_rotate_notice(cx));
                     let panel = self.conversion_section(panel, cx);
                     self.adjust_section(panel, cx)
                 }

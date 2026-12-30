@@ -1,8 +1,8 @@
 //! The welcome guide starts with the beta notice, then asks one question at a time: where the
-//! scanner is, which one it is, then firmware or pairing,
-//! the output folder, the 3F file default, the AI dust detector, the appearance, and a last page. This module holds which question
-//! shows and where Back and Skip go. Plain data, so it tests without GPUI; the sheet that draws
-//! it is `setup_sheet.rs`.
+//! scanner is, which one it is, then firmware or pairing, the output folder, the 3F file default,
+//! the optional downloads, the appearance, and a last page. This module holds which question shows
+//! and where Back and Skip go. Plain data, so it tests without GPUI; the sheet that draws it is
+//! `setup_sheet.rs`.
 
 /// One question of the welcome guide.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -22,8 +22,8 @@ pub(super) enum Question {
     Output,
     /// Open .fff and .3f files here.
     Files,
-    /// Download the optional AI dust detector.
-    Dust,
+    /// The optional downloads: the AI dust detector and automatic rotation.
+    Extras,
     /// Theme, style, the live-scan effect and the scan line glow, with a preview.
     Appearance,
     /// The last page.
@@ -41,7 +41,7 @@ impl Question {
             Question::Pairing => "pairing",
             Question::Output => "output",
             Question::Files => "files",
-            Question::Dust => "dust",
+            Question::Extras => "extras",
             Question::Appearance => "appearance",
             Question::Done => "done",
         }
@@ -55,7 +55,7 @@ impl Question {
             Question::Firmware | Question::Pairing => Some(3),
             Question::Output => Some(4),
             Question::Files => Some(5),
-            Question::Dust => Some(6),
+            Question::Extras => Some(6),
             Question::Appearance => Some(7),
             Question::Notice | Question::Done => None,
         }
@@ -120,8 +120,8 @@ impl SetupFlow {
             Question::Pairing => Question::Firmware,
             Question::Firmware => Question::Output,
             Question::Output => Question::Files,
-            Question::Files => Question::Dust,
-            Question::Dust => Question::Appearance,
+            Question::Files => Question::Extras,
+            Question::Extras => Question::Appearance,
             Question::Appearance | Question::Done => Question::Done,
         };
     }
@@ -140,8 +140,8 @@ impl SetupFlow {
                 _ => Question::Connection,
             },
             Question::Files => Question::Output,
-            Question::Dust => Question::Files,
-            Question::Appearance => Question::Dust,
+            Question::Extras => Question::Files,
+            Question::Appearance => Question::Extras,
             Question::Done => Question::Appearance,
         };
     }
@@ -267,7 +267,7 @@ mod tests {
                 Question::Firmware,
                 Question::Output,
                 Question::Files,
-                Question::Dust,
+                Question::Extras,
                 Question::Appearance,
                 Question::Done,
                 Question::Done
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(f.question(), Question::Appearance);
         assert_eq!(f.segments(), [Done, Done, Done, Done, Done, Done, Current]);
         f.back();
-        assert_eq!(f.question(), Question::Dust);
+        assert_eq!(f.question(), Question::Extras);
         f.next();
         f.next();
         assert_eq!(f.question(), Question::Done);

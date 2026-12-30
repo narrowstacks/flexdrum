@@ -29,6 +29,7 @@ Go to **Settings > Application**.
 ## Optional downloads
 
 - **AI dust detector**: The AI detector finds hairs and lint that the other detectors can miss. It also marks the scratches that Auto finds. It works on this computer and sends nothing. It is for negatives, not for slides. A large scan can take some minutes the first time, and Flexdrum keeps the result. The detector is film-dust by gradusnikov, with the MIT license.
+- **Automatic rotation**: Flexdrum finds which side of a new scan is up and turns the scan. If you turned the crop, or if Flexdrum is not sure, the scan does not change. It works on this computer and sends nothing. It cannot find film that is back to front. The network is Deep Image Orientation by Duarte Barbosa, with the MIT license.
 
 ## Help
 
