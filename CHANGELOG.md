@@ -6,7 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- The firmware import copies the firmware for all Flextight scanners from FlexColor at the same time, not only for the scanners that you selected. If you use another scanner later, you do not import again ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
+- Double-click a slider in Edit to set it back to its start value. Slider handles no longer touch the names next to them, such as **Shadow depth** ([#912](https://github.com/narrowstacks/flexdrum/pull/912)).
 - When a preview of a negative has only one crop, with **Print** or **Flat**, its scan keeps the automatic color fit of the preview. Before, it got a new fit from the crop alone and could look cooler or darker than the preview ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - Text across the app is shorter and clearer. Warnings about files, exports and linked scans say what you can lose, and errors say what to do next ([#858](https://github.com/narrowstacks/flexdrum/pull/858)).
 - `flexctl inspect` now reads only the file information and the previews it needs, so it can check large 3F files faster ([#577](https://github.com/narrowstacks/flexdrum/issues/577)).
@@ -35,6 +35,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - The Info tab opens with its first section, now called Scan details, open, so the tab no longer looks empty ([#726](https://github.com/narrowstacks/flexdrum/issues/726)).
 - With no scanner connected and no preview, the Scan panel shows one line instead of a holder, size and time that nobody set ([#708](https://github.com/narrowstacks/flexdrum/issues/708)).
 - The Export window shows the folder and file name before you click **Export...**, with **Change...** to use a different folder, shows about how large TIFF, PNG and raw files are without compression, shows preset notes in full on two lines, and calls the first preset **Default (from Settings)** ([#740](https://github.com/narrowstacks/flexdrum/issues/740)).
+- The firmware import copies the firmware for all Flextight scanners from FlexColor at the same time, not only for the scanners that you selected. If you use another scanner later, you do not import again ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - **Open Welcome Guide** moved from **Settings > Connect** to **Settings > Application**, and **Connect** shows the holders as a count with **Show list** instead of one long line of names ([#742](https://github.com/narrowstacks/flexdrum/issues/742)).
 - Switches are easier to read: a switch that is on is bright with a dark knob, and a switch that is off is a dark groove, in every theme ([#744](https://github.com/narrowstacks/flexdrum/issues/744)).
 - An empty filmstrip is now a thin bar with its hint in the center, so the viewer gets more space ([#711](https://github.com/narrowstacks/flexdrum/issues/711)).
