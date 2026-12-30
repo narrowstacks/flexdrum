@@ -655,7 +655,7 @@ impl SlideEngine {
         }
     }
 
-    /// The engine with per-channel output curves (`curves::gradation_luts`).
+    /// The engine with per-channel output curves (`curves::output_luts`).
     pub fn with_curves(self, curves: Option<[Vec<u16>; 3]>) -> SlideEngine {
         SlideEngine {
             curves: curves.map(Arc::new),

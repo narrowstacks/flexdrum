@@ -75,7 +75,9 @@ click-id dens-curve
 expect-not marker=None
 expect-visible curve-editor
 shot densitometer-curve.png
-# The FlexColor conversion has black and white points too.
+# Print and FlexColor have black and white points.
+click-id dens-white
+wait-for Highlight set from the sampled point
 click-id devgroup-basic
 click-id eng-classic
 idle 30

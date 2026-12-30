@@ -1,4 +1,5 @@
-//! Batch export (FlexColor's Batch Save): the filmstrip's marked documents exported in one go,
+//! Batch export (FlexColor's Batch Save): the filmstrip's marked documents, or the scans selected
+//! in the Library (open or not, see `library/export.rs`), exported in one go,
 //! each with one or several presets (the export sheet also queues its several presets here),
 //! one after another in the background through the one export path (`flexdrum_library::export`:
 //! linked and recorded when "link exports" is on, each checked once written).
@@ -12,15 +13,16 @@ use std::sync::Arc;
 use flexdrum_imaging::dng::DngContent;
 use flexdrum_imaging::document::{ExportOptions, ScanDocument};
 use flexdrum_imaging::export::{ExportSpec, Format};
-use flexdrum_imaging::naming::Target;
-use flexdrum_library::Library;
+use flexdrum_imaging::naming::{NameFields, Target};
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
 use flexdrum_library::presets::ExportPreset;
 use flexdrum_library::settings::ExportSettings;
+use flexdrum_library::{Library, ScanRow};
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use super::export_draft;
+use super::library::{InUse, refreshed};
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Kind;
@@ -78,6 +80,33 @@ struct Snapshot {
     opts: ExportOptions,
     /// The scan to link to; none with Link exports off.
     source: Option<(PathBuf, Option<i64>)>,
+    /// A Library scan that is not open: keeps a restore away from its file.
+    held: Option<Arc<InUse>>,
+}
+
+/// What an [`ExportDoc`] is written from.
+pub(in crate::workspace) enum DocFrom {
+    /// The document, as it is now.
+    Ready(Arc<ScanDocument>),
+    /// A Library scan that is not open: its file and settings are read before it is queued.
+    Library { scan: i64, path: PathBuf },
+    /// It could not be read, and why.
+    Failed(String),
+}
+
+/// A scan to export.
+pub(in crate::workspace) struct ExportDoc {
+    /// The open document's id, or a new one.
+    pub id: u64,
+    pub name: String,
+    pub from: DocFrom,
+    /// Pixels of the full scan, for the disk space.
+    pub size: (usize, usize),
+    /// The scan file and its library scan, which a linked export records.
+    pub source: Option<(PathBuf, Option<i64>)>,
+    /// The 3F that can go to the Trash after the exports.
+    pub trash: Option<PathBuf>,
+    pub held: Option<Arc<InUse>>,
 }
 
 #[derive(Clone)]
@@ -107,8 +136,7 @@ pub(in crate::workspace) struct ExportItem {
 
 /// Exports to queue: every document with every preset.
 pub(in crate::workspace) struct ExportRun {
-    /// Document ids.
-    pub docs: Vec<u64>,
+    pub docs: Vec<ExportDoc>,
     /// None of them a 3F, which is saved, not exported.
     pub presets: Vec<ExportPreset>,
     /// The folder and file stem from the export sheet; `None` names each file by the exports'
@@ -128,6 +156,8 @@ pub(in crate::workspace) struct BatchExport {
     batch_from: u64,
     /// The sheet's "move to the Trash" box; off every time the sheet opens.
     trash: bool,
+    /// The Library scans that the sheet exports; `None` for the marked documents.
+    pub scans: Option<Vec<ScanRow>>,
     /// A run that waits for an answer about the disk space.
     held: Option<ExportRun>,
 }
@@ -320,16 +350,47 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.open_batch_sheet(None, window, cx);
+    }
+
+    /// Opens the batch export sheet for the Library's `scans`, or for the marked documents.
+    pub(in crate::workspace) fn open_batch_sheet(
+        &mut self,
+        scans: Option<Vec<ScanRow>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.bx.trash = false;
+        self.bx.scans = scans;
         self.open_sheet(Sheet::BatchExport, window, cx);
     }
 
-    /// Queues an export of every document `export_docs` takes, with each chosen preset, and
-    /// starts them.
+    /// Document `i` as it is now, to export.
+    pub(in crate::workspace) fn export_doc(&self, i: usize) -> ExportDoc {
+        let d = &self.docs[i];
+        let image = &d.doc().image;
+        ExportDoc {
+            id: d.id,
+            name: d.name.clone(),
+            size: (image.width(), image.height()),
+            from: DocFrom::Ready(d.doc().clone()),
+            source: self.export_source(i),
+            trash: source_3f(d.kind()),
+            held: None,
+        }
+    }
+
+    /// Queues an export of every scan of the sheet, with each chosen preset, and starts them.
     fn start_batch_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let docs = self.export_docs().into_iter().map(|i| self.docs[i].id);
+        let docs = match self.bx.scans.take() {
+            Some(rows) => rows.iter().map(|r| self.export_library_doc(r)).collect(),
+            None => {
+                let docs = self.export_docs().into_iter();
+                docs.map(|i| self.export_doc(i)).collect()
+            }
+        };
         let run = ExportRun {
-            docs: docs.collect(),
+            docs,
             presets: export_draft::distinct(self.batch_picks()),
             place: None,
             trash: std::mem::take(&mut self.bx.trash),
@@ -346,26 +407,12 @@ impl Workspace {
     }
 
     /// Queues every document of `run` with every preset, document by document, and starts them.
+    /// Asks first when the disk has no room; reads the Library scans that are not open.
     pub(in crate::workspace) fn queue_exports(&mut self, run: ExportRun, cx: &mut Context<Self>) {
-        let writes: Vec<(ExportSpec, ExportSettings)> = run
-            .presets
-            .iter()
-            .filter_map(|p| Some((p.spec()?, self.export_settings().with_preset(p))))
-            .collect();
-        let docs: Vec<usize> = run
-            .docs
-            .iter()
-            .filter_map(|id| self.docs.iter().position(|d| d.id == *id))
-            .collect();
-        let need: u64 = docs
-            .iter()
-            .map(|&i| {
-                let img = &self.docs[i].doc().image;
-                writes
-                    .iter()
-                    .map(|(spec, _)| export_bytes(spec, img.width(), img.height()))
-                    .sum::<u64>()
-            })
+        let specs: Vec<ExportSpec> = run.presets.iter().filter_map(ExportPreset::spec).collect();
+        let sizes = run.docs.iter().map(|d| d.size);
+        let need: u64 = sizes
+            .flat_map(|(w, h)| specs.iter().map(move |spec| export_bytes(spec, w, h)))
             .sum();
         let dir = match &run.place {
             Some((dir, _)) => dir.clone(),
@@ -375,6 +422,25 @@ impl Workspace {
             self.bx.held = Some(run);
             return;
         }
+        let unread = |d: &ExportDoc| matches!(d.from, DocFrom::Library { .. });
+        if run.docs.iter().any(unread) {
+            self.read_library_docs(run, cx);
+        } else {
+            self.queue_read_exports(run, cx);
+        }
+    }
+
+    /// Queues the documents of `run`, which are all read.
+    pub(in crate::workspace) fn queue_read_exports(
+        &mut self,
+        run: ExportRun,
+        cx: &mut Context<Self>,
+    ) {
+        let writes: Vec<(ExportSpec, ExportSettings)> = run
+            .presets
+            .iter()
+            .filter_map(|p| Some((p.spec()?, self.export_settings().with_preset(p))))
+            .collect();
         let now = crate::clock::now();
         let run_id = self.bx.next + 1;
         if self.exports_active() == 0 {
@@ -382,11 +448,29 @@ impl Workspace {
         }
         let mut taken: HashSet<PathBuf> = HashSet::new();
         let mut queued = 0;
-        for i in docs {
+        for d in run.docs {
             let first = self.bx.items.len();
-            let targets = self.export_targets(i, &run.presets, run.place.as_ref(), now);
+            let (doc, targets) = match d.from {
+                DocFrom::Ready(doc) => {
+                    let fields = NameFields::of_document(
+                        &doc,
+                        &doc.current(),
+                        &d.name,
+                        &self.settings.export,
+                        now.naive_local(),
+                    );
+                    let targets = self.export_targets(&fields, &run.presets, run.place.as_ref());
+                    (Some(doc), targets)
+                }
+                // Read before this; there is nothing to write from.
+                DocFrom::Library { .. } => continue,
+                DocFrom::Failed(e) => {
+                    let failed = writes.iter().map(|_| Err(std::io::Error::other(e.clone())));
+                    (None, failed.collect())
+                }
+            };
             // Linked like a single export: off, the library is not involved.
-            let source = self.export_source(i).filter(|_| self.settings.link_exports);
+            let source = d.source.filter(|_| self.settings.link_exports);
             for ((spec, settings), target) in writes.iter().zip(targets) {
                 let reserved = matches!(target, Ok(Target::New(_)));
                 let (path, state) = match target {
@@ -409,7 +493,7 @@ impl Workspace {
                     queued += 1;
                 }
                 self.bx.next += 1;
-                let d = &self.docs[i];
+                let doc = doc.clone().filter(|_| state == ExportState::Waiting);
                 self.bx.items.push(ExportItem {
                     id: self.bx.next,
                     run: run_id,
@@ -417,13 +501,14 @@ impl Workspace {
                     name: d.name.clone(),
                     path,
                     spec: spec.clone(),
-                    snapshot: (state == ExportState::Waiting).then(|| Snapshot {
-                        doc: d.doc().clone(),
+                    snapshot: doc.map(|doc| Snapshot {
+                        doc,
                         opts: self.export_options_for(settings),
                         source: source.clone(),
+                        held: d.held.clone(),
                     }),
                     reserved,
-                    trash: run.trash.then(|| source_3f(d.kind())).flatten(),
+                    trash: d.trash.clone().filter(|_| run.trash),
                     keep_source: false,
                     from_sheet: run.place.is_some(),
                     state,
@@ -438,7 +523,12 @@ impl Workspace {
                 }
             }
         }
-        self.status = t!("status-batch-exporting", count = queued);
+        self.status = if queued > 0 {
+            t!("status-batch-exporting", count = queued)
+        } else {
+            let failed = failed_since(&self.bx.items, self.bx.batch_from);
+            t!("status-batch-done-failed", failed = failed)
+        };
         self.peek_drawer(cx);
         self.run_exports(cx);
     }
@@ -458,7 +548,13 @@ impl Workspace {
                 cx.notify();
                 return;
             };
-            let Some(Snapshot { doc, opts, source }) = self.bx.items[k].snapshot.take() else {
+            let Some(Snapshot {
+                doc,
+                opts,
+                source,
+                held,
+            }) = self.bx.items[k].snapshot.take()
+            else {
                 self.bx.items.remove(k);
                 continue;
             };
@@ -475,6 +571,10 @@ impl Workspace {
                 let (result, note) = cx
                     .background_executor()
                     .spawn(async move {
+                        let doc = match &held {
+                            Some(file) => refreshed(doc, file),
+                            None => doc,
+                        };
                         let job = ExportJob {
                             doc: &doc,
                             path: &path,
@@ -600,7 +700,7 @@ impl Workspace {
                 .collect::<Vec<_>>()
                 .join("+"),
             self.bx.trash,
-            self.export_docs().len()
+            self.batch_docs().0.len()
         );
         for e in &self.bx.items {
             out += &format!(
@@ -618,15 +718,25 @@ impl Workspace {
         out
     }
 
+    /// The names of what the sheet exports, and how many have a 3F that can go to the Trash:
+    /// none of the Library's, which would lose the file.
+    fn batch_docs(&self) -> (Vec<String>, usize) {
+        if let Some(rows) = &self.bx.scans {
+            return (rows.iter().map(ScanRow::title).collect(), 0);
+        }
+        let docs = self.export_docs();
+        let has_source = |i: &&usize| source_3f(self.docs[**i].kind()).is_some();
+        let sources = docs.iter().filter(has_source).count();
+        let names = docs.iter().map(|&i| self.docs[i].name.clone());
+        (names.collect(), sources)
+    }
+
     /// The batch export sheet: what is exported, as what, where, and whether the sources go.
     pub(in crate::workspace) fn batch_export_sheet(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let docs = self.export_docs();
-        let n = docs.len();
-        let sources = docs
-            .iter()
-            .filter(|&&i| source_3f(self.docs[i].kind()).is_some())
-            .count();
+        let (mut names, sources) = self.batch_docs();
+        let n = names.len();
+        let library = self.bx.scans.is_some();
         let picks = export_draft::distinct(self.batch_picks());
         let files = n * picks.len();
         let mut list = div().flex().flex_wrap().gap_y_2();
@@ -646,11 +756,7 @@ impl Workspace {
                 )),
             );
         }
-        let names: Vec<String> = docs
-            .iter()
-            .take(4)
-            .map(|&i| self.docs[i].name.clone())
-            .collect();
+        names.truncate(4);
         let more = n.saturating_sub(names.len());
         let caption = |t: String| {
             div()
@@ -674,15 +780,19 @@ impl Workspace {
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(if more > 0 {
-                t!(
-                    "batch-documents-more",
-                    count = n,
-                    names = names.join(", "),
-                    more = more
-                )
-            } else {
-                t!("batch-documents", count = n, names = names.join(", "))
+            .child(div().text_role(TextRole::Body, cx).child({
+                let names = names.join(", ");
+                match (library, more) {
+                    (true, 0) => t!("batch-scans", count = n, names = names),
+                    (true, _) => t!("batch-scans-more", count = n, names = names, more = more),
+                    (false, 0) => t!("batch-documents", count = n, names = names),
+                    (false, _) => t!(
+                        "batch-documents-more",
+                        count = n,
+                        names = names,
+                        more = more
+                    ),
+                }
             }))
             .child(list)
             .child(div().v_flex().gap_0p5().children(picks.iter().map(|pr| {
@@ -706,33 +816,37 @@ impl Workspace {
                 "batch-where",
                 folder = self.output_dir().display().to_string()
             )))
-            .child(tid(
-                "bx-trash",
-                checkbox("bx-trash")
-                    .label(t!("batch-move-sources", trash = crate::i18n::trash_label()))
-                    .checked(trash)
-                    .disabled(sources == 0)
-                    .on_click(cx.listener(|this, on: &bool, _, cx| {
-                        this.bx.trash = *on;
-                        cx.notify();
-                    })),
-            ))
-            .child(caption(if sources == 0 {
-                t!("batch-no-sources")
-            } else if trash {
-                let note = t!(
-                    "batch-move-note",
-                    trash = crate::i18n::trash_label(),
-                    sources = sources,
-                    count = n
-                );
-                if link_exports {
-                    t!("batch-move-note-unlinked", note = note)
+            .children((!library).then(|| {
+                tid(
+                    "bx-trash",
+                    checkbox("bx-trash")
+                        .label(t!("batch-move-sources", trash = crate::i18n::trash_label()))
+                        .checked(trash)
+                        .disabled(sources == 0)
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            this.bx.trash = *on;
+                            cx.notify();
+                        })),
+                )
+            }))
+            .children((!library).then(|| {
+                caption(if sources == 0 {
+                    t!("batch-no-sources")
+                } else if trash {
+                    let note = t!(
+                        "batch-move-note",
+                        trash = crate::i18n::trash_label(),
+                        sources = sources,
+                        count = n
+                    );
+                    if link_exports {
+                        t!("batch-move-note-unlinked", note = note)
+                    } else {
+                        note
+                    }
                 } else {
-                    note
-                }
-            } else {
-                t!("batch-move-off")
+                    t!("batch-move-off")
+                })
             }))
             .child(
                 div()

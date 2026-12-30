@@ -93,6 +93,8 @@ pub fn run(a: MatchArgs) -> Result<()> {
         println!("warning: {w}");
     }
     let mut matched = setting.clone();
+    // The fit did not see the levels of a Print picture.
+    develop::clear_print_levels(&mut matched);
     develop::take_look(&mut matched, &before, &m.params, a.amount);
     if let Some(dir) = &a.out_dir {
         std::fs::create_dir_all(dir)?;

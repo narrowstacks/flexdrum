@@ -34,7 +34,7 @@ A stack opens with a short animation. To stop all animations in Flexdrum, set **
 
 ## New, moved and missing files
 
-Flexdrum follows the folders that you import with **Import...**, and the folders in them. **Folders** in the left panel shows the list.
+Flexdrum follows the folders that you import with **Import...**, and the folders in them. On Windows and Linux, **Import...** selects files. Click the folder button next to it to import a folder. **Folders** in the left panel shows the list.
 
 - A new 3F file in a followed folder joins the Library a few seconds after the copy or the scan is complete. New TIFF files do not join, because exports are also TIFF files. To add TIFF scans, use **Import...**.
 - When you rename or move a scan in the followed folders, the scan keeps its edits, rating and snapshots.
@@ -78,6 +78,12 @@ In **Library**, the arrow keys select the next scan in that direction, and the g
 - Press Enter to open the selected scan in **Edit**. If the selected scan is a stack, Enter opens the stack.
 
 If you type in the search field, click a scan first. Then the keys go to the grid.
+
+## Use the right-click menu
+
+In **Library**, right-click a scan to open a menu for it. You can open, rate, flag or reject the scan and make a virtual copy. **Export...** exports the scan with its current edits, and you do not have to open it first ([Export and presets](help:export-presets)). You can also show the file, copy its path or remove the scan from the library. If the scan has virtual copies, **Open Stack** shows them. If its file is missing, **Locate...** lets you select the file at its new place.
+
+If you selected more than one scan, right-click one of them to use the menu on all of them. This menu has only **Survey**, the ratings, the flags, **Export...** and **Remove from Library...**.
 
 ## Flag and reject scans
 

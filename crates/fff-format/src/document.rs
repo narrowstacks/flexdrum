@@ -597,6 +597,10 @@ impl ScanDocument {
 
         // Settings plist. FlexColor flavor: only FlexColor's keys.
         let mut list = self.settings.clone();
+        for s in &mut list.settings {
+            // FlexColor takes a missing key for on, Flexdrum for off (issue 830).
+            s.correction.apply_dust.get_or_insert(false);
+        }
         if classic {
             list.metadata = None;
             for s in &mut list.settings {
@@ -1011,6 +1015,24 @@ mod tests {
         )
     }
 
+    /// FlexColor turns dust removal on when the key is not there (issue 830).
+    #[test]
+    fn a_file_always_says_whether_dust_removal_is_on() {
+        let dir = std::env::temp_dir().join(format!("fff-dust-key-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for flavor in [Flavor::Flexdrum, Flavor::FlexColor] {
+            for (set, want) in [(None, false), (Some(true), true)] {
+                let mut d = doc();
+                d.settings.current_mut().unwrap().correction.apply_dust = set;
+                let p = dir.join("a.fff");
+                save(&d, &p, flavor);
+                let back = ScanDocument::open(&p).unwrap().current();
+                assert_eq!(back.correction.apply_dust, Some(want), "{flavor:?}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn sqrt16_is_lossless() {
         for v in 0..16384u16 {
@@ -1120,10 +1142,10 @@ mod tests {
             back.image.resident().is_some(),
             "an open document keeps its pixels"
         );
-        assert_eq!(
-            back.settings.current().unwrap().correction,
-            d.settings.current().unwrap().correction
-        );
+        // Exact, but for the dust key that a file always has.
+        let mut want = d.settings.current().unwrap().correction.clone();
+        want.apply_dust = Some(false);
+        assert_eq!(back.settings.current().unwrap().correction, want);
         assert_eq!(back.source.scan_ppi, 3200);
 
         // The FlexColor flavor stores FlexColor's own encoding: 14-bit gamma 2.0, low bits zero.

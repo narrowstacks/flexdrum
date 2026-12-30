@@ -1,0 +1,16 @@
+# Pointing at a code box in Help shows a button that copies the code. The button then shows a
+# check mark.
+click-id toolbar-help
+wait 100
+click-id help-topics
+click-id help-topic-network-host
+expect help: open=true topic=Some("network-host")
+scroll-to help-code-3-0-1
+shot help-copy-away.png
+hover-id help-code-3-0-1
+wait 100
+shot help-copy-hover.png
+click-id help-copy-3-0-1
+wait 100
+expect-clipboard releases/latest/download/install.sh | sh
+shot help-copy-done.png

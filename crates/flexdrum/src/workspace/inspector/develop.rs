@@ -196,7 +196,10 @@ impl Workspace {
                 let setting = self.selected.map(|i| self.docs[i].setting());
                 let gray = setting.as_ref().is_some_and(develop::is_gray);
                 if let Some(setting) = &setting {
-                    for k in KNOBS.iter().filter(|k| k.section == Section::Adjust) {
+                    // Print has its Midtone in Levels only: here are its own tone sliders.
+                    let here = |id| id != KnobId::Midtone || self.engine == EngineKind::Classic;
+                    let adjust = KNOBS.iter().filter(|k| k.section == Section::Adjust);
+                    for k in adjust.filter(|k| here(k.id)) {
                         panel = panel.children(self.knob_row(k.id, setting, cx));
                     }
                     panel = panel.children(self.apply_sliders_row(setting, cx));

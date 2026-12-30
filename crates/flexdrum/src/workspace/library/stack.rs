@@ -137,6 +137,12 @@ impl LibraryUi {
             .chain(of(|r, m| r.copy_of == Some(m)))
             .collect()
     }
+
+    /// Whether `scan` shows in the grid as a stack that is not open.
+    pub(super) fn is_closed_stack(&self, scan: i64) -> bool {
+        let stacked = |c: &Cell| c.copies() > 0 && self.results[c.row()].id == scan;
+        self.stack.open.is_none() && self.cells.iter().any(stacked)
+    }
 }
 
 impl Workspace {

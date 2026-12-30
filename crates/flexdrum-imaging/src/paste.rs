@@ -8,8 +8,8 @@
 use plist::Value;
 
 use crate::develop::{
-    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, LUT_KEY, NOISE_KEY,
-    SHARPEN_KEY, SKEW_KEY,
+    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, LEVELS_KEY, LUT_KEY,
+    NOISE_KEY, SHARPEN_KEY, SKEW_KEY,
 };
 use crate::settings::{ImageDescription, ImageSetting};
 
@@ -191,6 +191,9 @@ pub fn paste_groups(from: &ImageSetting, onto: &ImageSetting, groups: PasteGroup
     }
     if groups.contains(PasteGroup::Dust) {
         copy_keys!(src, dst, apply_dust, dust_level);
+    }
+    if groups.contains(PasteGroup::Tone) {
+        copy_extra(from, &mut s, &[LEVELS_KEY]);
     }
     if groups.contains(PasteGroup::Engine) {
         copy_extra(from, &mut s, &[ENGINE_KEY, GRAY_MIX_KEY]);

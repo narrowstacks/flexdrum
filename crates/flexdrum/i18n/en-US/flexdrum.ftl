@@ -77,7 +77,9 @@ action-open = Open
 action-clear-recent = Clear Menu
 menu-open-recent = Open Recent
 menu-recent-item = { $name } ({ $folder })
-menu-recent-missing = { $name } (not found)
+menu-recent-missing = { $name } (not found). Find...
+# The file dialog for a recent file that is not in its folder now.
+status-recent-find = { $name } is not in { $folder } now. Select the file to open it.
 menu-recent-none = No recent files
 action-save = Save
 action-save-as = Save As 3F
@@ -131,6 +133,7 @@ action-nudge-down-big = Move Crop Down x10
 action-cycle-aspect = Next Crop Aspect
 # Crops the scan open in Edit.
 action-crop-scan = Crop Scan
+action-accept-crop = Accept Crop
 action-swap-crop-orientation = Swap Crop Orientation
 
 # Scanner menu.
@@ -559,6 +562,7 @@ status-progress = { $task } { $percent }%
 library-empty-title = No scans in the library
 library-empty-body = Import folders of 3F or TIFF scans. Each scan that you make or open also goes into the library.
 library-import-scans = Import scans...
+library-import-folder = Import folder...
 
 ## Sheets (dialogs over the window)
 
@@ -1302,6 +1306,9 @@ library-missing-files = { $count ->
 }
 library-import = Import...
 library-import-tip = Add files or folders of 3F and TIFF scans. The files stay where they are.
+# On Windows and Linux, where one button is for files and one for folders.
+library-import-files-tip = Add 3F and TIFF scans. The files stay where they are.
+library-import-folder-tip = Add folders of 3F and TIFF scans. The files stay where they are.
 library-relink = Find moved files...
 library-relink-tip = Find missing files by their content
 library-rolls = Rolls
@@ -1396,6 +1403,11 @@ library-stack-count =
 library-stack-unstack = Show in grid
 library-stack-unstack-tip = Show the copies as separate scans in the grid until you restart { -app-name }.
 library-stack-close = Close
+# In the right-click menu of a scan in the Library.
+library-menu-open-stack = Open Stack
+library-menu-virtual-copy = Make Virtual Copy
+library-menu-export = Export...
+library-menu-remove = Remove from Library...
 library-detail-hint = Click a scan to see its details. Double-click to open it.
 # The scans shown side by side.
 survey-title = { $count ->
@@ -1578,6 +1590,11 @@ export-space-settings = As in Settings
 
 export-unlinked-note = exported without a link
 status-batch-nothing = Nothing to export. Mark scans in the filmstrip first.
+status-batch-reading =
+    { $count ->
+        [one] Reading { $count } scan to export...
+       *[other] Reading { $count } scans to export...
+    }
 status-batch-exporting =
     { $count ->
         [one] Exporting { $count } file...
@@ -1610,6 +1627,17 @@ batch-documents-more =
     { $count ->
         [one] { $count } document: { $names } and { $more } more
        *[other] { $count } documents: { $names } and { $more } more
+    }
+# The same for scans selected in the Library.
+batch-scans =
+    { $count ->
+        [one] { $count } scan: { $names }
+       *[other] { $count } scans: { $names }
+    }
+batch-scans-more =
+    { $count ->
+        [one] { $count } scan: { $names } and { $more } more
+       *[other] { $count } scans: { $names } and { $more } more
     }
 # $preset: what the preset writes; $suffix: the end of the file names.
 batch-preset-suffix = { $preset }. File names end in { $suffix }
@@ -1722,6 +1750,7 @@ roundtrip-locate = Locate Scan...
 # $name: the file that the user selected. $export: the file name of the export.
 status-roundtrip-other-scan = { $name } is not the recorded scan of { $export }
 roundtrip-other-scan = { $name } is not the file that { $export } comes from. It can be a different scan, or the same scan with settings that were saved later.
+roundtrip-different-scan = { $name } is a different scan from the one that { $export } comes from.
 roundtrip-other-scan-help = If you use a different scan, Update Export replaces the picture in the export with that scan.
 roundtrip-use-anyway = Use Anyway
 roundtrip-unlink-tip = Stop the link to this export. The file stays on the disk.
@@ -1741,10 +1770,13 @@ firmware-step = { $step }...
 firmware-installed = { $scanner } firmware, { $status }: { $files }
 # $scanner: the scanners with no firmware (Flextight Photo). $files: the files they need (microcod.dtp).
 firmware-missing = No firmware for { $scanner }. Import { $files }.
+# $scanners: scanners that are not selected, but whose firmware is stored too (Flextight Photo).
+firmware-other-scanners = Also imported: the firmware for { $scanners }.
+firmware-all-scanners = Also imported: the firmware for all other Flextight scanners.
 # $source: the download or folder the firmware came from.
 firmware-from = From { $source }
 firmware-open-downloads = Open Hasselblad downloads
-firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer.
+firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer, for all scanners at the same time.
 firmware-download = Download { -flexcolor }
 firmware-download-note = The Mac download and the Windows download both work on all computers.
 firmware-import = Import the download
@@ -1772,7 +1804,7 @@ scanner-models-found = Found on this computer
 scanner-models-planned = { -app-name } cannot scan with it yet
 prefs-scanners-group = Your scanners
 prefs-scanners-models = Models
-    .info = { -app-name } imports the firmware for the scanners that you select here. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
+    .info = { -app-name } shows the correct holders and resolutions for the scanners that you select here, and makes sure that it has their firmware. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
 prefs-scanners-select = Select each scanner that you plan to use.
 
 ## Welcome guide (one question at a time)
@@ -1814,9 +1846,9 @@ setup-choice-network = On Another Computer
 setup-choice-none = No Scanner Now
     .note = Open files or use the simulator.
 setup-scanners-title = Which Flextight do you have?
-setup-scanners-body = Select each scanner that you plan to use. If a scanner is connected and turned on, { -app-name } selects it for you. { -app-name } then imports the correct firmware and shows the correct holders and resolutions.
+setup-scanners-body = Select each scanner that you plan to use. If a scanner is connected and turned on, { -app-name } selects it for you. { -app-name } then uses the correct firmware and shows the correct holders and resolutions.
 setup-fw-title = Add the scanner firmware.
-setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for your scanners from it and checks each file.
+setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for all scanners from it and checks each file.
 setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
 setup-fw-select = Select file...
 setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.
@@ -2014,6 +2046,7 @@ status-crop-scan-none = The scan has no crop.
 viewer-crop-scan = Crop this scan
 viewer-crop-aspect = Aspect ratio of the crop
 viewer-crop-done = Done
+viewer-crop-done-tip = Accept the crop
 viewer-scan-job = Scan { $job }
 viewer-scanning = Scanning { $name }
 viewer-after = After
@@ -2097,7 +2130,7 @@ status-neutral-picked = Neutral point set on the sampled area.
 status-neutral-unchanged = The sampled area is already the neutral point.
 status-curve-full = A curve has a maximum of { $max } points.
 status-curve-outside = The marked tone is not between the black point and the white point
-levels-help = Shadow and Highlight are the input levels that become black and white, on the { -flexcolor } scale of 0 to 255. Auto sets them from the histogram of the selected crop. On positives, Enhanced shadow detail removes the color from noise near black. On negatives, it makes the inversion wider.
+levels-help = The histogram shows the tones before the levels, from 0 to 255. Drag the handles below it, or double-click a handle to reset it. Shadow becomes black and Highlight becomes white. Midtone makes the tones between them lighter or darker. The curves then change the result. With { -flexcolor }, Auto sets Shadow and Highlight from the histogram of the selected crop. On positives, Enhanced shadow detail removes the color from noise near black. On negatives, it makes the inversion wider.
 levels-apply = Levels and midtone
 levels-rgb = RGB
 levels-red = Red
@@ -2142,7 +2175,8 @@ output-levels-force-min = Force black
 output-levels-force-max = Force white
 output-levels-reset = Reset
 output-levels-reset-tip = Set the output levels back to 0 and 255
-levels-flexcolor-only = Levels is available only with the { -flexcolor } conversion. Print and Flat use Curves.
+levels-not-on-flat = Levels is available with the { -flexcolor } and Print conversions. Flat uses Curves.
+levels-reset-tip = Set the levels, the midtone and the neutral point back to values that change nothing
 # The default name of a saved neutral; it is saved in Settings.
 neutral-preset-name = Neutral of { $name }
 status-preset-saved = Saved "{ $name }".
@@ -2197,6 +2231,9 @@ setups-no-match = No setup matches the search.
 setups-from-flexcolor = From { -flexcolor }
 setups-from-flexcolor-tip = Import the setups of { -flexcolor } installed on this computer
 setups-import-tip = Import { -flexcolor } setup files (.xml, .xml_2) or folders of them
+# On Windows and Linux, where one button is for files and one for folders.
+setups-import-files-tip = Import { -flexcolor } setup files (.xml, .xml_2)
+setups-import-folder-tip = Import folders of { -flexcolor } setup files
 setups-origin-built-in = { -app-name }
 setups-origin-mine = Saved from a picture
 setups-origin-flexcolor = { -flexcolor }
@@ -2346,7 +2383,7 @@ dens-black = Set Black
 dens-black-tip = Make this point black. Darker parts of the picture have no detail.
 dens-white = Set White
 dens-white-tip = Make this point white. Lighter parts of the picture have no detail.
-dens-level-off = Only the { -flexcolor } conversion has a black point and a white point.
+dens-level-off = The Flat conversion has no black point and no white point.
 dens-curve = Show on Curve
 dens-curve-tip = Open Curves and mark the tone of this point there.
 dens-set-base = Use as Film Base
@@ -3348,6 +3385,8 @@ help-window-title = { -app-name } Help
 help-back = Go back
 help-forward = Go forward
 help-on-web = This topic is also on the website.
+help-code-copy = Copy
+help-code-copied = Copied
 nav-resolution-native = Resolution: native ({ $dpi } dpi)
 nav-resolution = Resolution: { $dpi } dpi
 nav-aspect = Crop aspect: { $aspect }

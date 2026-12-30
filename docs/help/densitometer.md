@@ -25,7 +25,7 @@ The **Densitometer** card shows each point. The words tell you how light the poi
 Select a point in the card or in the picture. Then click a button:
 
 - **Make Neutral** removes the color cast, so that the point becomes gray. Use a point that was gray or white when you took the picture, such as a cloud, a road or a gray card.
-- **Set Black** and **Set White** make the point black or white. Only the FlexColor conversion has these two buttons.
+- **Set Black** and **Set White** make the point black or white. The Flat conversion does not have these two buttons.
 - **Show on Curve** opens **Curves** and marks the tone of the point. Click **Add point** there to change only the tones near it. This button is in Edit mode.
 - **Use as Film Base** measures all densities from this point. Use clear film between the frames.
 
