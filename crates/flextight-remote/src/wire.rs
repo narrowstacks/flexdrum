@@ -716,7 +716,9 @@ impl ToHost {
             Command::CheckFocus(r) => ToHost::CheckFocus(r),
             Command::Detail(r) => ToHost::Detail(r),
             // The session keeps it on this machine (see `Command::SetStateBackups`).
-            Command::SetStateBackups(_) | Command::SetFirmwareRoot(_) => ToHost::Ping,
+            Command::SetStateBackups(_)
+            | Command::SetFirmwareRoot(_)
+            | Command::SetRecordings(_) => ToHost::Ping,
         }
     }
 }

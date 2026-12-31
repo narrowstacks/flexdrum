@@ -269,6 +269,10 @@ fn density(v: u16, base: f32) -> f32 {
 /// Net density up to which film counts as clear (the rebate, not picture).
 const CLEAR_FILM: f32 = 0.06;
 
+/// Narrowest green density range that Print stretches from black to white
+/// ([`NegativeParams::limit_stretch`]).
+const MIN_PRINT_RANGE: f32 = 0.9;
+
 /// About how many pixels [`NegativeParams::level_grays`] reads, over all regions.
 const GRAY_SAMPLES: usize = 4000;
 
@@ -423,6 +427,27 @@ impl NegativeParams {
         self.d_min = grays.at(min);
         self.d_max = grays.at(max);
         self.gray_line = true;
+    }
+
+    /// Keeps a flat color negative a little flat on Print, as paper does: stretched all the way
+    /// from black to white, its contrast and colors get too strong. A green range under
+    /// [`MIN_PRINT_RANGE`] is widened to it about its middle, and red and blue by the same
+    /// factor, so grays stay gray. Flat does not stretch as far and keeps its ranges.
+    pub(crate) fn limit_stretch(&mut self) {
+        let k = MIN_PRINT_RANGE / (self.d_max[1] - self.d_min[1]);
+        if k > 1.0 && matches!(self.output, NegOutput::Print { .. }) {
+            self.widen(k);
+        }
+    }
+
+    /// Makes each density range `k` times as wide about its middle.
+    fn widen(&mut self, k: f32) {
+        for c in 0..3 {
+            let mid = (self.d_min[c] + self.d_max[c]) / 2.0;
+            let half = (self.d_max[c] - self.d_min[c]) / 2.0 * k;
+            self.d_min[c] = mid - half;
+            self.d_max[c] = mid + half;
+        }
     }
 
     /// Takes other density ranges. When one of the two fits follows the gray line and the other
@@ -765,12 +790,7 @@ impl NegativeParams {
         let k = if k > 1.0 { k * 1.001 } else { 1.0 };
         let clipped_before = clipped(1.0);
         if k > 1.0 {
-            for c in 0..3 {
-                let mid = (p.d_min[c] + p.d_max[c]) / 2.0;
-                let half = (p.d_max[c] - p.d_min[c]) / 2.0 * k;
-                p.d_min[c] = mid - half;
-                p.d_max[c] = mid + half;
-            }
+            p.widen(k);
         }
         let first = hist.iter().position(|&n| n > 0).unwrap_or(0);
         let last = hist.iter().rposition(|&n| n > 0).unwrap_or(0);
@@ -1779,6 +1799,33 @@ mod tests {
             (before.d_min[1], before.d_max[1]),
             "Print keeps its brightness"
         );
+    }
+
+    #[test]
+    fn print_limits_the_stretch_of_flat_negatives_only() {
+        let fit = |range: f32, output| NegativeParams {
+            d_min: [0.03, 0.07, 0.01],
+            d_max: [0.03 + range * 0.9, 0.07 + range, 0.01 + range * 1.15],
+            ..NegativeParams::analyze(&negative(), None, output, 0.5)
+        };
+        let print = NegOutput::Print { contrast: 1.0 };
+        let limited = |p: &NegativeParams| {
+            let mut p = p.clone();
+            p.limit_stretch();
+            p
+        };
+        let flat_scene = fit(0.67, print);
+        let after = limited(&flat_scene);
+        assert!((after.d_max[1] - after.d_min[1] - MIN_PRINT_RANGE).abs() < 1e-5);
+        for c in 0..3 {
+            let mid = |p: &NegativeParams| p.d_min[c] + p.d_max[c];
+            let range = |p: &NegativeParams| p.d_max[c] - p.d_min[c];
+            assert!((mid(&after) - mid(&flat_scene)).abs() < 1e-5);
+            assert!((range(&after) / range(&flat_scene) - 0.9 / 0.67).abs() < 1e-4);
+        }
+        for same in [fit(1.2, print), fit(0.67, NegOutput::Flat)] {
+            assert_eq!(limited(&same), same);
+        }
     }
 
     /// The holder's opaque areas and a tiny crop beside the picture do not move the gray line.

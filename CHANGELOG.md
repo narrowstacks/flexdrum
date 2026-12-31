@@ -11,6 +11,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - This version updates the library file when it first starts, and Flexdrum 0.1.2 and earlier cannot open the updated library. Flexdrum first saves a backup copy next to it ([#757](https://github.com/narrowstacks/flexdrum/issues/757)).
 - The film type shortcuts moved to Ctrl+Cmd+1 to 5 on a Mac and Ctrl+Shift+1 to 5 on Windows and Linux, because Cmd/Ctrl+1, 2 and 3 now select the modes ([#684](https://github.com/narrowstacks/flexdrum/issues/684)).
 - The **Flat positive** export preset and `flexctl --flat` now also give slides a flat picture with no clipping. Before, slides went out as developed ([#315](https://github.com/narrowstacks/flexdrum/issues/315)).
+- **Auto** dust removal finds more small dust on smooth parts of a picture, such as a wall or the sky, when the middle of the picture has much detail. Pictures that use **Auto** get the new marks when you open them ([#919](https://github.com/narrowstacks/flexdrum/pull/919)).
 - `flexctl update-export --source` stops when the file is not the scan that the export was made from. Before, it could put a different picture in the export. `--any-source` uses the file anyway ([#900](https://github.com/narrowstacks/flexdrum/issues/900)).
 - FlexColor and Flexdrum now read the **Color noise filter** switch from each other's files. If a FlexColor file has the switch off, the filter is now off, also when you set its strength in an older version of Flexdrum ([#826](https://github.com/narrowstacks/flexdrum/pull/826)).
 
@@ -66,6 +67,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - You can type an exact value for a slider: click its value, type the number and press Enter ([#749](https://github.com/narrowstacks/flexdrum/issues/749)).
 - The Scan panel has a **Roll** row that shows the roll that new scans go on, with its film, camera and next frame number. **Change...** opens the roll fields ([#752](https://github.com/narrowstacks/flexdrum/issues/752)).
 - Click the status line, or **Details** on a failed scan in the queue, to see all of a long message. **Copy details** puts it on the clipboard for a bug report ([#755](https://github.com/narrowstacks/flexdrum/issues/755)).
+- **Settings > Developer > Recording** records the commands to the scanner and its replies, for a developer who looks into a problem with your scanner ([#631](https://github.com/narrowstacks/flexdrum/issues/631)).
 - **Help > Keyboard Shortcuts** has a search field, and a **Customize...** button that opens **Settings > Shortcuts** ([#741](https://github.com/narrowstacks/flexdrum/issues/741)).
 - The toolbar has a **Help** button. Help opens again at the next start if it was open when you quit, and F1 shows help for more parts of the window ([#228](https://github.com/narrowstacks/flexdrum/issues/228)).
 - A new **System** theme uses Dark or Light, as your computer does. New installations start with it; your theme does not change when you update ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
@@ -75,6 +77,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- **Print** no longer gives color negatives with low contrast too much contrast and color. Pictures that you already have keep their look until you click **Auto** ([#913](https://github.com/narrowstacks/flexdrum/pull/913)).
+- **Autofocus before each scan** is on for new installs. On a real Flextight 848 it made scans sharper or left them the same. If you used an earlier version, your setting stays as it was ([#558](https://github.com/narrowstacks/flexdrum/issues/558)).
 - **Auto** dust removal keeps small real things that it used to erase, such as stage lights, reflections, microphone stands and cables, and it finds more long fibers ([#219](https://github.com/narrowstacks/flexdrum/issues/219)).
 - **Detect Frames** finds the full picture when one side of it is as clear as the film base, such as water or deep shadow, and no longer cuts off a dark band at the same edge of every frame of a strip. Half frames and panoramic pictures stay whole in a holder for a different picture size ([#292](https://github.com/narrowstacks/flexdrum/issues/292)).
 - **Auto** and a change of conversion keep a scan on its roll. After **Auto**, select **Use roll fit** to go back to the fit of the roll. With one scan marked, **Fit roll** now uses all open scans of its roll ([#578](https://github.com/narrowstacks/flexdrum/issues/578)).
@@ -83,6 +87,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - In Scan, the holder and the resolution stay at the top of the panel and do not scroll. **Film**, **Crops** and **Roll** come next, and the histogram starts closed. Click it to open it ([#712](https://github.com/narrowstacks/flexdrum/issues/712)).
 - The Develop tab shows one group of tools at a time (Basic, Tone, Color, Detail), with Setups and Copy / Paste in a bar at the bottom ([#686](https://github.com/narrowstacks/flexdrum/pull/686)).
 - After you click **Auto**, the button shows a check mark until the next change. A new preview already has the automatic fit, so **Auto** does not change it, and Flexdrum now says so ([#818](https://github.com/narrowstacks/flexdrum/pull/818)).
+- When the connection to the scanner stops during a preview or a scan and then comes back, Flexdrum tells the scanner to return the film holder ([#147](https://github.com/narrowstacks/flexdrum/issues/147)).
+- Length fields, such as the crop size, also accept a decimal comma, for example "2,5" ([#479](https://github.com/narrowstacks/flexdrum/issues/479)).
 - Double-click a slider in Edit to set it back to its start value. Slider handles no longer touch the names next to them, such as **Shadow depth** ([#912](https://github.com/narrowstacks/flexdrum/pull/912)).
 - **History** names more steps: saturation, crosstalk, sharpening, dust, curves, levels, LUT, **Auto** and roll fits. Before, many edits, most of all with **Flat**, showed only as "Edit" ([#925](https://github.com/narrowstacks/flexdrum/pull/925)).
 - History moved from a section in the Develop tab to its own tab, next to Develop and Info. The new clock button in the toolbar shows it ([#725](https://github.com/narrowstacks/flexdrum/issues/725)).

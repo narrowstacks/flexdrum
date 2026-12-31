@@ -43,7 +43,8 @@ pub fn fit_scans(scans: &[(&Image, (f32, f32))], film: Film, output: NegOutput) 
 /// rebate samples found (an image with several crops is sampled once), else the clearest pixels
 /// over all frames. Each frame weighs the same in the range fit, clipped as `output` asks
 /// ([`NegOutput::fit_clip`]). `film` is what the roll is: a color negative's red and blue ranges
-/// follow the film's grays ([`NegativeParams::level_grays`]).
+/// follow the film's grays ([`NegativeParams::level_grays`]), and Print does not stretch a flat
+/// roll all the way ([`NegativeParams::limit_stretch`]).
 pub fn fit(frames: &[RollFrame<'_>], film: Film, output: NegOutput) -> NegativeParams {
     let mut bases: Vec<[f32; 3]> = Vec::new();
     let mut regions: Vec<Vec<[u16; 3]>> = Vec::new();
@@ -83,6 +84,7 @@ pub fn fit(frames: &[RollFrame<'_>], film: Film, output: NegOutput) -> NegativeP
     );
     if film == Film::ColorNegative {
         p.level_grays(&regions);
+        p.limit_stretch();
     }
     p.rebate_base = base.is_some();
     p
