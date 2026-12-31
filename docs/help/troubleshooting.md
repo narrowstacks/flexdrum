@@ -10,7 +10,7 @@ elements: access-button
 1. Make sure that the scanner is on and ready.
 2. Make sure that the FireWire cable and adapters are connected. See [connect a FireWire scanner](help:connect-firewire).
 3. Select **Scanner > Find Scanners**.
-4. On Windows, make sure that the scanner uses the Hasselblad driver in Device Manager.
+4. On Windows, look in **Settings > Connect**. If it shows **Add the scanner driver**, do that step. See [connect a FireWire scanner](help:connect-firewire).
 
 ## A SCSI scanner that you turned on after the computer
 

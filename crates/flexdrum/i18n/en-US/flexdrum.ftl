@@ -2987,6 +2987,24 @@ scanner-access-body = Linux does not let your user account use a scanner that is
 scanner-access-hide = Hide
     .tooltip = Settings > Connect continues to show this command.
 scanner-access-done = Scanner access is set up. Click Find Scanners.
+# Windows, while it has no driver for the scanner.
+scanner-none-driver = No scanner found. If a scanner is connected, add its driver in Settings > Connect.
+# Windows needs a driver before it can use a scanner. The driver is from Hasselblad. A title and a button.
+scanner-driver-title = Add the scanner driver
+scanner-driver-body = Windows on this computer has no driver for a Flextight. { -app-name } copied the Hasselblad driver from your { -flexcolor } download. When you add it, Windows asks for the permission of an administrator, and can ask if you trust Hasselblad. You do not install { -flexcolor }.
+# The FlexColor download for Mac does not contain the driver.
+scanner-driver-import = Windows on this computer has no driver for a Flextight. The driver is in the { -flexcolor } download for Windows, but not in the download for Mac. Import the Windows download to get it.
+scanner-driver-add = Add driver
+# On the button, while Windows asks for permission and adds the driver.
+scanner-driver-adding = Waiting for Windows...
+scanner-driver-done = The scanner driver is added. Turn on the scanner, then click Find Scanners.
+scanner-driver-restart = The scanner driver is added. Restart the computer, then click Find Scanners.
+scanner-driver-refused = Windows did not get the permission, so nothing changed. Try again, or ask an administrator of this computer.
+scanner-driver-not-trusted = Windows does not trust the publisher of the driver, so nothing changed. Try again, and click Install if Windows asks about Hasselblad.
+# $error: why the import did not copy the driver from the download.
+scanner-driver-not-kept = { -app-name } did not keep the driver from the download: { $error }
+# $error: what Windows said, in its own words.
+scanner-driver-failed = Windows did not add the driver: { $error }
 scanner-none-error = No scanner found ({ $error }). Check the scanner and its connection, or use the simulator.
 scanner-found = { $count ->
     [one] { $count } scanner found.
