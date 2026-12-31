@@ -1743,6 +1743,8 @@ mod tests {
             },
             StepError::NothingToReconnect,
             StepError::NoScannerOnHost,
+            StepError::HostMayNotSearch,
+            StepError::HostMayNotUse,
             StepError::Unreachable {
                 address: "scanpc".into(),
                 why: "refused".into(),
@@ -1762,6 +1764,8 @@ mod tests {
                 | StepError::NoScanner { .. }
                 | StepError::NothingToReconnect
                 | StepError::NoScannerOnHost
+                | StepError::HostMayNotSearch
+                | StepError::HostMayNotUse
                 | StepError::Unreachable { .. }
                 | StepError::Incomplete
                 | StepError::Incompatible(_) => {}

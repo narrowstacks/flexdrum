@@ -1,6 +1,7 @@
 //! Linux: nothing lets this user open a scanner until a udev rule does. The `.deb` installs it;
 //! Homebrew, the AppImage and a build from source cannot, because that needs root. While it is
 //! missing, the toolbar, the welcome guide and Settings > Connect show the command that installs it.
+//! A scanner host on Linux can lack the same, and they show the command to run there.
 
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme, Sizable, StyledExt};
@@ -9,12 +10,17 @@ use gpui_kit::*;
 use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
+use crate::session::StepError;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
 /// Installs what the `.deb` does. The same command as in `docs/help/troubleshooting.md`.
 const COMMAND: &str = "curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh";
+
+/// The same on a scanner host, also for a `flexctl serve` over SSH or as a service. The same
+/// command as in `docs/help/network-host.md`.
+const HOST_COMMAND: &str = "curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh -s -- --host";
 
 /// Width of the text in the toolbar's card.
 const CARD_W: f32 = 380.;
@@ -23,6 +29,8 @@ const CARD_W: f32 = 380.;
 pub(super) struct ScannerAccess {
     /// No udev rule lets this user open a scanner.
     missing: bool,
+    /// The scanner host said that Linux does not let it search for its scanner or use it.
+    host: bool,
     /// Copy Command was clicked: its label says so.
     copied: bool,
     /// Test hook: `missing` is as the test set it, not as this computer is.
@@ -84,13 +92,40 @@ impl Workspace {
         self.set_access_missing(missing, cx);
     }
 
+    /// A connection to a scanner host starts, or failed with `error`.
+    pub(super) fn host_access(&mut self, error: Option<&StepError>) {
+        self.access.host = matches!(
+            error,
+            Some(StepError::HostMayNotSearch | StepError::HostMayNotUse)
+        );
+        self.access.copied = false;
+    }
+
+    /// The command is for the scanner host, which is the scanner in Settings.
+    fn host_needs_access(&self) -> bool {
+        self.access.host && self.settings.network.current_scanner().is_some()
+    }
+
+    /// Test hook: as if the scanner host refused the connection with `error`.
+    pub fn refuse_host_access(&mut self, error: StepError, cx: &mut Context<Self>) {
+        let during = crate::session::Step::Connect;
+        self.on_event(crate::session::Event::Error { during, error }, cx);
+    }
+
     /// The command is of use: the rule is missing, and no scanner opened without it.
     fn needs_scanner_access(&self) -> bool {
         self.access.missing && !self.devices.iter().any(|d| !d.simulated)
     }
 
+    fn access_command(&self) -> &'static str {
+        match self.host_needs_access() {
+            true => HOST_COMMAND,
+            false => COMMAND,
+        }
+    }
+
     fn copy_access_command(&mut self, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(COMMAND.into()));
+        cx.write_to_clipboard(ClipboardItem::new_string(self.access_command().into()));
         self.access.copied = true;
         self.status = t!("host-compat-copied");
         cx.notify();
@@ -100,6 +135,13 @@ impl Workspace {
     /// of the toolbar.
     fn access_steps(&self, id: &str, hide: bool, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
+        let (title, body) = match self.host_needs_access() {
+            true => (
+                t!("scanner-access-host-title"),
+                t!("scanner-access-host-body"),
+            ),
+            false => (t!("scanner-access-title"), t!("scanner-access-body")),
+        };
         let copy = SharedString::from(format!("{id}-copy"));
         let label = match self.access.copied {
             true => t!("host-compat-copied"),
@@ -140,14 +182,14 @@ impl Workspace {
                         div()
                             .text_role(TextRole::Label, cx)
                             .font_semibold()
-                            .child(t!("scanner-access-title")),
+                            .child(title),
                     ),
             )
             .child(
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(t!("scanner-access-body")),
+                    .child(body),
             )
             .child(
                 tid(format!("{id}-command"), div())
@@ -159,7 +201,7 @@ impl Workspace {
                     .border_color(p.border)
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_role(TextRole::Caption, cx)
-                    .child(COMMAND),
+                    .child(self.access_command()),
             )
             .child(buttons)
     }
@@ -171,17 +213,20 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let p = palette(cx);
-        self.needs_scanner_access().then(|| {
+        (self.host_needs_access() || self.needs_scanner_access()).then(|| {
             let steps = self.access_steps(id, false, cx);
             tid(id.to_string(), steps.p_3().rounded(px(8.)).bg(p.raised))
         })
     }
 
     /// The toolbar's button, where the scanners show, with the same steps in a popover. A person
-    /// who scans on another computer does not need it, and it can be hidden.
+    /// who scans on another computer does not need it, and it can be hidden; the one for the scanner
+    /// host shows until the next connection.
     pub(super) fn access_toolbar_button(&self, cx: &mut Context<Self>) -> Option<Popover> {
+        let host = self.host_needs_access();
         let network = self.settings.network.current_scanner().is_some();
-        if !self.needs_scanner_access() || network || self.settings.scanner_access_hidden {
+        let local = self.needs_scanner_access() && !network && !self.settings.scanner_access_hidden;
+        if !host && !local {
             return None;
         }
         let trigger = button(
@@ -191,13 +236,16 @@ impl Workspace {
             cx,
         )
         .icon(icon(IconName::TriangleAlert).text_color(palette(cx).warn))
-        .label(t!("scanner-access-title"));
+        .label(match host {
+            true => t!("scanner-access-host-title"),
+            false => t!("scanner-access-title"),
+        });
         let this = cx.entity();
         Some(
             Popover::new("access-popover")
                 .trigger(trigger)
                 .content(move |_, _, cx| {
-                    let steps = this.update(cx, |w, cx| w.access_steps("access", true, cx));
+                    let steps = this.update(cx, |w, cx| w.access_steps("access", !host, cx));
                     steps.w(px(CARD_W))
                 }),
         )
@@ -206,8 +254,10 @@ impl Workspace {
     /// The part of the state dump about access.
     pub(super) fn access_state(&self) -> String {
         format!(
-            "scanner access: missing={} copied={}\n",
-            self.access.missing, self.access.copied
+            "scanner access: missing={} copied={} host={}\n",
+            self.access.missing,
+            self.access.copied,
+            self.host_needs_access()
         )
     }
 }
@@ -218,5 +268,7 @@ mod tests {
     fn help_gives_the_same_command() {
         let help = include_str!("../../../../docs/help/troubleshooting.md");
         assert!(help.lines().any(|line| line == super::COMMAND));
+        let help = include_str!("../../../../docs/help/network-host.md");
+        assert!(help.lines().any(|line| line.trim() == super::HOST_COMMAND));
     }
 }

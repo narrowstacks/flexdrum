@@ -59,6 +59,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- A scanner host on Linux can run `flexctl serve` over SSH or as a service, and find a SCSI scanner that you turn on after the computer, after you run a command one time on the host. When Linux does not let the host search for the scanner or use it, Flexdrum now says so and shows the command ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - **Settings > Developer > Recording** records the commands to the scanner and its replies, for a developer who looks into a problem with your scanner ([#631](https://github.com/narrowstacks/flexdrum/issues/631)).
 - On Windows, you no longer install FlexColor to get the scanner driver. When you import the FlexColor download for the firmware, Flexdrum keeps the Hasselblad driver too, and **Add driver** in **Settings > Connect** adds it to Windows ([#635](https://github.com/narrowstacks/flexdrum/issues/635)).
 - Flexdrum can turn new scans upright. When it is not sure which side is up, the scan stays as it is, and **Undo Rotation** in Edit turns a scan back. It is an optional 77 MB download from Edit, the welcome guide or **Settings > Application**, and it works on your computer ([#929](https://github.com/narrowstacks/flexdrum/pull/929)).
