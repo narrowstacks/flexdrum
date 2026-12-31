@@ -128,6 +128,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- When you resize or move the window, an open sheet such as **Settings** or the beta notice no longer closes. The check boxes of the notice are always in view ([#947](https://github.com/narrowstacks/flexdrum/pull/947)).
 - For the 24x36x4 holder on a Flextight X1, Flexdrum now sets the focus to the same position as FlexColor. Nobody has tried Flexdrum with a real X1 yet ([#926](https://github.com/narrowstacks/flexdrum/issues/926)).
 - **History** names more steps: saturation, crosstalk, sharpening, dust, curves, levels, LUT, **Auto** and roll fits. Before, many edits, most of all with **Flat**, showed only as "Edit" ([#925](https://github.com/narrowstacks/flexdrum/pull/925)).
 - On Windows and Linux, the firmware import lets you select a file: the FlexColor .zip, the installer or one firmware file. Before, it showed only folders. A new button, **Select folder...**, selects a folder. In a folder, Flexdrum uses the firmware files that are there before it opens a .zip or an installer ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
