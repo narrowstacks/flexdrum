@@ -36,7 +36,6 @@ use crate::sharpen::modern::{ModernSharpen, Sharpened};
 pub use crate::slide::Fade;
 use crate::slide::{Recovery, SlideParams};
 use crate::straighten;
-use crate::tile;
 use crate::white_balance::{self, TempTint};
 
 /// Settings key holding the engine choice. FlexColor ignores it; the FlexColor save flavor drops it.
@@ -1951,41 +1950,43 @@ fn bands(
     let full = (linear.width, linear.height);
     let crop = ScanSize::new(full.0, full.1, dpi).crop(s);
     let (left, top, w, h) = crop.unwrap_or((0, 0, full.0, full.1));
-    if straighten::is_skewed(skew(s)) {
-        // Turning by a fine angle needs the whole render: build it, then hand it out in bands.
-        let out = if crop.is_some() {
-            let ctx = tile::grow((left, top, w, h), margin, full);
-            render(&linear.cut(ctx), (ctx.0, ctx.1)).cut((left - ctx.0, top - ctx.1, w, h))
-        } else {
-            render(linear, (0, 0))
-        };
-        let out = Orient::of_setting(s).image(straighten::straighten(&out, skew(s)));
-        let line = out.width * 3;
-        for y0 in (0..out.height).step_by(rows.max(1)) {
-            let y1 = (y0 + rows.max(1)).min(out.height);
-            sink(&Image {
-                width: out.width,
-                height: y1 - y0,
-                data: out.data[y0 * line..y1 * line].to_vec(),
-            })?;
-        }
-        return Ok(());
-    }
     let Orient {
         turns: quarter,
         mirror,
     } = Orient::of_setting(s);
     let rows = rows.max(1);
-    // Rows y0..y0 + rows of the crop, rendered and mirrored.
+    // Rows y0..y1 of the crop (at most `rows`), rendered.
     let (x0, x1) = (left.saturating_sub(margin), (left + w + margin).min(full.0));
-    let band = |y0: usize| {
-        let y1 = (y0 + rows).min(h);
+    let rendered = |y0: usize, y1: usize| {
         // Every band but the last gets the same size, the first one its spare context below,
         // so the allocator reuses one band's buffers for the next.
         let c0 = (top + y0).saturating_sub(margin);
         let c1 = (c0 + rows + 2 * margin).max(top + y1 + margin).min(full.1);
         let out = render(&linear.cut((x0, c0, x1 - x0, c1 - c0)), (x0, c0));
-        let out = out.cut((left - x0, top + y0 - c0, w, y1 - y0));
+        out.cut((left - x0, top + y0 - c0, w, y1 - y0))
+    };
+    let deg = skew(s);
+    // `straighten` leaves a crop one pixel wide or high as it is.
+    let skewed = straighten::is_skewed(deg) && w > 1 && h > 1;
+    let mut window = RowWindow::new(w, h, rows);
+    // The picture as the output shows it before quarter turns: `rows` rows of it from y0,
+    // straightened and mirrored. Fine rotation reads some more rows of the crop than it makes, so
+    // the ones that the next band needs too stay in `window`.
+    let (w, h) = if skewed {
+        straighten::straightened_size(w, h, deg)
+    } else {
+        (w, h)
+    };
+    let mut band = |y0: usize| {
+        let y1 = (y0 + rows).min(h);
+        let out = if skewed {
+            let rect = (0, y0, w, y1 - y0);
+            let (_, from, _, n) = straighten::source_rect(window.size, deg, rect);
+            window.cover(from, from + n, &rendered);
+            straighten::straighten_part(&window.img, (0, window.top), window.size, deg, rect)
+        } else {
+            rendered(y0, y1)
+        };
         if mirror { out.mirror() } else { out }
     };
     let starts = (0..h).step_by(rows);
@@ -2023,6 +2024,58 @@ fn bands(
         }
     }
     Ok(())
+}
+
+/// The rendered rows of a crop that fine rotation reads for one output band. It moves down or up
+/// the crop in whole bands, so each row renders once.
+struct RowWindow {
+    /// Rows `top..top + img.height` of the crop.
+    img: Image,
+    top: usize,
+    /// The whole crop's width and height.
+    size: (usize, usize),
+    rows: usize,
+}
+
+impl RowWindow {
+    fn new(width: usize, height: usize, rows: usize) -> RowWindow {
+        RowWindow {
+            img: Image::new(width, 0),
+            top: 0,
+            size: (width, height),
+            rows,
+        }
+    }
+
+    /// Moves to the bands that hold rows `from..to`: drops the others and gets the missing ones
+    /// from `rendered` (first and end row).
+    fn cover(&mut self, from: usize, to: usize, rendered: &dyn Fn(usize, usize) -> Image) {
+        let line = self.size.0 * 3;
+        let from = from - from % self.rows;
+        let to = to.next_multiple_of(self.rows).min(self.size.1);
+        let end = self.top + self.img.height;
+        // The rows to keep; none when the two ranges do not meet.
+        let (a, b) = (self.top.max(from), end.min(to));
+        let (a, b) = if a < b { (a, b) } else { (from, from) };
+        if a < b {
+            self.img.data.truncate((b - self.top) * line);
+            self.img.data.drain(..(a - self.top) * line);
+        } else {
+            self.img.data.clear();
+        }
+        let mut above = Vec::new();
+        for y in (from..a).step_by(self.rows) {
+            above.extend(rendered(y, (y + self.rows).min(a)).data);
+        }
+        self.img.data.splice(0..0, above);
+        for y in (b..to).step_by(self.rows) {
+            self.img
+                .data
+                .extend(rendered(y, (y + self.rows).min(to)).data);
+        }
+        self.top = from;
+        self.img.height = to - from;
+    }
 }
 
 pub(crate) fn choice(s: &ImageSetting) -> EngineChoice {
@@ -3275,6 +3328,9 @@ mod tests {
             ((39, 0, 51, 120), 3, false, 0.0, false),
             ((10, 15, 51, 80), 0, false, 2.5, true),
             ((10, 15, 51, 80), 1, true, -4.0, false),
+            ((10, 15, 51, 80), 2, true, 0.2, true),
+            ((1, 0, 89, 120), 2, false, -18.0, false),
+            ((0, 1, 90, 119), 3, false, 7.0, true),
         ] {
             let what = format!("{rect:?} r{rotation} m{mirror} {deg} dust {dust}");
             let mut s = base.clone();
