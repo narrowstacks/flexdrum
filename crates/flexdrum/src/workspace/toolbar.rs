@@ -490,6 +490,7 @@ impl Workspace {
             );
         }
         bar.child(self.drawer_toggle(cx))
+            .children(self.update_badge(cx))
     }
 }
 

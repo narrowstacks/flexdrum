@@ -36,6 +36,17 @@ With Homebrew 6.0 or later, type this command. Homebrew installs the AppImage.
 brew install --cask narrowstacks/flexdrum/flexdrum
 ```
 
+## Updates
+
+Flexdrum looks for a new version when it starts, at most one time each day. When there is a new version, a green **Update available** button shows at the bottom right of the window.
+
+1. Click **Update available**. Flexdrum shows the steps for the way that you installed it: AppImage, .deb package or Homebrew.
+2. If there is a **Download** button, click it. Then open a terminal in the folder of the download.
+3. Click **Copy Command**, and run the command in the terminal.
+4. Quit Flexdrum and open it again.
+
+To look now, select **Help > Check for Updates**.
+
 ## Permission to use the scanner
 
 The .deb package lets your user account use a scanner that is connected to this computer. After a different installation, Flexdrum shows a command that you run one time in a terminal. See [problems and solutions](help:troubleshooting).

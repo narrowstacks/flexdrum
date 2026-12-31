@@ -23,7 +23,9 @@ Type this command in Terminal:
 
 ## Updates
 
-Flexdrum looks for updates and installs them. To look now, select **Flexdrum > Check for Updates**. If you use Homebrew, you can also type `brew upgrade --cask flexdrum`.
+Flexdrum looks for updates and installs them. When there is a new version, a green **Update available** button shows at the bottom right of the window. Click it to install the update. This also works if you installed Flexdrum with Homebrew.
+
+To look now, select **Flexdrum > Check for Updates**. If you use Homebrew, you can also type `brew upgrade --cask flexdrum`.
 
 ## Next
 

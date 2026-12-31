@@ -1,0 +1,35 @@
+# The green badge in the status bar when a check found an update, and on Linux the sheet that says
+# how to update a copy installed that way.
+expect-hidden update-badge
+update-found homebrew
+expect-visible update-badge
+shot update-badge.png
+click-id update-badge
+expect sheet: Some(Update)
+expect update: found=true install=Some(Homebrew) copied=false
+expect-hidden update-download
+shot update-homebrew.png
+click-id update-copy
+expect update: found=true install=Some(Homebrew) copied=true
+expect status: Command copied
+keys escape
+expect sheet: None
+update-found deb
+click-id update-badge
+expect-visible update-command
+expect-visible update-download
+shot update-deb.png
+keys escape
+update-found appimage
+click-id update-badge
+expect-visible update-download
+shot update-appimage.png
+keys escape
+update-found other
+click-id update-badge
+expect-hidden update-command
+expect-visible update-page
+shot update-other.png
+keys escape
+update-found none
+expect-hidden update-badge
