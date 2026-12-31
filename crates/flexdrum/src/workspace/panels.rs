@@ -162,6 +162,7 @@ impl Render for Workspace {
                 None => card(tid("viewer-card", r.viewer()).into_any_element()),
             }
         };
+        let cards = self.cards_show().then(|| r.cards());
         let viewer_showing = !self.in_library() && self.editor.is_none();
         let center = center.id("center-help");
         let center = if viewer_showing {
@@ -175,6 +176,7 @@ impl Render for Workspace {
             .min_w_0()
             .h_full()
             .child(center.size_full())
+            .children(cards)
             .children(scan_float);
         let help = self.help_column(cx);
         let main = div()

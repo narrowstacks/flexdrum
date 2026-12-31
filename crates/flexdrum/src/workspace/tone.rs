@@ -22,6 +22,7 @@ use gpui_kit::*;
 use super::Workspace;
 use super::prefs::NeutralPreset;
 use super::testid::tid;
+use super::tools::Tool;
 use crate::doc::Step;
 use crate::icons::IconName;
 use crate::render::{BINS, Histogram};
@@ -679,7 +680,7 @@ impl Workspace {
         } else {
             self.tone.curve
         };
-        if d.id != doc || k != shown || !self.curves_shown() {
+        if d.id != doc || k != shown || !self.tool_shown(Tool::Curves) {
             return None;
         }
         let pts = tone::curve(&s.correction, k);

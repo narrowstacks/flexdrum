@@ -519,7 +519,8 @@ impl Workspace {
         if self.nudge_mark(dx, dy, cx)
             || self.step_survey(dx, dy, cx)
             || self.move_library_selection(Move::By(dx, dy), shift, cx)
-            || self.nudge_curve_point(dx, dy, cx)
+            // While a crop is open, the keys are the crop's.
+            || (!self.cropping() && self.nudge_curve_point(dx, dy, cx))
         {
             return;
         }

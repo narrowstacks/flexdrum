@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
+use super::{Follow, follow_pointer};
 use crate::theme::palette;
 
 /// The pad's height, in points. It is as wide as the panel.
@@ -79,38 +80,23 @@ pub fn color_pad(
         .bg(white())
         .border_2()
         .border_color(black().opacity(0.7));
-    let follow = {
-        let (bounds, on) = (bounds.clone(), on.clone());
-        canvas(
-            move |b, _, _| bounds.set(b),
-            move |b, _, window, _| {
-                if !dragging {
-                    return;
-                }
-                let moved = on.clone();
-                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Capture {
-                        // A release outside the window sends no event: the next move tells.
-                        moved(
-                            match ev.pressed_button {
-                                Some(MouseButton::Left) => PadEvent::Drag(place(b, ev.position)),
-                                _ => PadEvent::Release,
-                            },
-                            window,
-                            cx,
-                        );
-                    }
-                });
-                window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Capture && ev.button == MouseButton::Left {
-                        on(PadEvent::Release, window, cx);
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_full()
+    // Where the pad is, for the place of a press.
+    let place_now = {
+        let bounds = bounds.clone();
+        canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
+            .absolute()
+            .size_full()
     };
+    let follow = dragging.then(|| {
+        let on = on.clone();
+        follow_pointer(move |what, b, window, cx| {
+            let ev = match what {
+                Follow::Move(p) => PadEvent::Drag(place(b, p)),
+                Follow::Release => PadEvent::Release,
+            };
+            on(ev, window, cx);
+        })
+    });
     div()
         .id(id)
         .relative()
@@ -169,7 +155,8 @@ pub fn color_pad(
                 .h(px(1.)),
         )
         .child(dot)
-        .child(follow)
+        .child(place_now)
+        .children(follow)
         .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
             cx.stop_propagation();
             let at = place(bounds.get(), ev.position);

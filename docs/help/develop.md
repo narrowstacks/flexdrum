@@ -14,6 +14,15 @@ The tools are in four groups. Click a group above the tools to show it:
 - **Color**: Color balance, Color (only with **FlexColor**) and, for negatives, Negative and LUT.
 - **Detail**: Noise reduction, Sharpening and Dust.
 
+### Use several tools at once
+
+Each tool can stay open, whatever group you click. Use the two buttons at the end of its title:
+
+- The pin keeps the tool open at the top of the tools. Click it again to let the tool go. You can pin more than one tool, and you can drag a title to change their order.
+- The card button moves the tool to a card over the picture. Drag the title of the card to move it. To put the tool back in the inspector, click the button in the title of the card.
+
+Click the title of a tool to fold it, also when it is pinned or in a card. Flexdrum keeps your pinned tools and cards when you close it. The cards show in Edit only, and **View > Hide Panels** hides them too.
+
 When you scroll the tools, the name of the section at the top stays in view. Click it to go back to the start of that section.
 
 Under the tools, a shelf stays in view when you scroll:

@@ -12,9 +12,10 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::help_panel::{help_area, help_id};
+use super::help_panel::help_id;
 use super::shortcuts;
 use super::testid::tid;
+use super::tools::Tool;
 use super::viewer::histogram_plot;
 use super::{Mode, Workspace};
 use crate::batch::OutputFormat;
@@ -217,6 +218,26 @@ impl Workspace {
     ) {
         self.settings.develop_group = g;
         self.close_setups_shelf();
+        // The kept tools are above the group: bring its first tool into view.
+        if let Some(section) = self.first_group_section() {
+            self.inspector_pins.borrow_mut().show(section);
+        }
+        self.save_settings(cx);
+    }
+
+    /// Shows a tool where it is: its card in front, or its place in the inspector.
+    pub(in crate::workspace) fn show_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        let section = tool.def().section;
+        self.collapsed.remove(section);
+        if self.settings.open_tools.card(tool).is_some() {
+            self.settings.open_tools.raise(tool);
+            self.settings.show_cards = true;
+        } else {
+            self.settings.show_right = true;
+            self.set_inspector_tab(InspectorTab::Develop, cx);
+            self.set_develop_group(tool.def().group, cx);
+            self.inspector_pins.borrow_mut().show(section);
+        }
         self.save_settings(cx);
     }
 
@@ -297,6 +318,9 @@ impl Workspace {
                     .on_click(|_, _, cx| cx.stop_propagation()),
             )
         });
+        // In Edit, the title of a tool also places the tool.
+        let tool = Tool::of_section(title).filter(|_| self.mode() == Mode::Edit);
+        let in_card = tool.is_some_and(|t| self.settings.open_tools.card(t).is_some());
         let h = section_header(
             SharedString::from(format!("section-{title}")),
             &section_title(title),
@@ -306,14 +330,23 @@ impl Workspace {
         )
         .flex_1()
         .children(info)
-        .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(title, cx)));
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !(in_card && this.title_click_was_a_move()) {
+                this.toggle_section(title, cx);
+            }
+        }));
+        let h = match tool {
+            Some(t) => self.title_drag(t, h, cx),
+            None => h,
+        };
         // F1 over the header opens the topic that claims the section.
         let h = match crate::help::claimed(&format!("section-{}", title.to_lowercase())) {
             Some(id) => help_id(id, h),
             None => h,
         };
-        // The histogram sits above the scroll area: only the sections in it can pin.
-        let marker = (title != "Histogram")
+        // The histogram sits above the scroll area and a card is outside it: only the sections
+        // in it can pin.
+        let marker = (title != "Histogram" && !self.drawing_card())
             .then(|| pinned::header_marker(&self.inspector_pins, title, icon_name));
         (
             div()
@@ -322,7 +355,8 @@ impl Workspace {
                 .items_end()
                 .children(marker)
                 .child(h)
-                .children(trailing),
+                .children(trailing)
+                .children(tool.map(|t| self.title_buttons(t, cx))),
             !collapsed,
         )
     }
@@ -487,33 +521,14 @@ impl Workspace {
                 let panel = self.scan_section(panel, cx);
                 self.output_section(panel, cx)
             }
-            InspectorTab::Develop if self.setups_shelf_open() => self.setups_shelf_list(panel, cx),
-            InspectorTab::Develop => match self.settings.develop_group {
-                DevelopGroup::Basic => {
-                    let panel = self.film_section(panel, cx);
-                    let panel = panel.children(
-                        (self.auto_rotate_notice(cx)).map(|n| help_area("auto-rotate", n)),
-                    );
-                    let panel = self.conversion_section(panel, cx);
-                    self.light_section(panel, cx)
+            InspectorTab::Develop => {
+                if self.setups_shelf_open() {
+                    self.setups_shelf_list(panel, cx)
+                } else {
+                    let panel = self.kept_tools(panel, cx);
+                    self.group_tools(panel, cx)
                 }
-                DevelopGroup::Tone => {
-                    let panel = self.levels_section(panel, cx);
-                    let panel = self.output_levels_section(panel, cx);
-                    self.curves_section(panel, cx)
-                }
-                DevelopGroup::Color => {
-                    let panel = self.balance_section(panel, cx);
-                    let panel = self.color_section(panel, cx);
-                    let panel = self.negative_section(panel, cx);
-                    self.lut_section(panel, cx)
-                }
-                DevelopGroup::Detail => {
-                    let panel = self.noise_section(panel, cx);
-                    let panel = self.sharpening_section(panel, cx);
-                    self.dust_section(panel, cx)
-                }
-            },
+            }
             InspectorTab::Info => {
                 // An opened export's round trip: a file of Edit's, not of a scan.
                 let panel = self.linked_export_section(panel, cx);
@@ -560,17 +575,6 @@ impl Workspace {
                     help_id("develop-shelf", self.develop_shelf(cx)),
                 ))
             })
-    }
-
-    /// Whether the Tone group's curve editor is in the inspector now (it can be scrolled away).
-    pub(in crate::workspace) fn curves_shown(&self) -> bool {
-        let mode = self.mode();
-        self.settings.show_right
-            && !mode.inspector_tabs().is_empty()
-            && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::Develop
-            && !self.setups_shelf_open()
-            && self.settings.develop_group == DevelopGroup::Tone
-            && !self.collapsed.contains(fold_key("Curves", mode))
     }
 
     /// The selected document's histogram, pinned above the tabs so every tab shows it. With

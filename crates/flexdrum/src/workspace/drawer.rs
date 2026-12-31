@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::batch_export::ExportState;
-use super::job_log::{DragGhost, DragJob};
+use super::job_log::DragJob;
 use super::panels::{GAP, SCAN_FLOAT_INSET, SCAN_FLOAT_W, inspector_reach};
 use super::scan_progress::JobPhase;
 use super::testid::tid;
@@ -20,7 +20,8 @@ use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
-    ButtonKind, ButtonSize, SelectionExt, Unavailable, button, float, popover_surface, tool_button,
+    ButtonKind, ButtonSize, DragGhost, SelectionExt, Unavailable, button, float, popover_surface,
+    tool_button,
 };
 
 /// Width of the queue popover.
