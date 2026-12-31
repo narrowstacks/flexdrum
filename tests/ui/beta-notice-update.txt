@@ -44,6 +44,8 @@ expect-visible setup-choice-local
 keys escape
 # After the user agreed, the guide opened from Settings closes like other sheets.
 keys secondary-,
+click-id pref-pane-application
+scroll-to pref-welcome-guide
 click-id pref-welcome-guide
 expect sheet: Some(Setup)
 click 200 450
