@@ -9,6 +9,11 @@ expect-hidden setup-status
 shot beta-notice-update.png
 click-id setup-notice-continue
 expect sheet: Some(Setup)
+# A press at the window's edge (the start of a resize) or beside the notice does not close it.
+click 1 450
+expect sheet: Some(Setup)
+drag 1 450 200 450
+expect sheet: Some(Setup)
 keys escape
 expect sheet: None
 restart
@@ -18,6 +23,11 @@ click-id setup-agree-1
 click-id setup-notice-continue
 expect sheet: None
 restart
+expect sheet: None
+# Beside a sheet that needs no answer, a click closes it.
+keys secondary-,
+expect sheet: Some(Preferences)
+click 1 450
 expect sheet: None
 keys secondary-,
 click-id pref-pane-application

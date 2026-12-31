@@ -59,6 +59,17 @@ pub(super) fn bind_pane_keys(cx: &mut App) {
     ]);
 }
 
+/// A click beside the sheet closes it. A drag of the window's edge or title bar starts with a press
+/// there too, and must not: the window's bounds then differ from those at the press. Nor does it
+/// close a sheet that needs an answer.
+fn closes_on_scrim(
+    press: Option<Bounds<Pixels>>,
+    release: Bounds<Pixels>,
+    needs_answer: bool,
+) -> bool {
+    press == Some(release) && !needs_answer
+}
+
 impl Workspace {
     pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
         if sheet == Sheet::Preferences {
@@ -340,12 +351,10 @@ impl Workspace {
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .when(sheet == Sheet::Export, |d| d.h(px(560.)))
-            .when(sheet == Sheet::Setup, |d| {
-                d.h(px(if self.setup.notice_alone() {
-                    500.
-                } else {
-                    580.
-                }))
+            // The notice alone is as tall as its text; the guide keeps one size for all questions,
+            // tall enough for its notice.
+            .when(sheet == Sheet::Setup && !self.setup.notice_alone(), |d| {
+                d.h(px(620.))
             })
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -368,8 +377,14 @@ impl Workspace {
                 .bg(gpui_kit::black().opacity(0.5))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
+                    cx.listener(|this, _, window, _| this.scrim_press = Some(window.bounds())),
                 )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let press = this.scrim_press.take();
+                    if closes_on_scrim(press, window.bounds(), this.setup_needs_answer()) {
+                        this.close_sheet(window, cx);
+                    }
+                }))
                 // Esc closes the sheet even while one of its text fields has focus, but not when
                 // it only stopped a shortcut recording (GPUI still calls this listener then).
                 .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
@@ -595,5 +610,22 @@ fn shows_usage(pane: SettingsPane) -> bool {
 fn clear_hit(cx: &mut App) {
     if cx.has_global::<SearchHit>() {
         cx.remove_global::<SearchHit>();
+    }
+}
+
+#[cfg(test)]
+mod scrim_tests {
+    use gpui_kit::{Bounds, point, px, size};
+
+    use super::closes_on_scrim;
+
+    #[test]
+    fn a_window_resize_or_move_does_not_close_the_sheet() {
+        let at = |x: f32, w: f32| Bounds::new(point(px(x), px(0.)), size(px(w), px(900.)));
+        assert!(closes_on_scrim(Some(at(0., 1440.)), at(0., 1440.), false));
+        assert!(!closes_on_scrim(Some(at(0., 1440.)), at(0., 1200.), false));
+        assert!(!closes_on_scrim(Some(at(0., 1440.)), at(50., 1440.), false));
+        assert!(!closes_on_scrim(None, at(0., 1440.), false));
+        assert!(!closes_on_scrim(Some(at(0., 1440.)), at(0., 1440.), true));
     }
 }

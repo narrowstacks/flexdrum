@@ -78,6 +78,11 @@ impl Workspace {
         self.open_sheet(Sheet::Setup, window, cx);
     }
 
+    /// The beta notice shows and waits for the user's agreement.
+    pub(super) fn setup_needs_answer(&self) -> bool {
+        self.sheet == Some(Sheet::Setup) && self.setup.flow.question() == Question::Notice
+    }
+
     /// The debug state line: the question and its step number on this path.
     pub(super) fn setup_state(&self) -> String {
         let f = &self.setup.flow;
@@ -381,7 +386,7 @@ impl Workspace {
         let main = div()
             .flex_1()
             .min_w_0()
-            .h_full()
+            .min_h_0()
             .v_flex()
             .gap_3()
             .p_5()
@@ -397,21 +402,28 @@ impl Workspace {
             .child(
                 div()
                     .id("setup-page")
-                    .flex_1()
+                    // The notice alone sets the sheet's height; a question fills a fixed one.
+                    .map(|d| if alone { d.flex_initial() } else { d.flex_1() })
                     .min_h_0()
                     .overflow_y_scroll()
                     .v_flex()
                     .gap_3()
                     .pt_2()
+                    // Room for the focus ring of the last control.
+                    .pb_1()
                     .child(page)
                     .children(busy),
             )
+            // Outside the scrolled text, so a small window never hides what Continue waits for.
+            .when(q == Question::Notice, |d| {
+                d.child(self.setup_agree_boxes(cx))
+            })
             .child(footer);
         div()
-            .flex_1()
+            .map(|d| if alone { d.flex_initial() } else { d.flex_1() })
             .min_h_0()
             .h_flex()
-            .items_start()
+            .items_stretch()
             .child(main)
             .when(!alone, |d| d.child(self.setup_status(cx)))
     }
@@ -564,27 +576,6 @@ impl Workspace {
                 t!("setup-notice-risk"),
                 t!("setup-notice-risk", "note"),
             ));
-        let agree = |n: usize, label: String, on: bool, cx: &mut Context<Self>| {
-            let id = SharedString::from(format!("setup-agree-{n}"));
-            tid(
-                id.clone(),
-                checkbox(id).label(label).checked(on).on_click(cx.listener(
-                    move |this, on: &bool, _, cx| {
-                        this.setup.agreed[n] = *on;
-                        cx.notify();
-                    },
-                )),
-            )
-        };
-        let [beta, risk] = self.setup.agreed;
-        let boxes = div()
-            .v_flex()
-            .gap_2()
-            .p_3()
-            .rounded(px(8.))
-            .bg(p.raised)
-            .child(agree(0, t!("setup-agree-beta"), beta, cx))
-            .child(agree(1, t!("setup-agree-risk"), risk, cx));
         let report = div()
             .h_flex()
             .items_center()
@@ -610,7 +601,32 @@ impl Workspace {
             .child(Self::setup_title(t!("setup-notice-title"), None, cx))
             .child(points)
             .child(report)
-            .child(boxes)
+    }
+
+    /// The notice's two boxes, which Continue waits for.
+    fn setup_agree_boxes(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let agree = |n: usize, label: String, on: bool, cx: &mut Context<Self>| {
+            let id = SharedString::from(format!("setup-agree-{n}"));
+            tid(
+                id.clone(),
+                checkbox(id).label(label).checked(on).on_click(cx.listener(
+                    move |this, on: &bool, _, cx| {
+                        this.setup.agreed[n] = *on;
+                        cx.notify();
+                    },
+                )),
+            )
+        };
+        let [beta, risk] = self.setup.agreed;
+        div()
+            .v_flex()
+            .gap_2()
+            .p_3()
+            .rounded(px(8.))
+            .bg(p.raised)
+            .child(agree(0, t!("setup-agree-beta"), beta, cx))
+            .child(agree(1, t!("setup-agree-risk"), risk, cx))
     }
 
     /// The notice's Continue, dim until both boxes are checked. It keeps the answer, so the guide
