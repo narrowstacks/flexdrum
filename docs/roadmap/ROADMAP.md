@@ -49,6 +49,11 @@ No new features. Bugs and gaps found after v0.1.0 shipped:
 5. Localization: Weblate and the first community locale ([#479](https://github.com/narrowstacks/flexdrum/issues/479), [#514](https://github.com/narrowstacks/flexdrum/issues/514)).
 6. Linux on hardware: a real scan and a Wayland check.
 
+### 0.3
+
+1. Batch feeder for the 848, 949 and X5: documented, not started
+   ([batch-feeders](batch-feeders.md), [#954](https://github.com/narrowstacks/flexdrum/issues/954)).
+
 ### Later
 
 1. Golden tests and ICC follow-ups (classic engine parity).
@@ -84,6 +89,7 @@ running copy (#530), Sparkle updates, the `flextight` Python package, Homebrew c
 | [Grain-limited dpi finder](grain-limited-dpi.md) | Find where the detail of a scan ends and only grain remains (`flexctl resolve`, Info > Best resolution); a max-dpi test strip and a saved dpi per stock remain | done-partly | M | bring-up, autofocus |
 | [Focus map and focus peaking](focus-map.md) | Sharpness heatmap overlay, peaking in the loupe, warning when one side of the frame is softer (bowed film) | done-partly | M | zoom-and-pan |
 | [Scanner info, maintenance and statistics](scanner-stats.md) | Settings > Scanner: model, serial, firmware, calibration age; calibration history, problems, cleaning reminders; scanning time, passes, frames, megapixels and bytes by period and breakdown; CSV/JSON export, `flexctl stats`; the scanner's own usage log and service verdict (#197) | done | M | robust transport, calibration reuse |
+| [Batch feeder and slide feeder](batch-feeders.md) | Scan a range of slots unattended: 10 holders (848, 949, X5), later 50 slides (949, X5). FlexColor's commands are documented; nothing tried on hardware, and two drum moves must go to the right motor first | Proposed | L | a tester with a feeder, bring-up, batch queue |
 | Scanner maintenance tools | FlexColor's focus-sheet and CCD calibration, external white, secure for transport, rail cleaning, lamp and power timers (FC-MNT-01 to 03, 05, 06, 08 in the [parity doc](../flexcolor-feature-parity.md)); no item file yet | Proposed | M | bring-up |
 | [Scanner health dashboard](scanner-health.md) | Track integration time, gains, dark noise, defect columns and focus per calibration; trends and warnings from the unit's own baseline | Proposed | M | provenance, library, bring-up |
 
