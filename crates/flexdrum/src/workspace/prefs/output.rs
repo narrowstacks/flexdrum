@@ -18,7 +18,7 @@ use crate::widgets::{
     ButtonKind, ButtonSize, button, segment, segmented, select_chrome, select_content, tool_button,
 };
 use crate::workspace::Workspace;
-use crate::workspace::pick::{PickKind, pick_path};
+use crate::workspace::pick::{PickKind, files_or_folders, pick_path};
 use crate::workspace::target;
 use crate::workspace::testid::tid;
 
@@ -363,11 +363,11 @@ impl Workspace {
         }
     }
 
-    /// Asks for the application exports open in.
+    /// Asks for the application exports open in: a file, or on macOS a bundle.
     fn choose_open_with(&mut self, cx: &mut Context<Self>) {
         pick_path(
             cx,
-            PickKind::FilesOrFolders,
+            files_or_folders(cx),
             &t!("prefs-output-open-with"),
             |w, path, cx| {
                 w.settings.open_with = Some(path);

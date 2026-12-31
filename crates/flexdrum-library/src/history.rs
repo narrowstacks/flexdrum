@@ -7,8 +7,11 @@
 
 use flexdrum_imaging::crop::crop_key;
 use flexdrum_imaging::develop::{self, Adjustments, Film};
+use flexdrum_imaging::knobs::{Format, KNOBS, Knob, KnobId, Section, knob};
+use flexdrum_imaging::negative::ReferenceMatch;
 use flexdrum_imaging::orient::Orient;
 use flexdrum_imaging::settings::{FromPlist, ImageSetting, ToPlist};
+use flexdrum_imaging::tone;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::scans::refresh_search;
@@ -76,8 +79,106 @@ fn film_label(f: Film) -> &'static str {
     }
 }
 
+/// The label of a knob's change to `v`: its name and value, or the name of its panel section
+/// where the name alone ("Amount", "Red") does not say what it is.
+fn knob_label(k: &Knob, v: f32) -> String {
+    match k.section {
+        Section::Levels => "Levels".into(),
+        Section::OutputLevels => "Output levels".into(),
+        Section::Noise => "Noise reduction".into(),
+        Section::Sharpening => "Sharpening".into(),
+        Section::Dust => "Remove dust".into(),
+        Section::Color => "Color correction".into(),
+        Section::Lut => format!("LUT {}", k.format.show(v)),
+        Section::Conversion | Section::Adjust | Section::Negative => match k.id {
+            // Five sliders over the same three values: moving one moves others.
+            KnobId::Red | KnobId::Green | KnobId::Blue | KnobId::Temperature | KnobId::Tint => {
+                "Color balance".into()
+            }
+            KnobId::MatchAmount => format!("Match strength {}", k.format.show(v)),
+            _ if k.format == Format::Integer && k.min < 0.0 => format!("{} {v:+.0}", k.label),
+            _ => format!("{} {}", k.label, k.format.show(v)),
+        },
+    }
+}
+
+/// The label of knob `id` when its value changed.
+fn changed_knob(id: KnobId, prev: &ImageSetting, next: &ImageSetting) -> Option<String> {
+    let k = knob(id);
+    match (k.get(prev), k.get(next)) {
+        (Some(a), Some(b)) if a != b => Some(knob_label(k, b)),
+        _ => None,
+    }
+}
+
+/// What the automatic fit measured: the film base and density ranges of a negative, the black
+/// and white of a slide.
+fn fitted(s: &ImageSetting) -> Option<Vec<[f32; 3]>> {
+    develop::negative_params(s)
+        .map(|p| vec![p.base, p.d_min, p.d_max])
+        .or_else(|| develop::slide_params(s).map(|p| vec![p.black, p.white]))
+}
+
+/// The changes that no knob holds: switches, choices and fits.
+fn other_changes(prev: &ImageSetting, next: &ImageSetting) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut add = |changed: bool, label: &str| {
+        if changed {
+            out.push(label.to_string());
+        }
+    };
+    let curves = |s: &ImageSetting| {
+        let c = &s.correction;
+        let points = (0..tone::CURVES).map(|i| tone::curve(c, i));
+        (c.apply_curves, points.collect::<Vec<_>>())
+    };
+    add(curves(prev) != curves(next), "Curves");
+    let levels_on = |s: &ImageSetting| develop::levels(s).map(|c| c.apply_histogram());
+    add(levels_on(prev) != levels_on(next), "Levels");
+    let gray = develop::gray_mix(next);
+    add(
+        develop::gray_mix(prev) != gray,
+        &format!("Gray from {gray:?}"),
+    );
+    let (l0, l1) = (develop::creative_lut(prev), develop::creative_lut(next));
+    if l0.as_ref().map(|l| &l.id) != l1.as_ref().map(|l| &l.id) {
+        let name = l1.as_ref().map_or("None", |l| &l.name);
+        add(true, &format!("LUT: {name}"));
+    }
+    if let (Adjustments::Classic { sharpen: a, .. }, Adjustments::Classic { sharpen: b, .. }) =
+        (develop::adjustments(prev), develop::adjustments(next))
+    {
+        add(a.color_noise != b.color_noise, "Noise reduction");
+        add(a.usm != b.usm, "Sharpening");
+    }
+    let (d0, d1) = (develop::dust(prev), develop::dust(next));
+    add(d0.grain != d1.grain, "Noise reduction");
+    add(
+        (d0.on, d0.detector, d0.fill) != (d1.on, d1.detector, d1.fill)
+            || develop::dust_edits(prev) != develop::dust_edits(next),
+        "Remove dust",
+    );
+    add(develop::skew(prev) != develop::skew(next), "Straighten");
+    let roll = |s: &ImageSetting| develop::negative_params(s).and_then(|p| p.roll);
+    let (r0, r1) = (roll(prev), roll(next));
+    let refitted = fitted(prev) != fitted(next);
+    let followed = r0.as_ref().is_some_and(|r| r.follow);
+    match &r1 {
+        // Auto on several pictures makes a roll of its own, which is not explicit.
+        Some(r) if r.follow && r0 != r1 && (r.explicit || r0.is_some() && !followed) => {
+            add(true, "Roll fit");
+        }
+        Some(r) if !r.follow && followed => add(true, "Own fit"),
+        // The picture stays as it is: Fit roll on the others gave it a new fit to go back to.
+        Some(r) if !r.follow && r0 != r1 && !refitted => add(true, "Roll fit available"),
+        _ => add(refitted, "Auto"),
+    }
+    out
+}
+
 /// A short label for the change from `prev` to `next`: "Exposure +0.30 EV", "Film: B&W
-/// negative", "Rotate", or "Edit" when nothing named changed.
+/// negative", "Rotate", or "Edit" when nothing named changed. A new knob in [`KNOBS`] gets its
+/// name here by itself.
 pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
     let Some(prev) = prev else {
         return FIRST_LABEL.into();
@@ -99,85 +200,34 @@ pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
         }
         .into();
     }
+    // A match and these knobs move other knobs with them, so they name the step alone.
+    let matched = |s: &ImageSetting| {
+        let m = develop::negative_params(s)?.reference_match?;
+        Some(ReferenceMatch { amount: 1.0, ..m })
+    };
+    let m1 = matched(next);
+    if m1.is_some() && matched(prev) != m1 {
+        return "Match reference".into();
+    }
+    for id in [KnobId::MatchAmount, KnobId::FadeRestore] {
+        if let Some(label) = changed_knob(id, prev, next) {
+            return label;
+        }
+    }
     let mut parts: Vec<String> = Vec::new();
     if crop_key(prev) != crop_key(next) {
         parts.push("Crop".into());
     }
-    match (develop::adjustments(prev), develop::adjustments(next)) {
-        (
-            Adjustments::Classic {
-                saturation: s0,
-                contrast: c0,
-                brightness: b0,
-                sharpen: h0,
-            },
-            Adjustments::Classic {
-                saturation: s1,
-                contrast: c1,
-                brightness: b1,
-                sharpen: h1,
-            },
-        ) => {
-            if s0 != s1 {
-                parts.push(format!("Saturation {s1:+}"));
-            }
-            if c0 != c1 {
-                parts.push(format!("Contrast {c1:+}"));
-            }
-            if b0 != b1 {
-                parts.push(format!("Brightness {b1:+}"));
-            }
-            if h0 != h1 {
-                parts.push("Sharpening".into());
-            }
+    // Temperature and tint are read from the balance and the fit, so a new fit moves them; Red,
+    // Green and Blue hold what is stored.
+    let knobs = KNOBS
+        .iter()
+        .filter(|k| !matches!(k.id, KnobId::Temperature | KnobId::Tint))
+        .filter_map(|k| changed_knob(k.id, prev, next));
+    for label in knobs.chain(other_changes(prev, next)) {
+        if !parts.contains(&label) {
+            parts.push(label);
         }
-        (
-            Adjustments::Negative {
-                exposure: x0,
-                balance: w0,
-                print_contrast: p0,
-            },
-            Adjustments::Negative {
-                exposure: x1,
-                balance: w1,
-                print_contrast: p1,
-            },
-        ) => {
-            if x0 != x1 {
-                parts.push(format!("Exposure {x1:+.2} EV"));
-            }
-            if w0 != w1 {
-                parts.push("Color balance".into());
-            }
-            if p0 != p1 {
-                parts.push(format!("Contrast {:.2}", p1.unwrap_or(1.0)));
-            }
-        }
-        _ => {}
-    }
-    if let (Some(t0), Some(t1)) = (develop::print_tone(prev), develop::print_tone(next)) {
-        for (name, v0, v1) in [
-            ("Highlights", t0.highlights, t1.highlights),
-            ("Shadows", t0.shadows, t1.shadows),
-            ("Whites", t0.whites, t1.whites),
-            ("Blacks", t0.blacks, t1.blacks),
-        ] {
-            if v0 != v1 {
-                parts.push(format!("{name} {:+.0}", v1 * 100.0));
-            }
-        }
-    }
-    if let (Some(r0), Some(r1)) = (
-        develop::shadow_recovery(prev),
-        develop::shadow_recovery(next),
-    ) && r0 != r1
-    {
-        parts.push(format!("Dark detail {:.0} %", r1 * 100.0));
-    }
-    if develop::noise_reduction(prev) != develop::noise_reduction(next)
-        || develop::dust(prev).grain != develop::dust(next).grain
-    {
-        parts.push("Noise reduction".into());
     }
     if parts.is_empty() {
         "Edit".into()
@@ -401,6 +451,9 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flexdrum_imaging::cube_look::CreativeLut;
+    use flexdrum_imaging::develop::{EngineKind, GrayMix};
+    use flexdrum_imaging::image::Image;
     use flexdrum_imaging::workflow;
 
     fn setting(brightness: i64) -> ImageSetting {
@@ -431,5 +484,142 @@ mod tests {
         };
         develop::set_dust(&mut grain, &dust);
         assert_eq!(describe(Some(&a), &grain), "Noise reduction");
+    }
+
+    /// A setting on `engine`, fitted to a small picture.
+    fn fitted_to(film: Film, engine: EngineKind) -> ImageSetting {
+        let mut img = Image::new(64, 64);
+        for (i, v) in img.data.iter_mut().enumerate() {
+            *v = 2000 + (i * 7 % 9000) as u16;
+        }
+        develop::fit(workflow::default_setting(film), engine, &img, true).unwrap()
+    }
+
+    #[test]
+    fn every_knob_names_its_step() {
+        for film in [Film::ColorNegative, Film::BwNegative, Film::Positive] {
+            for engine in [EngineKind::Classic, EngineKind::Flat, EngineKind::Print] {
+                let a = fitted_to(film, engine);
+                for k in KNOBS {
+                    let Some(v) = k.get(&a) else { continue };
+                    let mut b = a.clone();
+                    let to = if v < k.max { k.max } else { k.min };
+                    if !k.set(&mut b, to) || a == b {
+                        continue;
+                    }
+                    let label = describe(Some(&a), &b);
+                    assert_ne!(label, "Edit", "{film:?} {engine:?} {:?}", k.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flat_edits_are_named() {
+        let a = fitted_to(Film::ColorNegative, EngineKind::Flat);
+        let step = |f: &dyn Fn(&mut ImageSetting)| {
+            let mut b = a.clone();
+            f(&mut b);
+            describe(Some(&a), &b)
+        };
+        let set = |id, v| {
+            step(&move |s| {
+                knob(id).set(s, v);
+            })
+        };
+        assert_eq!(set(KnobId::Exposure, 0.3), "Exposure +0.30 EV");
+        assert_eq!(set(KnobId::PrintSaturation, 120.0), "Saturation 120%");
+        assert_eq!(set(KnobId::Temperature, 5000.0), "Color balance");
+        assert_eq!(set(KnobId::Crosstalk, 50.0), "Crosstalk 50%");
+        assert_eq!(set(KnobId::ModernAmount, 80.0), "Sharpening");
+        assert_eq!(set(KnobId::DustLevel, 70.0), "Remove dust");
+        assert_eq!(
+            step(&|s| {
+                tone::set_curve(&mut s.correction, 0, &[(0, 0), (100, 140), (255, 255)]);
+            }),
+            "Curves"
+        );
+        assert_eq!(
+            step(&|s| develop::set_gray_mix(s, GrayMix::Red)),
+            "Gray from Red"
+        );
+        assert_eq!(step(&|s| develop::set_skew(s, 1.5)), "Straighten");
+        let lut = CreativeLut {
+            name: "Warm".into(),
+            id: "0".into(),
+            amount: 1.0,
+        };
+        assert_eq!(
+            step(&|s| {
+                develop::set_creative_lut(s, Some(&lut));
+            }),
+            "LUT: Warm"
+        );
+        assert_eq!(
+            step(&|s| {
+                // Cyan, with the curves already on.
+                tone::set_curve(&mut s.correction, 4, &[(0, 0), (100, 140), (255, 255)]);
+            }),
+            "Curves"
+        );
+    }
+
+    #[test]
+    fn levels_are_named_on_every_engine_that_has_them() {
+        for engine in [EngineKind::Print, EngineKind::Classic] {
+            let a = fitted_to(Film::ColorNegative, engine);
+            let mut moved = a.clone();
+            develop::edit_levels(&mut moved, |c| tone::set_level(c, 2, tone::End::Shadow, 40));
+            assert_eq!(describe(Some(&a), &moved), "Levels", "{engine:?}");
+            let mut off = moved.clone();
+            develop::edit_levels(&mut off, |c| {
+                c.apply_histogram = Some(false);
+                true
+            });
+            assert_eq!(describe(Some(&moved), &off), "Levels", "{engine:?}");
+        }
+    }
+
+    #[test]
+    fn fits_and_matches_are_named() {
+        let mut a = fitted_to(Film::ColorNegative, EngineKind::Flat);
+        knob(KnobId::Red).set(&mut a, 0.1);
+        knob(KnobId::Blue).set(&mut a, -0.05);
+        let own = develop::negative_params(&a).unwrap();
+        let mut fit = own.clone();
+        fit.d_max[0] += 0.1;
+
+        // Auto on several pictures makes a roll of its own.
+        let mut auto = a.clone();
+        develop::join_roll(&mut auto, "r", 2, &fit, false);
+        assert_eq!(describe(Some(&a), &auto), "Auto");
+
+        let mut on_roll = a.clone();
+        develop::join_roll(&mut on_roll, "r", 3, &fit, true);
+        assert_eq!(describe(Some(&a), &on_roll), "Roll fit");
+        let mut left = on_roll.clone();
+        develop::follow_roll(&mut left, false, &own);
+        assert_eq!(describe(Some(&on_roll), &left), "Own fit");
+        assert_eq!(describe(Some(&left), &on_roll), "Roll fit");
+        let mut roll = develop::negative_params(&on_roll).unwrap().roll.unwrap();
+        roll.d_max[1] += 0.1;
+        let mut offered = left.clone();
+        develop::offer_roll(&mut offered, &roll);
+        assert_eq!(describe(Some(&left), &offered), "Roll fit available");
+
+        let look = |exposure: f32| {
+            let mut p = own.clone();
+            p.exposure = exposure;
+            p
+        };
+        let mut first = a.clone();
+        develop::take_look(&mut first, &own, &look(0.5), 1.0);
+        assert_eq!(describe(Some(&a), &first), "Match reference");
+        let mut half = first.clone();
+        knob(KnobId::MatchAmount).set(&mut half, 50.0);
+        assert_eq!(describe(Some(&first), &half), "Match strength 50%");
+        let mut second = half.clone();
+        develop::take_look(&mut second, &own, &look(0.9), 1.0);
+        assert_eq!(describe(Some(&half), &second), "Match reference");
     }
 }

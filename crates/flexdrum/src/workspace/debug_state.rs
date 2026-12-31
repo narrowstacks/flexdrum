@@ -159,7 +159,7 @@ impl Workspace {
                     format!("preview {} crops=[{}]{view}", frame.name, c.join(" "))
                 }
                 Kind::Scan { path } => format!(
-                    "scan {}{}{}",
+                    "scan {}{}{}{}",
                     path.as_ref()
                         .map(|p| p.display().to_string())
                         .unwrap_or_default(),
@@ -169,7 +169,10 @@ impl Workspace {
                         .map_or(String::new(), |(x, y, w, h)| {
                             format!(" crop={x},{y},{w}x{h}")
                         }),
-                    if d.cropping() { " cropping" } else { "" }
+                    if d.cropping() { " cropping" } else { "" },
+                    d.stale_view.map_or(String::new(), |s| {
+                        format!(" old-picture={}x{}", s.size.0, s.size.1)
+                    })
                 ),
             };
             let size = d.doc().scan_size();
@@ -216,6 +219,8 @@ impl Workspace {
             self.close_pending.len(),
         );
         out += &self.dust_state();
+        out += &self.ai_dust_state();
+        out += &self.auto_rotate_state();
         out += &self.focus_state();
         out += &self.best_dpi_state();
         if let Some(Adjustments::Classic { sharpen: u, .. }) = self

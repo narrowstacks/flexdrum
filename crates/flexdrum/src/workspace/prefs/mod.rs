@@ -292,7 +292,11 @@ impl Workspace {
                 800.,
             ),
             Sheet::BatchExport => (
-                t!("sheet-export-marked"),
+                if self.bx.scans.is_some() {
+                    t!("sheet-export")
+                } else {
+                    t!("sheet-export-marked")
+                },
                 scrolled(self.batch_export_sheet(cx)),
                 480.,
             ),
@@ -471,6 +475,7 @@ impl Workspace {
                     .child(Self::pref_group(&t!("prefs-group-appearance"), cx))
                     .child(self.appearance_pane(cx))
                     .child(self.performance_pane(cx))
+                    .child(self.download_rows(cx))
                     .child(self.welcome_guide_rows(cx)),
             ),
             SettingsPane::Notifications => (None, self.notifications_pane(cx)),

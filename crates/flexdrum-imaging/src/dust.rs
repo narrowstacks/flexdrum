@@ -103,14 +103,42 @@ pub fn detect_report(linear: &Image, dpi: f64, level: f64) -> (Mask, Report) {
 }
 
 fn detect_with_report(linear: &Image, dpi: f64, level: f64) -> (Marks, Report) {
-    let (w, h) = (linear.width, linear.height);
     let (scratch, cands, report, _) = search(linear, dpi, level);
-    // Each speck with a one pixel ring for its soft edge, over pixels not already scratches.
+    let specks: Vec<&[usize]> = cands
+        .iter()
+        .filter(|c| c.kept)
+        .map(|c| &c.pixels[..])
+        .collect();
+    let marks = marked((linear.width, linear.height), scratch, &specks);
+    (marks, report)
+}
+
+/// The marks of Auto's scratches and of the specks `specks` finds: it is given the test for a
+/// point (in pixels) that lies inside the pictures, and gives the pixels of the ones to mark.
+pub(crate) fn with_scratches(
+    linear: &Image,
+    dpi: f64,
+    level: f64,
+    specks: impl FnOnce(&dyn Fn(f32, f32) -> bool) -> Vec<usize>,
+) -> Marks {
+    let size = (linear.width, linear.height);
+    if size.0 < 8 || size.1 < 8 || dpi <= 0.0 || level <= 0.0 {
+        return Marks::new(size.0, size.1);
+    }
+    let film = Film::find(linear, dpi);
+    let scratch = search_in(linear, dpi, level, &film).0;
+    let specks = specks(&|x, y| !film.outside(x, y));
+    marked(size, scratch, &[&specks])
+}
+
+/// `scratch` (in raster order) and the pixels of `specks`, each speck with a one pixel ring for
+/// its soft edge over pixels that are not scratches.
+fn marked((w, h): (usize, usize), scratch: Vec<usize>, specks: &[&[usize]]) -> Marks {
     let ring = || {
-        cands
+        specks
             .iter()
-            .filter(|c| c.kept)
-            .flat_map(|c| &c.pixels)
+            .copied()
+            .flatten()
             .flat_map(|&i| {
                 let (x, y) = (i % w, i / w);
                 (y.saturating_sub(1)..(y + 2).min(h)).flat_map(move |yy| {
@@ -125,7 +153,6 @@ fn detect_with_report(linear: &Image, dpi: f64, level: f64) -> (Marks, Report) {
     for (o, i) in all.iter_mut().zip(ring()) {
         *o = i;
     }
-    drop(cands);
     all.sort_unstable();
     let mut n = 0;
     for k in 0..all.len() {
@@ -153,7 +180,7 @@ fn detect_with_report(linear: &Image, dpi: f64, level: f64) -> (Marks, Report) {
         at.push(i);
         states.push(st);
     }
-    (Marks::from_sorted(w, h, at, states), report)
+    Marks::from_sorted(w, h, at, states)
 }
 
 /// Every speck candidate Auto weighed on a scan, with its cues and score, for measuring the

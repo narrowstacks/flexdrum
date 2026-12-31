@@ -159,6 +159,18 @@ pub fn strip_cells(code: u16) -> [bool; CELLS] {
     cells
 }
 
+/// The level of open light in one line of green samples: its brightest pixels, which are bright
+/// cells of the strip or an empty drum.
+pub fn open_light(green: &[u16]) -> u16 {
+    let mut sorted = green.to_vec();
+    sorted.sort_unstable();
+    sorted
+        .get(sorted.len() * 99 / 100)
+        .copied()
+        .unwrap_or(8000)
+        .max(4000)
+}
+
 /// Decodes one line of green samples (`white` = the level of open light).
 pub fn decode_strip(green: &[u16], white: u16) -> Detection {
     let hi = (f32::from(white) * 0.75) as u16;

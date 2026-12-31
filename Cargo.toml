@@ -74,6 +74,13 @@ opt-level = 3
 [profile.dev.package.sha2]
 opt-level = 3
 
+# The AI dust detector's network and its matrix kernels.
+[profile.dev.package.tract-core]
+opt-level = 3
+
+[profile.dev.package.tract-linalg]
+opt-level = 3
+
 [profile.dev.package.tiff]
 opt-level = 3
 

@@ -16,6 +16,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::develop;
 use flexdrum_imaging::dng::{DngOptions, DngReport};
 use flexdrum_imaging::document::{ExportOptions, ScanDocument};
 use flexdrum_imaging::export::{ExportSpec, Format, Written};
@@ -106,6 +107,9 @@ pub struct Exported {
     pub link: Option<Linked>,
     /// What a [`Write::Dng`] wrote: content, levels and profile.
     pub dng: Option<DngReport>,
+    /// The AI dust detector could not run, so Auto found the dust ([`Exported::notes`] says so
+    /// too, in English).
+    pub auto_dust: bool,
     /// Things that went wrong without failing the export (the library record).
     pub notes: Vec<String>,
 }
@@ -125,7 +129,9 @@ pub fn run(job: &ExportJob, lib: Option<&Library>) -> Result<Exported> {
             .map(|s| size = Some(s))
             .inspect_err(|e| failure = Some(e.clone()))
     };
+    develop::take_auto_stood_in();
     let result = write(job, lib, &mut check);
+    let auto_dust = develop::take_auto_stood_in();
     if let Some(e) = failure {
         return Err(Error::Check(e));
     }
@@ -133,11 +139,15 @@ pub fn run(job: &ExportJob, lib: Option<&Library>) -> Result<Exported> {
     let size = size.expect("the check ran when the write succeeded");
     let mut notes = dng.as_ref().map(|r| r.notes.clone()).unwrap_or_default();
     notes.extend(record(job.path, link.as_ref(), lib));
+    if auto_dust {
+        notes.push("the AI dust detector could not run, so Auto found the dust".into());
+    }
     Ok(Exported {
         size,
         written,
         link,
         dng,
+        auto_dust,
         notes,
     })
 }

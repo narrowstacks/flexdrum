@@ -19,7 +19,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
-use super::pick::{PickKind, pick_new_path, pick_paths};
+use super::pick::{PickKind, files_or_folders, mixes_files_and_folders, pick_new_path, pick_paths};
 use super::prefs::config_dir;
 use super::setup_preview::Pointed;
 use super::testid::tid;
@@ -319,28 +319,23 @@ impl Workspace {
     }
 
     /// Imports setup files or folders of them.
-    fn choose_setup_import(&mut self, cx: &mut Context<Self>) {
-        pick_paths(
-            cx,
-            PickKind::FilesOrFolders,
-            &t!("library-import-button"),
-            |w, paths, cx| {
-                let mut found = Imported::default();
-                for p in &paths {
-                    let f = setups::read_path(p);
-                    found.setups.extend(f.setups);
-                    found.skipped.extend(f.skipped);
-                }
-                let from = match paths.as_slice() {
-                    [one] => one
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
-                    more => t!("setups-items", count = more.len()),
-                };
-                w.import_found(found, &from, cx);
-            },
-        );
+    fn choose_setup_import(&mut self, kind: PickKind, cx: &mut Context<Self>) {
+        pick_paths(cx, kind, &t!("library-import-button"), |w, paths, cx| {
+            let mut found = Imported::default();
+            for p in &paths {
+                let f = setups::read_path(p);
+                found.setups.extend(f.setups);
+                found.skipped.extend(f.skipped);
+            }
+            let from = match paths.as_slice() {
+                [one] => one
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                more => t!("setups-items", count = more.len()),
+            };
+            w.import_found(found, &from, cx);
+        });
     }
 
     /// Writes a setup as a FlexColor setup file.
@@ -528,9 +523,31 @@ impl Workspace {
                     button("setup-import", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::FolderInput))
                         .label(t!("library-import"))
-                        .tooltip(t!("setups-import-tip"))
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_setup_import(cx))),
-                )),
+                        .tooltip(if mixes_files_and_folders(cx) {
+                            t!("setups-import-tip")
+                        } else {
+                            t!("setups-import-files-tip")
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choose_setup_import(files_or_folders(cx), cx)
+                        })),
+                ))
+                .when(!mixes_files_and_folders(cx), |d| {
+                    d.child(tid(
+                        "setup-import-folder",
+                        button(
+                            "setup-import-folder",
+                            ButtonKind::Ghost,
+                            ButtonSize::XSmall,
+                            cx,
+                        )
+                        .icon(icon(IconName::Folder))
+                        .tooltip(t!("setups-import-folder-tip"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choose_setup_import(PickKind::Folders, cx)
+                        })),
+                    ))
+                }),
         );
         if let Some(n) = &ui.notice {
             panel = panel.child(tid(

@@ -1,0 +1,50 @@
+# Export from the Library's right-click menu: scans that are not open export with their current
+# edits and stay closed; a missing file fails on its own.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
+# One scan, as a JPEG.
+right-click-id lib-scan-2
+shot library-menu-export.png
+click-id lib-menu-export
+expect sheet: Some(BatchExport)
+expect batch export: preset=settings trash=false docs=1
+# The Library keeps its files, so the sheet does not offer the Trash.
+expect-hidden bx-trash
+click-id bx-preset-web-jpeg
+click-id bx-preset-settings
+shot library-export-sheet.png
+click-id bx-start
+wait-for export 1: 2026-041 #1 Done
+idle 60
+expect library: ok open=true
+expect selected: None
+# The queue shows over the Library.
+expect-visible export-row-1
+# Several scans, one with a missing file: the others export.
+rename scans/loose.fff .kept/loose.fff
+click-id lib-scan-0
+click-id lib-scan-1 secondary
+click-id lib-scan-5 secondary
+right-click-id lib-scan-0
+expect library selection: 3
+click-id lib-menu-export
+expect docs=3
+shot library-export-several.png
+click-id bx-start
+wait-for export 2: 2026-042 #1 Done
+wait-for export 3: 2026-042 #2 Done
+expect export 4: loose Failed
+expect library: ok open=true
+expect-visible export-row-4
+shot library-export-queue.png
+# A file that went away just now, alone: the status says that the export failed.
+rename "scans/2026-041/2026-041 01.fff" ".kept/2026-041 01.fff"
+click-id lib-scan-2
+right-click-id lib-scan-2
+click-id lib-menu-export
+click-id bx-start
+wait-for export 5: 2026-041 #1 Failed
+expect status: Batch export complete, 1 failed

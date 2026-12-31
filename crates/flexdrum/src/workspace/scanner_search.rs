@@ -32,6 +32,8 @@ pub(super) struct ScannerSearch {
     pub(super) connecting: bool,
     /// The scanner in use, or the last one, is on a scanner host.
     pub(super) remote: bool,
+    /// Its model, as the driver knows it. None from an older scanner host.
+    pub(super) model: Option<Model>,
     /// Held while a search has scanners open. Opening one is exclusive on macOS and Windows, so
     /// searches wait for each other, and a connection waits for the search.
     gate: Arc<Mutex<()>>,

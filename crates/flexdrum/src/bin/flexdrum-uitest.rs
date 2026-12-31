@@ -26,6 +26,8 @@
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
 //!   right-click-id ID      right click on ID (opens its context menu)
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
+//!   double-click-id ID [DX]
+//!                          double-click DX points right of the center of ID (default 0)
 //!   drag X1 Y1 X2 Y2 [MODS]
 //!                          left-button drag in 12 steps, MODS held throughout
 //!   move X Y               mouse move
@@ -67,6 +69,9 @@
 //!                          `holder-after=READS:CODE|none` (swap it during a scan),
 //!                          `slow-lines=N` (scans N lines per command), `line-counter-off`,
 //!                          `lit-dark` (dark reads lit until the drum is moved home)
+//!   render-hold            keep new renders of the viewer's picture back until `render-release`, to
+//!                          see what shows until one is ready (no `idle` in between)
+//!   render-release         let held renders land
 //!   notify-advance SECS    check the running batch for a stall as if SECS seconds had passed
 //!   notify-click N         click the Nth notification (from 1) recorded so far: opens the queue
 //!                          on its job. Notifications are only recorded here, never posted; they
@@ -141,6 +146,7 @@
 //!                          The harness does not until a script asks for it
 //!   rename SRC DST         move or rename a file or folder (relative: in the output folder)
 //!   copy-tree SRC DST      copy a folder of files (relative: in the output folder), for a backup
+//!   touch PATH             gives a file the time of now, as another program that saves it does
 //!   flip-byte PATH OFFSET  flip one bit of the file at OFFSET (negative: from the end) and put
 //!                          its modification time back, as silent bit rot would (relative PATH:
 //!                          in the output folder)
@@ -628,6 +634,35 @@ impl Harness {
             }
         }
         Ok(m)
+    }
+
+    /// A left double-click: a click, then a second with a click count of 2.
+    fn double_click_at(&mut self, at: Point<Pixels>) {
+        let w = self.window;
+        self.cx
+            .simulate_mouse_move(w, at, None, Modifiers::default());
+        for click_count in [1, 2] {
+            self.cx.simulate_event(
+                w,
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count,
+                    first_mouse: false,
+                },
+            );
+            self.cx.simulate_event(
+                w,
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count,
+                },
+            );
+        }
+        self.pump(50);
     }
 
     fn click_at(&mut self, at: Point<Pixels>, m: Modifiers) {
@@ -1197,31 +1232,17 @@ impl Harness {
             }
             "double-click" => {
                 let n = nums()?;
-                let at = Self::point(n[0], n[1]);
-                self.cx
-                    .simulate_mouse_move(w, at, None, Modifiers::default());
-                for click_count in [1, 2] {
-                    self.cx.simulate_event(
-                        w,
-                        MouseDownEvent {
-                            button: MouseButton::Left,
-                            position: at,
-                            modifiers: Modifiers::default(),
-                            click_count,
-                            first_mouse: false,
-                        },
-                    );
-                    self.cx.simulate_event(
-                        w,
-                        MouseUpEvent {
-                            button: MouseButton::Left,
-                            position: at,
-                            modifiers: Modifiers::default(),
-                            click_count,
-                        },
-                    );
-                }
-                self.pump(50);
+                self.double_click_at(Self::point(n[0], n[1]));
+            }
+            "double-click-id" => {
+                let mut parts = rest.split_whitespace();
+                let id = parts.next().ok_or("double-click-id ID [DX]")?;
+                let dx: f32 = match parts.next() {
+                    Some(v) => v.parse().map_err(|e| format!("double-click-id: {e}"))?,
+                    None => 0.0,
+                };
+                let c = self.reveal(id)?.bounds.center();
+                self.double_click_at(point(c.x + px(dx), c.y));
             }
             "wheel" | "pinch" => {
                 let n = nums()?;
@@ -1537,6 +1558,11 @@ impl Harness {
             "sim-step" => {
                 let f: f32 = rest.trim().parse().map_err(|e| format!("sim-step: {e}"))?;
                 self.hold().release_to(f);
+                self.pump(50);
+            }
+            "render-hold" => flexdrum_app::workspace::render_hold::hold_renders(true),
+            "render-release" => {
+                flexdrum_app::workspace::render_hold::hold_renders(false);
                 self.pump(50);
             }
             "sim-release" => {
@@ -1903,6 +1929,13 @@ impl Harness {
                 };
                 let offset: i64 = offset.parse().map_err(|_| "flip-byte: bad OFFSET")?;
                 flip_byte(&output_path(path), offset).map_err(|e| format!("flip-byte: {e}"))?;
+            }
+            "touch" => {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(output_path(rest.trim().trim_matches('"')))
+                    .and_then(|f| f.set_modified(std::time::SystemTime::now()))
+                    .map_err(|e| format!("touch: {e}"))?;
             }
             "restart" => {
                 let old = self.window;

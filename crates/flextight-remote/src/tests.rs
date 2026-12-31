@@ -133,6 +133,7 @@ fn every_message_survives_the_trip() {
             firmware: "R185".into(),
             simulated: true,
             reconnected: false,
+            model: Some("848".into()),
         },
         WireEvent::Disconnected {
             reason: Some("gone".into()),

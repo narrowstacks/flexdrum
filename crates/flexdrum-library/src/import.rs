@@ -683,7 +683,7 @@ impl Library {
     }
 
     /// The library has a file at `path`.
-    pub(crate) fn has_file(&self, path: &Path) -> Result<bool> {
+    pub fn has_file(&self, path: &Path) -> Result<bool> {
         Ok(self.db().query_row(
             "SELECT EXISTS(SELECT 1 FROM files WHERE path = ?1)",
             [path.to_string_lossy()],
