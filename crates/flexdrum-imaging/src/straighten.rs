@@ -57,24 +57,9 @@ pub fn straighten(img: &Image, deg: f32) -> Image {
     if !is_skewed(deg) || img.width < 2 || img.height < 2 {
         return img.clone();
     }
-    let deg = deg.clamp(-MAX_SKEW_DEG, MAX_SKEW_DEG);
-    let (ow, oh) = straightened_size(img.width, img.height, deg);
-    let (s, c) = deg.to_radians().sin_cos();
-    let (cx, cy) = (img.width as f32 / 2.0, img.height as f32 / 2.0);
-    let (ocx, ocy) = (ow as f32 / 2.0, oh as f32 / 2.0);
-    let mut out = Image::new(ow, oh);
-    fill_rows(&mut out.data, ow * 3, |y, row| {
-        let v = y as f32 + 0.5 - ocy;
-        for (x, px) in row.chunks_mut(3).enumerate() {
-            let u = x as f32 + 0.5 - ocx;
-            // The upright point (u, v) sits turned by deg in the source.
-            let sx = cx + u * c - v * s - 0.5;
-            let sy = cy + u * s + v * c - 0.5;
-            let v3 = bicubic(img, sx, sy, (0, 0), (img.width, img.height));
-            px.copy_from_slice(&v3);
-        }
-    });
-    out
+    let full = (img.width, img.height);
+    let (w, h) = straightened_size(full.0, full.1, deg);
+    straighten_part(img, (0, 0), full, deg, (0, 0, w, h))
 }
 
 /// Catmull-Rom weights for the four taps around a fractional position `t` (0..1).
@@ -105,16 +90,16 @@ pub fn straighten_part(
     let (cx, cy) = (full.0 as f32 / 2.0, full.1 as f32 / 2.0);
     let (ocx, ocy) = (ow as f32 / 2.0, oh as f32 / 2.0);
     let mut out = Image::new(w, h);
-    for y in 0..h {
+    fill_rows(&mut out.data, w * 3, |y, row| {
         let v = (y0 + y) as f32 + 0.5 - ocy;
-        for x in 0..w {
+        for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let u = (x0 + x) as f32 + 0.5 - ocx;
+            // The upright point (u, v) sits turned by deg in the source.
             let sx = cx + u * c - v * s - 0.5;
             let sy = cy + u * s + v * c - 0.5;
-            let i = (y * w + x) * 3;
-            out.data[i..i + 3].copy_from_slice(&bicubic(part, sx, sy, origin, full));
+            *px = bicubic(part, sx, sy, origin, full);
         }
-    }
+    });
     out
 }
 
