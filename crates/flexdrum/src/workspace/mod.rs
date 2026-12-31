@@ -7,8 +7,11 @@
 //! shortcuts, the menu bar).
 
 mod adjust;
+mod ai_dust;
 mod appearance;
 mod appearance_preview;
+mod auto_rotate;
+mod balance;
 mod batch_export;
 mod batch_roll;
 mod batch_start;
@@ -23,6 +26,7 @@ mod densitometer;
 mod detail;
 mod disk_space;
 mod documents;
+mod downloads;
 mod drawer;
 mod dust;
 mod dx;
@@ -48,11 +52,13 @@ mod holders;
 mod host_compat;
 mod info;
 mod inspector;
+mod inspector_width;
 mod job_failure;
 mod job_log;
 mod job_pill;
 mod job_plan;
 mod last_crops;
+mod levels_editor;
 mod library;
 mod live;
 mod live_view;
@@ -79,6 +85,8 @@ pub mod pick;
 mod prefs;
 mod recent;
 mod regions;
+#[cfg(feature = "ui-test")]
+pub mod render_hold;
 mod rendering;
 mod rescan;
 mod reset;
@@ -91,6 +99,7 @@ mod scan_crop;
 mod scan_jobs;
 mod scan_progress;
 mod scanner_access;
+mod scanner_driver;
 mod scanner_models;
 mod scanner_search;
 mod selective_color;
@@ -102,6 +111,7 @@ mod setups;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
+mod side_panel;
 mod stats;
 mod strip_menu;
 mod strip_view;
@@ -113,6 +123,7 @@ mod tile_view;
 pub use mode::Mode;
 mod tone;
 mod toolbar;
+pub(crate) mod tools;
 mod updates;
 mod value_entry;
 mod view_more;
@@ -183,6 +194,9 @@ struct Doc {
     /// The picture before its curves, for the histogram behind the curve editor.
     curve_ref: Option<rendering::CurveRef>,
     rendering_curve_ref: bool,
+    /// The picture before its levels, as the film lies, for the histogram over them.
+    levels_input: Option<rendering::CurveRef>,
+    making_levels_input: bool,
     /// The last histogram of a crop or of raw data, with what it was counted from.
     hist_cache: RefCell<Option<(HistKey, Arc<Histogram>)>>,
     clipping: Option<render::Clipping>,
@@ -210,9 +224,17 @@ struct Doc {
     repairs: render::RepairCache,
     /// The working copy's dust repair made from the whole scan's.
     full_dust: full_dust::FullDust,
+    /// Why the AI dust detector could not run on this scan.
+    ai_dust_failed: Option<flexdrum_imaging::dust_ai::Error>,
+    /// The turn that automatic rotation gave this scan.
+    auto_turned: Option<auto_rotate::Turned>,
     /// The render key of `rendered`: its setting, view color, and whether it is a draft.
     rendered_key: u64,
     rendering: bool,
+    /// The [`viewer::display_size`] of the setting that `rendered` is of.
+    rendered_size: Option<(f32, f32)>,
+    /// While `rendered` is still of the other crop view (see [`Doc::set_cropping`]).
+    stale_view: Option<StaleView>,
     before: Option<Arc<RenderImage>>,
     /// What `before` shows.
     before_for: Option<BeforeOf>,
@@ -241,6 +263,16 @@ struct Doc {
     /// Opened from a file or the Library, not made by this session's scans: the Scan mode's
     /// filmstrip leaves it out.
     opened: bool,
+}
+
+/// How `rendered` was shown before its scan's crop view opened or closed. The viewer keeps it so
+/// until the picture for the new view lands, or the old one would show stretched to the new shape.
+#[derive(Clone, Copy)]
+struct StaleView {
+    /// [`Doc::rendered_size`].
+    size: (f32, f32),
+    /// The crop box that it had, as shown.
+    crop: Option<Crop>,
 }
 
 /// What a cached histogram of a crop or of raw data was counted from.
@@ -296,6 +328,8 @@ impl Doc {
             output: None,
             curve_ref: None,
             rendering_curve_ref: false,
+            levels_input: None,
+            making_levels_input: false,
             hist_cache: RefCell::new(None),
             clipping: None,
             dust: None,
@@ -312,8 +346,12 @@ impl Doc {
             view_cache: render::ViewCache::default(),
             repairs: render::RepairCache::default(),
             full_dust: full_dust::FullDust::default(),
+            ai_dust_failed: None,
+            auto_turned: None,
             rendered_key: 0,
             rendering: false,
+            rendered_size: None,
+            stale_view: None,
             before: None,
             before_for: None,
             rendering_before: false,
@@ -329,6 +367,29 @@ impl Doc {
             nav_thumb: None,
             opened: false,
         }
+    }
+
+    /// [`OpenDoc::set_cropping`], which also changes the shape of the picture: remembers how the
+    /// one on screen is shown until a render of the new shape replaces it.
+    fn set_cropping(&mut self, on: bool) -> bool {
+        if self.open.cropping() == on {
+            return false;
+        }
+        let size = viewer::display_size(self);
+        let shown = self.rendered_size.unwrap_or(size);
+        let old = StaleView {
+            size: shown,
+            // Just turned, and not rendered so yet: the box is not where the picture has it.
+            crop: (self.view_crops().first().copied()).filter(|_| shown == size),
+        };
+        if !self.open.set_cropping(on) {
+            return false;
+        }
+        // Opened and closed again before a render landed: the picture is still the first one.
+        if self.rendered.is_some() && self.stale_view.is_none() {
+            self.stale_view = Some(old);
+        }
+        true
     }
 
     /// A file of `flavor` was written. FlexColor's rounds the pixels, so it is no full copy.
@@ -689,6 +750,8 @@ pub struct Workspace {
     search: scanner_search::ScannerSearch,
     /// Linux: whether this user may open a scanner (`scanner_access.rs`).
     access: scanner_access::ScannerAccess,
+    /// Windows: whether it has a driver for a scanner (`scanner_driver.rs`).
+    driver: scanner_driver::ScannerDriver,
     frame: Frame,
     profiles: Entity<Profiles>,
     settings: AppSettings,
@@ -746,6 +809,10 @@ pub struct Workspace {
     file_drag: bool,
     /// The help panel beside the inspector.
     help: help_panel::HelpState,
+    /// The optional AI dust detector: its download and its run.
+    ai_dust: ai_dust::AiDust,
+    /// Automatic rotation: its download and its run.
+    auto_rotate: auto_rotate::AutoRotate,
     /// The menu bar above the toolbar on Windows and Linux, which have no native one; None on
     /// macOS.
     menu_bar: Option<Entity<gpui_kit::component::menu::AppMenuBar>>,
@@ -769,7 +836,8 @@ pub struct Workspace {
     inspector_scroll: ScrollHandle,
     /// The viewer bar's More menu is open.
     view_more_open: bool,
-    before_history: inspector::BeforeHistory,
+    /// The panel over the picture: Setups or History.
+    side: Option<side_panel::SidePanel>,
     /// Where each inspector tab not shown now was scrolled to.
     tab_scroll: std::collections::HashMap<inspector::InspectorTab, Point<Pixels>>,
     inspector_pins: inspector::pinned::Pins,
@@ -815,6 +883,8 @@ pub struct Workspace {
     last_crops: Option<last_crops::LastCrops>,
     /// Open Recent's files that were not found at the last check (issue 754).
     recent_missing: std::collections::HashSet<PathBuf>,
+    /// A missing recent file and the file that was selected for it, until that one opens.
+    recent_found: Option<(PathBuf, PathBuf)>,
     /// The Check focus popover's state; None when closed.
     focus_check: Option<focus_check::FocusCheck>,
     /// The Detail view's scan over a preview; None when there is none.
@@ -844,12 +914,16 @@ pub struct Workspace {
     dust_ui: dust::DustUi,
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
+    balance: balance::BalanceUi,
+    tools_ui: tools::ToolsUi,
+    inspector_width: inspector_width::InspectorWidth,
     tone: tone::ToneUi,
+    levels: levels_editor::LevelsUi,
     roll_ui: roll::RollUi,
     crop_entry: crop_entry::CropEntry,
     open_app: open_in_app::OpenState,
     library: library::LibraryUi,
-    /// Named settings: the Setups section of the Develop tab.
+    /// Named settings: the setups of Edit.
     setups: setups::SetupsUi,
     setup_preview: setup_preview::SetupPreview,
     /// The imported scanner firmware.
@@ -874,6 +948,8 @@ pub struct Workspace {
     sliders: HashMap<KnobId, Entity<SliderState>>,
     syncing_sliders: bool,
     pending_slider_sync: bool,
+    /// The document and its undo steps when a slider was last pressed with a first click.
+    slider_press: Option<(u64, usize)>,
     _subscriptions: Vec<Subscription>,
     _events: Task<()>,
 }
@@ -893,10 +969,13 @@ impl Workspace {
     pub fn is_idle(&self) -> bool {
         !self.busy
             && !self.setup_preview.busy()
+            && !self.ai_dust.busy()
+            && !self.auto_rotate.busy()
             && self.docs.iter().all(|d| {
                 !d.rendering
                     && !d.rendering_before
                     && !d.rendering_curve_ref
+                    && !d.making_levels_input
                     && d.rendered.is_some()
                     && d.save != SaveState::Saving
                     && !d.tiles.busy
@@ -962,6 +1041,11 @@ impl Workspace {
         if !settings.section_defaults_v4 {
             settings.section_defaults_v4 = true;
             settings.collapsed.push(inspector::SCAN_HISTOGRAM.into());
+        }
+        // Adjust became Light and Color balance: a fold it had stays on both.
+        if let Some(n) = settings.collapsed.iter().position(|c| c == "Adjust") {
+            settings.collapsed[n] = "Light".into();
+            settings.collapsed.push("Balance".into());
         }
         flexdrum_imaging::cube_look::use_dir(&config_dir().luts());
         let (session, events) = Session::start();
@@ -1061,6 +1145,7 @@ impl Workspace {
             devices: Vec::new(),
             search: Default::default(),
             access: Default::default(),
+            driver: Default::default(),
             frame: scanner_models::first_frame(flextight::model::Model::F848),
             profiles,
             settings,
@@ -1101,6 +1186,8 @@ impl Workspace {
             holder_open: false,
             file_drag: false,
             help: Default::default(),
+            ai_dust: ai_dust::AiDust::start(),
+            auto_rotate: auto_rotate::AutoRotate::start(),
             menu_bar: (!crate::platform::MAC)
                 .then(|| gpui_kit::component::menu::AppMenuBar::new(cx)),
             drawer_open: false,
@@ -1114,7 +1201,7 @@ impl Workspace {
             preview_status: None,
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
-            before_history: Default::default(),
+            side: None,
             tab_scroll: Default::default(),
             inspector_pins: Default::default(),
             clipboard: None,
@@ -1142,6 +1229,7 @@ impl Workspace {
             crop_pick: Default::default(),
             last_crops: None,
             recent_missing: Default::default(),
+            recent_found: None,
             focus_check: None,
             detail: None,
             aspect: Aspect::Free,
@@ -1159,8 +1247,12 @@ impl Workspace {
             target: Default::default(),
             dust_ui: Default::default(),
             focus_ui: Default::default(),
+            balance: balance::BalanceUi::new(cx),
+            tools_ui: tools::ToolsUi::new(cx),
+            inspector_width: inspector_width::InspectorWidth::new(cx),
             neg_ui: Default::default(),
             tone: Default::default(),
+            levels: Default::default(),
             roll_ui,
             crop_entry: Default::default(),
             open_app: Default::default(),
@@ -1181,6 +1273,7 @@ impl Workspace {
             sliders,
             syncing_sliders: false,
             pending_slider_sync: false,
+            slider_press: None,
             _subscriptions: subs,
             _events: events_task,
         };

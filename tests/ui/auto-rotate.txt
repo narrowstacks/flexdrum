@@ -1,0 +1,89 @@
+# Automatic rotation: Edit offers its download, Hide puts the offer away for good and Settings
+# still has it. After the download, a new scan is turned upright before it is saved, a crop that
+# the user turned stays as set, and Rotate Automatically does the same for a scan on demand. The
+# harness has its own small network (the brightest side is the top) and downloads nothing.
+# env: FLEXDRUM_SIM_SPEED=16
+sim
+idle 60
+click-id res-dropdown
+click-id res-1600
+# Without the download a scan stays as it is on the film (bright on the left).
+drag 384.2 294.8 428.2 382.7
+keys secondary-r
+idle 60
+expect auto rotate: installed=false error=false on=true hidden=false
+click-id mode-edit
+# A preview has no offer.
+expect-hidden auto-rotate-offer
+keys secondary-right
+idle 30
+expect save=Saved dirty=false undo=0 redo=0 orient=r0
+expect-visible auto-rotate-offer
+expect-visible auto-rotate-get
+shot auto-rotate-offer.png
+click-id auto-rotate-hide
+expect on=true hidden=true
+expect-hidden auto-rotate-offer
+right-click-id doc-1
+click-id strip-rotate-auto
+expect Automatic rotation is not downloaded.
+keys secondary-,
+click-id pref-pane-application
+scroll-to pref-auto-rotate-get
+shot auto-rotate-settings.png
+click-id pref-auto-rotate-get
+idle 30
+expect auto rotate: installed=true error=false
+expect Automatic rotation is ready.
+expect-visible pref-auto-rotate-on
+expect-visible pref-auto-rotate-remove
+shot auto-rotate-settings-installed.png
+click-id sheet-close
+# The scan from before, on demand: one undo step.
+right-click-id doc-1
+click-id strip-rotate-auto
+idle 30
+expect The scan is now upright.
+expect undo=1 redo=0 orient=r1
+expect hidden=true turned=1
+expect-visible auto-rotate-note
+right-click-id doc-1
+click-id strip-rotate-auto
+idle 30
+expect The scan is upright already.
+expect undo=1 redo=0 orient=r1
+keys secondary-z
+expect orient=r0
+expect hidden=true turned=0
+expect-hidden auto-rotate-note
+# A new scan is saved upright, and Undo Rotation turns it back.
+click-id mode-scan
+keys secondary-left
+keys secondary-r
+idle 60
+expect , turned upright
+click-id mode-edit
+keys secondary-right
+keys secondary-right
+idle 30
+expect save=Saved dirty=false undo=0 redo=0 orient=r1
+expect hidden=true turned=1
+shot auto-rotate-turned.png
+click-id auto-rotate-undo
+idle 30
+expect undo=1 redo=0 orient=r0
+expect-hidden auto-rotate-note
+# A crop that the user turned is scanned as it was set.
+click-id mode-scan
+click-id crop-cell-0-0
+keys secondary-[
+expect 0.119x0.132 r3)
+keys secondary-r
+idle 60
+expect Scan 3 saved
+expect-not , turned upright
+click-id mode-edit
+click-id doc-3
+idle 30
+expect save=Saved dirty=false undo=0 redo=0 orient=r3
+expect hidden=true turned=0

@@ -138,6 +138,8 @@ fn step_error(during: Step, e: StepError) -> Error {
         StepError::NoScanner { .. }
         | StepError::NothingToReconnect
         | StepError::NoScannerOnHost
+        | StepError::HostMayNotSearch
+        | StepError::HostMayNotUse
         | StepError::Unreachable { .. } => Error::Connection(text),
         StepError::Incomplete => Error::Host(text),
         StepError::Incompatible(_) => Error::Refused(text),
@@ -186,10 +188,12 @@ impl RemoteSession {
                     serial,
                     firmware,
                     simulated,
+                    model,
                     ..
                 } => {
-                    let (model, capabilities) = Model::from_name(&name)
-                        .zip(Capabilities::for_scanner(&name))
+                    let (model, capabilities) = model
+                        .or_else(|| Model::from_name(&name))
+                        .and_then(|m| Some((m, Capabilities::for_scanner(m.name())?)))
                         .ok_or_else(|| {
                             flextight::Error::Unsupported(format!("{name} on the scanner host"))
                         })?;

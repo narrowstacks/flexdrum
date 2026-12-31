@@ -41,6 +41,10 @@ enum Part {
     Toolbar,
     /// The job pill in the toolbar: what the scanner does, in every mode.
     JobPill,
+    /// The tools in cards over the picture (`tools::cards`).
+    Cards,
+    /// Setups or History over the picture (`side_panel`).
+    Side,
 }
 
 impl Part {
@@ -69,6 +73,8 @@ impl Part {
             | Part::Viewer
             | Part::Library
             | Part::Sheet
+            | Part::Cards
+            | Part::Side
             | Part::Toolbar => false,
         }
     }
@@ -107,10 +113,12 @@ impl Render for Region {
                     // Laid out as a root, the bars would take their content's width: a
                     // column stretches them across the window, as the workspace's column does.
                     Part::StatusBar => full_width(ws.status_bar(window, cx).into_any_element()),
-                    Part::Toolbar => full_width(ws.toolbar(cx)),
+                    Part::Toolbar => full_width(ws.toolbar(window, cx)),
                     Part::ScanFooter => ws.scan_footer(cx).into_any_element(),
                     Part::JobPill => ws.job_pill(cx),
                     Part::Drawer => ws.drawer(window, cx),
+                    Part::Side => ws.side_layer(cx).into_any_element(),
+                    Part::Cards => ws.tool_cards(cx).into_any_element(),
                     Part::Sheet => ws
                         .sheet_layer(window, cx)
                         .unwrap_or_else(|| div().into_any_element()),
@@ -168,6 +176,8 @@ pub(super) struct Regions {
     sheet: Entity<Region>,
     toolbar: Entity<Region>,
     job_pill: Entity<Region>,
+    cards: Entity<Region>,
+    side: Entity<Region>,
 }
 
 impl Regions {
@@ -210,6 +220,8 @@ impl Regions {
             sheet: region(Part::Sheet),
             toolbar: region(Part::Toolbar),
             job_pill: region(Part::JobPill),
+            cards: region(Part::Cards),
+            side: region(Part::Side),
         }
     }
 
@@ -221,6 +233,11 @@ impl Regions {
     /// Draws the inspector again without the other regions.
     pub(super) fn notify_right(&self, cx: &mut App) {
         Self::notify(&self.right, cx);
+    }
+
+    /// Draws the tool cards again without the other regions.
+    pub(super) fn notify_cards(&self, cx: &mut App) {
+        Self::notify(&self.cards, cx);
     }
 
     fn notify(region: &Entity<Region>, cx: &mut App) {
@@ -248,17 +265,33 @@ impl Regions {
     }
 
     /// Each style matches the root of the region's builder: a cached view is laid out at it.
-    pub(super) fn right(&self) -> AnyElement {
-        let style = StyleRefinement::default()
-            .w(px(300.))
-            .flex_shrink_0()
-            .h_full();
+    pub(super) fn right(&self, width: Pixels) -> AnyElement {
+        let style = StyleRefinement::default().w(width).flex_shrink_0().h_full();
         self.right.clone().cached(style).into_any_element()
     }
 
     pub(super) fn viewer(&self) -> AnyElement {
         let style = StyleRefinement::default().flex_1().min_w_0().h_full();
         self.viewer.clone().cached(style).into_any_element()
+    }
+
+    /// The tool cards, over the whole picture area.
+    pub(super) fn cards(&self) -> AnyElement {
+        Self::over_picture(&self.cards)
+    }
+
+    /// The layer of Setups or History, over the whole picture area.
+    pub(super) fn side(&self) -> AnyElement {
+        Self::over_picture(&self.side)
+    }
+
+    fn over_picture(region: &Entity<Region>) -> AnyElement {
+        let style = StyleRefinement::default()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full();
+        region.clone().cached(style).into_any_element()
     }
 
     /// At its full height with cells, or as a slim bar with one line when it is empty.

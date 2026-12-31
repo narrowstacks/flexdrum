@@ -1,0 +1,66 @@
+# Color balance is a tool of its own: the pad and the Temperature and
+# Tint sliders share their values, a drag is one undo step, a double-click resets both, and the
+# arrow keys move the point one slider step.
+sim
+idle 60
+expect engine: Print
+click-id mode-edit
+open-tool light
+expect-visible section-light
+expect-hidden slider-temp
+open-tool balance
+expect-visible section-balance
+expect balance=[+0.000, +0.000, +0.000]
+expect undo=0
+drag-id balance-pad 60 -30
+idle 30
+expect-not balance=[+0.000, +0.000, +0.000]
+expect undo=1 redo=0
+shot color-balance.png
+keys secondary-z
+idle 30
+expect balance=[+0.000, +0.000, +0.000]
+drag-id balance-pad -20 20
+idle 30
+double-click-id balance-pad 40
+idle 30
+expect balance=[+0.000, +0.000, +0.000]
+expect undo=2 redo=0
+# A drag right after an arrow key is a step of its own.
+keys right
+drag-id balance-pad 30 0
+idle 30
+expect undo=4 redo=0
+keys secondary-z secondary-z
+idle 30
+expect undo=2
+# The pad has the focus after a click: the arrow keys move it, and a run of them is one step.
+keys right right up
+wait 700
+idle 30
+expect-not balance=[+0.000, +0.000, +0.000]
+expect undo=3
+click-id reset-temp
+click-id reset-tint
+idle 30
+expect balance=[+0.000, +0.000, +0.000]
+# FlexColor has the saturation, the picker and the presets here, but no temperature.
+open-tool film
+click-id eng-classic
+idle 30
+open-tool balance
+expect-visible slider-sat
+expect-visible wb-pick
+expect-visible neutral-save
+expect-hidden balance-pad
+shot color-balance-flexcolor.png
+# A gray picture has no color to balance: the gray mix is in Light.
+open-tool film
+click-id film-bw
+click-id eng-print
+idle 30
+open-tool light
+expect-visible mix-lum
+open-tool balance
+expect-visible tool-unavailable-balance
+expect-hidden balance-pad

@@ -95,7 +95,10 @@ pub enum KnobId {
 pub enum Section {
     /// Under the engine choice.
     Conversion,
-    Adjust,
+    /// Exposure, contrast and the tones.
+    Light,
+    /// The white balance and the saturation.
+    Balance,
     Levels,
     OutputLevels,
     Noise,
@@ -408,6 +411,19 @@ macro_rules! classic {
     };
 }
 
+/// The get and set of a level that the classic and the Print engine have ([`develop::levels`]).
+macro_rules! levels {
+    (|$c:ident| $get:expr, |$m:ident, $v:ident| $set:expr) => {
+        (
+            |s| develop::levels(s).map(|$c| $get as f32),
+            |s, v| {
+                let $v = v.round() as i64;
+                develop::edit_levels(s, |$m| $set)
+            },
+        )
+    };
+}
+
 /// The get and set of a classic tone value through `tone`'s reader and writer.
 macro_rules! tone {
     (|$c:ident| $get:expr, |$m:ident, $v:ident| $set:expr) => {
@@ -418,10 +434,10 @@ macro_rules! tone {
     };
 }
 
-/// The get and set of one level of the classic engine.
+/// The get and set of one level.
 macro_rules! level {
     ($ch:expr, $end:expr) => {
-        tone!(|c| tone::level(c, $ch, $end), |c, v| tone::set_level(
+        levels!(|c| tone::level(&c, $ch, $end), |c, v| tone::set_level(
             c, $ch, $end, v
         ))
     };
@@ -436,10 +452,10 @@ macro_rules! output {
     };
 }
 
-/// The get and set of one channel of the classic engine's neutral point.
+/// The get and set of one channel of the neutral point.
 macro_rules! neutral {
     ($ch:expr) => {
-        tone!(|c| tone::neutral(c)[$ch - 1], |c, v| {
+        levels!(|c| tone::neutral(&c)[$ch - 1], |c, v| {
             tone::set_neutral_channel(c, $ch, v)
         })
     };
@@ -614,7 +630,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Saturation,
         "sat",
         "Saturation",
-        Section::Adjust,
+        Section::Balance,
         (-100.0, 100.0, 1.0, 0.0),
         Format::Integer,
         classic!(saturation),
@@ -623,7 +639,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Contrast,
         "con",
         "Contrast",
-        Section::Adjust,
+        Section::Light,
         (-50.0, 50.0, 1.0, 0.0),
         Format::Integer,
         classic!(contrast),
@@ -632,7 +648,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Brightness,
         "bri",
         "Brightness",
-        Section::Adjust,
+        Section::Light,
         (-50.0, 50.0, 1.0, 0.0),
         Format::Integer,
         classic!(brightness),
@@ -641,16 +657,16 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Midtone,
         "mid",
         "Midtone",
-        Section::Adjust,
+        Section::Light,
         (MIDTONE_RANGE.0 as f32, MIDTONE_RANGE.1 as f32, 1.0, 100.0),
         Format::Integer,
-        tone!(|c| tone::midtone(c), |c, v| tone::set_midtone(c, v)),
+        levels!(|c| tone::midtone(&c), |c, v| tone::set_midtone(c, v)),
     )),
     row(
         KnobId::ShadowDepth,
         "sdepth",
         "Shadow depth",
-        Section::Adjust,
+        Section::Light,
         (0.0, 100.0, 1.0, 0.0),
         Format::Integer,
         tone!(|c| c.lightness.unwrap_or(0).max(0), |c, v| {
@@ -663,7 +679,7 @@ pub const KNOBS: &[Knob] = &[
             true
         }),
     ),
-    // Classic engine levels, all channels then each.
+    // Levels (classic and Print), all channels then each.
     row(
         KnobId::Shadow,
         "lvl-shadow",
@@ -881,7 +897,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Exposure,
         "exp",
         "Exposure",
-        Section::Adjust,
+        Section::Light,
         (-2.0, 2.0, 0.05, 0.0),
         Format::Ev,
         negative!(|n| Some(&mut n.exposure)),
@@ -890,7 +906,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::PrintContrast,
         "pcon",
         "Contrast",
-        Section::Adjust,
+        Section::Light,
         (0.4, 2.5, 0.05, 1.0),
         Format::Fixed2,
         negative!(|n| n.print_contrast.as_mut()),
@@ -899,7 +915,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::PrintHighlights,
         "phigh",
         "Highlights",
-        Section::Adjust,
+        Section::Light,
         (-100.0, 100.0, 1.0, 0.0),
         Format::SignedInt,
         print_tone!(highlights),
@@ -908,7 +924,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::PrintShadows,
         "pshad",
         "Shadows",
-        Section::Adjust,
+        Section::Light,
         (-100.0, 100.0, 1.0, 0.0),
         Format::SignedInt,
         print_tone!(shadows),
@@ -917,7 +933,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::PrintWhites,
         "pwhite",
         "Whites",
-        Section::Adjust,
+        Section::Light,
         (-100.0, 100.0, 1.0, 0.0),
         Format::SignedInt,
         print_tone!(whites),
@@ -926,7 +942,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::PrintBlacks,
         "pblack",
         "Blacks",
-        Section::Adjust,
+        Section::Light,
         (-100.0, 100.0, 1.0, 0.0),
         Format::SignedInt,
         print_tone!(blacks),
@@ -936,7 +952,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::DarkDetail,
         "dark-detail",
         "Dark detail",
-        Section::Adjust,
+        Section::Light,
         (0.0, 100.0, 1.0, 0.0),
         Format::Percent,
         (
@@ -948,7 +964,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::PrintSaturation,
         "nsat",
         "Saturation",
-        Section::Adjust,
+        Section::Balance,
         (0.0, MAX_SATURATION * 100.0, 1.0, 100.0),
         Format::Percent,
         (
@@ -960,7 +976,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Temperature,
         "temp",
         "Temperature",
-        Section::Adjust,
+        Section::Balance,
         (KELVIN_RANGE.0, KELVIN_RANGE.1, 50.0, REFERENCE_KELVIN),
         Format::Kelvin,
         temp_tint!(kelvin),
@@ -969,7 +985,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Tint,
         "tint",
         "Tint",
-        Section::Adjust,
+        Section::Balance,
         (TINT_RANGE.0, TINT_RANGE.1, 1.0, TempTint::NEUTRAL.tint),
         Format::SignedInt,
         temp_tint!(tint),
@@ -978,7 +994,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Red,
         "red",
         "Cyan / Red",
-        Section::Adjust,
+        Section::Balance,
         (-0.5, 0.5, 0.005, 0.0),
         Format::Signed3,
         negative!(|n| Some(&mut n.balance[0])),
@@ -987,7 +1003,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Green,
         "green",
         "Magenta / Green",
-        Section::Adjust,
+        Section::Balance,
         (-0.5, 0.5, 0.005, 0.0),
         Format::Signed3,
         negative!(|n| Some(&mut n.balance[1])),
@@ -996,7 +1012,7 @@ pub const KNOBS: &[Knob] = &[
         KnobId::Blue,
         "blue",
         "Yellow / Blue",
-        Section::Adjust,
+        Section::Balance,
         (-0.5, 0.5, 0.005, 0.0),
         Format::Signed3,
         negative!(|n| Some(&mut n.balance[2])),
@@ -1498,6 +1514,18 @@ mod tests {
         assert_eq!(
             print,
             [
+                "mid",
+                "lvl-shadow",
+                "lvl-highlight",
+                "lvl-shadow-r",
+                "lvl-highlight-r",
+                "lvl-shadow-g",
+                "lvl-highlight-g",
+                "lvl-shadow-b",
+                "lvl-highlight-b",
+                "lvl-neutral-r",
+                "lvl-neutral-g",
+                "lvl-neutral-b",
                 "exp",
                 "pcon",
                 "phigh",
@@ -1549,6 +1577,9 @@ mod tests {
         assert_eq!(
             gray_print,
             [
+                "mid",
+                "lvl-shadow",
+                "lvl-highlight",
                 "exp",
                 "pcon",
                 "phigh",

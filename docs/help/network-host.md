@@ -11,12 +11,47 @@ This is useful when a new computer has no FireWire. An old Mac with FireWire can
 
 ## On the scanner host
 
-1. Install `flexctl`. On macOS or Linux, type `curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh` in a terminal. On Windows, type `irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex` in PowerShell.
+1. Install `flexctl`. On macOS or Linux, type this command in a terminal:
+
+   ```sh
+   curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh
+   ```
+
+   On Windows, type this command in PowerShell:
+
+   ```powershell
+   irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex
+   ```
+
 2. Connect the scanner and turn it on.
-3. Type `flexctl serve --lan --pair`.
+3. Start the host:
+
+   ```sh
+   flexctl serve --lan --pair
+   ```
+
 4. If a firewall asks, let `flexctl` accept connections on port 48848.
 
 `flexctl serve` shows a code for pairing. The host stays in pairing mode for five minutes, or until one computer pairs.
+
+## A Linux host that you use over SSH or as a service
+
+Linux lets only the person at the computer use the scanner. If you start `flexctl serve` over SSH or as a service, Linux can refuse the use of the scanner. It can also refuse the search for a SCSI scanner that you turned on after the computer. Flexdrum then shows **Set up the scanner host**.
+
+Do this one time on the scanner host:
+
+1. Type this command in a terminal. It asks for your password:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh -s -- --host
+   ```
+
+2. Restart the computer.
+3. Start `flexctl serve` again as the same user.
+
+If a different user runs the service, add `--user` and the name of that user after `--host`.
+
+Then you can turn the scanner on at any time. Each time Flexdrum connects, the host looks for the scanner. The host never asks for a password, and Flexdrum never sends one.
 
 ## On your computer
 

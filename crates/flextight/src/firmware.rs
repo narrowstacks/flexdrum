@@ -9,6 +9,7 @@ use std::path::Path;
 use crate::model::Model;
 use crate::{Error, Result};
 
+pub mod driver;
 pub mod import;
 
 /// The firmware files a family of scanners uses, from a FlexColor installation (every version

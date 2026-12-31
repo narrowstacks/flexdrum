@@ -1,5 +1,5 @@
 # The scanners the person plans to use: the welcome guide asks, Settings > Connect changes the
-# answer, and the firmware import asks for the files of each of them (issue 851).
+# answer, and one firmware import stores the files of every scanner (issue 851).
 # env: FLEXDRUM_SKIP_ONBOARDING=0
 expect sheet: Some(Setup)
 expect scanners: [] model=848
@@ -7,7 +7,7 @@ click-id setup-agree-0
 click-id setup-agree-1
 click-id setup-notice-continue
 click-id setup-choice-local
-expect setup: q=Scanners step=Some(2) of 6
+expect setup: q=Scanners step=Some(2) of 7
 # No answer yet: nothing is selected and there is no Continue.
 expect-hidden setup-continue
 shot scanner-models-guide.png
@@ -18,12 +18,14 @@ expect-visible setup-continue
 shot scanner-models-guide-two.png
 # The import needs both sets, and the page names the files.
 click-id setup-continue
-expect setup: q=Firmware step=Some(3) of 6
+expect setup: q=Firmware step=Some(3) of 7
 expect real scanner: needs firmware
 shot scanner-models-guide-firmware.png
 firmware-fixture fw-fixture
 import-firmware fw-fixture
 wait-for photo Checked (not a known release) M414
+expect 949 Checked (not a known release) R185 v13 v5
+expect progression Checked (not a known release) M532
 expect real scanner: enabled
 shot scanner-models-guide-firmware-done.png
 keys escape
@@ -39,10 +41,10 @@ click-id scanner-model-848
 expect scanners: ["photo"]
 click-id scanner-model-photo
 expect scanners: ["photo"]
-# A scanner of another firmware family: its files are missing.
+# A scanner of another firmware family: the import above stored its files too.
 scroll-to scanner-model-x5
 click-id scanner-model-x5
 expect scanners: ["photo", "x5"]
-expect real scanner: needs firmware
+expect real scanner: enabled
 scroll-to pref-fw-import
-shot scanner-models-settings-missing.png
+shot scanner-models-settings-firmware.png

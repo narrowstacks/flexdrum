@@ -10,7 +10,7 @@ elements: access-button
 1. Make sure that the scanner is on and ready.
 2. Make sure that the FireWire cable and adapters are connected. See [connect a FireWire scanner](help:connect-firewire).
 3. Select **Scanner > Find Scanners**.
-4. On Windows, make sure that the scanner uses the Hasselblad driver in Device Manager.
+4. On Windows, look in **Settings > Connect**. If it shows **Add the scanner driver**, do that step. See [connect a FireWire scanner](help:connect-firewire).
 
 ## A SCSI scanner that you turned on after the computer
 
@@ -24,14 +24,21 @@ With the .deb package, Linux does not ask for a password. If you installed Flexd
 
 If Linux does not ask for the password, and Flexdrum does not find the scanner:
 
-1. Type this command in a terminal: `echo "- - -" | sudo tee $(ls /sys/class/spi_host | sed 's|.*|/sys/class/scsi_host/&/scan|')`
+1. Type this command in a terminal:
+
+   ```sh
+   echo "- - -" | sudo tee $(ls /sys/class/spi_host | sed 's|.*|/sys/class/scsi_host/&/scan|')
+   ```
+
 2. Select **Scanner > Find Scanners**.
 
 ## Your user account has no permission to use the scanner
 
 On Linux, the .deb package gives you this permission. If you installed Flexdrum in a different way, for example with Homebrew, the toolbar shows **Set up scanner access**. The Welcome Guide and **Settings > Connect** show it too. Click **Copy Command**, or type this command in a terminal one time:
 
-`curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh`
+```sh
+curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh
+```
 
 Then select **Scanner > Find Scanners**.
 

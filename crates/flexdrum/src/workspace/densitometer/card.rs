@@ -28,8 +28,8 @@ use crate::widgets::{
     segmented, tool_button,
 };
 use crate::workspace::help_panel::help_id;
-use crate::workspace::inspector::{DevelopGroup, InspectorTab};
 use crate::workspace::testid::tid;
+use crate::workspace::tools::Tool;
 use crate::workspace::{Doc, Mode, Workspace};
 
 pub(in crate::workspace) const WIDTH: f32 = 304.0;
@@ -329,15 +329,12 @@ impl Workspace {
         }
     }
 
-    /// Opens the Tone group with the spot's tone marked on the curve.
+    /// Shows Curves with the spot's tone marked on the curve.
     fn spot_on_curve(&mut self, cx: &mut Context<Self>) {
         let Some((i, rect)) = self.chosen() else {
             return;
         };
-        self.settings.show_right = true;
-        self.set_inspector_tab(InspectorTab::Develop, cx);
-        self.set_develop_group(DevelopGroup::Tone, cx);
-        self.collapsed.remove("Curves");
+        self.show_tool(Tool::Curves, cx);
         self.mark_on_curve(i, rect);
         cx.notify();
     }
@@ -653,7 +650,7 @@ impl Workspace {
         let p = palette(cx);
         let setting = d.setting();
         let gray = develop::is_gray(&setting);
-        let classic = develop::engine(&setting) == EngineKind::Classic;
+        let has_levels = develop::levels(&setting).is_some();
         let shown = self.shown(r.d, &self.base_now(d));
         // Why a reading has a bound, in words: no edit brings back what the scan does not have.
         let bound = |b| r.d.iter().any(|r| r.bound == b);
@@ -671,7 +668,11 @@ impl Workspace {
                 .unavailable(off)
         };
         let level_tip = |tip: String| {
-            if classic { tip } else { t!("dens-level-off") }
+            if has_levels {
+                tip
+            } else {
+                t!("dens-level-off")
+            }
         };
         let neutral_tip = if gray {
             t!("dens-neutral-off")
@@ -683,13 +684,13 @@ impl Workspace {
             "dens-black",
             t!("dens-black"),
             level_tip(t!("dens-black-tip")),
-            !classic,
+            !has_levels,
         );
         let white = act(
             "dens-white",
             t!("dens-white"),
             level_tip(t!("dens-white-tip")),
-            !classic,
+            !has_levels,
         );
         let base = act(
             "dens-set-base",

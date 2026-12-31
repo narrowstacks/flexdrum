@@ -5,6 +5,7 @@ use std::sync::Arc;
 use flexdrum_acquisition::finish::{self, FitRequest, size_cm};
 use flexdrum_acquisition::{ScanLook, scan_details};
 use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::auto_rotate;
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::setups;
 use flexdrum_imaging::workflow;
@@ -41,12 +42,16 @@ impl Workspace {
                 firmware,
                 simulated,
                 reconnected,
+                model,
             } => {
                 self.simulated = simulated;
                 self.search.connecting = false;
+                self.host_access(None);
                 self.search.remote = self.session.is_remote();
+                self.search.model = model;
                 self.stats_connected(&name, &serial, &firmware, simulated, now);
                 self.firmware_revision = firmware;
+                let name = super::scanner_models::scanner_name(name, model);
                 if simulated {
                     self.simulator_connected();
                 }
@@ -391,6 +396,9 @@ impl Workspace {
                 let e = crate::labels::step_error(during, &error);
                 self.stats_error(during, &error, &e, now);
                 self.search.connecting = false;
+                if during == crate::session::Step::Connect {
+                    self.host_access(Some(&error));
+                }
                 self.scan_after_preview = None;
                 self.live = None;
                 self.busy = false;
@@ -475,13 +483,19 @@ impl Workspace {
         };
         self.status = t!("scan-received", what = what, job = job);
         let hold = self.task_hold();
+        let upright = partial.is_none() && self.turns_new_scans();
         cx.spawn(async move |this, cx| {
-            let shown = cx
+            let (shown, turned) = cx
                 .background_executor()
                 .spawn(async move {
                     // Nobody waits on it the way they wait on the next scan's live view.
                     flexdrum_pool::background(|| {
-                        crate::scan_cache::land(image, &details, look, &plan, stamp, side)
+                        let mut shown =
+                            crate::scan_cache::land(image, &details, look, &plan, stamp, side);
+                        let turned = upright
+                            .then(|| auto_rotate::turn_upright(&mut shown.doc, &shown.view))
+                            .transpose();
+                        (shown, turned.map(Option::flatten))
                     })
                 })
                 .await;
@@ -497,6 +511,14 @@ impl Workspace {
             if let Some(w) = &focus_warning {
                 log::warn!("scan {job}: {w}");
             }
+            // Without the network the scan stays as it was scanned.
+            let (turned, not_turned) = match turned {
+                Ok(t) => (t, None),
+                Err(e) => {
+                    log::warn!("scan {job}: automatic rotation: {e}");
+                    (None, Some(super::auto_rotate::failure(&e)))
+                }
+            };
             let to_save = shown.doc.clone();
             let path = target.as_ref().ok().cloned();
             let doc_name = path
@@ -507,6 +529,9 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 let mut d = Doc::scan(id, doc_name, path, shown);
                 d.save = SaveState::Saving;
+                if let Some(turns) = turned {
+                    d.set_auto_turned(turns);
+                }
                 // Scans develop in parallel and can finish out of order; keep them in
                 // the order they were scanned (ids rise with each scan).
                 let i = w.docs.iter().rposition(|d| d.id < id).map_or(0, |p| p + 1);
@@ -618,6 +643,12 @@ impl Workspace {
                 if let Some(i) = w.collected.iter().position(|&j| j == job) {
                     w.collected.remove(i);
                     status += &t!("scan-collected-note", collected = collected());
+                }
+                if turned.is_some() {
+                    status += &t!("scan-turned-note");
+                }
+                if let Some(why) = &not_turned {
+                    status += &format!("; {why}");
                 }
                 if let Some(warn) = &focus_warning {
                     status += &format!("; {warn}");

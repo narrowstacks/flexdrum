@@ -149,6 +149,11 @@ impl ConfigDir {
         self.root.join("Scanners")
     }
 
+    /// Recordings of the scanner's commands (Settings > Developer), a folder per connection.
+    pub fn recordings(&self) -> PathBuf {
+        self.root.join("Recordings")
+    }
+
     pub fn themes(&self) -> PathBuf {
         self.root.join("Themes")
     }
@@ -156,6 +161,17 @@ impl ConfigDir {
     /// The `.cube` LUTs the user loaded ([`flexdrum_imaging::cube_look`]).
     pub fn luts(&self) -> PathBuf {
         self.root.join("LUTs")
+    }
+
+    /// Optional models the user downloaded ([`flexdrum_imaging::dust_ai`]).
+    pub fn models(&self) -> PathBuf {
+        self.root.join("Models")
+    }
+
+    /// What the AI dust detector found on each scan, a subfolder of the cache that looks after
+    /// its own size.
+    pub fn dust_results(&self) -> PathBuf {
+        self.cache.join("AI dust")
     }
 
     /// The scanner input profile the user chose in Settings.

@@ -27,7 +27,7 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::pick::{PickKind, pick_path, pick_paths};
+use super::pick::{PickKind, files_or_folders, mixes_files_and_folders, pick_path, pick_paths};
 use super::prefs::config_dir;
 use super::strip_menu::StripCell;
 use super::tasks::Task;
@@ -48,14 +48,19 @@ use crate::widgets::{
 use flexdrum_imaging::ScanDocumentExt;
 
 pub(super) mod cell_size;
+mod export;
 mod files;
 mod load;
+mod menu;
 mod restore;
 mod roll_report;
 mod selection;
 mod stack;
 mod thumbs;
 
+pub(super) use export::refreshed;
+pub(super) use menu::ScanTarget;
+pub(super) use restore::InUse;
 pub(super) use selection::Move;
 
 /// Scans of the Library's set the Edit mode's filmstrip shows at most.
@@ -563,13 +568,12 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn choose_library_import(&mut self, cx: &mut Context<Self>) {
-        pick_paths(
-            cx,
-            PickKind::FilesOrFolders,
-            &t!("library-import-button"),
-            |w, paths, cx| w.library_import(paths, cx),
-        );
+    /// Asks for the scans to import: files, folders or, where one dialog has both, either
+    /// ([`files_or_folders`]).
+    pub(super) fn choose_library_import(&mut self, kind: PickKind, cx: &mut Context<Self>) {
+        pick_paths(cx, kind, &t!("library-import-button"), |w, paths, cx| {
+            w.library_import(paths, cx)
+        });
     }
 
     /// Looks for missing files in `root` (and near where they were).
@@ -1237,11 +1241,11 @@ impl Workspace {
 
     // ---- drawing ---------------------------------------------------------------------------
 
-    /// The inspector's History tab: the selected library picture's steps, its snapshots and
+    /// The content of the History panel: the selected library picture's steps, its snapshots and
     /// Virtual copy. A picture that is not in the library has no history.
-    pub(super) fn history_tab(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn history_list(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let mut panel = div().v_flex().w_full().gap_1().pt_2();
+        let mut panel = div().v_flex().w_full().gap_1();
         let linked = self
             .selected
             .and_then(|i| self.library.linked.get(&self.docs[i].id).map(|l| (i, l)));
@@ -1479,10 +1483,33 @@ impl Workspace {
                     button("lib-import", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::FolderInput))
                         .label(t!("library-import"))
-                        .tooltip(t!("library-import-tip"))
+                        .tooltip(if mixes_files_and_folders(cx) {
+                            t!("library-import-tip")
+                        } else {
+                            t!("library-import-files-tip")
+                        })
                         .disabled(ui.busy.is_some())
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_library_import(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choose_library_import(files_or_folders(cx), cx)
+                        })),
                 ))
+                .when(!mixes_files_and_folders(cx), |d| {
+                    d.child(tid(
+                        "lib-import-folder",
+                        button(
+                            "lib-import-folder",
+                            ButtonKind::Secondary,
+                            ButtonSize::XSmall,
+                            cx,
+                        )
+                        .icon(icon(IconName::Folder))
+                        .tooltip(t!("library-import-folder-tip"))
+                        .disabled(ui.busy.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choose_library_import(PickKind::Folders, cx)
+                        })),
+                    ))
+                })
                 .child(tid(
                     "lib-relink",
                     button("lib-relink", ButtonKind::Ghost, ButtonSize::XSmall, cx)
@@ -2361,6 +2388,15 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().truncate().child(one_line(sub)))
                     .children(stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s))),
             );
+        // The keys go to the grid here too. Before the menu opens: when it closes, it gives the
+        // focus back to what had it then.
+        let cell =
+            cell.capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                if ev.button == MouseButton::Right {
+                    window.focus(&this.focus, cx);
+                }
+            }));
+        let cell = self.with_strip_menu(cell, StripCell::Library(scan), cx);
         if copies == 0 {
             return cell.into_any_element();
         }

@@ -1,7 +1,7 @@
 # Robust transport: bounded retries, cancel, unplug recovery
 
-Status: done-partly (simulator-verified; hardware verification and drum homing on reconnect
-remain) | Size: M | Group: Scanning and hardware
+Status: done-partly (simulator-verified; a cable pulled in the middle of a scan on a scanner
+that stays on remains to check on hardware) | Size: M | Group: Scanning and hardware
 Depends on: hardware-bring-up-848
 
 ## Goal
@@ -145,8 +145,14 @@ the scanner may have carried it out.
 
 - Hardware verification (deferred, owner's call): pull the FireWire cable mid-preview on the 848
   and check the IOKit code and the message; log real busy durations during bring-up.
-- Home the drum on reconnect after a failed scan: needs the drum home command confirmed on
-  hardware (bring-up); a fresh connection already re-reads firmware state and recalibrates.
+- Home the drum on reconnect after a failed scan: done with STOP (#147, #224). When the
+  connection was lost during a holder read, preview, focus check, detail view or scan, the next
+  connection to that scanner sends STOP and waits for idle before anything else
+  (`Scanner::end_interrupted`), so a scanner that stayed on returns the film holder. On the 848
+  STOP returns the holder after a holder read (#705), and a power cycle homes the drum without
+  help. After a focus sweep neither STOP nor drum home returns it there; the end of the next
+  preview or scan does.
+  Left: pull only the cable in the middle of a scan on the 848 and plug it in again.
 - Partial scan salvage: done (#282, `app/workspace/partial_scan.rs`; a failed job offers Save
   partial scan, a 3F marked partial; `flexctl scan --keep-partial`).
 - Device list showing a lost scanner grayed: done (#267), alongside the toolbar's Reconnect.

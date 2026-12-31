@@ -180,6 +180,8 @@ impl Workspace {
                     print_contrast,
                 },
             );
+            // Levels that differ by channel would put a cast back.
+            develop::even_print_levels(s);
             true
         });
         self.status = if clamped == balance {
@@ -501,7 +503,9 @@ impl Workspace {
                 w.edit_docs(&members, Step::New, cx, |s| {
                     // The fit is of the picture without a LUT, so a LUT would undo the match.
                     let off = develop::set_creative_lut(s, None);
-                    develop::take_look(s, &before, &m.params, 1.0) || off
+                    // Print levels too: the fit did not see them.
+                    let levels = develop::clear_print_levels(s);
+                    develop::take_look(s, &before, &m.params, 1.0) || off || levels
                 });
                 if w.compare.is_some() && w.selected == Some(i) {
                     w.ensure_before(i, cx);
@@ -620,7 +624,7 @@ impl Workspace {
         }
     }
 
-    /// The white balance picker button, for the Adjust section's balance rows.
+    /// The white balance picker button, for the Color balance section.
     pub(super) fn wb_pick_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
             "wb-pick",

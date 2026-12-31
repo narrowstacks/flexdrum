@@ -35,6 +35,14 @@ pub(in crate::workspace) struct PinState {
     headers: Vec<PinHeader>,
     /// The section whose header the inspector draws at the top now.
     pub shown: Option<&'static str>,
+    /// A section to scroll to once the next draw has recorded where it is.
+    reveal: Option<&'static str>,
+}
+
+/// Whether a header at `y` in the content shows with room for some of its section, in a view of
+/// height `h` scrolled to `scroll_y`.
+fn in_view(y: f32, scroll_y: f32, h: f32) -> bool {
+    y >= scroll_y && y <= scroll_y + h * 0.6
 }
 
 pub(in crate::workspace) type Pins = Rc<RefCell<PinState>>;
@@ -57,6 +65,11 @@ pub(in crate::workspace) fn pinned(headers: &[PinHeader], scroll_y: f32) -> Opti
 }
 
 impl PinState {
+    /// Scrolls to a section after the next draw, when it does not already show.
+    pub(in crate::workspace) fn show(&mut self, title: &'static str) {
+        self.reveal = Some(title);
+    }
+
     fn current(&self, scroll_y: f32) -> Option<PinHeader> {
         pinned(&self.headers, scroll_y).map(|i| self.headers[i])
     }
@@ -130,9 +143,21 @@ impl Workspace {
         let ws = cx.entity().downgrade();
         canvas(
             move |_, window, cx| {
-                let s = pins.borrow();
+                let mut s = pins.borrow_mut();
+                let target = s.reveal.take();
+                let (at, h) = (
+                    -scroll.offset().y.as_f32(),
+                    scroll.bounds().size.height.as_f32(),
+                );
+                let target = target.and_then(|t| {
+                    let found = s.headers.iter().find(|h| h.title == t)?;
+                    (!in_view(found.y, at, h)).then_some(found)
+                });
+                if let Some(h) = target {
+                    scroll.set_offset(point(scroll.offset().x, px(-h.y)));
+                }
                 let now = s.current(-scroll.offset().y.as_f32()).map(|h| h.title);
-                if now != s.shown {
+                if target.is_some() || now != s.shown {
                     let ws = ws.clone();
                     window.defer(cx, move |_, cx| {
                         ws.update(cx, |ws, cx| ws.notify_right(cx)).ok();
@@ -192,18 +217,19 @@ impl Workspace {
         )
     }
 
-    /// Draws the inspector again, not the other regions.
+    /// Draws the inspector and the tools in cards again, not the other regions.
     pub(in crate::workspace) fn notify_right(&self, cx: &mut Context<Self>) {
         match &self.regions {
             Some(r) => r.notify_right(cx),
             None => cx.notify(),
         }
+        self.notify_cards(cx);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{IconName, PinHeader, pinned};
+    use super::{IconName, PinHeader, in_view, pinned};
 
     fn h(y: f32) -> PinHeader {
         PinHeader {
@@ -237,6 +263,14 @@ mod tests {
         assert_eq!(pinned(&hs, 169.0), Some(0));
         // At the next header's own top it shows itself.
         assert_eq!(pinned(&hs, 200.0), None);
+    }
+
+    #[test]
+    fn a_section_that_shows_needs_no_scroll() {
+        assert!(in_view(120.0, 100.0, 400.0));
+        // Above the top, or so low that only its title would show.
+        assert!(!in_view(90.0, 100.0, 400.0));
+        assert!(!in_view(450.0, 100.0, 400.0));
     }
 
     #[test]

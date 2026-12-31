@@ -32,6 +32,8 @@ pub(super) struct ScannerSearch {
     pub(super) connecting: bool,
     /// The scanner in use, or the last one, is on a scanner host.
     pub(super) remote: bool,
+    /// Its model, as the driver knows it. None from an older scanner host.
+    pub(super) model: Option<Model>,
     /// Held while a search has scanners open. Opening one is exclusive on macOS and Windows, so
     /// searches wait for each other, and a connection waits for the search.
     gate: Arc<Mutex<()>>,
@@ -97,10 +99,12 @@ impl Workspace {
             log::warn!("finding scanners: {e}");
         }
         let n = found.candidates.len();
+        let no_driver = self.needs_scanner_driver();
         let none = |other: String| match (found.errors.first(), found.rescan) {
             (Some(e), _) => t!("scanner-none-error", error = e.to_string()),
             (None, Some(Rescan::NotAllowed)) => t!("scanner-none-late"),
             (None, Some(Rescan::NoAccess)) => t!("scanner-none-access"),
+            _ if no_driver => t!("scanner-none-driver"),
             _ => other,
         };
         self.search.ended = Some(match n {
@@ -126,12 +130,15 @@ impl Workspace {
         }
         self.search.looking = true;
         self.check_scanner_access(cx);
+        let driver = self.check_scanner_driver(cx);
         if self.connected.is_none() {
             self.status = t!("scanner-looking");
         }
         let look = self.look(Some(Prompt::Window), cx);
         cx.spawn(async move |this, cx| {
             let found = look.await;
+            // "No scanner" can be because of the driver.
+            driver.await;
             let _ = this.update(cx, |w, cx| {
                 w.search.looking = false;
                 w.set_devices(found, cx);
@@ -144,9 +151,12 @@ impl Workspace {
     /// Looks for scanners once, without the person's asking ([`Self::look`]).
     pub(super) fn discover_devices(&self, rescan: Option<Prompt>, cx: &mut Context<Self>) {
         self.check_scanner_access(cx);
+        let driver = self.check_scanner_driver(cx);
         let look = self.look(rescan, cx);
         cx.spawn(async move |this, cx| {
             let found = look.await;
+            // "No scanner" can be because of the driver.
+            driver.await;
             let _ = this.update(cx, |w, cx| w.set_devices(found, cx));
         })
         .detach();

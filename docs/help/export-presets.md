@@ -20,6 +20,15 @@ Under the settings, a line shows the folder and the file name that the Save dial
 
 **File > Export to Output Folder** exports to the output folder without a question. **File > Export Marked** exports all the scans that you marked in the filmstrip.
 
+## Export from the Library
+
+1. In **Library**, select one or more scans.
+2. Right-click one of them and select **Export...**.
+3. Select the checkbox of each preset that you want.
+4. Click **Export 1 File**. The number is the number of files.
+
+The scans do not open. The files go to the output folder, with names from the file name preset for exports. The queue shows the progress. To change settings such as the size or the format for one export, open the scan and use **File > Export**.
+
 ## Export with several presets
 
 One export can write more than one file, for example a full TIFF and a web JPEG.
@@ -46,7 +55,7 @@ A 3F file is exported alone, so its presets have no checkbox.
 
 ## Presets
 
-The preset **Flat positive** makes a 16-bit TIFF with low contrast and no clipped tones, from negatives and from slides. Use it when you finish the picture in a different application.
+The preset **Flat positive** makes a 16-bit TIFF with low contrast and no clipped tones, from negatives and from slides. On color negatives, the holder and open light around the film can clip, so that the picture keeps more of its tones. Use it when you finish the picture in a different application.
 
 To make your own preset:
 

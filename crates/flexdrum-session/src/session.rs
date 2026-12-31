@@ -293,7 +293,9 @@ impl Session {
                 }
                 Some(Command::Connect(source))
             }
-            c @ (Command::SetStateBackups(_) | Command::SetFirmwareRoot(_)) => Some(c),
+            c @ (Command::SetStateBackups(_)
+            | Command::SetFirmwareRoot(_)
+            | Command::SetRecordings(_)) => Some(c),
             c => {
                 let Some(link) = remote.as_ref() else {
                     return Some(c);
@@ -449,24 +451,35 @@ pub fn sim_model() -> Model {
 }
 
 /// Opens `source`. A scanner that takes its firmware at power-on gets the one stored in
-/// `firmware` first; `obs` hears how far that is.
+/// `firmware` first; `obs` hears how far that is. With `recordings`, every command goes into a new
+/// folder there ([`Command::SetRecordings`]).
 fn open(
     source: &Source,
     speed: &SimSpeed,
     faults: &SimFaults,
     firmware: Option<&Path>,
+    recordings: Option<&Path>,
     obs: &mut dyn Observer,
 ) -> flextight::Result<Scanner> {
+    let connect = |c: &Candidate| match recordings {
+        None => c.open(),
+        Some(root) => {
+            let dir = recording_dir(root, unix_now());
+            log::info!("recording the scanner's commands into {}", dir.display());
+            c.open_recorded(&dir, "Flexdrum")
+        }
+    };
     let mut s = match source {
-        Source::Simulator(model) => SimSource::new(SimConfig {
-            model: *model,
-            speed: speed.clone(),
-            faults: faults.clone(),
-            ..sim_env().clone()
-        })
-        .candidate()
-        .open(),
-        Source::Device(candidate) => candidate.open(),
+        Source::Simulator(model) => connect(
+            &SimSource::new(SimConfig {
+                model: *model,
+                speed: speed.clone(),
+                faults: faults.clone(),
+                ..sim_env().clone()
+            })
+            .candidate(),
+        ),
+        Source::Device(candidate) => connect(candidate),
         // The session sends these to the host; the scanner thread never sees them.
         Source::Remote(host) => Err(flextight::Error::Protocol(format!(
             "{host:?} is not a local scanner"
@@ -477,6 +490,35 @@ fn open(
         s.load_code(&code, obs)?;
     }
     Ok(s)
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// A folder in `root` that does not exist yet, named for the time `now` (Unix seconds).
+fn recording_dir(root: &Path, now: i64) -> std::path::PathBuf {
+    let stamp = flextight::state::stamp(now);
+    let first = root.join(&stamp);
+    std::iter::once(first)
+        .chain((2..).map(|n| root.join(format!("{stamp}-{n}"))))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| root.join(stamp))
+}
+
+/// `what` was lost while the scanner worked with the film holder pulled in, so a scanner that
+/// stayed on still holds it.
+fn holds_film(what: &Lost) -> bool {
+    match what {
+        Lost::Scan { .. } => true,
+        Lost::Step { during, .. } => matches!(
+            during,
+            Step::HolderRead | Step::Preview | Step::CheckFocus | Step::Detail
+        ),
+        Lost::HostLink { .. } => false,
+    }
 }
 
 /// The firmware `model` takes at power-on: the imported file. A simulator runs none, so it gets a
@@ -680,6 +722,12 @@ struct Worker {
     state_backups: Option<std::path::PathBuf>,
     /// Where the imported scanner firmware is ([`Command::SetFirmwareRoot`]).
     firmware: Option<std::path::PathBuf>,
+    /// Where connections record their commands ([`Command::SetRecordings`]).
+    recordings: Option<std::path::PathBuf>,
+    /// The scanner that was lost in the middle of its work, so it may still hold the film holder
+    /// ([`Scanner::end_interrupted`]). Kept until it is connected again, whatever else is
+    /// connected meanwhile.
+    interrupted: Option<Source>,
 }
 
 impl Worker {
@@ -695,6 +743,8 @@ impl Worker {
             policy: CalPolicy::default(),
             state_backups: None,
             firmware: None,
+            recordings: None,
+            interrupted: None,
         }
     }
 
@@ -742,6 +792,7 @@ impl Worker {
             }
             Command::SetStateBackups(dir) => self.state_backups = dir,
             Command::SetFirmwareRoot(dir) => self.firmware = dir,
+            Command::SetRecordings(dir) => self.recordings = dir,
             Command::ReadUsage => self.read_usage(),
             Command::Disconnect => {
                 self.scanner = None;
@@ -827,19 +878,44 @@ impl Worker {
             firmware: s.inquiry.revision(),
             simulated: matches!(source, Source::Simulator(_)),
             reconnected,
+            model: Some(s.model),
         });
         self.scanner = Some(s);
         self.why = None;
+        if self.is_interrupted(&source) {
+            self.interrupted = None;
+        }
         self.last = Some(source);
         self.watch = None;
     }
 
+    fn is_interrupted(&self, source: &Source) -> bool {
+        self.interrupted
+            .as_ref()
+            .is_some_and(|i| same_source(i, source))
+    }
+
+    /// Opens `source`. The scanner whose work a lost connection cut off returns the film holder
+    /// first; when it cannot, the connection goes on, and the user takes the holder out.
     fn open(&self, source: &Source) -> flextight::Result<Scanner> {
+        let mut s = self.open_only(source)?;
+        if self.is_interrupted(source) {
+            match s.end_interrupted() {
+                Ok(()) => log::info!("stopped the scan that the lost connection cut off"),
+                Err(e) if e.is_disconnect() => return Err(e),
+                Err(e) => log::warn!("could not return the film holder: {e}"),
+            }
+        }
+        Ok(s)
+    }
+
+    fn open_only(&self, source: &Source) -> flextight::Result<Scanner> {
         open(
             source,
             &self.sim_speed,
             &self.sim_faults,
             self.firmware.as_deref(),
+            self.recordings.as_deref(),
             &mut self.links.progress(0.0, 1.0),
         )
     }
@@ -937,6 +1013,9 @@ impl Worker {
     fn lost(&mut self, watch: Option<Watch>, what: Lost) {
         self.scanner = None;
         log::warn!("{what}");
+        if holds_film(&what) {
+            self.interrupted = self.last.clone();
+        }
         self.why = Some(what.clone());
         self.watch = watch;
         self.links.send(Event::Disconnected {
@@ -975,10 +1054,7 @@ impl Worker {
         let (Some(root), Some(s)) = (self.state_backups.clone(), self.scanner.as_mut()) else {
             return;
         };
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        match flextight::state::back_up(s, &root, now) {
+        match flextight::state::back_up(s, &root, unix_now()) {
             Ok(kept) => {
                 if let Some(p) = &kept.written {
                     log::info!("scanner state backed up to {}", p.display());
@@ -1233,6 +1309,17 @@ fn find_again(lost: &Source, faults: &SimFaults) -> Option<Source> {
             same_scanner(c, &found.candidates).map(Source::Device)
         }
         Source::Remote(_) => None,
+    }
+}
+
+/// `found` is the scanner `lost` was: a power cycle can give a device a new id.
+fn same_source(lost: &Source, found: &Source) -> bool {
+    match (lost, found) {
+        (Source::Simulator(a), Source::Simulator(b)) => a == b,
+        (Source::Device(a), Source::Device(b)) => {
+            same_scanner(a, std::slice::from_ref(b)).is_some()
+        }
+        _ => false,
     }
 }
 
@@ -1907,6 +1994,61 @@ mod tests {
         assert_eq!(next_named(&events), "reconnected");
         session.send(Command::Scan(vec![job(2)]));
         assert_eq!(until_idle(&events), ["started 2", "scanned 2", "idle"]);
+    }
+
+    #[test]
+    fn a_scanner_that_stayed_on_returns_the_holder_when_it_is_connected_again() {
+        let (session, events) = Session::start_with(SimSpeed::default());
+        connect_and_settle(&session, &events);
+        let faults = session.sim_faults();
+        // The cable comes out in the middle of a scan and goes back in: found by itself.
+        faults.unplug_after(2);
+        session.send(Command::Scan(vec![job(1)]));
+        assert!(until_idle(&events)[3].ends_with(" watching"));
+        assert!(faults.pulled_in());
+        faults.plug_in();
+        assert_eq!(next_named(&events), "reconnected");
+        assert!(!faults.pulled_in());
+        // The same with a fresh connection instead of the reconnect.
+        faults.unplug_after(2);
+        session.send(Command::Scan(vec![job(2)]));
+        until_idle(&events);
+        // Another scanner connected in between changes nothing.
+        faults.plug_in();
+        session.send(Command::Connect(Source::Simulator(Model::Photo)));
+        while !matches!(recv(&events), Event::Usage(_)) {}
+        assert!(faults.pulled_in());
+        connect_and_settle(&session, &events);
+        assert!(!faults.pulled_in());
+        session.send(Command::Scan(vec![job(3)]));
+        assert_eq!(until_idle(&events), ["started 3", "scanned 3", "idle"]);
+    }
+
+    #[test]
+    fn recordings_get_a_folder_for_each_connection_and_replay() {
+        let root = std::env::temp_dir().join(format!("flexdrum-recordings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (session, events) = Session::start_with(SimSpeed::default());
+        session.send(Command::SetRecordings(Some(root.clone())));
+        connect_and_settle(&session, &events);
+        connect_and_settle(&session, &events);
+        // Off again: the next connection records nothing.
+        session.send(Command::SetRecordings(None));
+        connect_and_settle(&session, &events);
+        let mut dirs: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        dirs.sort();
+        assert_eq!(dirs.len(), 2, "{dirs:?}");
+        for d in &dirs {
+            let source = flextight::ReplaySource::new(d);
+            let mut s = source.candidate().unwrap().open().unwrap();
+            assert_eq!(s.model, Model::F848);
+            s.usage().unwrap();
+            assert_eq!(source.replay().unwrap().mismatch(), None);
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

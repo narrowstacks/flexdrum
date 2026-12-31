@@ -3,7 +3,6 @@ sim
 idle 60
 # Positive forces the classic engine and the panel follows.
 click-id mode-edit
-click-id tab-develop
 click-id film-pos
 idle 30
 expect engine: Classic

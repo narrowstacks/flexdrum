@@ -1,19 +1,34 @@
-# The histogram: pinned above the inspector's tabs, open in Edit and one line in Scan, and
+# The histogram: pinned at the inspector's top, a slim strip in Edit and one line in Scan, and
 # floating over the viewer when the inspector is hidden. The toolbar toggle, the View menu's
 # shortcut and the viewer's toggle flip the same setting.
 sim
 idle 60
 expect histogram=true
 expect-visible toggle-histogram
-# In Scan it starts as one line with the bars small (issue 712). Edit keeps it open.
+# In Scan it starts as one line with the bars small (issue 712).
 expect-visible histogram-strip
 expect-hidden histogram-pinned
 expect-hidden histogram-float
+# In Edit it is a strip with the bars and the clipping values: no title and no choice of data.
 click-id mode-edit
-click-id tab-develop
+expect-visible histogram-slim
+expect-visible hist-lo
+expect-visible hist-hi
+expect-hidden section-histogram
+expect-hidden hist-output
+expect-hidden histogram-pinned
+shot histogram-slim.png
+# A clipping value still shows its pixels on the picture and does not open the histogram.
+click-id hist-lo
+expect clipping: shadows=true
+click-id hist-lo
+expect-visible histogram-slim
+# A click on the bars opens the full one, also over Info.
+click-id histogram-slim
 expect-visible histogram-pinned
-click-id mode-edit
-click-id tab-info
+expect-visible hist-output
+expect-hidden histogram-slim
+open-tool info
 expect-visible histogram-pinned
 click-id mode-scan
 expect-hidden histogram-pinned
@@ -29,16 +44,15 @@ expect histogram=false
 expect-hidden histogram-pinned
 expect-hidden section-histogram
 click-id mode-edit
-click-id tab-develop
 expect-hidden histogram-pinned
 click-id toggle-histogram
 expect histogram=true
 expect-visible histogram-pinned
-# Its header folds it like any other section.
+# Its header folds it to the strip again.
 click-id section-histogram
-expect-visible section-histogram
+expect-visible histogram-slim
 expect-hidden histogram-pinned
-click-id section-histogram
+click-id histogram-slim
 expect-visible histogram-pinned
 # With the inspector hidden it floats over the viewer instead.
 click-id toggle-right

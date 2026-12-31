@@ -19,7 +19,7 @@ use crate::cdb::{self, Cdb, Dir, Window};
 use crate::firmware::{self, FirmwareSet, Kit, Target};
 use crate::focus::{self, FocusUse};
 use crate::frames::Frame;
-use crate::holders::{Detection, decode_strip};
+use crate::holders::{Detection, decode_strip, open_light};
 use crate::lines::{LineAssembler, LineResizer, decode_samples, mirror_pixels, window_bad_columns};
 use crate::model::{Inquiry, Model, Protocol, f848};
 use crate::optics::{self, Calibration};
@@ -273,6 +273,11 @@ pub struct Scanner {
     pending_warnings: Vec<String>,
 }
 
+/// READ's "line not ready" answer: a payload starting FF FF FF FF (`CheckCustomBusy`).
+pub(crate) fn line_not_ready(d: &[u8]) -> bool {
+    d.starts_with(&[0xFF; 4])
+}
+
 impl Scanner {
     /// Identifies the device. A model the driver cannot scan with yet is refused. A protocol 1
     /// scanner may need its firmware first: [`Scanner::needs_code`].
@@ -463,15 +468,11 @@ impl Scanner {
     ) -> Result<Vec<u8>> {
         debug_assert!(retry::resend_safe(c.bytes[0]), "{:02x}", c.bytes[0]);
         self.with_clock(|s, clock| {
-            RetryPolicy::busy(deadline).run(clock, obs, what, || {
-                match s.exec(c, None, TIMEOUT) {
-                    // "Line not ready" comes back as a payload starting FF FF FF FF
-                    // (`CheckCustomBusy`).
-                    Ok(d) if c.bytes[0] == 0x28 && d.len() >= 4 && d[..4] == [0xFF; 4] => Ok(None),
-                    Ok(d) => Ok(Some(d)),
-                    Err(Error::Transport(TransportError::Busy)) => Ok(None),
-                    Err(e) => Err(e),
-                }
+            RetryPolicy::busy(deadline).run(clock, obs, what, || match s.exec(c, None, TIMEOUT) {
+                Ok(d) if c.bytes[0] == 0x28 && line_not_ready(&d) => Ok(None),
+                Ok(d) => Ok(Some(d)),
+                Err(Error::Transport(TransportError::Busy)) => Ok(None),
+                Err(e) => Err(e),
             })
         })
     }
@@ -1001,6 +1002,20 @@ impl Scanner {
         Err(Error::InvalidRequest(
             "the scanner is not set up for this scan; check the position of its slide table".into(),
         ))
+    }
+
+    /// Ends whatever an earlier connection left running, for a scanner connected again after the
+    /// connection was lost in the middle of a scan, a preview, a focus sweep or a holder read:
+    /// STOP, then a wait for idle. A scanner that stayed on (a pulled cable) still holds the film
+    /// holder, and STOP sends it back, as it does after a holder read on the 848 (2026-12-18).
+    /// After a focus sweep STOP does not return it, and drum home does not either
+    /// ([`Scanner::check_focus_from`]): then the end of the next preview or scan does. Protocol 1
+    /// scanners get nothing.
+    pub fn end_interrupted(&mut self) -> Result<()> {
+        match self.model.protocol() {
+            Protocol::One => Ok(()),
+            Protocol::Two => self.settle(None),
+        }
     }
 
     /// Sends STOP and waits for idle after a scan, unless the scanner is gone. After a timeout
@@ -1695,14 +1710,7 @@ impl Scanner {
             .skip(special as usize)
             .map(|p| p[1])
             .collect();
-        // Open light level: the brightest pixels (bright cells or an empty drum).
-        let mut sorted = green.clone();
-        sorted.sort_unstable();
-        let white = sorted
-            .get(sorted.len() * 99 / 100)
-            .copied()
-            .unwrap_or(8000)
-            .max(4000);
+        let white = open_light(&green);
         let detection = decode_strip(&green, white);
         Ok(HolderRead {
             green,
@@ -1951,6 +1959,18 @@ pub fn resolutions(req: &ScanRequest, cal: &Calibration) -> Result<Vec<f32>> {
     Ok(takes.iter().map(|&t| dpi1 / f32::from(t)).collect())
 }
 
+/// Steps both carriages sit closer for some 24x36 frames (`SetCurrentPositions`, Win 70285620 and
+/// Mac 39f446): 24x36, 24x36x2 and 24x36x4. On protocol 2 only the X1 with 24x36x4 has it here,
+/// because a recording of a real X1 shows it (`tests/recorded_x1.rs`). FlexColor's code has it for
+/// the other two frames and the other models too, but no recording shows those.
+pub(crate) fn closer_steps(model: Model, frame: &Frame) -> u32 {
+    match (model.protocol(), frame.id) {
+        (Protocol::One, 0 | 9 | 10) => 1000,
+        _ if model == Model::X1 && frame.id == 10 => 1000,
+        _ => 0,
+    }
+}
+
 /// Scan geometry, separated from I/O for testing.
 pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let model = cal.model;
@@ -2005,11 +2025,7 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let k = cal.constants();
     // The lens model sees the magnification, so a coarser sensor counts as more dpi.
     let lens_dpi = dpi1 * (ccd.pitch_cm / f848::PIXEL_PITCH_CM);
-    // The 24x36 frames sit closer on the older scanners (`SetCurrentPositions` 70285620).
-    let closer = match model.protocol() {
-        Protocol::One if matches!(frame.id, 0 | 9 | 10) => 1000,
-        _ => 0,
-    };
+    let closer = closer_steps(model, frame);
     Ok(ScanPlan {
         field_width_cm: field_w,
         take_one_dpi: dpi1,

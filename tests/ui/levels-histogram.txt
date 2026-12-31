@@ -1,0 +1,74 @@
+# The histogram over the levels, on the Print and FlexColor conversions: its three handles edit the
+# same values as the rows under it, one undo step a drag, and a double-click resets one. On Print the
+# levels come before the curves, and are kept apart from FlexColor's.
+sim
+idle 60
+click-id mode-edit
+click-id film-neg
+click-id eng-print
+idle 30
+open-tool levels
+expect-visible levels-editor
+expect levels: shadow=[0, 0, 0, 0] highlight=[255, 255, 255, 255] midtone=100
+shot levels-print-start.png
+drag-id levels-handle-shadow 30 0
+idle 30
+expect-not shadow=[0, 0, 0, 0]
+expect-not undo=0
+drag-id levels-handle-highlight -30 0
+idle 30
+expect-not highlight=[255, 255, 255, 255]
+drag-id levels-handle-mid -20 0
+idle 30
+expect-not midtone=100
+shot levels-print.png
+# One channel: its middle handle is the neutral point.
+click-id lvl-ch-r
+drag-id levels-handle-mid 15 0
+idle 30
+expect-not neutral=[128,
+expect , 128, 128] auto=
+shot levels-print-red.png
+# The curve works on what the levels give.
+open-tool curves
+scroll-to curve-editor
+drag-id curve-editor 0 -30
+idle 30
+expect curves: 0,0;128,
+shot levels-print-curve.png
+open-tool levels
+scroll-to levels-editor
+click-id lvl-ch-rgb
+# The switch keeps the values.
+click-id levels-on
+idle 30
+expect levels=false
+expect-not shadow=[0, 0, 0, 0]
+click-id levels-on
+idle 30
+# The pickers set the levels of Print too.
+click-id pick-highlight
+click 560 300
+idle 30
+wait-for Highlight set from the sampled point
+click-id levels-reset
+idle 30
+expect levels: shadow=[0, 0, 0, 0] highlight=[255, 255, 255, 255] midtone=100
+expect neutral=[128, 128, 128]
+# FlexColor has its own levels, which its fit sets.
+open-tool film
+click-id eng-classic
+idle 30
+expect-not highlight=[255, 255, 255, 255]
+open-tool levels
+drag-id levels-handle-mid -20 0
+idle 30
+expect-not midtone=100
+shot levels-flexcolor.png
+# Flat has none, and says so.
+open-tool film
+click-id eng-flat
+idle 30
+open-tool levels
+expect-visible tool-unavailable-levels
+expect-hidden levels-editor

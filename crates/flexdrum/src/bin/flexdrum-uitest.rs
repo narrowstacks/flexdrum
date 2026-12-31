@@ -26,8 +26,12 @@
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
 //!   right-click-id ID      right click on ID (opens its context menu)
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
+//!   double-click-id ID [DX]
+//!                          double-click DX points right of the center of ID (default 0)
 //!   drag X1 Y1 X2 Y2 [MODS]
 //!                          left-button drag in 12 steps, MODS held throughout
+//!   drag-onto ID TARGET    left-button drag from the center of ID to the center of TARGET, which
+//!                          must show without a scroll
 //!   move X Y               mouse move
 //!   scroll X Y DY          scroll the area under X Y down by DY points (negative: up), as a
 //!                          trackpad does (pixel deltas)
@@ -67,6 +71,9 @@
 //!                          `holder-after=READS:CODE|none` (swap it during a scan),
 //!                          `slow-lines=N` (scans N lines per command), `line-counter-off`,
 //!                          `lit-dark` (dark reads lit until the drum is moved home)
+//!   render-hold            keep new renders of the viewer's picture back until `render-release`, to
+//!                          see what shows until one is ready (no `idle` in between)
+//!   render-release         let held renders land
 //!   notify-advance SECS    check the running batch for a stall as if SECS seconds had passed
 //!   notify-click N         click the Nth notification (from 1) recorded so far: opens the queue
 //!                          on its job. Notifications are only recorded here, never posted; they
@@ -88,6 +95,13 @@
 //!                                 others; `MODEL:loader` one that still waits for its firmware
 //!   scanner-access missing|ok     as if Linux has no udev rule for the scanner, or has one (the
 //!                                 start: ok, on every OS)
+//!   host-access search|use        as if a connection failed because Linux does not let the
+//!                                 scanner host search for its scanner, or use it
+//!   scanner-driver missing|refused|fails|ok  as if Windows has no driver for the scanner (what
+//!                                 it does with one the app adds: takes it, gets no permission,
+//!                                 or fails), or has one
+//!   driver-fixture DIR            write a made-up scanner driver to DIR (relative: in the output
+//!                                 folder), for import-firmware
 //!   net-found NAME ADDRESS [pair]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
 //!                          the one `host-start` started), in pairing mode with `pair`;
 //!                          Settings must have been opened once
@@ -141,6 +155,7 @@
 //!                          The harness does not until a script asks for it
 //!   rename SRC DST         move or rename a file or folder (relative: in the output folder)
 //!   copy-tree SRC DST      copy a folder of files (relative: in the output folder), for a backup
+//!   touch PATH             gives a file the time of now, as another program that saves it does
 //!   flip-byte PATH OFFSET  flip one bit of the file at OFFSET (negative: from the end) and put
 //!                          its modification time back, as silent bit rot would (relative PATH:
 //!                          in the output folder)
@@ -188,6 +203,8 @@
 //! bounds in window coordinates while drawing, scrolling included.
 //!   click-id ID [MODS]     click the center of element ID; waits up to 10 s for it to be drawn, and
 //!                          scrolls its panel first when needed
+//!   open-tool ID           open a tool of Edit, or Info, from the rail (`curves`, `info`): click its
+//!                          entry, unless it is open (a click would close it)
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn (within 10 s) and its center is inside its clipping panel
 //!   expect-whole ID        fail unless ID is drawn and no part of it is cut off by its clipping panel
@@ -630,6 +647,35 @@ impl Harness {
         Ok(m)
     }
 
+    /// A left double-click: a click, then a second with a click count of 2.
+    fn double_click_at(&mut self, at: Point<Pixels>) {
+        let w = self.window;
+        self.cx
+            .simulate_mouse_move(w, at, None, Modifiers::default());
+        for click_count in [1, 2] {
+            self.cx.simulate_event(
+                w,
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count,
+                    first_mouse: false,
+                },
+            );
+            self.cx.simulate_event(
+                w,
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count,
+                },
+            );
+        }
+        self.pump(50);
+    }
+
     fn click_at(&mut self, at: Point<Pixels>, m: Modifiers) {
         self.cx.simulate_mouse_move(self.window, at, None, m);
         self.cx.simulate_click(self.window, at, m);
@@ -931,6 +977,17 @@ impl Harness {
                 let placed = self.reveal(id)?;
                 self.click_at(placed.bounds.center(), m);
             }
+            "open-tool" => {
+                let id = rest.trim();
+                let open = self
+                    .cx
+                    .read(|cx| self.entity.read(cx).rail_entry_open(id))
+                    .ok_or_else(|| format!("open-tool: no entry {id}"))?;
+                if !open {
+                    let at = self.reveal(&format!("rail-{id}"))?.bounds.center();
+                    self.click_at(at, Modifiers::default());
+                }
+            }
             "right-click-id" => {
                 let at = self.reveal(rest.trim())?.bounds.center();
                 self.cx
@@ -1121,6 +1178,12 @@ impl Harness {
                     self.drag_between(from, to, m);
                 }
             }
+            "drag-onto" => {
+                let (id, target) = rest.split_once(' ').ok_or("drag-onto ID TARGET")?;
+                let from = self.reveal(id)?.bounds.center();
+                let to = self.placed(target.trim())?.bounds.center();
+                self.drag_between(from, to, Modifiers::default());
+            }
             "release" => {
                 let at = self.held.take().ok_or("release: nothing held")?;
                 self.release_at(at, Modifiers::default());
@@ -1197,31 +1260,17 @@ impl Harness {
             }
             "double-click" => {
                 let n = nums()?;
-                let at = Self::point(n[0], n[1]);
-                self.cx
-                    .simulate_mouse_move(w, at, None, Modifiers::default());
-                for click_count in [1, 2] {
-                    self.cx.simulate_event(
-                        w,
-                        MouseDownEvent {
-                            button: MouseButton::Left,
-                            position: at,
-                            modifiers: Modifiers::default(),
-                            click_count,
-                            first_mouse: false,
-                        },
-                    );
-                    self.cx.simulate_event(
-                        w,
-                        MouseUpEvent {
-                            button: MouseButton::Left,
-                            position: at,
-                            modifiers: Modifiers::default(),
-                            click_count,
-                        },
-                    );
-                }
-                self.pump(50);
+                self.double_click_at(Self::point(n[0], n[1]));
+            }
+            "double-click-id" => {
+                let mut parts = rest.split_whitespace();
+                let id = parts.next().ok_or("double-click-id ID [DX]")?;
+                let dx: f32 = match parts.next() {
+                    Some(v) => v.parse().map_err(|e| format!("double-click-id: {e}"))?,
+                    None => 0.0,
+                };
+                let c = self.reveal(id)?.bounds.center();
+                self.double_click_at(point(c.x + px(dx), c.y));
             }
             "wheel" | "pinch" => {
                 let n = nums()?;
@@ -1539,6 +1588,11 @@ impl Harness {
                 self.hold().release_to(f);
                 self.pump(50);
             }
+            "render-hold" => flexdrum_app::workspace::render_hold::hold_renders(true),
+            "render-release" => {
+                flexdrum_app::workspace::render_hold::hold_renders(false);
+                self.pump(50);
+            }
             "sim-release" => {
                 self.hold().release();
                 self.pump(50);
@@ -1621,6 +1675,38 @@ impl Harness {
                         .update(cx, |w, cx| w.pin_scanner_access(missing, cx))
                 });
                 self.pump(50);
+            }
+            "host-access" => {
+                use flexdrum_app::session::StepError;
+                let error = match rest.trim() {
+                    "search" => StepError::HostMayNotSearch,
+                    "use" => StepError::HostMayNotUse,
+                    _ => return Err("host-access search|use".into()),
+                };
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.refuse_host_access(error, cx))
+                });
+                self.pump(50);
+            }
+            "scanner-driver" => {
+                use flextight::transport::driver::Install;
+                let (missing, added) = match rest.trim() {
+                    "missing" => (true, Ok(Install::Done)),
+                    "refused" => (true, Ok(Install::Refused)),
+                    "fails" => (true, Err("Access is denied. [0x5]".to_string())),
+                    "ok" => (false, Ok(Install::Done)),
+                    _ => return Err("scanner-driver missing|refused|fails|ok".into()),
+                };
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.pin_scanner_driver(missing, added, cx))
+                });
+                self.pump(50);
+            }
+            "driver-fixture" => {
+                flextight::firmware::driver::write_synthetic(&output_path(&unquote(rest)))
+                    .map_err(|e| format!("driver-fixture: {e}"))?;
             }
             "net-found" => {
                 let mut parts = rest.split_whitespace();
@@ -1903,6 +1989,13 @@ impl Harness {
                 };
                 let offset: i64 = offset.parse().map_err(|_| "flip-byte: bad OFFSET")?;
                 flip_byte(&output_path(path), offset).map_err(|e| format!("flip-byte: {e}"))?;
+            }
+            "touch" => {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(output_path(rest.trim().trim_matches('"')))
+                    .and_then(|f| f.set_modified(std::time::SystemTime::now()))
+                    .map_err(|e| format!("touch: {e}"))?;
             }
             "restart" => {
                 let old = self.window;

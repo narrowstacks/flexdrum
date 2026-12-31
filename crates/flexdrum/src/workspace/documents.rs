@@ -227,6 +227,7 @@ impl Workspace {
                         w.trim_pixels();
                         if let Some(i) = w.docs.iter().position(|d| d.id == id) {
                             w.ensure_full_dust(i, cx);
+                            w.ensure_ai_dust(cx);
                         }
                     }
                     Err(e) => {

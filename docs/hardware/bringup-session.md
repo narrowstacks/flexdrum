@@ -261,7 +261,12 @@ lines are recorded too, so a scan's trace is about as big as its 3F. `flexctl br
 <folder> <copy>` redacts such a trace like a bundle; tests replay it as a scanner with
 `flextight::ReplaySource` (see `crates/flextight/tests/replay_scan.rs`, which replays
 `tests/fixtures/848-r185-scan`, recorded with `flexctl --no-app-settings --record <dir> scan
---frame 60x60x3 --dpi 200 --crop 1,1,0.5,0.5 --export small.jpg`).
+--frame 60x60x3 --dpi 200 --crop 1,1,0.5,0.5 --export small.jpg`). Add `--thin` to `fixture` for
+a preview or a larger scan, which is too big to commit whole. A trace of an older scanner that
+gets its firmware at power-on also holds that firmware: do not publish it.
+
+The app records the same way: turn on Settings > Developer > Recording, then connect the scanner.
+Each connection gets a folder in `Recordings\` in the app's config folder.
 
 The app keeps a backup of each scanner's state too: every time it connects to a real scanner it
 reads the same pages as the kit's `state` step (read-only) and keeps them in

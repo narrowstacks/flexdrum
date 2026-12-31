@@ -4,8 +4,7 @@ open tests/ui/fixtures/dusty.tif
 idle 30
 expect engine: Classic
 click-id mode-edit
-click-id tab-develop
-click-id devgroup-detail
+open-tool noise
 expect-visible section-noise
 click-id cnf-on
 wait 200
@@ -24,12 +23,12 @@ idle 30
 expect dust: on=false level=50 grain=true
 shot noise-flexcolor.png
 # Print has its own controls, off until Grain or Color noise moves. The grain filter stays.
-click-id devgroup-basic
+open-tool film
 click-id eng-print
 idle 30
 expect engine: Print
-click-id devgroup-detail
 expect noise: grain=0 size=15 detail=50 color=0 color_size=30 shadows=0
+open-tool noise
 drag-id slider-noise-grain 60 0
 idle 30
 expect-not noise: grain=0

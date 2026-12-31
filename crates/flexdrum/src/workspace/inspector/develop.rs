@@ -1,17 +1,16 @@
 //! Develop: film, conversion and the adjustment sliders.
 
 use flexdrum_imaging::develop::{self, GrayMix};
-use flexdrum_imaging::knobs::{KNOBS, KnobId, Section};
+use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::DevelopGroup;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, checkbox, segment, segmented};
+use crate::widgets::{ButtonKind, ButtonSize, button, checkbox, segment, segmented};
 use crate::workspace::Workspace;
 use crate::workspace::menus::{
     ResetConversion, ResetCrops, ResetDustMarks, ResetEverything, ResetFilmType, ResetRollFit,
@@ -20,6 +19,7 @@ use crate::workspace::menus::{
 use crate::workspace::reset::Reset;
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
+use crate::workspace::tools::Tool;
 
 impl Workspace {
     /// Film type.
@@ -162,8 +162,8 @@ impl Workspace {
         ))
     }
 
-    /// The engine's sliders, copy and paste.
-    pub(in crate::workspace) fn adjust_section(
+    /// The engine's exposure, contrast and tone sliders, and Auto.
+    pub(in crate::workspace) fn light_section(
         &self,
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
@@ -185,92 +185,61 @@ impl Workspace {
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.auto_adjust(cx)));
             let (head, open) = self.header(
-                "Adjust",
-                IconName::SlidersHorizontal,
+                "Light",
+                IconName::Sun,
                 Some(tid("auto", auto).into_any_element()),
                 cx,
             );
             panel = panel.child(head);
             if open {
-                // Gray documents have no color to adjust: saturation and balance are hidden.
                 let setting = self.selected.map(|i| self.docs[i].setting());
                 let gray = setting.as_ref().is_some_and(develop::is_gray);
                 if let Some(setting) = &setting {
-                    for k in KNOBS.iter().filter(|k| k.section == Section::Adjust) {
+                    let here = |k: &&Knob| Tool::of_knob(k, self.engine) == Tool::Light;
+                    for k in KNOBS.iter().filter(here) {
                         panel = panel.children(self.knob_row(k.id, setting, cx));
                     }
                     panel = panel.children(self.apply_sliders_row(setting, cx));
                 }
-                if self.engine != EngineKind::Classic {
-                    if gray {
-                        let mix = setting.as_ref().map(develop::gray_mix).unwrap_or_default();
-                        let mut seg = segmented(cx);
-                        for (id, label, m) in [
-                            (
-                                "mix-lum",
-                                crate::t!("gray-mix-luminance"),
-                                GrayMix::Luminance,
-                            ),
-                            ("mix-red", crate::t!("gray-mix-red"), GrayMix::Red),
-                            ("mix-green", crate::t!("gray-mix-green"), GrayMix::Green),
-                            ("mix-blue", crate::t!("gray-mix-blue"), GrayMix::Blue),
-                        ] {
-                            seg =
-                                seg.child(segment(id, &label, None, mix == m, false, cx).on_click(
-                                    cx.listener(move |this, _, _, cx| this.set_gray_mix(m, cx)),
-                                ));
-                        }
-                        panel = panel
-                            .child(
-                                div()
-                                    .text_role(TextRole::Caption, cx)
-                                    .text_color(p.muted)
-                                    .pt_1()
-                                    .child(crate::t!("gray-mix-title")),
-                            )
-                            .child(seg);
-                    } else {
-                        panel = panel
-                            .child(div().pt_1().child(self.wb_pick_button(cx)))
-                            .child(self.neutral_presets_row(false, cx));
+                if gray && self.engine != EngineKind::Classic {
+                    let mix = setting.as_ref().map(develop::gray_mix).unwrap_or_default();
+                    let mut seg = segmented(cx);
+                    for (id, label, m) in [
+                        (
+                            "mix-lum",
+                            crate::t!("gray-mix-luminance"),
+                            GrayMix::Luminance,
+                        ),
+                        ("mix-red", crate::t!("gray-mix-red"), GrayMix::Red),
+                        ("mix-green", crate::t!("gray-mix-green"), GrayMix::Green),
+                        ("mix-blue", crate::t!("gray-mix-blue"), GrayMix::Blue),
+                    ] {
+                        seg =
+                            seg.child(segment(id, &label, None, mix == m, false, cx).on_click(
+                                cx.listener(move |this, _, _, cx| this.set_gray_mix(m, cx)),
+                            ));
                     }
+                    panel = panel
+                        .child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.muted)
+                                .pt_1()
+                                .child(crate::t!("gray-mix-title")),
+                        )
+                        .child(seg);
                 }
                 panel = panel.children(self.auto_on_crop_row(cx));
             }
         }
         panel
     }
-    /// The chips that pick the Develop tab's group of tools, over the tools' scroll.
-    pub(in crate::workspace) fn develop_groups(&self, cx: &mut Context<Self>) -> Div {
-        // While the setups show, no group is selected: a click on one shows its tools again.
-        // With no picture open in Edit there is nothing to develop: the chips are disabled.
-        let idle = self.edit_has_nothing();
-        let current = (!self.setups_shelf_open()).then_some(self.settings.develop_group);
-        let mut seg = segmented(cx);
-        for g in DevelopGroup::ALL {
-            seg = seg.child(
-                segment(
-                    SharedString::from(format!("devgroup-{}", g.id())),
-                    &g.label(),
-                    None,
-                    current == Some(g),
-                    idle,
-                    cx,
-                )
-                .when(!idle, |s| {
-                    s.on_click(cx.listener(move |this, _, _, cx| this.set_develop_group(g, cx)))
-                }),
-            );
-        }
-        div().flex_shrink_0().px_3().pt_2().pb_1().child(seg)
-    }
 
-    /// The shelf under the Develop tab's tools, which does not scroll away: Setups (which shows
+    /// The shelf under the tools, which does not scroll away: Setups (which shows
     /// the setups in place of the tools), Reset, and copy and paste of
     /// adjustments.
     pub(in crate::workspace) fn develop_shelf(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = palette(cx);
-        let setups_open = self.setups_shelf_open();
         let shelf = div()
             .id("develop-shelf")
             .flex_shrink_0()
@@ -281,15 +250,6 @@ impl Workspace {
             .pt_2()
             .border_t_1()
             .border_color(p.border);
-        let toggles = div().h_flex().gap_1().child(tid(
-            "setups-toggle",
-            button("setups-toggle", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                .icon(icon(IconName::Bookmark))
-                .label(crate::t!("section-setups"))
-                .tooltip(crate::t!("develop-setups-tip"))
-                .toggle_on(setups_open, IconName::Bookmark, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_setups_shelf(cx))),
-        ));
         let reset = tid(
             "reset-edits",
             button("reset-edits", ButtonKind::Ghost, ButtonSize::XSmall, cx)
@@ -304,11 +264,7 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.reset(Reset::Edits, cx))),
         );
         shelf
-            .child(
-                toggles
-                    .justify_between()
-                    .child(div().h_flex().child(reset).child(self.reset_menu(cx))),
-            )
+            .child(div().h_flex().child(reset).child(self.reset_menu(cx)))
             .child(self.copy_paste_row(cx))
     }
 

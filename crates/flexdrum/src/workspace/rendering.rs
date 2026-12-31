@@ -8,14 +8,16 @@ use gpui_kit::*;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::{cube_look, develop, tone};
 
+use super::viewer::display_size;
 use super::{BeforeOf, Doc, HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
 use crate::render::{self, Draft, HistSource, Histogram};
 
-/// A picture rendered without its gradation curves: what the histogram behind the curve editor
-/// counts, so that it stays put while a curve changes.
+/// A picture without its gradation curves, or without its levels too: what the histogram behind the
+/// curve editor, or the one over the levels, counts, so that it stays put while they change.
 pub(super) struct CurveRef {
-    /// The [`render::view_key`] of the setting without curves.
+    /// The [`render::view_key`] of the setting without curves, or the [`render::setting_key`] of the
+    /// one without levels.
     key: u64,
     /// The working copy it rendered, by address.
     view: usize,
@@ -117,8 +119,12 @@ impl Workspace {
         });
         let key = render::view_key(&setting, &color, draft.is_some());
         if d.rendered.is_some() && d.rendered_key == key {
+            d.stale_view = None;
             if !d.in_gesture() {
+                self.ensure_full_dust(i, cx);
+                self.ensure_ai_dust(cx);
                 self.ensure_curve_ref(i, cx);
+                self.ensure_levels_input(i, cx);
             }
             return;
         }
@@ -129,7 +135,7 @@ impl Workspace {
         let mask_key = develop::mask_key(&setting, d.doc().dpi);
         let view = d.view().clone();
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
-        let doc_id = d.id;
+        let (doc_id, cropping, size) = (d.id, d.cropping(), display_size(d));
         let shown = view.clone();
         let (cache, repairs) = (d.view_cache.clone(), d.repairs.clone());
         cx.spawn(async move |this, cx| {
@@ -141,11 +147,22 @@ impl Workspace {
                     ((r, thumb), cache)
                 })
                 .await;
+            #[cfg(feature = "ui-test")]
+            super::render_hold::released().await;
             let (r, thumb) = r;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
                     let d = &mut w.docs[i];
                     d.rendering = false;
+                    // The crop view opened or closed meanwhile: this picture has the shape of
+                    // neither the view on screen nor, maybe, the one it waits for.
+                    if d.cropping() != cropping {
+                        d.full_dust.rendered(&mut d.rendered_key);
+                        w.ensure_render(i, cx);
+                        return cx.notify();
+                    }
+                    d.stale_view = None;
+                    d.rendered_size = Some(size);
                     if let Some(key) = ref_key
                         && !d
                             .curve_ref
@@ -180,6 +197,7 @@ impl Workspace {
                     // Settings may have moved on while this rendered, or the drag ended.
                     w.ensure_render(i, cx);
                     w.ensure_full_dust(i, cx);
+                    w.ensure_ai_dust(cx);
                     // A film type change moves the defaults a "before" shows.
                     if w.compare.is_some() && w.selected == Some(i) {
                         w.ensure_before(i, cx);
@@ -246,6 +264,51 @@ impl Workspace {
                     // The settings may have moved on while this rendered.
                     if !w.docs[i].in_gesture() && !w.docs[i].rendering {
                         w.ensure_curve_ref(i, cx);
+                    }
+                }
+                w.notify_right(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Makes the picture before the levels of document `i` in the background, for the histogram over
+    /// them, when it has levels and the one there is not of its other settings.
+    fn ensure_levels_input(&mut self, i: usize, cx: &mut Context<Self>) {
+        let d = &mut self.docs[i];
+        let setting = d.render_setting();
+        if d.making_levels_input || develop::levels(&setting).is_none() {
+            return;
+        }
+        let setting = tone::without_levels(&setting);
+        let key = render::setting_key(&setting);
+        let view = d.view().clone();
+        if d.levels_input.as_ref().is_some_and(|c| c.is(key, &view)) {
+            return;
+        }
+        d.making_levels_input = true;
+        let (doc_id, dark) = (d.id, d.doc().dark_std_dev());
+        cx.spawn(async move |this, cx| {
+            let made = cx
+                .background_executor()
+                .spawn(async move {
+                    let output = tone::levels_input(&setting, dark, &render::subsample(&view));
+                    CurveRef {
+                        key,
+                        view: Arc::as_ptr(&view) as usize,
+                        draft: false,
+                        output: Arc::new(output),
+                        gray: develop::is_gray(&setting),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
+                    w.docs[i].levels_input = Some(made);
+                    w.docs[i].making_levels_input = false;
+                    // The settings may have moved on while this was made.
+                    if !w.docs[i].in_gesture() && !w.docs[i].rendering {
+                        w.ensure_levels_input(i, cx);
                     }
                 }
                 w.notify_right(cx);
@@ -439,6 +502,10 @@ impl Workspace {
         let (key, rect) = match (self.hist_source, crop) {
             // The whole rendered picture was counted with the render.
             (HistSource::Output, None) => return Some((d.histogram.clone()?, scope)),
+            // The picture is not the one the crop's place is in yet.
+            (HistSource::Output, Some(_)) if d.stale_view.is_some() => {
+                return Some((d.histogram.clone()?, scope));
+            }
             (HistSource::Output, Some((_, c))) => {
                 let c = c.to_view(d.orientation());
                 (d.rendered_key, (c.x, c.y, c.w, c.h))

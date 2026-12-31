@@ -67,6 +67,11 @@ It installs a udev rule, and a small script with its polkit policy (the file lis
 `/usr` is read-only (Fedora Silverblue, SteamOS) it installs only the rule, and the search asks for a
 password.
 
+Both work only for the person at the computer. For `flexctl` over SSH or as a service (a scanner host
+that runs `serve`), end the command with `sudo sh -s -- --host`, also with the `.deb`, then restart
+the computer. It adds you (or the user of `--user NAME`) to the group `flexdrum`, which may use the
+scanner and search for it without a password, also where `/usr` is read-only.
+
 A Photo, Precision or Progression forgets its firmware when it is turned off. `--microcode FILE`
 names the firmware file from the `Firmware` folder of your own FlexColor (`microcod.dtp` for the
 Photo, `MICROCOD.3XX` for the Precisions, `Microcod.a3` for the Progressions). It takes only a file that
@@ -396,16 +401,23 @@ and falls off on both sides.
 ```sh
 flexctl firmware import SOURCE [--model MODEL]... [--root DIR] [--check]
 flexctl firmware show [--root DIR]
+flexctl firmware add-driver [--root DIR]
 ```
 
-`import` copies the scanner firmware out of a FlexColor download (Mac or Windows, a `.zip`, an
-`.exe`, an installed `FlexColor.app` or program folder) after checking it. `--model` names the
-scanner to import for (`848`, the default, or `x1`, `949`, `photo` and so on); repeat it for more
-than one. Scanners that use the same files share one set. `--check` finds and
+`import` copies the firmware of every scanner out of a FlexColor download (Mac or Windows, a
+`.zip`, an `.exe`, an installed `FlexColor.app` or program folder) after checking it. `--model`
+names a scanner whose files must be there (`848`, `x1`, `949`, `photo` and so on), or nothing is
+imported; repeat it for more than one. A stored set of a scanner that you do not name is replaced
+only by files from a known, current release, and the command says which sets it kept or did not find. Scanners that use the same files share one set. `--check` finds and
 verifies the files and writes nothing. `show` prints the imported sets and their folders, or where
 to download FlexColor when there is none. `--root` overrides the firmware folder
 (default: `Firmware` in the config folder). Both print status, source, and for each file its
 name, version, size and SHA-256. Neither needs a scanner. Flexdrum does not ship firmware.
+
+On 64-bit Windows for Intel and AMD processors, `import` also keeps Hasselblad's scanner driver when
+the source is the Windows FlexColor. `add-driver` gives it to Windows, so you do not need to install
+FlexColor. Windows asks for the permission of an administrator and checks the signature of the
+driver. The command does nothing when Windows has a driver for a Flextight already.
 
 ### bringup
 
@@ -414,7 +426,7 @@ flexctl bringup run [--sim] [--device ID] [--out DIR] [--holders A,B] [--preview
                     [--firmware DIR] [--ignore-firmware] [--extra-probes]
 flexctl bringup usage BUNDLE [--sim] [--device ID] [--label TEXT]
 flexctl bringup replay BUNDLE [--out DIR] [--previews]
-flexctl bringup fixture BUNDLE OUT
+flexctl bringup fixture BUNDLE OUT [--thin]
 flexctl bringup state-diff OLD.json NEW.json
 ```
 
@@ -435,7 +447,9 @@ since FlexColor would load the files first. A copy of the state backup is kept i
 first sample (to find the unit of the time counters). `replay` runs the session again against the
 bundle's recording, with the recorded answers, and exits 3 at the first command the driver now
 sends differently; `--previews` rebuilds each preview as a 3F. `fixture` copies a bundle with
-the serial number and board ids replaced and checks the copy still replays. `state-diff` prints
+the serial number and board ids replaced and checks the copy still replays; `--thin` also makes
+it small, with every command kept but the first image lines of each preview and scan repeated in
+place of the rest. `state-diff` prints
 what changed between two state backups (exit 3 when something did).
 
 The session plan for the first hardware run is
@@ -461,6 +475,9 @@ reconnects and collects it: for `--hold-hours` (default 12), in memory up to `--
 (default 256) and in files past that, for up to `--hold-clients` apps at once (default 4; one
 more replaces the one kept longest). Meanwhile the app keeps the rows it received, so it can
 save them as a partial scan if the host never comes back. Runs until stopped. See `docs/roadmap/network-scanning.md`.
+
+The host looks for the scanner each time an app connects. It never asks for a password and never
+takes one from the app: on Linux, set up access once (Scanner access on Linux, above).
 
 The app and the host only need the same major protocol version, not the same release. When they
 differ, the app says which one to update and how. For a standalone `flexctl` (the install script
@@ -742,7 +759,7 @@ the command line side of "Edit in Flexdrum" from Lightroom or Capture One.
 | `--setting library` | Render the scan's current setting in the library, its latest edits (default). |
 | `--setting export` | Render the setting stored in the export, the same picture again. |
 | `--source FILE` | The source 3F, when neither the library nor the recorded path finds it (a moved archive). |
-| `--any-source` | Use the `--source` file even when it is not the scan that the export was made from. |
+| `--any-source` | Use the `--source` file, or the file at the recorded path, even when it is not the scan that the export was made from. |
 | `--force` | Rewrite the file even when its image data was edited in another program, the library has no record of writing it, or there is no library to check against. |
 
 ```
@@ -751,9 +768,12 @@ updated web.jpg (976 x 1200 px) from /Users/me/scans/neg.fff
 ```
 
 When the source cannot be found it exits 1 and suggests connecting the drive, `library relink`
-or `--source`. When `--source` names a different scan, or the same scan with settings saved since, it
-exits 1 and leaves the export as it is; `--any-source` uses the file anyway. The file that the command finds without `--source`
-is not compared, so naming it gives the same result as leaving `--source` out.
+or `--source`. When `--source` names a different scan, it exits 1 and leaves the export as it is;
+`--any-source` uses the file anyway. The command compares the scan data, so a scan that you saved
+again with new settings is still the same scan. If you saved it in the other flavor, the command
+cannot compare it and also stops. It also stops when another scan was saved over the
+source file. Exports from Flexdrum 0.1.2 and earlier do not record the scan data: for them, the command
+compares the full file, or the record in the library.
 
 ## Rolls and names
 
@@ -1075,7 +1095,7 @@ settings" below for the list.
 | `--long-edge PX` | app | Longest side of `--export`; never enlarges. Replaces the app's size setting (pixels or percent). |
 | `--ppi N` | app, else the scan's | Pixels per inch written in `--export` (a print size). Without it, the app's print size, else the scan's resolution scaled with any resize. |
 | `--output-sharpening` | app (`off`) | `off`, `low`, `standard`, `high`, applied after resizing. |
-| `--flat` | off | Make `--export` a flat positive for grading elsewhere: the Flat engine with its ranges widened until nothing clips, no curves or sharpening, in ProPhoto RGB. A setting on the classic engine is fitted for Flat first. Use a 16-bit TIFF. |
+| `--flat` | off | Make `--export` a flat positive for grading elsewhere: the Flat engine with its ranges widened until nothing clips (on color negatives, nothing of the film: the holder and open light can), no curves or sharpening, in ProPhoto RGB. A setting on the classic engine is fitted for Flat first. Use a 16-bit TIFF. |
 | `--link`, `--no-link` | app | Link `--export` to its source scan for [round-trip editing](#round-trip-editing), or not. |
 | `--byline`, `--copyright` | app | Written into exports whose roll has none. |
 | `--keywords` | app | Added to every export, comma separated. |

@@ -3,7 +3,6 @@
 open tests/ui/fixtures/imported.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
 click-id film-neg
 idle 30
 click-id eng-print
@@ -14,14 +13,14 @@ expect-visible reset-edits
 click-id reset-edits
 wait-for Reset Edits: nothing to reset.
 # Edits in two groups, and a turn.
-click-id setups-toggle
+click-id toggle-setups
 click-id setup-search
 type sharp medium
 click-id setup-flexdrum-sharp-medium
 click-id setup-apply
 idle 30
 expect modern_sharpen: amount=140
-click-id setups-toggle
+click-id toggle-setups
 keys secondary-]
 idle 30
 shot reset-edits-before.png

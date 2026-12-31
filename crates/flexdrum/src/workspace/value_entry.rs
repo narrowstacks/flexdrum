@@ -64,6 +64,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// After a click on a control that takes no focus itself: sets a value that is being typed,
+    /// as a click anywhere else does, and gives the focus to the workspace, so its shortcuts work.
+    pub(super) fn clicked_elsewhere(
+        &mut self,
+        e: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !e.is_keyboard() {
+            self.commit_value_entry(window, cx);
+            window.focus(&self.focus, cx);
+        }
+    }
+
     /// Sets the typed value and closes the field. Text that is not a number changes nothing.
     fn commit_value_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.value_entry.take() else {
@@ -114,6 +128,8 @@ impl Workspace {
                 div()
                     .w(px(ENTRY_W))
                     .flex_shrink_0()
+                    // The slider under it must not take a double-click on the text.
+                    .occlude()
                     .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                         if ev.keystroke.key == "escape" {
                             cx.stop_propagation();

@@ -77,7 +77,9 @@ action-open = Open
 action-clear-recent = Clear Menu
 menu-open-recent = Open Recent
 menu-recent-item = { $name } ({ $folder })
-menu-recent-missing = { $name } (not found)
+menu-recent-missing = { $name } (not found). Find...
+# The file dialog for a recent file that is not in its folder now.
+status-recent-find = { $name } is not in { $folder } now. Select the file to open it.
 menu-recent-none = No recent files
 action-save = Save
 action-save-as = Save As 3F
@@ -131,6 +133,7 @@ action-nudge-down-big = Move Crop Down x10
 action-cycle-aspect = Next Crop Aspect
 # Crops the scan open in Edit.
 action-crop-scan = Crop Scan
+action-accept-crop = Accept Crop
 action-swap-crop-orientation = Swap Crop Orientation
 
 # Scanner menu.
@@ -170,6 +173,7 @@ action-rotate-left = Rotate Left
 action-rotate-right = Rotate Right
 action-rotate-all-left = Rotate All Crops Left
 action-rotate-all-right = Rotate All Crops Right
+action-rotate-automatically = Rotate Automatically
 action-flip-horizontal = Flip Horizontal
 action-rate-none = No Rating
 action-rate = { $stars ->
@@ -229,9 +233,6 @@ scan-crops-again = { $count ->
 
 ## Inspector (the panel on the right)
 
-inspector-tab-scan = Scan
-inspector-tab-develop = Develop
-inspector-tab-info = Info
 # $count: documents picked in the filmstrip, always 2 or more.
 inspector-documents-selected = { $count ->
     [one] { $count } document selected
@@ -248,7 +249,8 @@ section-linked-export = Linked export
 section-output = Output
 section-film = Film
 section-conversion = Conversion
-section-adjust = Adjust
+section-light = Light
+section-balance = Color balance
 section-levels = Levels
 section-output-levels = Output levels
 section-curves = Curves
@@ -264,11 +266,26 @@ section-densitometer = Densitometer
 section-info = Scan details
 section-roll = Roll
 section-resolution = Best resolution
-develop-group-basic = Basic
-develop-group-tone = Tone
-develop-group-color = Color
-develop-group-detail = Detail
-develop-setups-tip = Show or hide the list of setups
+# The rail of tools in Edit. The words are under small icons: at most 9 letters fit.
+rail-name = Tools
+rail-balance = Balance
+rail-noise = Noise
+rail-sharpening = Sharpen
+rail-info = Info
+    .tooltip = Scan details, densitometer, roll and linked export
+rail-changed-tip = This tool has changes.
+# $tool: a tool's name. A screen reader says it.
+rail-changed-name = { $tool }, changed
+no-tool-open = Select a tool on the right.
+tool-pin-tip = Keep this tool open at the top. Drag its title to change the order.
+tool-unpin-tip = Do not keep this tool open at the top
+tool-pop-out-tip = Move this tool to a card over the picture
+tool-put-back-tip = Put this tool back in the inspector
+tool-needs-picture = Open a picture to use this tool.
+tool-needs-color = This tool is for color pictures.
+tool-only-flexcolor = This tool is only for the { -flexcolor } conversion.
+tool-not-flexcolor = This tool is for the Print and Flat conversions.
+tool-only-negatives = This tool is for negatives.
 history-not-in-library = Only pictures in the library have a history.
 
 ## Preview and Scan buttons under the inspector
@@ -294,7 +311,7 @@ footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
 
 status-canceling = Canceling...
 
-## Develop tab: film, conversion, adjust
+## Edit: film, conversion, adjust
 
 # Film type buttons (short).
 film-short-positive = Positive
@@ -346,6 +363,9 @@ step-error-no-scanner = No scanner connected
 step-error-no-scanner-why = No scanner connected. { $why }
 step-error-nothing-to-reconnect = No scanner to reconnect to
 step-error-no-scanner-on-host = { $failed }: the host has no scanner
+# Linux on the scanner host refuses the search, or the use of the scanner.
+step-error-host-may-not-search = { $failed }: the host found no scanner, and Linux does not let it search for one that was turned on after the computer
+step-error-host-may-not-use = { $failed }: Linux does not let the host use its scanner
 step-error-unreachable = { $failed } to { $address }: { $why }
 # Why a batch job was not scanned, in the queue and the status line.
 failure-canceled = canceled
@@ -401,6 +421,14 @@ gray-mix-luminance = Luminance
 gray-mix-red = Red
 gray-mix-green = Green
 gray-mix-blue = Blue
+
+## Edit: color balance
+
+balance-pad = Color balance pad
+    .tooltip = Drag across to change the temperature, and up or down to change the tint. Double-click to reset the two.
+balance-help = Drag the point on the pad: to the left for a cooler picture, to the right for a warmer one, up for magenta and down for green. The pad and the sliders change the same balance.
+
+    To remove a cast, click Sample neutral and then a gray or white in the picture. With FlexColor, the sliders for each channel are in Levels.
 
 # Faded-dye restoration. $percent: whole number (60).
 fade-none = No faded dye found.
@@ -539,9 +567,11 @@ toolbar-export = Export
 toolbar-export-tooltip = Export...
 toolbar-histogram = Histogram
 toolbar-filmstrip = Filmstrip
-toolbar-history = History
-# Why the History button is gray in Scan.
-toolbar-history-in-edit = Go to Edit to see the history.
+side-setups-tip = Show or hide the list of setups over the picture
+side-history-tip = Show or hide the steps of the picture
+side-close = Close
+inspector-edge = Inspector width
+    .tooltip = Drag to change the width. Double-click for the normal width.
 toolbar-adjustments-panel = Adjustments panel
 toolbar-settings = Settings
 toolbar-help = Help
@@ -559,6 +589,7 @@ status-progress = { $task } { $percent }%
 library-empty-title = No scans in the library
 library-empty-body = Import folders of 3F or TIFF scans. Each scan that you make or open also goes into the library.
 library-import-scans = Import scans...
+library-import-folder = Import folder...
 
 ## Sheets (dialogs over the window)
 
@@ -666,6 +697,13 @@ prefs-dev-scanner-state = Scanner state
 prefs-dev-show-state-backups = { $os ->
     [macos] Show state backups in Finder
    *[other] Show state backups in folder
+}
+prefs-dev-recording = Recording
+    .info = { -app-name } writes each command to the scanner and each reply to a folder, for a developer who looks into a problem. A change of this setting starts with the next connection: to stop a recording, disconnect the scanner. A recording of a preview is about 75 MB, and a recording of a scan is about as large as its 3F file. A recording contains the pictures and the serial number of the scanner. The setting goes off when you quit { -app-name }.
+prefs-dev-recording-check = Record the commands to the scanner
+prefs-dev-show-recordings = { $os ->
+    [macos] Show recordings in Finder
+   *[other] Show recordings in folder
 }
 
 status-diagnostics-copied = Diagnostics copied
@@ -1302,6 +1340,9 @@ library-missing-files = { $count ->
 }
 library-import = Import...
 library-import-tip = Add files or folders of 3F and TIFF scans. The files stay where they are.
+# On Windows and Linux, where one button is for files and one for folders.
+library-import-files-tip = Add 3F and TIFF scans. The files stay where they are.
+library-import-folder-tip = Add folders of 3F and TIFF scans. The files stay where they are.
 library-relink = Find moved files...
 library-relink-tip = Find missing files by their content
 library-rolls = Rolls
@@ -1396,6 +1437,11 @@ library-stack-count =
 library-stack-unstack = Show in grid
 library-stack-unstack-tip = Show the copies as separate scans in the grid until you restart { -app-name }.
 library-stack-close = Close
+# In the right-click menu of a scan in the Library.
+library-menu-open-stack = Open Stack
+library-menu-virtual-copy = Make Virtual Copy
+library-menu-export = Export...
+library-menu-remove = Remove from Library...
 library-detail-hint = Click a scan to see its details. Double-click to open it.
 # The scans shown side by side.
 survey-title = { $count ->
@@ -1578,6 +1624,11 @@ export-space-settings = As in Settings
 
 export-unlinked-note = exported without a link
 status-batch-nothing = Nothing to export. Mark scans in the filmstrip first.
+status-batch-reading =
+    { $count ->
+        [one] Reading { $count } scan to export...
+       *[other] Reading { $count } scans to export...
+    }
 status-batch-exporting =
     { $count ->
         [one] Exporting { $count } file...
@@ -1610,6 +1661,17 @@ batch-documents-more =
     { $count ->
         [one] { $count } document: { $names } and { $more } more
        *[other] { $count } documents: { $names } and { $more } more
+    }
+# The same for scans selected in the Library.
+batch-scans =
+    { $count ->
+        [one] { $count } scan: { $names }
+       *[other] { $count } scans: { $names }
+    }
+batch-scans-more =
+    { $count ->
+        [one] { $count } scan: { $names } and { $more } more
+       *[other] { $count } scans: { $names } and { $more } more
     }
 # $preset: what the preset writes; $suffix: the end of the file names.
 batch-preset-suffix = { $preset }. File names end in { $suffix }
@@ -1722,6 +1784,7 @@ roundtrip-locate = Locate Scan...
 # $name: the file that the user selected. $export: the file name of the export.
 status-roundtrip-other-scan = { $name } is not the recorded scan of { $export }
 roundtrip-other-scan = { $name } is not the file that { $export } comes from. It can be a different scan, or the same scan with settings that were saved later.
+roundtrip-different-scan = { $name } is a different scan from the one that { $export } comes from.
 roundtrip-other-scan-help = If you use a different scan, Update Export replaces the picture in the export with that scan.
 roundtrip-use-anyway = Use Anyway
 roundtrip-unlink-tip = Stop the link to this export. The file stays on the disk.
@@ -1741,10 +1804,13 @@ firmware-step = { $step }...
 firmware-installed = { $scanner } firmware, { $status }: { $files }
 # $scanner: the scanners with no firmware (Flextight Photo). $files: the files they need (microcod.dtp).
 firmware-missing = No firmware for { $scanner }. Import { $files }.
+# $scanners: scanners that are not selected, but whose firmware is stored too (Flextight Photo).
+firmware-other-scanners = Also imported: the firmware for { $scanners }.
+firmware-all-scanners = Also imported: the firmware for all other Flextight scanners.
 # $source: the download or folder the firmware came from.
 firmware-from = From { $source }
 firmware-open-downloads = Open Hasselblad downloads
-firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer.
+firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer, for all scanners at the same time.
 firmware-download = Download { -flexcolor }
 firmware-download-note = The Mac download and the Windows download both work on all computers.
 firmware-import = Import the download
@@ -1772,18 +1838,19 @@ scanner-models-found = Found on this computer
 scanner-models-planned = { -app-name } cannot scan with it yet
 prefs-scanners-group = Your scanners
 prefs-scanners-models = Models
-    .info = { -app-name } imports the firmware for the scanners that you select here. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
+    .info = { -app-name } shows the correct holders and resolutions for the scanners that you select here, and makes sure that it has their firmware. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
 prefs-scanners-select = Select each scanner that you plan to use.
 
 ## Welcome guide (one question at a time)
 
-# $step: 1 to 5. $steps: 5 with a scanner, 4 with no scanner. $name: the question, by its key.
+# $step: 1 to 7. $steps: 7 with a scanner, 5 with no scanner. $name: the question, by its key.
 setup-kicker = Step { $step } of { $steps } · { $name ->
     [connection] Connection
     [scanners] Scanners
     [firmware] Firmware
     [pairing] Pairing
     [output] Output
+    [dust] Dust detector
     [appearance] Appearance
    *[files] Files
 }
@@ -1814,9 +1881,9 @@ setup-choice-network = On Another Computer
 setup-choice-none = No Scanner Now
     .note = Open files or use the simulator.
 setup-scanners-title = Which Flextight do you have?
-setup-scanners-body = Select each scanner that you plan to use. If a scanner is connected and turned on, { -app-name } selects it for you. { -app-name } then imports the correct firmware and shows the correct holders and resolutions.
+setup-scanners-body = Select each scanner that you plan to use. If a scanner is connected and turned on, { -app-name } selects it for you. { -app-name } then uses the correct firmware and shows the correct holders and resolutions.
 setup-fw-title = Add the scanner firmware.
-setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for your scanners from it and checks each file.
+setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies the firmware for all scanners from it and checks each file.
 setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
 setup-fw-select = Select file...
 setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.
@@ -1841,6 +1908,10 @@ setup-files-title = Open .fff and .3f files in { -app-name }?
 setup-files-body = Then a double-click on a scan opens it in { -app-name }.
 setup-files-body-windows = In Windows, you set this in Default Apps. Select { -app-name } there for .fff and for .3f.
 setup-files-no = Not Now
+setup-extras-title = Do you want these optional downloads?
+setup-extras-body = They work on this computer and send nothing. You can always download or remove them in Settings > Application.
+setup-extras-dust = Finds hairs and lint on negatives that the other detectors can miss. 12 MB.
+setup-extras-rotate = Turns new scans upright. 77 MB.
 setup-look-title = How do you want { -app-name } to look?
 setup-look-body = The preview and the window show each change.
 setup-look-theme-note = System uses Dark or Light, as your computer does.
@@ -2014,6 +2085,7 @@ status-crop-scan-none = The scan has no crop.
 viewer-crop-scan = Crop this scan
 viewer-crop-aspect = Aspect ratio of the crop
 viewer-crop-done = Done
+viewer-crop-done-tip = Accept the crop
 viewer-scan-job = Scan { $job }
 viewer-scanning = Scanning { $name }
 viewer-after = After
@@ -2066,6 +2138,7 @@ viewer-before-defaults = Defaults
 viewer-before-reference = Reference
 viewer-before = Before
 viewer-hist-output = Output
+viewer-hist-open = Show the full histogram
 viewer-hist-raw = Raw
 viewer-hist-linear-saturated = Linear scan data, saturated
 viewer-hist-linear = Linear scan data
@@ -2097,7 +2170,7 @@ status-neutral-picked = Neutral point set on the sampled area.
 status-neutral-unchanged = The sampled area is already the neutral point.
 status-curve-full = A curve has a maximum of { $max } points.
 status-curve-outside = The marked tone is not between the black point and the white point
-levels-help = Shadow and Highlight are the input levels that become black and white, on the { -flexcolor } scale of 0 to 255. Auto sets them from the histogram of the selected crop. On positives, Enhanced shadow detail removes the color from noise near black. On negatives, it makes the inversion wider.
+levels-help = The histogram shows the tones before the levels, from 0 to 255. Drag the handles below it, or double-click a handle to reset it. Shadow becomes black and Highlight becomes white. Midtone makes the tones between them lighter or darker. The curves then change the result. With { -flexcolor }, Auto sets Shadow and Highlight from the histogram of the selected crop. On positives, Enhanced shadow detail removes the color from noise near black. On negatives, it makes the inversion wider.
 levels-apply = Levels and midtone
 levels-rgb = RGB
 levels-red = Red
@@ -2142,7 +2215,8 @@ output-levels-force-min = Force black
 output-levels-force-max = Force white
 output-levels-reset = Reset
 output-levels-reset-tip = Set the output levels back to 0 and 255
-levels-flexcolor-only = Levels is available only with the { -flexcolor } conversion. Print and Flat use Curves.
+levels-not-on-flat = Levels is available with the { -flexcolor } and Print conversions. Flat uses Curves.
+levels-reset-tip = Set the levels, the midtone and the neutral point back to values that change nothing
 # The default name of a saved neutral; it is saved in Settings.
 neutral-preset-name = Neutral of { $name }
 status-preset-saved = Saved "{ $name }".
@@ -2197,6 +2271,9 @@ setups-no-match = No setup matches the search.
 setups-from-flexcolor = From { -flexcolor }
 setups-from-flexcolor-tip = Import the setups of { -flexcolor } installed on this computer
 setups-import-tip = Import { -flexcolor } setup files (.xml, .xml_2) or folders of them
+# On Windows and Linux, where one button is for files and one for folders.
+setups-import-files-tip = Import { -flexcolor } setup files (.xml, .xml_2)
+setups-import-folder-tip = Import folders of { -flexcolor } setup files
 setups-origin-built-in = { -app-name }
 setups-origin-mine = Saved from a picture
 setups-origin-flexcolor = { -flexcolor }
@@ -2346,7 +2423,7 @@ dens-black = Set Black
 dens-black-tip = Make this point black. Darker parts of the picture have no detail.
 dens-white = Set White
 dens-white-tip = Make this point white. Lighter parts of the picture have no detail.
-dens-level-off = Only the { -flexcolor } conversion has a black point and a white point.
+dens-level-off = The Flat conversion has no black point and no white point.
 dens-curve = Show on Curve
 dens-curve-tip = Open Curves and mark the tone of this point there.
 dens-set-base = Use as Film Base
@@ -2517,6 +2594,7 @@ best-dpi-axis-end = { $dpi } dpi
 dust-help = The { -flexcolor } detector finds specks that differ from the area around them. Auto finds dust and scratches of all sizes. The { -flexcolor } fill blends neighbors along rows or columns. Texture repairs from film nearby, with its grain. Texture is the default for Auto.
 dust-detector-flexcolor = { -flexcolor }
 dust-detector-auto = Auto
+dust-detector-ai = AI
 dust-fill-flexcolor = { -flexcolor }
 dust-fill-texture = Texture
 dust-brush-add = Add
@@ -2551,6 +2629,73 @@ dust-spots-rejected =
         [one] { $count } spot, { $rejected } rejected
        *[other] { $count } spots, { $rejected } rejected
     }
+
+## Optional downloads
+
+extra-download = Download
+extra-downloading = Downloading...
+extra-downloaded = Downloaded
+extra-not-downloaded = Not downloaded
+extra-remove = Remove
+extra-hide = Hide
+extra-offer-settings = If you hide this, you can always find it in Settings > Application.
+# $name: what the download is, for example "AI dust detector".
+extra-hidden = { $name } is always available in Settings > Application.
+# $name: what the download is. $error: why the download failed.
+extra-download-failed = { $name }: the download failed. { $error }
+extra-wrong-file = The file is damaged or is not the expected file.
+# $name: what the download is. $error: why the file was not deleted.
+extra-remove-failed = { $name }: could not remove the file. { $error }
+prefs-group-downloads = Optional downloads
+
+## AI dust detector
+
+ai-dust-offer = AI dust detector
+    .note = The AI detector finds hairs and lint that the other detectors can miss. It is an optional 12 MB download for negatives.
+ai-dust-done = The AI dust detector is ready. To use it, select AI in the Dust section.
+ai-dust-about = About film-dust
+ai-dust-size = Optional, 12 MB. Without it, all other functions work as before.
+ai-dust-use = To use it, select AI in the Dust section of a scan.
+ai-dust-slides = The AI detector is for negatives only. Auto finds the dust on this slide.
+ai-dust-previews = Auto finds the dust on previews. The AI detector works on scans.
+# $percent: a number from 0 to 100.
+ai-dust-runs = The AI detector reads the scan: { $percent }%. Until then, you see the marks from Auto.
+ai-dust-waits = The AI detector waits for the scan. Until then, you see the marks from Auto.
+# In place of the count of spots.
+ai-dust-soon = The marks from Auto show until the AI marks are ready.
+# After an export, in the status bar.
+ai-dust-export-auto = The AI dust detector could not run, thus Auto found the dust.
+ai-dust-missing = The AI detector is not downloaded. Auto finds the dust until you download it.
+# $error: why the detector failed.
+ai-dust-failed = The AI detector could not read this scan: { $error }. Auto finds the dust.
+prefs-ai-dust = AI dust detector
+    .info = The AI detector finds hairs and lint that the other detectors can miss. It also marks the scratches that Auto finds. It works on this computer and sends nothing. It is for negatives, not for slides. A large scan can take some minutes the first time, and { -app-name } keeps the result. The detector is film-dust by gradusnikov, with the MIT license.
+
+## Automatic rotation
+
+auto-rotate-offer = Automatic rotation
+    .note = { -app-name } can turn your new scans upright. This is an optional 77 MB download.
+auto-rotate-done = Automatic rotation is ready. It turns your next scans upright.
+auto-rotate-about = About Deep Image Orientation
+auto-rotate-size = Optional, 77 MB. Without it, all other functions work as before.
+auto-rotate-use = To turn other scans upright, select Image > Rotate Automatically.
+auto-rotate-on = Turn new scans upright
+# $turn: how the picture was turned, for example "90° right" (see the message "orient").
+auto-rotate-turned = Turned automatically: { $turn }.
+auto-rotate-undo = Undo Rotation
+auto-rotate-missing = Automatic rotation is not downloaded. You can download it in Settings > Application.
+auto-rotate-no-scans = Rotate Automatically works on scans, not on previews.
+auto-rotate-runs = Finding which side is up...
+auto-rotate-one-turned = The scan is now upright.
+auto-rotate-one-upright = The scan is upright already.
+auto-rotate-one-unsure = { -app-name } is not sure which side is up, thus the scan did not change.
+auto-rotate-many = Turned upright: { $turned }. Upright already: { $upright }. Not sure, thus not changed: { $unsure }.
+# $error: why the scan was not looked at.
+auto-rotate-failed = Automatic rotation did not work: { $error }
+# After "auto-rotate-failed". $turned: how many scans were turned before the error.
+auto-rotate-before = . Turned upright before this: { $turned }.
+prefs-auto-rotate = Automatic rotation
+    .info = { -app-name } finds which side of a new scan is up and turns the scan. If you turned the crop, or if { -app-name } is not sure, the scan does not change. It works on this computer and sends nothing. It cannot find film that is back to front. The network is Deep Image Orientation by Duarte Barbosa, with the MIT license.
 
 ## Contact sheet
 
@@ -2876,6 +3021,27 @@ scanner-access-body = Linux does not let your user account use a scanner that is
 scanner-access-hide = Hide
     .tooltip = Settings > Connect continues to show this command.
 scanner-access-done = Scanner access is set up. Click Find Scanners.
+# The same for a scanner host: another computer, that runs flexctl serve on Linux. A title and a button.
+scanner-access-host-title = Set up the scanner host
+scanner-access-host-body = Linux does not let flexctl find or use a scanner on the scanner host. To change this, run this command one time in a terminal on that computer. The command asks for your password. If a different user runs flexctl serve, add --user and the name of that user. Then restart that computer, start flexctl serve again, and connect.
+# Windows, while it has no driver for the scanner.
+scanner-none-driver = No scanner found. If a scanner is connected, add its driver in Settings > Connect.
+# Windows needs a driver before it can use a scanner. The driver is from Hasselblad. A title and a button.
+scanner-driver-title = Add the scanner driver
+scanner-driver-body = Windows on this computer has no driver for a Flextight. { -app-name } copied the Hasselblad driver from your { -flexcolor } download. When you add it, Windows asks for the permission of an administrator, and can ask if you trust Hasselblad. You do not install { -flexcolor }.
+# The FlexColor download for Mac does not contain the driver.
+scanner-driver-import = Windows on this computer has no driver for a Flextight. The driver is in the { -flexcolor } download for Windows, but not in the download for Mac. Import the Windows download to get it.
+scanner-driver-add = Add driver
+# On the button, while Windows asks for permission and adds the driver.
+scanner-driver-adding = Waiting for Windows...
+scanner-driver-done = The scanner driver is added. Turn on the scanner, then click Find Scanners.
+scanner-driver-restart = The scanner driver is added. Restart the computer, then click Find Scanners.
+scanner-driver-refused = Windows did not get the permission, so nothing changed. Try again, or ask an administrator of this computer.
+scanner-driver-not-trusted = Windows does not trust the publisher of the driver, so nothing changed. Try again, and click Install if Windows asks about Hasselblad.
+# $error: why the import did not copy the driver from the download.
+scanner-driver-not-kept = { -app-name } did not keep the driver from the download: { $error }
+# $error: what Windows said, in its own words.
+scanner-driver-failed = Windows did not add the driver: { $error }
 scanner-none-error = No scanner found ({ $error }). Check the scanner and its connection, or use the simulator.
 scanner-found = { $count ->
     [one] { $count } scanner found.
@@ -2910,6 +3076,8 @@ job-warning-no-focus-peak = autofocus found no detail, planned focus used
 scan-collected = finished on the scanner host while the network was down
 scan-collected-saving = Scan { $job } { $collected }. Saving...
 scan-collected-note = {" "}({ $collected })
+# After "Scan 3 saved to ...", when automatic rotation turned the scan.
+scan-turned-note = , turned upright
 scan-collected-list =
     { $count ->
         [one] {" "}Scan { $jobs } { $collected }.
@@ -3348,6 +3516,8 @@ help-window-title = { -app-name } Help
 help-back = Go back
 help-forward = Go forward
 help-on-web = This topic is also on the website.
+help-code-copy = Copy
+help-code-copied = Copied
 nav-resolution-native = Resolution: native ({ $dpi } dpi)
 nav-resolution = Resolution: { $dpi } dpi
 nav-aspect = Crop aspect: { $aspect }

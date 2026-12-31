@@ -1,6 +1,6 @@
-//! Tone tools in the Develop tab: the classic engine's Levels section (Shadow and Highlight per
-//! channel, Auto %, cast removal and the black, gray and white point pickers), its Output levels
-//! section and the Curves section (FlexColor's seven gradation curves, for every engine, with a
+//! Tone tools in Edit: the Levels section of the classic and Print engines (Shadow,
+//! Midtone and Highlight per channel and the point pickers, with the classic engine's Auto % and
+//! cast removal; the histogram is `levels_editor`), the classic engine's Output levels section and the Curves section (FlexColor's seven gradation curves, for every engine, with a
 //! picker that marks a tone of the picture on the curve). Auto Adjust re-fits the selected crop. The math and the
 //! FlexColor keys are `flexdrum_imaging::tone`.
 
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use flexdrum_imaging::develop::{self, Adjustments, FitHints};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KnobId, knob};
-use flexdrum_imaging::settings::{ImageCorrection, ImageSetting};
+use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::tone::{self, End, EndPoint, LEVEL_MAX, MAX_POINTS, Pick};
 use flexdrum_imaging::workflow::EngineKind;
 use flexdrum_imaging::{color, curves};
@@ -20,8 +20,10 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::*;
 
 use super::Workspace;
+use super::panels::RIGHT_W;
 use super::prefs::NeutralPreset;
 use super::testid::tid;
+use super::tools::Tool;
 use crate::doc::Step;
 use crate::icons::IconName;
 use crate::render::{BINS, Histogram};
@@ -57,15 +59,21 @@ const CURVE_TABS: [(&str, &str); 7] = [
     ("curve-y", "Y"),
 ];
 
-/// Arrow key presses on a curve point closer together than this are one undo step.
+/// Arrow key presses on a curve point or the color pad closer together than this are one undo step.
 const NUDGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
 /// Pointer distance (points) that grabs a curve point.
 const GRAB: f32 = 8.0;
 /// A curve's points and the plot sampled from them.
 type CurveSamples = (Vec<(i64, i64)>, Rc<Vec<f32>>);
 
-/// Height of the curve editor.
-const CURVE_H: f32 = 196.0;
+/// Height of the curve editor in a panel of the normal width, and in the widest.
+const CURVE_H: (f32, f32) = (196.0, 280.0);
+
+/// The curve grows with the panel, so that a wide one is not all width.
+fn curve_h(panel: f32) -> f32 {
+    let normal = f32::from(RIGHT_W);
+    (CURVE_H.0 + (panel - normal) * 0.6).clamp(CURVE_H.0, CURVE_H.1)
+}
 /// Room around the curve's square so its end points show whole.
 const PAD: f32 = 6.0;
 
@@ -115,7 +123,7 @@ struct CurveDrag {
 }
 
 /// An area of an image in fractions of it: left, top, width, height.
-type Region = (f32, f32, f32, f32);
+pub(super) type Region = (f32, f32, f32, f32);
 
 #[derive(Default)]
 pub(super) struct ToneUi {
@@ -139,8 +147,8 @@ pub(super) struct ToneUi {
     /// The curve point that the arrow keys move: its document, curve and position. A point that
     /// is no longer there (a reset, an undo) is not selected.
     point: Option<(u64, usize, (i64, i64))>,
-    /// Ends the undo step of a run of arrow key presses after a pause.
-    nudge_end: Option<Task<()>>,
+    /// Ends the undo step of a run of arrow key presses on a document after a pause.
+    nudge_end: Option<(u64, Task<()>)>,
     /// The curve input (0..255) under the pointer, for the readout under the curve.
     pub hover: Option<i64>,
     /// The histogram drawn behind the curve, for what it was made from.
@@ -396,7 +404,7 @@ impl Workspace {
         self.status = t!("status-tone-marked", value = v);
     }
 
-    /// The black and white point pickers of the classic engine: the tone of a film-space area of
+    /// The black and white point pickers of the levels: the tone of a film-space area of
     /// document `i` becomes black or white, as one undo step.
     pub(super) fn level_pick(
         &mut self,
@@ -407,9 +415,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let patch = tone::patch(self.docs[i].pixels(), rect);
+        let dark = self.docs[i].doc().dark_std_dev();
         let changed = self.edit_docs(&[i], Step::New, cx, |s| {
-            develop::engine(s) == EngineKind::Classic
-                && tone::pick(&mut s.correction, which, &patch, per_channel)
+            tone::pick_level(s, dark, which, &patch, per_channel)
         });
         self.status = match (changed, which) {
             (true, Pick::Shadow) => t!("status-shadow-picked"),
@@ -441,10 +449,7 @@ impl Workspace {
     }
 
     fn reset_neutral(&mut self, cx: &mut Context<Self>) {
-        self.edit_selected(Step::New, cx, |s| {
-            tone::set_neutral(&mut s.correction, [128; 3])
-        });
-        self.pending_slider_sync = true;
+        self.edit_levels(Step::New, cx, |c| tone::set_neutral(c, [128; 3]));
         cx.notify();
     }
 
@@ -460,28 +465,22 @@ impl Workspace {
         });
     }
 
-    /// The switch of one of FlexColor's tools, which `flag` finds in the setting (on when the
-    /// setting has none). Off, the tool keeps its values and does nothing.
+    /// The switch of one of FlexColor's tools, which is `on` now and which `set` turns on or off. Off, the tool keeps its values and does nothing.
     fn apply_switch(
         &self,
         id: &'static str,
         label: String,
-        setting: &ImageSetting,
-        flag: fn(&mut ImageCorrection) -> &mut Option<bool>,
+        on: bool,
+        set: fn(&mut ImageSetting, bool) -> bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let on = flag(&mut setting.correction.clone()).unwrap_or(true);
         div().pt_1().pb_2().child(tid(
             id,
             switch(id, cx)
                 .label(label)
                 .checked(on)
                 .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                    this.edit_selected(Step::New, cx, |s| {
-                        let f = flag(&mut s.correction);
-                        *f = Some(!f.unwrap_or(true));
-                        true
-                    });
+                    this.edit_selected(Step::New, cx, |s| set(s, !on));
                 })),
         ))
     }
@@ -496,8 +495,11 @@ impl Workspace {
             self.apply_switch(
                 "sliders-on",
                 t!("adjust-apply-sliders"),
-                setting,
-                |c| &mut c.apply_sliders,
+                setting.correction.apply_sliders(),
+                |s, on| {
+                    s.correction.apply_sliders = Some(on);
+                    true
+                },
                 cx,
             )
             .pt_3()
@@ -601,6 +603,7 @@ impl Workspace {
             .filter(|&(_, d)| d <= GRAB)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(n, _)| n);
+        self.end_nudge(cx);
         self.docs[i].end_step();
         let doc = self.docs[i].id;
         self.tone.point = None;
@@ -684,7 +687,7 @@ impl Workspace {
         } else {
             self.tone.curve
         };
-        if d.id != doc || k != shown || !self.curves_shown() {
+        if d.id != doc || k != shown || !self.tool_shown(Tool::Curves) {
             return None;
         }
         let pts = tone::curve(&s.correction, k);
@@ -709,17 +712,37 @@ impl Workspace {
             self.edit_selected(Step::Continue, cx, |s| {
                 tone::set_curve(&mut s.correction, k, &pts)
             });
-            self.tone.nudge_end = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(NUDGE_PAUSE).await;
-                let _ = this.update(cx, |w, cx| {
-                    if let Some(i) = w.docs.iter().position(|d| d.id == doc) {
-                        w.docs[i].end_step();
-                        w.ensure_render(i, cx);
-                    }
-                });
-            }));
+            self.end_nudge_after_pause(doc, cx);
         }
         true
+    }
+
+    /// Ends the undo step of a run of arrow key presses on document `doc`, once they pause.
+    pub(super) fn end_nudge_after_pause(&mut self, doc: u64, cx: &mut Context<Self>) {
+        if self.tone.nudge_end.as_ref().is_some_and(|n| n.0 != doc) {
+            self.end_nudge(cx);
+        }
+        let end = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NUDGE_PAUSE).await;
+            let _ = this.update(cx, |w, cx| w.end_nudge(cx));
+        });
+        self.tone.nudge_end = Some((doc, end));
+    }
+
+    /// Ends the undo step of a run of arrow key presses now: another edit begins, or the run
+    /// paused.
+    pub(super) fn end_nudge(&mut self, cx: &mut Context<Self>) {
+        if let Some((doc, _)) = self.tone.nudge_end.take() {
+            self.end_step_of(doc, cx);
+        }
+    }
+
+    /// Ends the undo step under way on document `doc`, also when another picture shows now.
+    pub(super) fn end_step_of(&mut self, doc: u64, cx: &mut Context<Self>) {
+        if let Some(i) = self.docs.iter().position(|d| d.id == doc) {
+            self.docs[i].end_step();
+            self.ensure_render(i, cx);
+        }
     }
 
     fn curve_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -819,8 +842,9 @@ impl Workspace {
             .toggle_on(on, IconName::Pipette, cx)
     }
 
-    /// The classic engine's levels: Shadow and Highlight of all channels or one, the pickers,
-    /// and what Auto does at each end.
+    /// The levels of the classic and Print engines: the histogram, Shadow, Highlight and what is
+    /// between them of all channels or one, and the pickers. The classic engine also has what
+    /// Auto does at each end.
     pub(in crate::workspace) fn levels_section(
         &self,
         mut panel: Stateful<Div>,
@@ -831,17 +855,10 @@ impl Workspace {
         };
         let setting = self.docs[i].setting();
         let p = palette(cx);
-        if develop::engine(&setting) != EngineKind::Classic {
-            // Say why Levels is not here, where the help says Tone has it (issue 723).
-            return panel.child(tid(
-                "levels-unavailable",
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .pb_1()
-                    .child(t!("levels-flexcolor-only")),
-            ));
-        }
+        let Some(levels) = develop::levels(&setting) else {
+            return panel;
+        };
+        let classic = develop::engine(&setting) == EngineKind::Classic;
         let (head, open) = self.header_with_help(
             "Levels",
             IconName::Contrast,
@@ -856,31 +873,37 @@ impl Workspace {
         panel = panel.child(self.apply_switch(
             "levels-on",
             t!("levels-apply"),
-            &setting,
-            |c| &mut c.apply_histogram,
+            levels.apply_histogram(),
+            |s, on| {
+                develop::edit_levels(s, |c| {
+                    c.apply_histogram = Some(on);
+                    true
+                })
+            },
             cx,
         ));
         let gray = develop::is_gray(&setting);
-        let ch = if gray { 0 } else { self.tone.levels_channel };
         if !gray {
             panel = panel
                 .child(self.channel_tabs(["lvl-ch-rgb", "lvl-ch-r", "lvl-ch-g", "lvl-ch-b"], cx));
         }
-        let (sh, hi) = [
-            (KnobId::Shadow, KnobId::Highlight),
-            (KnobId::ShadowRed, KnobId::HighlightRed),
-            (KnobId::ShadowGreen, KnobId::HighlightGreen),
-            (KnobId::ShadowBlue, KnobId::HighlightBlue),
-        ][ch];
-        panel = panel
-            .children(self.knob_row(sh, &setting, cx))
-            .children(self.knob_row(hi, &setting, cx));
-        if let Some(n) = ch.checked_sub(1) {
-            let id = [
-                KnobId::NeutralRed,
+        panel = panel.child(self.levels_editor(&setting, cx));
+        // In the order of the handles, left to right.
+        let rows = [
+            [KnobId::Shadow, KnobId::Midtone, KnobId::Highlight],
+            [KnobId::ShadowRed, KnobId::NeutralRed, KnobId::HighlightRed],
+            [
+                KnobId::ShadowGreen,
                 KnobId::NeutralGreen,
+                KnobId::HighlightGreen,
+            ],
+            [
+                KnobId::ShadowBlue,
                 KnobId::NeutralBlue,
-            ][n];
+                KnobId::HighlightBlue,
+            ],
+        ][self.levels_shown(&setting)];
+        for id in rows {
             panel = panel.children(self.knob_row(id, &setting, cx));
         }
         let tool = self.tone.tool;
@@ -895,7 +918,8 @@ impl Workspace {
             )
             .on_click(cx.listener(|this, _, _, cx| this.toggle_tone_tool(ToneTool::Shadow, cx))),
         ));
-        if !gray {
+        // Print takes the gray of a picture with Sample neutral, in Color balance.
+        if !gray && classic {
             pickers = pickers.child(tid(
                 "pick-neutral",
                 self.pick_button(
@@ -919,11 +943,17 @@ impl Workspace {
             )
             .on_click(cx.listener(|this, _, _, cx| this.toggle_tone_tool(ToneTool::Highlight, cx))),
         ));
+        pickers = pickers.child(tid(
+            "levels-reset",
+            tool_button("levels-reset", IconName::RotateCcw, t!("levels-reset-tip"))
+                .xsmall()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.edit_levels(Step::New, cx, tone::reset_levels);
+                    cx.notify();
+                })),
+        ));
         panel = panel.child(pickers);
-        if !gray {
-            panel = panel.child(self.neutral_presets_row(true, cx));
-        }
-        let neutral = tone::neutral(&setting.correction);
+        let neutral = tone::neutral(&levels);
         if !gray && neutral != [128; 3] {
             panel = panel.child(
                 div()
@@ -953,6 +983,9 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| this.reset_neutral(cx))),
                     )),
             );
+        }
+        if !classic {
+            return panel;
         }
         panel = panel
             .child(
@@ -1136,8 +1169,11 @@ impl Workspace {
         panel = panel.child(self.apply_switch(
             "curves-on",
             t!("curves-apply"),
-            &setting,
-            |c| &mut c.apply_curves,
+            setting.correction.apply_curves(),
+            |s, on| {
+                s.correction.apply_curves = Some(on);
+                true
+            },
             cx,
         ));
         let gray = develop::is_gray(&setting);
@@ -1286,7 +1322,7 @@ impl Workspace {
                 .id("curve-editor")
                 .w_full()
                 .flex_shrink_0()
-                .h(px(CURVE_H))
+                .h(px(curve_h(self.tool_w().into())))
                 .rounded(px(4.))
                 .border_1()
                 .border_color(p.border)
@@ -1556,7 +1592,9 @@ impl Workspace {
         };
         let s = self.docs[i].setting();
         let c = &s.correction;
-        let lv = |end| -> Vec<i64> { (0..4).map(|ch| tone::level(c, ch, end)).collect() };
+        let levels = develop::levels(&s);
+        let l = levels.as_deref().unwrap_or(c);
+        let lv = |end| -> Vec<i64> { (0..4).map(|ch| tone::level(l, ch, end)).collect() };
         let out = |end| -> Vec<i64> { (1..4).map(|ch| tone::output(c, ch, end)).collect() };
         let curves: Vec<String> = (0..tone::CURVES)
             .map(|k| {
@@ -1577,9 +1615,9 @@ impl Workspace {
              apply levels={} curves={} sliders={}\ncurves: {}\n",
             lv(tone::End::Shadow),
             lv(tone::End::Highlight),
-            tone::midtone(c),
+            tone::midtone(l),
             c.lightness.unwrap_or(0),
-            tone::neutral(c),
+            tone::neutral(l),
             c.auto_shadow.unwrap_or(0),
             c.auto_highlight.unwrap_or(0),
             c.remove_cast_shadow.unwrap_or(false),
@@ -1588,7 +1626,7 @@ impl Workspace {
             out(End::Shadow),
             out(End::Highlight),
             c.end_points(),
-            c.apply_histogram(),
+            l.apply_histogram(),
             c.apply_curves(),
             c.apply_sliders(),
             curves.join(" | "),
@@ -1617,7 +1655,7 @@ impl PartialEq for CurveHistKey {
 /// curve's axis is the input of all three channels (their mean); a channel curve's axis is after
 /// the master curve (`master`), and C, M and Y show their opposite channel. The two end bins
 /// (clipped black and white) do not set the scale.
-fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f32> {
+pub(super) fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f32> {
     let count = |c: usize, b: usize| {
         let ch = h.channels.get(c).or(h.channels.first());
         ch.map_or(0.0, |ch| ch[b] as f32)
@@ -1658,7 +1696,7 @@ fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BINS, Histogram, curve_histogram, end_corner, move_point};
+    use super::{BINS, Histogram, curve_h, curve_histogram, end_corner, move_point};
     use flexdrum_imaging::curves;
 
     fn hist() -> Histogram {
@@ -1670,6 +1708,13 @@ mod tests {
             channels: vec![c; 3],
             gray: false,
         }
+    }
+
+    #[test]
+    fn the_curve_grows_with_the_panel() {
+        assert_eq!(curve_h(280.), 196.);
+        assert_eq!(curve_h(300.), 196.);
+        assert_eq!(curve_h(440.), 280.);
     }
 
     #[test]

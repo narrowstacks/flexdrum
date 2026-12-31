@@ -9,7 +9,7 @@ The tabs at the left of the toolbar change the mode of the window. Each mode sho
 
 - **Scan** (Cmd+1 on a Mac, Ctrl+1 on Windows and Linux): the holder, the preview, the crops and the scan settings. The **Film** section sets the film type before the scan. The filmstrip shows only the previews and scans that you made since you started Flexdrum. Files that you open from the disk or the Library show only in **Edit**.
 - **Library** (Cmd+2 or Ctrl+2): all the scans in your library. Search, filter, rate and open them. To make the thumbnails smaller or larger, click the minus and plus buttons above them. You can also press Cmd+minus and Cmd+plus on a Mac, or Ctrl+minus and Ctrl+plus on Windows and Linux. Flexdrum keeps the size. To change the order of the scans, use the menu above the thumbnails. The panel at the right shows the selected scan, with the full path of its file. Click **Show in Finder** (**Show in folder** on Windows and Linux) to find the file, or **Copy Path** to put the path on the clipboard. Times from today and yesterday show as **Today** or **Yesterday** with the clock time. At the bottom of the left panel, **Contact sheet...** (also **File > Contact Sheet...**) puts small pictures of all the scans shown on a PDF or JPEG page. The **Archive** line below it shows how many files are correct. Click it to check the files and to add backup folders.
-- **Edit** (Cmd+3 or Ctrl+3): the viewer with the **Develop**, **Info** and **History** tabs. In **Edit**, the crops of a preview show only as thin lines. Click a crop to show its histogram. To add, move or remove a crop of a preview, go to **Scan**. To crop a finished scan, use the crop button in the viewer's bar ([The viewer](help:viewer)). **Reset Crops** and **Reset Everything** in the **Develop** tab also remove the crops. If no picture is open, Edit shows **Go to Library** and **Open...**. The filmstrip shows the previews and the other open files first, then the scans of the Library in the Library order. Click a Library scan in the filmstrip to open it. The scan stays in its position in the filmstrip. The **Info** tab shows **Scan details** (the scanner, its firmware, the resolution and the calibration of the scan) and **Roll**. Flexdrum keeps each section open or closed as you set it. When you open an export that has a link to its scan, the **Info** tab shows the link and **Update Export**.
+- **Edit** (Cmd+3 or Ctrl+3): the viewer with the [tools](help:develop) that change the picture. In **Edit**, the crops of a preview show only as thin lines. Click a crop to show its histogram. To add, move or remove a crop of a preview, go to **Scan**. To crop a finished scan, use the crop button in the viewer's bar ([The viewer](help:viewer)). **Reset Crops** and **Reset Everything** under the tools also remove the crops. If no picture is open, Edit shows **Go to Library** and **Open...**. The filmstrip shows the previews and the other open files first, then the scans of the Library in the Library order. Click a Library scan in the filmstrip to open it. The scan stays in its position in the filmstrip. **Info** on the rail of tools shows **Scan details** (the scanner, its firmware, the resolution and the calibration of the scan) and **Roll**. Flexdrum keeps each section open or closed as you set it. When you open an export that has a link to its scan, **Info** shows the link and **Update Export**.
 
 To give a rating, press 1 to 5. Press 0 to remove the rating. In **Library**, the keys rate the selected scans. In **Edit**, they rate the selected pictures that are in the library. The **Image > Rating** menu has the same commands.
 
@@ -34,7 +34,7 @@ A stack opens with a short animation. To stop all animations in Flexdrum, set **
 
 ## New, moved and missing files
 
-Flexdrum follows the folders that you import with **Import...**, and the folders in them. **Folders** in the left panel shows the list.
+Flexdrum follows the folders that you import with **Import...**, and the folders in them. On Windows and Linux, **Import...** selects files. Click the folder button next to it to import a folder. **Folders** in the left panel shows the list.
 
 - A new 3F file in a followed folder joins the Library a few seconds after the copy or the scan is complete. New TIFF files do not join, because exports are also TIFF files. To add TIFF scans, use **Import...**.
 - When you rename or move a scan in the followed folders, the scan keeps its edits, rating and snapshots.
@@ -78,6 +78,12 @@ In **Library**, the arrow keys select the next scan in that direction, and the g
 - Press Enter to open the selected scan in **Edit**. If the selected scan is a stack, Enter opens the stack.
 
 If you type in the search field, click a scan first. Then the keys go to the grid.
+
+## Use the right-click menu
+
+In **Library**, right-click a scan to open a menu for it. You can open, rate, flag or reject the scan and make a virtual copy. **Export...** exports the scan with its current edits, and you do not have to open it first ([Export and presets](help:export-presets)). You can also show the file, copy its path or remove the scan from the library. If the scan has virtual copies, **Open Stack** shows them. If its file is missing, **Locate...** lets you select the file at its new place.
+
+If you selected more than one scan, right-click one of them to use the menu on all of them. This menu has only **Survey**, the ratings, the flags, **Export...** and **Remove from Library...**.
 
 ## Flag and reject scans
 

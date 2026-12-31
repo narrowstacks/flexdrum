@@ -109,6 +109,25 @@ fn a_preview_and_a_crop_reconstruct_the_film() {
 }
 
 #[test]
+fn the_x1s_24x36x4_is_planned_in_focus() {
+    let mut c = config(Model::X1);
+    c.holder = Some(0x7707);
+    let mut s = Scanner::open(c.device().unwrap()).unwrap();
+    let mut r = request(Model::X1, "24x36x4");
+    (r.crop_left, r.crop_top) = (0.5, 2.0);
+    (r.crop_width, r.crop_height) = (2.0, 0.5);
+    r.dpi = Some(1000.0);
+    r.autofocus = true;
+    let info = s.acquire(&r, &mut ()).unwrap().info;
+    // The sweep has nothing to correct: the film is where the plan says.
+    assert!(
+        matches!(info.focus, FocusUse::Corrected(by) if by.abs() <= 25),
+        "{:?}",
+        info.focus
+    );
+}
+
+#[test]
 fn integration_stays_in_the_models_limits() {
     // The simulated auto-exposure always says 12000 µs.
     for (model, at_take_1) in [

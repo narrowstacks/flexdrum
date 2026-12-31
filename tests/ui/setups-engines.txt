@@ -5,14 +5,13 @@
 open tests/ui/fixtures/imported.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
 click-id film-neg
 idle 30
 click-id eng-print
 idle 30
 expect engine: Print
 # Sharpening becomes the modern sharpener.
-click-id setups-toggle
+click-id toggle-setups
 scroll-to setup-search
 click-id setup-search
 type sharp medium
@@ -35,10 +34,9 @@ click-id setup-flexdrum-soft
 expect-visible setup-ignored
 shot setups-engines-ignored.png
 # B&W punch only sets contrast, which the Flat engine does not have: the apply says so.
-click-id devgroup-basic
+open-tool film
 click-id eng-flat
 idle 30
-click-id setups-toggle
 click-id setup-search
 keys secondary-a
 type punch

@@ -693,6 +693,12 @@ struct Faults {
     dim_holder_reads: u32,
     stalled: bool,
     unplugged: bool,
+    /// The drum holds the film holder: a holder read or a scan pulled it in, and no STOP sent it
+    /// back yet. Kept here because it outlives the connection.
+    pulled_in: bool,
+    /// A focus sweep parked the drum on its film line: STOP leaves the holder in until an image
+    /// scan has started (848, `Scanner::check_focus_from`).
+    parked: bool,
 }
 
 /// What a fault does to one command.
@@ -823,6 +829,18 @@ impl SimFaults {
 
     pub fn unplugged(&self) -> bool {
         self.0.lock().unwrap().unplugged
+    }
+
+    /// Puts the cable back into a scanner that stayed on: the film holder is where it was.
+    pub fn plug_in(&self) {
+        self.0.lock().unwrap().unplugged = false;
+    }
+
+    /// The film holder is still pulled into the drum: no STOP came since the last holder read or
+    /// scan, or a focus sweep was the last to move it, and the scanner was not powered on afresh
+    /// ([`SimFaults::replug`]).
+    pub fn pulled_in(&self) -> bool {
+        self.0.lock().unwrap().pulled_in
     }
 
     /// Applies one fault by name: `busy=N`, `busy-reads=N`, `busy-status=[OP:]N` (N a count or
@@ -1434,11 +1452,26 @@ impl Sim848 {
         b
     }
 
+    /// The holder in the drum, None when it is empty.
+    fn held(&self) -> Option<u16> {
+        self.faults.holder_override().unwrap_or(self.holder)
+    }
+
+    /// Steps closer that the film of the inserted holder is sharp
+    /// ([`crate::scanner::closer_steps`]). It goes with the holder, not the frame asked for, so
+    /// 24x36x4 planned with another holder in the drum is out of focus until autofocus.
+    fn film_closer(&self) -> u32 {
+        let code = self.held().map(crate::holders::Detection::Code);
+        code.and_then(|d| crate::holders::resolve_for(self.model, &d, &[]))
+            .map_or(0, |f| crate::scanner::closer_steps(self.model, &f))
+    }
+
     /// Light through the holder's code strip at `x_cm` across the field: a dark holder body with
     /// bright cells, or open light when no holder is inserted.
     fn strip_transmission(&self, x_cm: f32, take: u32, dpi: f32) -> f32 {
-        let held = self.faults.holder_override().unwrap_or(self.holder);
-        let Some(code) = held else { return 1.0 };
+        let Some(code) = self.held() else {
+            return 1.0;
+        };
         let field = (f848::CCD_PIXELS / take) as f32 * 2.54 / dpi;
         let left = (field - crate::holders::CELLS as f32 * crate::holders::CELL_CM) / 2.0;
         let k = ((x_cm - left) / crate::holders::CELL_CM).floor();
@@ -1502,7 +1535,8 @@ impl Sim848 {
         let Some((_, nominal)) = nominal_focus(&self.calibration(), ccd, optic) else {
             return 0.0;
         };
-        let off = i64::from(ccd) - i64::from(nominal) - i64::from(self.focus_error);
+        let off = i64::from(ccd) - i64::from(nominal) + i64::from(self.film_closer())
+            - i64::from(self.focus_error);
         (off.abs() - 25).max(0) as f32 / 200.0
     }
 
@@ -1801,6 +1835,7 @@ impl Sim848 {
                 };
                 self.dim_light = self.mode == Mode::FrameId && {
                     let mut f = self.faults.0.lock().unwrap();
+                    f.pulled_in = true;
                     let dim = f.dim_holder_reads > 0;
                     f.dim_holder_reads = f.dim_holder_reads.saturating_sub(1);
                     dim
@@ -1812,6 +1847,8 @@ impl Sim848 {
                 self.mode = Mode::Focus;
                 self.line = 0;
                 self.focus_rows = None;
+                let mut f = self.faults.0.lock().unwrap();
+                (f.pulled_in, f.parked) = (true, true);
                 buf.fill(0);
                 Ok(buf.len())
             }
@@ -1819,6 +1856,10 @@ impl Sim848 {
                 self.line_factor = self.image_line_factor().ok_or_else(|| illegal(0x26))?;
                 self.mode = Mode::Image;
                 self.line = 0;
+                {
+                    let mut f = self.faults.0.lock().unwrap();
+                    (f.pulled_in, f.parked) = (true, false);
+                }
                 self.scanned = if self.faults.0.lock().unwrap().slow_lines.is_some() {
                     0
                 } else {
@@ -1852,6 +1893,8 @@ impl Sim848 {
             (0xDB, _) => {
                 self.mode = Mode::Idle;
                 self.focus_rows = None;
+                let mut f = self.faults.0.lock().unwrap();
+                f.pulled_in = f.parked;
                 Ok(0)
             }
             // MoveMotor with option 5 takes the drum home (`MoveMotor(1, 0, 5)`).

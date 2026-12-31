@@ -73,10 +73,13 @@ idle 30
 click-id dens-pin-2
 click-id dens-curve
 expect-not marker=None
+open-tool curves
 expect-visible curve-editor
 shot densitometer-curve.png
-# The FlexColor conversion has black and white points too.
-click-id devgroup-basic
+# Print and FlexColor have black and white points.
+click-id dens-white
+wait-for Highlight set from the sampled point
+open-tool film
 click-id eng-classic
 idle 30
 click-id dens-white
@@ -85,7 +88,7 @@ click-id dens-black
 idle 30
 shot densitometer-classic.png
 # The frame's densities are in Info.
-click-id tab-info
+open-tool info
 expect-visible dens-dmax
 shot densitometer-panel.png
 # A scan is another picture: it has no points, and the preview keeps its own.

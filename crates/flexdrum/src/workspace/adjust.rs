@@ -125,6 +125,43 @@ impl Workspace {
         self.apply_knob(id, Step::New, cx);
     }
 
+    /// A press on a knob's slider, `clicks` long. A double-click resets the knob, as one undo step:
+    /// its first click can move the thumb, and that move is taken back.
+    pub(super) fn press_knob(
+        &mut self,
+        id: KnobId,
+        clicks: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected.is_none() {
+            return;
+        }
+        if clicks < 2 {
+            return self.note_press();
+        }
+        self.take_back_press(cx);
+        self.reset_knob(id, window, cx);
+        cx.notify();
+    }
+
+    /// Remembers where the history was at the first press on a slider or the color pad.
+    pub(super) fn note_press(&mut self) {
+        if let Some(i) = self.selected {
+            self.slider_press = Some((self.docs[i].id, self.docs[i].history_len().0));
+        }
+    }
+
+    /// Takes back what the first click of a double-click changed, when it changed something.
+    pub(super) fn take_back_press(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let now = (self.docs[i].id, self.docs[i].history_len().0);
+        if self.slider_press == Some((now.0, now.1.wrapping_sub(1))) && self.docs[i].undo() {
+            self.pending_slider_sync = true;
+            self.ensure_render(i, cx);
+        }
+    }
+
     /// Picks a film type by hand: this also ends film type Auto.
     pub(super) fn set_film(&mut self, f: Film, cx: &mut Context<Self>) {
         let was_auto = self.film_auto;
@@ -299,8 +336,18 @@ impl Workspace {
     /// FlexColor's keys, a preview on screen only.
     pub(super) fn orient_doc(&mut self, turns: i64, mirror: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
+        self.turn_doc(i, turns, mirror, cx);
+    }
+
+    /// Rotates or flips document `i`, shown or not.
+    pub(super) fn turn_doc(&mut self, i: usize, turns: i64, mirror: bool, cx: &mut Context<Self>) {
         self.docs[i].rotate(turns, mirror);
-        self.view_turned(i, cx);
+        if self.selected == Some(i) {
+            return self.view_turned(i, cx);
+        }
+        self.docs[i].before = None;
+        self.ensure_render(i, cx);
+        cx.notify();
     }
 
     /// Draws document `i`, the selected one, again after it turned on screen.

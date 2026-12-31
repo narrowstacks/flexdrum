@@ -1,0 +1,53 @@
+# The optional AI dust detector: the Dust section offers its download, Hide puts the offer away
+# for good and Settings still has it. After the download, AI is a detector: it reads the scan
+# once in the background, and a new level uses the kept result. The harness has its own small
+# network and downloads nothing.
+dusty-fixture dusty-large.fff
+open out:dusty-large.fff
+idle 60
+click-id mode-edit
+click-id film-neg
+idle 30
+expect ai dust: installed=false error=false hidden=false
+open-tool dust
+scroll-to ai-dust-offer
+expect-visible ai-dust-hide
+shot ai-dust-offer.png
+click-id ai-dust-hide
+expect hidden=true
+expect-hidden ai-dust-offer
+expect-hidden dust-ai
+keys secondary-,
+click-id pref-pane-application
+scroll-to pref-ai-dust-get
+shot ai-dust-settings.png
+click-id pref-ai-dust-get
+idle 30
+expect ai dust: installed=true error=false
+expect-visible pref-ai-dust-remove
+shot ai-dust-settings-installed.png
+click-id sheet-close
+click-id dust-on
+click-id dust-ai
+idle 60
+expect detector=Ai
+expect ready=true
+expect fit=full
+expect-not marked=0
+expect-hidden ai-dust-note
+shot ai-dust-on.png
+drag-id slider-dust-level 60 0
+idle 60
+expect ready=true
+expect fit=full
+# Remove the model: this scan keeps its result.
+keys secondary-,
+click-id pref-pane-application
+scroll-to pref-ai-dust-remove
+click-id pref-ai-dust-remove
+idle 30
+expect ai dust: installed=false
+click-id sheet-close
+idle 30
+expect fit=full
+expect-hidden ai-dust-note

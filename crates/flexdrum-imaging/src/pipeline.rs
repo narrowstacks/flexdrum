@@ -13,6 +13,7 @@ use crate::curves;
 use crate::helpers::gray_flexcolor;
 use crate::image::{Image, gamma2_lut};
 use crate::negative::{self, NegativeParams};
+use crate::print_levels::PrintLevels;
 use crate::settings::{FilmType, ImageCorrection};
 use crate::sharpen::{self, ClassicSharpen};
 use crate::slide::{SlideEngine, SlideParams};
@@ -106,11 +107,13 @@ pub(crate) fn fill_rows<T: Send>(out: &mut [T], width: usize, f: impl Fn(usize, 
 }
 
 /// The engine for a setting. Gray Modes make gray output; `mix` is how the modern engines derive
-/// it (the classic engine always uses FlexColor's `RGBToGray`). `scale` is the render's size over
+/// it (the classic engine always uses FlexColor's `RGBToGray`), and `levels` are the Print engine's,
+/// None for the others. `scale` is the render's size over
 /// the full scan (1 for exports), which sets the classic engine's sharpening radius.
 pub fn engine(
     choice: &EngineChoice,
     c: &ImageCorrection,
+    levels: Option<PrintLevels>,
     dark_std_dev: f32,
     mix: GrayMix,
     scale: f32,
@@ -119,11 +122,11 @@ pub fn engine(
         EngineChoice::Classic => Box::new(Classic::new(c, dark_std_dev, scale)),
         EngineChoice::Modern(p) => Box::new(
             negative::Modern::new(p.clone(), c.is_gray().then_some(mix))
-                .with_curves(curves::gradation_luts(c, c.is_gray())),
+                .with_curves(curves::output_luts(c, levels, c.is_gray())),
         ),
         EngineChoice::Slide(p) => Box::new(
             SlideEngine::new(p.clone(), c.is_gray().then_some(mix))
-                .with_curves(curves::gradation_luts(c, c.is_gray())),
+                .with_curves(curves::output_luts(c, levels, c.is_gray())),
         ),
     }
 }

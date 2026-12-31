@@ -13,7 +13,8 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::pick::{PickKind, mixes_files_and_folders, pick_path};
+use super::help_panel::help_area;
+use super::pick::{PickKind, files_or_folders, mixes_files_and_folders, pick_path};
 use super::prefs::config_dir;
 use super::testid::tid;
 use super::{Sheet, Workspace};
@@ -163,7 +164,8 @@ impl FirmwareUi {
 
 enum Msg {
     Progress(String),
-    Done(Result<(), String>),
+    /// With why the scanner driver was not kept.
+    Done(Result<Option<String>, String>),
 }
 
 impl Workspace {
@@ -216,7 +218,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // It is the person's scanner from here on, so an import copies its firmware too.
+        // It is the person's scanner from here on, so an import must have its firmware.
         self.select_connecting(&scanner, cx);
         if self.fw.usable(false, scanner.model) {
             self.connect_when_free(scanner, cx);
@@ -364,12 +366,7 @@ impl Workspace {
     }
 
     pub(super) fn choose_firmware_source(&mut self, cx: &mut Context<Self>) {
-        let kind = if mixes_files_and_folders(cx) {
-            PickKind::FilesOrFolders
-        } else {
-            PickKind::Files
-        };
-        self.pick_firmware(kind, cx);
+        self.pick_firmware(files_or_folders(cx), cx);
     }
 
     fn pick_firmware(&mut self, kind: PickKind, cx: &mut Context<Self>) {
@@ -397,7 +394,8 @@ impl Workspace {
         ))
     }
 
-    /// Imports the firmware from a FlexColor download or install in the background.
+    /// Imports the firmware of every scanner from a FlexColor download or install in the
+    /// background. It fails when the firmware of a chosen scanner is not there.
     pub fn import_firmware(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.fw.importing.is_some() {
             return;
@@ -407,12 +405,13 @@ impl Workspace {
         let (tx, rx) = async_channel::unbounded();
         let root = firmware_root();
         let models = self.settings.scanner_models();
+        let driver = self.imports_driver();
         cx.background_executor()
             .spawn(async move {
-                let done = import::import(&path, &root, &models, &mut |m: &str| {
+                let done = import::import_with(&path, &root, &models, driver, &mut |m: &str| {
                     let _ = tx.send_blocking(Msg::Progress(m.into()));
                 })
-                .map(|_| ())
+                .map(|done| done.driver_error.map(|e| e.to_string()))
                 .map_err(|e| e.to_string());
                 let _ = tx.send_blocking(Msg::Done(done));
             })
@@ -426,7 +425,9 @@ impl Workspace {
                             w.fw.importing = None;
                             w.fw.reload();
                             match result {
-                                Ok(()) => {
+                                Ok(driver_error) => {
+                                    w.driver.problem = driver_error
+                                        .map(|e| t!("scanner-driver-not-kept", error = e));
                                     let models = w.settings.scanner_models();
                                     w.status = match w.fw.status(&models) {
                                         Some(status) => t!("status-firmware", status = status),
@@ -436,6 +437,7 @@ impl Workspace {
                                 Err(e) => w.fw.error = Some(e),
                             }
                             w.setup_firmware_imported(cx);
+                            w.check_scanner_driver(cx).detach();
                         }
                     }
                     cx.notify();
@@ -446,8 +448,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The stored sets, the ones the chosen scanners still need, a running import or the last
-    /// error, with an icon.
+    /// The stored sets of the chosen scanners, the ones they still need, a running import or the
+    /// last error, with an icon. The sets of other scanners share one line.
     pub(super) fn firmware_status(&self, cx: &App) -> Div {
         let p = palette(cx);
         let line = |name: IconName, color: Hsla, text: String| {
@@ -476,7 +478,10 @@ impl Workspace {
             out = out.child(line(IconName::CircleX, p.danger, e.clone()));
         }
         let chosen = self.settings.scanner_models();
-        for (kit, inst) in &self.fw.sets {
+        let needed = Kit::for_models(&chosen);
+        let (own, other): (Vec<_>, Vec<_>) =
+            self.fw.sets.iter().partition(|(k, _)| needed.contains(k));
+        for (kit, inst) in own {
             let m = &inst.manifest;
             let color = if m.verified() { p.ok } else { p.warn };
             let files: Vec<String> = m
@@ -527,6 +532,18 @@ impl Workspace {
                     files = files.join(", ")
                 ),
             ));
+        }
+        if !other.is_empty() {
+            let text = if self.fw.sets.len() == Kit::ALL.len() {
+                t!("firmware-all-scanners")
+            } else {
+                let names: Vec<String> = other
+                    .iter()
+                    .map(|(kit, _)| model_names(*kit, &Model::ALL))
+                    .collect();
+                t!("firmware-other-scanners", scanners = names.join(", "))
+            };
+            out = out.child(line(IconName::Info, p.muted, text));
         }
         out
     }
@@ -663,6 +680,10 @@ impl Workspace {
                     .gap_2()
                     .child(self.firmware_status(cx))
                     .when_some(host_status, |d, s| d.child(s)),
+            )
+            .children(
+                self.driver_card("fw-driver", cx)
+                    .map(|c| help_area("fw-driver", c)),
             )
             .child(
                 div()

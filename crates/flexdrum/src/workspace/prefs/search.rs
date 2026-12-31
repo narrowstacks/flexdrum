@@ -137,6 +137,9 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Application, Row, "prefs-performance-effects-quality"),
     (Application, Row, "prefs-performance-scan-line"),
     (Application, Row, "prefs-performance-preview-color-accuracy"),
+    (Application, Group, "prefs-group-downloads"),
+    (Application, Row, "prefs-ai-dust"),
+    (Application, Row, "prefs-auto-rotate"),
     (Application, Group, "prefs-group-help"),
     (Application, Row, "prefs-welcome-guide"),
     (
@@ -171,6 +174,7 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Developer, Row, "prefs-dev-privacy"),
     (Developer, Row, "prefs-dev-diagnostics"),
     (Developer, Row, "prefs-dev-scanner-state"),
+    (Developer, Row, "prefs-dev-recording"),
 ];
 
 /// The rows that only macOS shows (`platform::MAC`): the search leaves them out elsewhere, and
@@ -258,6 +262,9 @@ mod tests {
         include_str!("scanning.rs"),
         include_str!("viewer.rs"),
         include_str!("mod.rs"),
+        include_str!("../ai_dust.rs"),
+        include_str!("../auto_rotate.rs"),
+        include_str!("../downloads.rs"),
     ];
 
     /// The message ids that the sources pass as a row label or a group title.

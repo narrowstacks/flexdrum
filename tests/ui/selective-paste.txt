@@ -46,7 +46,6 @@ expect orient=r1
 click-id doc-1
 click-id doc-2 secondary
 click-id mode-edit
-click-id tab-develop
 click-id paste-some
 expect sheet: Some(PasteSelected)
 click-id paste-group-tone

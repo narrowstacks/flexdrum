@@ -1,0 +1,28 @@
+# Windows and Linux file dialogs show either files or folders, so there each import has a button for
+# files and one for folders (issue 905). On a Mac one button does both.
+# env: FLEXDRUM_TEST_SPLIT_DIALOGS=1
+# env: FLEXDRUM_FLEXCOLOR_SETTINGS=tests/ui/fixtures/flexcolor-settings/Flextight
+library-fixture scans
+click-id library
+expect-whole lib-empty-import
+expect-whole lib-empty-import-folder
+expect-whole lib-import
+expect-whole lib-import-folder
+expect-whole lib-relink
+shot file-dialogs-library-empty.png
+answer "out:scans/2026-041/2026-041 01.fff"
+click-id lib-empty-import
+wait-for Library: 1 added
+answer out:scans/2026-042
+click-id lib-import-folder
+wait-for Library: 2 added
+shot file-dialogs-library.png
+open out:scans/2026-041/2026-041 01.fff
+wait-for doc 0:
+idle 30
+click-id mode-edit
+click-id toggle-setups
+scroll-to setup-import-folder
+expect-whole setup-import
+expect-whole setup-import-folder
+shot file-dialogs-setups.png

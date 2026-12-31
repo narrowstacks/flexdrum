@@ -335,6 +335,7 @@ fn slide_lines(s: &ImageSetting, p: &SlideParams) -> Vec<String> {
         ),
     ];
     lines.extend(tone_line(s));
+    lines.extend(levels_line(s));
     if let Some(v) = develop::shadow_recovery(s).filter(|v| *v > 0.0) {
         lines.push(format!("Dark detail: {:.0} %.", v * 100.0));
     }
@@ -356,6 +357,19 @@ fn tone_line(s: &ImageSetting) -> Option<String> {
     let [h, sh, w, b] = [t.highlights, t.shadows, t.whites, t.blacks].map(|v| v * 100.0);
     Some(format!(
         "Tone: highlights {h:+.0}, shadows {sh:+.0}, whites {w:+.0}, blacks {b:+.0}."
+    ))
+}
+
+/// The Print levels, when they change the picture.
+fn levels_line(s: &ImageSetting) -> Option<String> {
+    let l = develop::print_levels(s).filter(|l| !l.changes_nothing())?;
+    let three = |v: [i64; 3]| format!("{} {} {}", v[0], v[1], v[2]);
+    Some(format!(
+        "Levels: shadow {}, highlight {}, midtone {:.0}, neutral point {}.",
+        three(l.shadow),
+        three(l.highlight),
+        (l.gamma - 1.0) * 100.0,
+        three(l.gray)
     ))
 }
 
@@ -396,6 +410,7 @@ fn engine_lines(s: &ImageSetting) -> Vec<String> {
         ),
     ];
     lines.extend(tone_line(s));
+    lines.extend(levels_line(s));
     if let Some(l) = develop::creative_lut(s).filter(|l| l.amount > 0.0) {
         let percent = l.amount * 100.0;
         lines.push(format!("Creative LUT: {}, {percent:.0} %.", l.name));

@@ -3,7 +3,6 @@
 open tests/ui/fixtures/imported.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
 click-id film-pos
 idle 30
 expect film: Positive
@@ -18,10 +17,13 @@ shot slide-print.png
 click-id eng-flat
 idle 30
 expect engine: Flat
+open-tool light
 expect-hidden slider-dark-detail
 # Shadow recovery is for slides on Print: undoable, and gone on Flat.
+open-tool film
 click-id eng-print
 idle 30
+open-tool light
 scroll-to slider-dark-detail
 expect dark detail: 0%
 drag-id slider-dark-detail 60 0
@@ -31,6 +33,7 @@ shot slide-recover.png
 keys secondary-z
 idle 30
 expect dark detail: 0%
+open-tool film
 click-id eng-flat
 idle 30
 expect engine: Flat
