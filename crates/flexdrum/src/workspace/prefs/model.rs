@@ -417,6 +417,9 @@ pub struct AppSettings {
     /// The tools of Edit that are open.
     #[serde(default)]
     pub open_tools: crate::workspace::tools::OpenTools,
+    /// The named sets of open tools.
+    #[serde(default)]
+    pub tool_sets: crate::workspace::tools::ToolSets,
     /// The cards of `open_tools` show; Hide Panels hides them.
     #[serde(default = "yes")]
     pub show_cards: bool,
@@ -829,6 +832,7 @@ impl Default for AppSettings {
             inspector_tab: Default::default(),
             develop_group: Default::default(),
             open_tools: Default::default(),
+            tool_sets: Default::default(),
             show_cards: true,
             recent_files: Vec::new(),
             library_cell: crate::workspace::library_cell_default(),

@@ -50,8 +50,8 @@ click-id rail-film
 click-id eng-flat
 idle 30
 expect-visible rail-film-dot
-# The keyboard: Shift+Tab reaches the rail, the arrow keys move along it and Enter opens the tool.
-keys shift-tab
+# The keyboard: Shift+Tab goes past Sets to the rail, the arrow keys move along it and Enter opens the tool.
+keys shift-tab shift-tab
 shot tools-rail-tab.png
 keys down down enter
 expect tools: current=balance

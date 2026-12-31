@@ -3,7 +3,7 @@ title: Develop a scan
 description: The tools of Edit, from film type to dust repair and setups.
 section: film
 order: 10
-elements: find-tool, bend-curve, tool-eye, tools-off, inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
+elements: tool-sets, find-tool, bend-curve, tool-eye, tools-off, inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
 ---
 In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
@@ -54,6 +54,20 @@ Under the tools, a shelf stays in view when you scroll:
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
 Each slider shows its label and its value on one row. A reset button shows at the end of the row when the value is changed, or when the pointer is on the row. Click the reset button, or double-click the slider, to set it back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
+
+### Save sets of tools
+
+A set opens the tools for one job together and closes the others. It changes only which tools show. It never changes the picture.
+
+Click **Sets** below the rail and select a set. Flexdrum has two sets at the start: **Color** has **Curves** and **Color balance**, and **Cleanup** has **Dust**, **Noise reduction** and **Sharpening**. A check mark shows the set that is open now.
+
+To make your own set:
+
+1. Open the tools that you use together. Pin them, or move them to cards.
+2. Click **Sets** and select **Save open tools...**.
+3. Type a name and press Enter.
+
+The menu also has **Replace with open tools**, **Rename** and **Delete** for each set.
 
 ### See the picture without one tool
 
