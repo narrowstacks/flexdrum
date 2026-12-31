@@ -5,6 +5,7 @@ idle 60
 click-id mode-edit
 click-id tab-develop
 click-id devgroup-color
+scroll-to help-negative
 expect-visible help-negative
 shot info-cards-color.png
 click-id help-negative
