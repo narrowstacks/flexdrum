@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use flextight::discovery::ScsiSource;
 use flextight::firmware::{Kit, import};
 use flextight::model::Model;
 use flextight::sim::SimSpeed;
@@ -109,6 +110,8 @@ struct Inner {
     pairing: Mutex<Option<PairingMode>>,
     /// An update of this flexctl is running.
     updating: AtomicBool,
+    /// Held while a search has the scanner open: one at a time.
+    looking: Mutex<()>,
 }
 
 /// Where the session's events go (the client's writer, the finisher, a drain, or nowhere), and
@@ -172,6 +175,7 @@ impl Host {
             stop: AtomicBool::new(false),
             pending: AtomicUsize::new(0),
             updating: AtomicBool::new(false),
+            looking: Mutex::default(),
         });
         let pump = inner.clone();
         thread::Builder::new()
@@ -263,10 +267,22 @@ impl Host {
         }
     }
 
-    /// A search before the first client found `model`.
-    pub fn note_scanner(&self, model: Option<Model>) {
-        let mut route = self.inner.route.lock().unwrap();
-        route.found = route.found.or(model);
+    /// Looks for the scanner once in the background, for [`Self::scanner`]. Not while a client is
+    /// served, because its session talks to the scanner.
+    pub fn look_for_scanner(&self) {
+        if self.inner.config.source != HostSource::Scanner {
+            return;
+        }
+        let inner = self.inner.clone();
+        thread::spawn(move || {
+            let _one = inner.looking.lock().unwrap();
+            if inner.client.lock().unwrap().is_some() {
+                return;
+            }
+            let found = flextight::discover(&[&ScsiSource]);
+            let model = found.candidates.first().and_then(|c| c.exact_model());
+            inner.route.lock().unwrap().found = model;
+        });
     }
 
     /// It still takes clients.
@@ -686,7 +702,10 @@ impl Inner {
                 crate::session::sim_model(),
             ))),
             HostSource::Scanner => {
-                let found = flextight::discover_rescanning(Prompt::Never);
+                let found = {
+                    let _one = self.looking.lock().unwrap();
+                    flextight::discover_rescanning(Prompt::Never)
+                };
                 self.route.lock().unwrap().found =
                     found.candidates.first().and_then(|c| c.exact_model());
                 match found.candidates.into_iter().next() {

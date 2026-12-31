@@ -97,11 +97,6 @@ pub fn run(a: ServeArgs) -> Result<()> {
         .or_else(|| std::env::var("HOSTNAME").ok())
         .unwrap_or_else(|| "Flexdrum scanner host".into());
     let code = a.pair.then(PairingCode::generate);
-    // Before any client, so that apps can show which scanner this host has. One turned on later
-    // shows after the first connection.
-    let scanner = (a.lan && !a.sim)
-        .then(|| flextight::discover(&[&flextight::discovery::ScsiSource]))
-        .and_then(|found| found.candidates.first()?.exact_model());
     let host = Host::start(HostConfig {
         bind: SocketAddr::new(ip, a.port),
         secret: secret.clone(),
@@ -124,7 +119,11 @@ pub fn run(a: ServeArgs) -> Result<()> {
         accept_firmware: !a.no_remote_firmware,
     })
     .map_err(|e| format!("listening on port {}: {e}", a.port))?;
-    host.note_scanner(scanner);
+    if a.lan {
+        // Apps can then show which scanner this host has. One turned on later shows after the
+        // first connection.
+        host.look_for_scanner();
+    }
     let what = if a.sim {
         "the simulator"
     } else {

@@ -93,6 +93,10 @@ impl NetworkSettings {
             .or_else(|| self.find_for(address, host_name))
             .unwrap_or_else(|| self.add(address, host_name));
         if let Some(s) = self.get_mut(id) {
+            if !s.host_name.trim().eq_ignore_ascii_case(host_name.trim()) {
+                // Another host, perhaps with another scanner.
+                s.model.clear();
+            }
             s.address = address.trim().to_string();
             s.host_name = host_name.trim().to_string();
         }
@@ -117,7 +121,22 @@ impl NetworkSettings {
 
 #[cfg(test)]
 mod tests {
+    use flextight::model::Model;
+
     use crate::workspace::prefs::NetworkSettings;
+
+    #[test]
+    fn the_scanner_model_goes_when_the_entry_pairs_with_another_host() {
+        let mut n = NetworkSettings::default();
+        let id = n.record_pairing("192.168.1.20", "Scan PC", None);
+        n.current = id;
+        assert!(n.note_model(Model::F848));
+        // The same host at a new address (DHCP).
+        n.record_pairing("192.168.1.44", "Scan PC", Some(id));
+        assert_eq!(n.get(id).unwrap().model, "848");
+        n.record_pairing("192.168.1.50", "Lab PC", Some(id));
+        assert_eq!(n.get(id).unwrap().model, "");
+    }
 
     #[test]
     fn entries_match_by_address_then_by_the_host_name() {

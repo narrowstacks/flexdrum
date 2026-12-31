@@ -275,7 +275,12 @@ impl Workspace {
                     if let Some(e) = this.settings.network.get_mut(id)
                         && *field(e) != v
                     {
+                        let address = e.address.clone();
                         *field(e) = v;
+                        if e.address != address {
+                            // Another host, perhaps with another scanner.
+                            e.model.clear();
+                        }
                         this.save_settings(cx);
                         cx.notify();
                     }
@@ -918,11 +923,7 @@ impl Workspace {
         let hosts = self.found_hosts();
         let host = (hosts.iter()).find(|h| net.find_for(&h.address, &h.name) == Some(e.id));
         let model = host.map_or_else(|| saved_model(e), |h| found_model(h, net));
-        let place = in_one_line(&[
-            model.as_deref().unwrap_or_default(),
-            &e.location,
-            &e.address,
-        ]);
+        let place = in_one_line(&[&e.location, &e.address]);
         let paired = Secret::parse(&e.secret).is_some();
         let id = e.id;
         let small = |name: String, kind: ButtonKind, cx: &mut Context<Self>| {
@@ -958,6 +959,13 @@ impl Workspace {
                                 e.display_name().to_string()
                             }),
                     )
+                    .children(model.map(|model| {
+                        tid(format!("pref-net-model-{i}"), div())
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .truncate()
+                            .child(model)
+                    }))
                     .when(!place.is_empty(), |d| {
                         d.child(
                             div()

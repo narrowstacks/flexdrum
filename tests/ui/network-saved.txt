@@ -27,6 +27,7 @@ click-id pref-net-address
 type 192.168.1.30:48848
 expect-visible pref-net-saved-1
 scroll-to pref-net-saved-0
+expect-whole pref-net-model-0
 shot network-saved-list.png
 keys escape
 # The found host connects under its saved name.
