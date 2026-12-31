@@ -41,7 +41,8 @@ expect sheet: Some(Setup)
 expect-visible setup-status
 click-id setup-notice-continue
 expect-visible setup-choice-local
-keys escape
+click 200 450
+expect sheet: None
 # After the user agreed, the guide opened from Settings closes like other sheets.
 keys secondary-,
 click-id pref-pane-application
