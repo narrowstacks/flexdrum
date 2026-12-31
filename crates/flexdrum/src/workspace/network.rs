@@ -20,7 +20,7 @@ use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::status::{Status, status_line};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 use crate::workspace::help_panel::help_area;
 use crate::workspace::saved_scanners::same_host;
@@ -877,7 +877,7 @@ impl Workspace {
                     ),
             )
             .when_some(n.pair_error.clone(), |d, why| {
-                d.child(tid("pair-error", div()).child(status_line(Status::Error, why, cx)))
+                d.child(tid("pair-error", div()).child(status_caption(Status::Error, why, cx)))
             })
     }
 

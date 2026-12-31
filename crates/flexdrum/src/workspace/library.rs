@@ -41,7 +41,7 @@ use crate::scan_cache;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
-use crate::widgets::status::{Status, status_line};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::tone::{row_muted, selection_fill, selection_ring};
 use crate::widgets::{
     ButtonKind, ButtonSize, GridPlace, SelectionExt, Unavailable, badge, button, lazy_cell,
@@ -1493,7 +1493,7 @@ impl Workspace {
                     .child(t!("library-counts", scans = scans, rolls = rolls))
                     .when(missing > 0, |d| {
                         let text = t!("library-missing-files", count = missing);
-                        d.child(status_line(Status::Warn, text, cx).text_color(p.fg))
+                        d.child(status_caption(Status::Warn, text, cx).text_color(p.fg))
                     }),
             );
         if let Some(search) = &ui.search {
@@ -1853,9 +1853,9 @@ impl Workspace {
         )));
         if bad > 0 || any_checked {
             sec = sec.child(if bad == 0 {
-                status_line(Status::Ok, t!("library-health-fine"), cx)
+                status_caption(Status::Ok, t!("library-health-fine"), cx)
             } else {
-                status_line(
+                status_caption(
                     Status::Error,
                     t!("library-health-problems", count = bad),
                     cx,

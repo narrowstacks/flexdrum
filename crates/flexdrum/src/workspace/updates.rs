@@ -19,7 +19,7 @@ use crate::platform::{self, UpdaterEvent};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::updates::{self, Found, Outcome, Release, Steps};
-use crate::widgets::status::{Status, status_line};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::{ButtonKind, ButtonSize, button, switch};
 
 /// What the window knows about updates.
@@ -420,7 +420,9 @@ impl Workspace {
                         ))
                     }),
             )
-            .when_some(note, |d, (mark, text)| d.child(status_line(mark, text, cx)))
+            .when_some(note, |d, (mark, text)| {
+                d.child(status_caption(mark, text, cx))
+            })
             .child(tid(
                 "about-auto-updates",
                 switch("about-auto-updates", cx)

@@ -14,7 +14,7 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::widgets::status::{Status, status_line};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
 /// What the sheet offers for a mismatch.
@@ -244,7 +244,7 @@ impl Workspace {
                 },
             )
             .when_some(self.host_compat.outcome.clone(), |d, (mark, text)| {
-                d.child(status_line(mark, text, cx))
+                d.child(status_caption(mark, text, cx))
             })
             .child(buttons)
     }

@@ -18,7 +18,7 @@ use super::{
 };
 use crate::doc::Kind;
 use crate::t;
-use crate::widgets::status::{Status, status_line};
+use crate::widgets::status::{Status, status_caption};
 use crate::workspace::Sheet;
 use crate::workspace::help_panel::help_area;
 
@@ -281,7 +281,11 @@ impl Workspace {
             .v_flex()
             .items_start()
             .gap_1()
-            .child(status_line(Status::Error, t!("library-file-missing"), cx))
+            .child(status_caption(
+                Status::Error,
+                t!("library-file-missing"),
+                cx,
+            ))
             .child(help_area(
                 "lib-locate",
                 tid(

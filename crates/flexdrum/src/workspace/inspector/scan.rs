@@ -9,7 +9,7 @@ use crate::batch::{self, CropLook, EngineKind, Film, Resolution};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::status::{Status, status_line};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, Unavailable, button, checkbox, segment, segmented,
     select_chrome, select_content, tool_button,
@@ -69,7 +69,7 @@ impl Workspace {
                         div().v_flex().gap_0p5().numeric().children(
                             warnings
                                 .into_iter()
-                                .map(|w| status_line(Status::Warn, w, cx)),
+                                .map(|w| status_caption(Status::Warn, w, cx)),
                         ),
                     ))
                 })

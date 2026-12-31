@@ -13,7 +13,7 @@ use super::testid::tid;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::status::{Status, status_line};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, button, checkbox, float, popover_surface, section_header,
@@ -249,7 +249,7 @@ impl Workspace {
             })
             .child(
                 match mark {
-                    Some(m) => status_line(m, note, cx),
+                    Some(m) => status_caption(m, note, cx),
                     None => (div().text_role(TextRole::Caption, cx))
                         .text_color(p.muted)
                         .child(note),
