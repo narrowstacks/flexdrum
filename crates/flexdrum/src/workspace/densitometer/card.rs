@@ -28,8 +28,8 @@ use crate::widgets::{
     segmented, tool_button,
 };
 use crate::workspace::help_panel::help_id;
-use crate::workspace::inspector::{DevelopGroup, InspectorTab};
 use crate::workspace::testid::tid;
+use crate::workspace::tools::Tool;
 use crate::workspace::{Doc, Mode, Workspace};
 
 pub(in crate::workspace) const WIDTH: f32 = 304.0;
@@ -329,15 +329,12 @@ impl Workspace {
         }
     }
 
-    /// Opens the Tone group with the spot's tone marked on the curve.
+    /// Shows Curves with the spot's tone marked on the curve.
     fn spot_on_curve(&mut self, cx: &mut Context<Self>) {
         let Some((i, rect)) = self.chosen() else {
             return;
         };
-        self.settings.show_right = true;
-        self.set_inspector_tab(InspectorTab::Develop, cx);
-        self.set_develop_group(DevelopGroup::Tone, cx);
-        self.reveal_section("Curves", cx);
+        self.show_tool(Tool::Curves, cx);
         self.mark_on_curve(i, rect);
         cx.notify();
     }

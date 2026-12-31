@@ -407,6 +407,9 @@ pub struct AppSettings {
     /// The Develop tab's group of tools shown last (Basic, Tone, Color, Detail).
     #[serde(default)]
     pub develop_group: crate::workspace::inspector::DevelopGroup,
+    /// The tools of Edit that stay open: at the top of the inspector, and in cards.
+    #[serde(default)]
+    pub open_tools: crate::workspace::tools::OpenTools,
     /// File > Open Recent: the 3F files last opened or saved, newest first (issue 754).
     #[serde(default)]
     pub recent_files: Vec<std::path::PathBuf>,
@@ -808,6 +811,7 @@ impl Default for AppSettings {
             mode: Default::default(),
             inspector_tab: Default::default(),
             develop_group: Default::default(),
+            open_tools: Default::default(),
             recent_files: Vec::new(),
             library_cell: crate::workspace::library_cell_default(),
             library_sort: Default::default(),

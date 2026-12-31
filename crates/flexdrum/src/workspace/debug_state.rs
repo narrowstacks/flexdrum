@@ -387,6 +387,7 @@ impl Workspace {
             "inspector pinned: {}\n",
             self.inspector_pins.borrow().shown.unwrap_or("none")
         );
+        out += &self.tools_state();
         out += &self.setups_state();
         out += &self.setup_preview_state();
         out += &self.scan_progress_state(cx);

@@ -273,6 +273,16 @@ develop-group-basic = Basic
 develop-group-tone = Tone
 develop-group-color = Color
 develop-group-detail = Detail
+tool-pin-tip = Keep this tool open at the top. Drag its title to change the order.
+tool-unpin-tip = Do not keep this tool open at the top
+tool-pop-out-tip = Move this tool to a card over the picture
+tool-put-back-tip = Put this tool back in the inspector
+tools-open-elsewhere = The tools of this group are open at the top or in cards.
+tool-needs-picture = Open a picture to use this tool.
+tool-needs-color = This tool is for color pictures.
+tool-only-flexcolor = This tool is only for the { -flexcolor } conversion.
+tool-not-flexcolor = This tool is for the Print and Flat conversions.
+tool-only-negatives = This tool is for negatives.
 develop-setups-tip = Show or hide the list of setups
 history-not-in-library = Only pictures in the library have a history.
 

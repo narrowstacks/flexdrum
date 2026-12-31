@@ -41,6 +41,8 @@ enum Part {
     Toolbar,
     /// The job pill in the toolbar: what the scanner does, in every mode.
     JobPill,
+    /// The tools in cards over the picture (`tools::cards`).
+    Cards,
 }
 
 impl Part {
@@ -69,6 +71,7 @@ impl Part {
             | Part::Viewer
             | Part::Library
             | Part::Sheet
+            | Part::Cards
             | Part::Toolbar => false,
         }
     }
@@ -111,6 +114,7 @@ impl Render for Region {
                     Part::ScanFooter => ws.scan_footer(cx).into_any_element(),
                     Part::JobPill => ws.job_pill(cx),
                     Part::Drawer => ws.drawer(window, cx),
+                    Part::Cards => ws.tool_cards(cx).into_any_element(),
                     Part::Sheet => ws
                         .sheet_layer(window, cx)
                         .unwrap_or_else(|| div().into_any_element()),
@@ -168,6 +172,7 @@ pub(super) struct Regions {
     sheet: Entity<Region>,
     toolbar: Entity<Region>,
     job_pill: Entity<Region>,
+    cards: Entity<Region>,
 }
 
 impl Regions {
@@ -210,6 +215,7 @@ impl Regions {
             sheet: region(Part::Sheet),
             toolbar: region(Part::Toolbar),
             job_pill: region(Part::JobPill),
+            cards: region(Part::Cards),
         }
     }
 
@@ -221,6 +227,11 @@ impl Regions {
     /// Draws the inspector again without the other regions.
     pub(super) fn notify_right(&self, cx: &mut App) {
         Self::notify(&self.right, cx);
+    }
+
+    /// Draws the tool cards again without the other regions.
+    pub(super) fn notify_cards(&self, cx: &mut App) {
+        Self::notify(&self.cards, cx);
     }
 
     fn notify(region: &Entity<Region>, cx: &mut App) {
@@ -259,6 +270,16 @@ impl Regions {
     pub(super) fn viewer(&self) -> AnyElement {
         let style = StyleRefinement::default().flex_1().min_w_0().h_full();
         self.viewer.clone().cached(style).into_any_element()
+    }
+
+    /// The tool cards, over the whole picture area.
+    pub(super) fn cards(&self) -> AnyElement {
+        let style = StyleRefinement::default()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full();
+        self.cards.clone().cached(style).into_any_element()
     }
 
     /// At its full height with cells, or as a slim bar with one line when it is empty.

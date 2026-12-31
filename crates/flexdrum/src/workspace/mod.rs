@@ -120,6 +120,7 @@ mod tile_view;
 pub use mode::Mode;
 mod tone;
 mod toolbar;
+pub(crate) mod tools;
 mod updates;
 mod value_entry;
 mod view_more;
@@ -908,6 +909,7 @@ pub struct Workspace {
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
     balance: balance::BalanceUi,
+    tools_ui: tools::ToolsUi,
     tone: tone::ToneUi,
     levels: levels_editor::LevelsUi,
     roll_ui: roll::RollUi,
@@ -1238,6 +1240,7 @@ impl Workspace {
             dust_ui: Default::default(),
             focus_ui: Default::default(),
             balance: balance::BalanceUi::new(cx),
+            tools_ui: Default::default(),
             neg_ui: Default::default(),
             tone: Default::default(),
             levels: Default::default(),

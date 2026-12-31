@@ -30,6 +30,8 @@
 //!                          double-click DX points right of the center of ID (default 0)
 //!   drag X1 Y1 X2 Y2 [MODS]
 //!                          left-button drag in 12 steps, MODS held throughout
+//!   drag-onto ID TARGET    left-button drag from the center of ID to the center of TARGET, which
+//!                          must show without a scroll
 //!   move X Y               mouse move
 //!   scroll X Y DY          scroll the area under X Y down by DY points (negative: up), as a
 //!                          trackpad does (pixel deltas)
@@ -1155,6 +1157,12 @@ impl Harness {
                 } else {
                     self.drag_between(from, to, m);
                 }
+            }
+            "drag-onto" => {
+                let (id, target) = rest.split_once(' ').ok_or("drag-onto ID TARGET")?;
+                let from = self.reveal(id)?.bounds.center();
+                let to = self.placed(target.trim())?.bounds.center();
+                self.drag_between(from, to, Modifiers::default());
             }
             "release" => {
                 let at = self.held.take().ok_or("release: nothing held")?;

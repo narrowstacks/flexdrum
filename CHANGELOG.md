@@ -54,6 +54,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- Edit can keep several tools open at once. The pin in the title of a tool keeps it at the top of the inspector, and the button next to it moves the tool to a card over the picture ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
 - Flexdrum can turn new scans upright. When it is not sure which side is up, the scan stays as it is, and **Undo Rotation** in Edit turns a scan back. It is an optional 77 MB download from Edit, the welcome guide or **Settings > Application**, and it works on your computer ([#929](https://github.com/narrowstacks/flexdrum/pull/929)).
 - An optional AI dust detector finds hairs and lint on negatives that the other detectors can miss. It is a 12 MB download from the Dust section, the welcome guide or **Settings > Application**, and it works on your computer ([#928](https://github.com/narrowstacks/flexdrum/pull/928)).
 - The Welcome Guide starts with a notice: Flexdrum is beta software, it is not official Hasselblad software, and you use it at your own risk. Two boxes let you agree, and a button opens the GitHub page where you can report problems. If you used an earlier version, only the notice shows, one time ([#894](https://github.com/narrowstacks/flexdrum/pull/894)).
