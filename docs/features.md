@@ -7,8 +7,8 @@ The full list of what Flexdrum does. The [README](../README.md) has the short ve
   persistent log, retries and notifications. Rows fill in on screen as they arrive. The app
   reads the holder's code strip, supports custom holder profiles, finds the frames on a preview
   (with deskew) and reads 35 mm DX edge codes. Resolution comes from the scanner's real optical
-  steps, with optional lens zoom to the crop. An autofocus sweep for final scans (off by
-  default), a focus check, and a detail view that scans a small area at final dpi in place.
+  steps, with optional lens zoom to the crop. An autofocus sweep for final scans,
+  a focus check, and a detail view that scans a small area at final dpi in place.
 - **Film conversion:** positive, color negative, B&W negative and B&W positive. FlexColor's own
   classic engine (it reproduces FlexColor's previews, and every FlexColor preset loads), and the
   newer Print and Flat engines for negatives and slides: film base from the rebate, one fit for
