@@ -6,7 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- The **Flat positive** export of a negative is no longer much too flat when the scan shows the holder. Negatives that use the **FlexColor** conversion no longer get a blue cast in it. In **Flat**, the clear film around the picture now stays lighter than black. Pictures that you already have keep their **Flat** look until you click **Auto** ([#917](https://github.com/narrowstacks/flexdrum/pull/917)).
+- The **Flat positive** export of a color negative is no longer much too flat when the scan shows the holder. Negatives that use the **FlexColor** conversion no longer get a blue cast in it. In **Flat**, the clear film around the picture now stays lighter than black. Pictures that you already have keep their **Flat** look until you click **Auto** ([#917](https://github.com/narrowstacks/flexdrum/pull/917)).
 - **Print** no longer gives color negatives with low contrast too much contrast and color. Pictures that you already have keep their look until you click **Auto** ([#913](https://github.com/narrowstacks/flexdrum/pull/913)).
 - Headings in Help are larger than the text and have more space above them, so you can find a part of a topic quickly. File names and commands show in a fixed-width font, and a box with a command shows a copy button when you point at it ([#916](https://github.com/narrowstacks/flexdrum/pull/916)).
 - Double-click a slider in Edit to set it back to its start value. Slider handles no longer touch the names next to them, such as **Shadow depth** ([#912](https://github.com/narrowstacks/flexdrum/pull/912)).

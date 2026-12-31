@@ -383,7 +383,9 @@ fn fit_negative(
         (p, &sample.pictures[..])
     };
     p.rebate_base = sample.base.is_some();
-    p.keep_rebate();
+    if given.is_some() {
+        p.keep_rebate();
+    }
     if film == Film::ColorNegative {
         p.level_grays(regions);
         p.limit_stretch();
@@ -1679,7 +1681,7 @@ pub fn flat_positive(
 ) -> Result<(ImageSetting, negative::FlatFit)> {
     let flat = |c: EngineChoice| match c {
         EngineChoice::Modern(p) => {
-            let (p, f) = p.flat_unclipped(linear);
+            let (p, f) = p.flat_unclipped(linear, film(s));
             Some((EngineChoice::Modern(p), f))
         }
         EngineChoice::Slide(p) => {
