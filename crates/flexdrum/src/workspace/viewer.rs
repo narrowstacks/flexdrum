@@ -1639,6 +1639,9 @@ impl Workspace {
         if d.slow && d.sharpens() {
             v = v.child(self.loading_badge(cx));
         }
+        if let (true, super::PixelLoad::Failed(e)) = (d.quick, &d.pixels) {
+            v = v.child(self.failed_badge(d.id, e, cx));
+        }
         self.viewer_input(v, cx)
     }
 
@@ -1661,8 +1664,40 @@ impl Workspace {
                 .p_1p5()
                 .rounded_full()
                 .bg(gpui_kit::black().opacity(0.6))
-                .child(spin)
+                // A cached view has no size of its own.
+                .child(div().size_3p5().child(spin))
                 .tooltip(|window, cx| Tooltip::new(t!("viewer-loading-full")).build(window, cx)),
+        )
+    }
+
+    /// The warning in the spinner's place when the full scan cannot be read: the small preview is
+    /// all there is. A click reads it again.
+    fn failed_badge(
+        &self,
+        id: u64,
+        error: &str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let tip = SharedString::from(t!("viewer-loading-failed", error = error));
+        tid(
+            "viewer-loading-failed",
+            button(
+                "viewer-loading-failed",
+                ButtonKind::Secondary,
+                ButtonSize::Small,
+                cx,
+            )
+            .icon(icon(IconName::TriangleAlert))
+            .label(t!("viewer-loading-retry"))
+            .absolute()
+            .top(px(12.))
+            .left(px(self.dens_inset() + 12.))
+            .tooltip(tip)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(i) = this.docs.iter().position(|d| d.id == id) {
+                    this.retry_pixels(i, cx);
+                }
+            })),
         )
     }
 

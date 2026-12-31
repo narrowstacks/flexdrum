@@ -150,10 +150,13 @@ impl Workspace {
         if self.in_library() {
             return;
         }
-        let sources: Vec<Source> = self
-            .apply_targets()
-            .into_iter()
+        let targets: Vec<usize> = (self.apply_targets().into_iter())
             .filter(|&i| self.in_strip(i))
+            .collect();
+        if self.waits_for_view("reset", &targets, move |w, cx| w.reset(what, cx)) {
+            return;
+        }
+        let sources: Vec<Source> = (targets.into_iter())
             .map(|i| {
                 let d = &self.docs[i];
                 let (old, start) = (d.setting(), d.start().clone());

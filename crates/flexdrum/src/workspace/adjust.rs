@@ -96,6 +96,15 @@ impl Workspace {
             return self.apply_match_amount(step, cx);
         }
         let v = self.sliders[&id].read(cx).value().start();
+        if id == KnobId::DarkDetail
+            && let Some(i) = self.selected
+            && develop::needs_shadow_noise(&self.docs[i].setting())
+            && self.waits_for_view("dark detail", &[i], move |w, cx| {
+                w.apply_knob(id, Step::New, cx);
+            })
+        {
+            return;
+        }
         // A slide saved before Dark detail existed has no measured noise yet.
         let measured = (id == KnobId::DarkDetail)
             .then(|| self.with_shadow_noise())
@@ -296,6 +305,9 @@ impl Workspace {
             cx.notify();
             return;
         };
+        if self.waits_for_view("refit", &[i], |w, cx| w.refit(cx)) {
+            return cx.notify();
+        }
         // Keep the orientation and gray mix the user chose.
         let old = self.docs[i].setting();
         let mut s = develop::keep_orientation(

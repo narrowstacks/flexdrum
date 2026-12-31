@@ -60,9 +60,9 @@ impl SetupPreview {
             .map(|(_, _, img)| img)
     }
 
-    /// A document's view changed: its renders are of the old one.
-    pub(super) fn forget_renders(&mut self) {
-        self.renders.clear();
+    /// The view of document `doc` changed: its renders are of the old one.
+    pub(super) fn forget_renders(&mut self, doc: u64) {
+        self.renders.retain(|(d, ..)| *d != doc);
     }
 
     fn keep(&mut self, doc: u64, key: u64, image: Arc<RenderImage>) {

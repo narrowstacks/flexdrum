@@ -253,7 +253,12 @@ impl Workspace {
                 match keep.and_then(|k| self.docs.iter().position(|d| d.id == k)) {
                     // The same document, one place on: no new selection, nothing to redo.
                     Some(i) => self.selected = Some(i),
-                    None => self.select(Some(0), cx),
+                    None => {
+                        // A scan on its way from the Library still shows when it is there.
+                        let coming = self.library.next;
+                        self.select(Some(0), cx);
+                        self.library.next = coming;
+                    }
                 }
                 self.tell_for(t!("status-preview-ready"), super::Mode::Scan);
                 // Until something else takes the line, it follows the crops (issue 714). Notes

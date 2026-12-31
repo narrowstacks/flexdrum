@@ -199,12 +199,15 @@ impl Workspace {
             .and_then(|c| self.docs.iter().position(|d| d.id == c))
             .or(if self.docs.is_empty() { None } else { Some(0) });
         self.selected = next;
+        // A scan on its way from the Library still shows when it is there.
+        let coming = self.library.next;
         self.status = t!("docs-closed", count = ids.len());
         if self.selected.is_some() {
             self.focus_doc(cx);
         } else {
             self.refresh_menus(cx);
         }
+        self.library.next = coming;
         cx.notify();
     }
 
@@ -221,15 +224,22 @@ impl Workspace {
     /// selected document's, once (a scan opened from the cache or with its stored preview); they
     /// stay when they arrive. Tiles, focus, dust and the pickers wait for them; the view shows
     /// meanwhile. Then, one after another, those of the other documents that still show their
-    /// stored preview, for their view alone. Called on every render.
+    /// stored preview, for their view alone. Two files are read at once at most, so that the
+    /// selected one need not wait for one that was passed over, and many scans opened together do
+    /// not fill the memory. Called on every render, so the next one starts when one lands.
     pub(super) fn ensure_pixels(&mut self, cx: &mut Context<Self>) {
         let idle =
             |d: &Doc| d.doc().image.resident().is_none() && d.pixels == super::PixelLoad::Idle;
+        let loading = (self.docs.iter())
+            .filter(|d| d.pixels == super::PixelLoad::Loading)
+            .count();
         if let Some(i) = self.selected.filter(|&i| idle(&self.docs[i])) {
-            return self.load_pixels(i, cx);
+            if loading < 2 {
+                self.load_pixels(i, cx);
+            }
+            return;
         }
-        let loading = |d: &Doc| d.pixels == super::PixelLoad::Loading;
-        if !self.docs.iter().any(loading)
+        if loading == 0
             && let Some(i) = self.docs.iter().position(|d| d.quick && idle(d))
         {
             self.load_pixels(i, cx);
@@ -244,6 +254,8 @@ impl Workspace {
         if quick {
             self.spin_when_slow(id, cx);
         }
+        // Its pixels count from now on.
+        self.trim_pixels(cx);
         cx.spawn(async move |this, cx| {
             let got = cx
                 .background_executor()
@@ -285,6 +297,7 @@ impl Workspace {
                         d.pixels = super::PixelLoad::Failed(e.to_string());
                     }
                 }
+                w.run_waiting(cx);
                 cx.notify();
             });
         })
@@ -301,13 +314,13 @@ impl Workspace {
         // until the new one is ready.
         d.rendered_key = 0;
         d.before_for = None;
+        let id = d.id;
         self.keep_view(i, cx);
-        self.setup_preview.forget_renders();
-        if self.selected == Some(i) {
-            self.ensure_render(i, cx);
-            if self.compare.is_some() {
-                self.ensure_before(i, cx);
-            }
+        self.setup_preview.forget_renders(id);
+        // Also when it is not selected: its filmstrip cell shows it, and a survey can.
+        self.ensure_render(i, cx);
+        if self.selected == Some(i) && self.compare.is_some() {
+            self.ensure_before(i, cx);
         }
     }
 
@@ -349,8 +362,16 @@ impl Workspace {
         .detach();
     }
 
+    /// Reads the full pixels of document `i` again after that failed.
+    pub(super) fn retry_pixels(&mut self, i: usize, cx: &mut Context<Self>) {
+        let d = &mut self.docs[i];
+        d.pixels = super::PixelLoad::Idle;
+        d.slow = false;
+        cx.notify();
+    }
+
     /// Lets the full pixels of saved scans not looked at lately leave memory while open scans,
-    /// held partial rows and the scan in flight hold more than the memory budget
+    /// scans being read, held partial rows and the scan in flight hold more than the memory budget
     /// (`memory_budget`); they read back from the 3F when selected.
     pub(super) fn trim_pixels(&mut self, cx: &App) {
         let held: Vec<_> = (self.docs.iter().enumerate())
@@ -360,7 +381,12 @@ impl Workspace {
             .filter(|q| matches!(q.state, super::JobState::Scanning))
             .filter_map(|q| q.job.scan_bytes())
             .sum();
-        let others = self.partials.in_memory() + in_flight;
+        // As 16-bit RGB; a gray scan takes less.
+        let reading: u64 = (self.docs.iter())
+            .filter(|d| d.pixels == super::PixelLoad::Loading)
+            .map(|d| (d.doc().image.width() * d.doc().image.height()) as u64 * 6)
+            .sum();
+        let others = self.partials.in_memory() + in_flight + reading;
         for i in self.budget.to_unload(&held, others) {
             let d = &mut self.docs[i];
             let image = d.doc().image.resident().cloned();

@@ -975,6 +975,9 @@ impl Workspace {
                             w.set_mode(super::mode::OPENED, cx);
                             w.select(Some(i), cx);
                             w.status = t!("status-library-opened", name = row.title());
+                        } else {
+                            // Its filmstrip cell shows it.
+                            w.ensure_render(i, cx);
                         }
                         w.remember_recent(row.path.clone(), cx);
                         if let Some(l) = link {

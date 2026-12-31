@@ -42,6 +42,7 @@ mod focus;
 mod focus_check;
 mod frames;
 mod full_dust;
+mod full_view;
 mod fx;
 mod grid;
 mod help_panel;
@@ -803,9 +804,11 @@ pub struct Workspace {
     /// The Scan button's glow, a view of its own so its pulse redraws only itself; made on the
     /// first render.
     scan_glow: Option<Entity<crate::widgets::ScanGlow>>,
-    /// The Scan button's spinner while a scan runs, a view of its own for the same reason.
     /// The spinner on a picture that is not at its full quality yet.
     load_spinner: Option<Entity<crate::widgets::BusySpinner>>,
+    /// Fits asked for before the full view was there.
+    waiting: Vec<full_view::Waiting>,
+    /// The Scan button's spinner while a scan runs, a view of its own for the same reason.
     scan_spinner: Option<Entity<crate::widgets::ScanSpinner>>,
     /// A clipping overlay switched on after a render is being made (`ensure_clip_overlays`).
     making_clip_overlays: bool,
@@ -1196,6 +1199,7 @@ impl Workspace {
             perf_ticker: None,
             scan_glow: None,
             load_spinner: None,
+            waiting: Vec::new(),
             scan_spinner: None,
             making_clip_overlays: false,
             collapsed,

@@ -1,0 +1,68 @@
+# While a scan still shows the small preview stored in its file: Auto waits for the full picture, at
+# most two files are read at once, and a scan that cannot be read says so and can be tried again.
+# env: FLEXDRUM_UITEST_ANIMATE=1
+checker-fixture scans/a.fff
+checker-fixture scans/b.fff
+checker-fixture scans/c.fff
+checker-fixture scans/d.fff
+checker-fixture scans/e.fff
+# One pixel makes each its own scan: equal ones share their place in the cache.
+flip-byte scans/b.fff 10000000
+flip-byte scans/c.fff 10000002
+flip-byte scans/d.fff 10000004
+flip-byte scans/e.fff 10000006
+click-id library
+library-import scans
+wait-for Library: 5 added
+click-id mode-edit
+idle 10
+click-id rail-light
+load-hold
+click-id strip-lib-0
+wait-for current=true
+click-id auto
+expect auto_done=false
+load-release
+idle 60
+expect view: 2400x1761 preview=false
+expect auto_done=true
+# Another picture is selected before the scan is there: Auto does not change that one.
+load-hold
+click-id strip-lib-1
+wait-for selected: Some(1)
+wait-for current=true
+expect preview=true
+click-id auto
+expect auto_done=false
+click-id doc-0
+wait-for selected: Some(0)
+load-release
+idle 60
+expect status: No change: you selected a different picture before the scan was fully loaded.
+click-id doc-1
+expect auto_done=false
+# With two files being read, the third waits for its turn. Its file goes away before that.
+load-hold
+click-id strip-lib-2
+wait-for selected: Some(2)
+expect preview=true
+click-id strip-lib-3
+wait-for selected: Some(3)
+expect preview=true
+click-id strip-lib-4
+wait-for selected: Some(4)
+wait-for current=true
+expect preview=true
+rename scans/e.fff scans/away.fff
+load-release
+idle 60
+expect status: Cannot read the full scan of e
+expect-hidden viewer-loading
+expect-visible viewer-loading-failed
+shot open-quick-failed.png
+# The disk is there again.
+rename scans/away.fff scans/e.fff
+click-id viewer-loading-failed
+idle 60
+expect view: 2400x1761 preview=false
+expect-hidden viewer-loading-failed
