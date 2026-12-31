@@ -40,6 +40,8 @@ connect automatically to the only scanner present.
   device buttons) connects when the user has turned it off and on.
 - The toolbar shows Reconnect whenever a lost connection has not come back; the status line
   says "Reconnected to ..." and to retry the failed jobs.
+- When the loss cut off work with the film holder pulled in, the new connection first sends STOP,
+  so the holder comes back out (robust-transport.md).
 
 ### Decisions
 

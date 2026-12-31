@@ -693,6 +693,12 @@ struct Faults {
     dim_holder_reads: u32,
     stalled: bool,
     unplugged: bool,
+    /// The drum holds the film holder: a holder read or a scan pulled it in, and no STOP sent it
+    /// back yet. Kept here because it outlives the connection.
+    pulled_in: bool,
+    /// A focus sweep parked the drum on its film line: STOP leaves the holder in until an image
+    /// scan has started (848, `Scanner::check_focus_from`).
+    parked: bool,
 }
 
 /// What a fault does to one command.
@@ -823,6 +829,18 @@ impl SimFaults {
 
     pub fn unplugged(&self) -> bool {
         self.0.lock().unwrap().unplugged
+    }
+
+    /// Puts the cable back into a scanner that stayed on: the film holder is where it was.
+    pub fn plug_in(&self) {
+        self.0.lock().unwrap().unplugged = false;
+    }
+
+    /// The film holder is still pulled into the drum: no STOP came since the last holder read or
+    /// scan, or a focus sweep was the last to move it, and the scanner was not powered on afresh
+    /// ([`SimFaults::replug`]).
+    pub fn pulled_in(&self) -> bool {
+        self.0.lock().unwrap().pulled_in
     }
 
     /// Applies one fault by name: `busy=N`, `busy-reads=N`, `busy-status=[OP:]N` (N a count or
@@ -1817,6 +1835,7 @@ impl Sim848 {
                 };
                 self.dim_light = self.mode == Mode::FrameId && {
                     let mut f = self.faults.0.lock().unwrap();
+                    f.pulled_in = true;
                     let dim = f.dim_holder_reads > 0;
                     f.dim_holder_reads = f.dim_holder_reads.saturating_sub(1);
                     dim
@@ -1828,6 +1847,8 @@ impl Sim848 {
                 self.mode = Mode::Focus;
                 self.line = 0;
                 self.focus_rows = None;
+                let mut f = self.faults.0.lock().unwrap();
+                (f.pulled_in, f.parked) = (true, true);
                 buf.fill(0);
                 Ok(buf.len())
             }
@@ -1835,6 +1856,10 @@ impl Sim848 {
                 self.line_factor = self.image_line_factor().ok_or_else(|| illegal(0x26))?;
                 self.mode = Mode::Image;
                 self.line = 0;
+                {
+                    let mut f = self.faults.0.lock().unwrap();
+                    (f.pulled_in, f.parked) = (true, false);
+                }
                 self.scanned = if self.faults.0.lock().unwrap().slow_lines.is_some() {
                     0
                 } else {
@@ -1868,6 +1893,8 @@ impl Sim848 {
             (0xDB, _) => {
                 self.mode = Mode::Idle;
                 self.focus_rows = None;
+                let mut f = self.faults.0.lock().unwrap();
+                f.pulled_in = f.parked;
                 Ok(0)
             }
             // MoveMotor with option 5 takes the drum home (`MoveMotor(1, 0, 5)`).

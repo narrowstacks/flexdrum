@@ -85,6 +85,7 @@ impl Workspace {
         let file = logging::current_file();
         let exists = file.as_ref().is_some_and(|f| f.is_file());
         let backups = config_dir().scanners();
+        let recordings = config_dir().recordings();
         let log_buttons = div()
             .h_flex()
             .gap_2()
@@ -269,6 +270,36 @@ impl Workspace {
                     .unavailable(!backups.is_dir())
                     .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&backups))),
                 ),
+                None,
+                cx,
+            ))
+            .child(Self::pref_row_info(
+                &t!("prefs-dev-recording"),
+                Some(t!("prefs-dev-recording", "info")),
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .child(Self::pref_check(
+                        "pref-record-scanner",
+                        t!("prefs-dev-recording-check"),
+                        s.record_scanner,
+                        |s| s.dev.record_scanner = !s.dev.record_scanner,
+                        cx,
+                    ))
+                    .child(
+                        div().h_flex().child(tid(
+                            "pref-show-recordings",
+                            button(
+                                "pref-show-recordings",
+                                ButtonKind::Secondary,
+                                ButtonSize::Small,
+                                cx,
+                            )
+                            .label(t!("prefs-dev-show-recordings", os = crate::i18n::os()))
+                            .unavailable(!recordings.is_dir())
+                            .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&recordings))),
+                        )),
+                    ),
                 None,
                 cx,
             ))

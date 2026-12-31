@@ -273,6 +273,11 @@ pub struct Scanner {
     pending_warnings: Vec<String>,
 }
 
+/// READ's "line not ready" answer: a payload starting FF FF FF FF (`CheckCustomBusy`).
+pub(crate) fn line_not_ready(d: &[u8]) -> bool {
+    d.starts_with(&[0xFF; 4])
+}
+
 impl Scanner {
     /// Identifies the device. A model the driver cannot scan with yet is refused. A protocol 1
     /// scanner may need its firmware first: [`Scanner::needs_code`].
@@ -463,15 +468,11 @@ impl Scanner {
     ) -> Result<Vec<u8>> {
         debug_assert!(retry::resend_safe(c.bytes[0]), "{:02x}", c.bytes[0]);
         self.with_clock(|s, clock| {
-            RetryPolicy::busy(deadline).run(clock, obs, what, || {
-                match s.exec(c, None, TIMEOUT) {
-                    // "Line not ready" comes back as a payload starting FF FF FF FF
-                    // (`CheckCustomBusy`).
-                    Ok(d) if c.bytes[0] == 0x28 && d.len() >= 4 && d[..4] == [0xFF; 4] => Ok(None),
-                    Ok(d) => Ok(Some(d)),
-                    Err(Error::Transport(TransportError::Busy)) => Ok(None),
-                    Err(e) => Err(e),
-                }
+            RetryPolicy::busy(deadline).run(clock, obs, what, || match s.exec(c, None, TIMEOUT) {
+                Ok(d) if c.bytes[0] == 0x28 && line_not_ready(&d) => Ok(None),
+                Ok(d) => Ok(Some(d)),
+                Err(Error::Transport(TransportError::Busy)) => Ok(None),
+                Err(e) => Err(e),
             })
         })
     }
@@ -1001,6 +1002,20 @@ impl Scanner {
         Err(Error::InvalidRequest(
             "the scanner is not set up for this scan; check the position of its slide table".into(),
         ))
+    }
+
+    /// Ends whatever an earlier connection left running, for a scanner connected again after the
+    /// connection was lost in the middle of a scan, a preview, a focus sweep or a holder read:
+    /// STOP, then a wait for idle. A scanner that stayed on (a pulled cable) still holds the film
+    /// holder, and STOP sends it back, as it does after a holder read on the 848 (2026-12-18).
+    /// After a focus sweep STOP does not return it, and drum home does not either
+    /// ([`Scanner::check_focus_from`]): then the end of the next preview or scan does. Protocol 1
+    /// scanners get nothing.
+    pub fn end_interrupted(&mut self) -> Result<()> {
+        match self.model.protocol() {
+            Protocol::One => Ok(()),
+            Protocol::Two => self.settle(None),
+        }
     }
 
     /// Sends STOP and waits for idle after a scan, unless the scanner is gone. After a timeout

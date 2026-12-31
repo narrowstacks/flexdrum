@@ -415,7 +415,7 @@ flexctl bringup run [--sim] [--device ID] [--out DIR] [--holders A,B] [--preview
                     [--firmware DIR] [--ignore-firmware] [--extra-probes]
 flexctl bringup usage BUNDLE [--sim] [--device ID] [--label TEXT]
 flexctl bringup replay BUNDLE [--out DIR] [--previews]
-flexctl bringup fixture BUNDLE OUT
+flexctl bringup fixture BUNDLE OUT [--thin]
 flexctl bringup state-diff OLD.json NEW.json
 ```
 
@@ -436,7 +436,9 @@ since FlexColor would load the files first. A copy of the state backup is kept i
 first sample (to find the unit of the time counters). `replay` runs the session again against the
 bundle's recording, with the recorded answers, and exits 3 at the first command the driver now
 sends differently; `--previews` rebuilds each preview as a 3F. `fixture` copies a bundle with
-the serial number and board ids replaced and checks the copy still replays. `state-diff` prints
+the serial number and board ids replaced and checks the copy still replays; `--thin` also makes
+it small, with every command kept but the first image lines of each preview and scan repeated in
+place of the rest. `state-diff` prints
 what changed between two state backups (exit 3 when something did).
 
 The session plan for the first hardware run is
