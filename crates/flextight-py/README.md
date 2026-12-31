@@ -4,9 +4,11 @@ Drive Hasselblad/Imacon Flextight film scanners from Python. Scans come back as 
 RGB numpy arrays. The package wraps `flextight::api`, the stable entry point of Flexdrum's
 MIT-licensed scanner driver, so it makes the same scans as Flexdrum's app and `flexctl`.
 
-Status: only the Flextight 848 is supported, and these bindings have so far run only against
-the driver's simulator. Do not rely on them with a real scanner until they have been tested on
-one.
+Status: an alpha. These bindings have so far run only against the driver's simulators, so do not
+rely on them with a real scanner until they have been tested on one. The driver itself has scanned
+with a real Flextight 848 and Flextight Photo; it runs the other models only in simulators. The
+bindings cannot yet send a Photo, Precision or Progression the firmware that it needs each time it
+is turned on.
 
 ## Install
 
@@ -27,7 +29,7 @@ which this project cannot ship; see `Session.load_firmware`.
 import threading
 import flextight
 
-devices = flextight.list_devices()          # include_sim=True adds the simulator
+devices = flextight.list_devices()          # include_sim=True adds the simulators
 with flextight.Session.open(devices[0].id) as s:
     caps = s.capabilities                    # frames with their dpis, max_area_mm, films
     holder = s.detect_holder()               # reads the holder's code strip once

@@ -498,7 +498,7 @@ impl Drop for Entered<'_> {
     }
 }
 
-/// Every Flextight connected, plus the simulator when `include_sim`.
+/// Every Flextight connected, plus a simulator of each supported model when `include_sim`.
 #[pyfunction]
 #[pyo3(signature = (include_sim = false))]
 fn list_devices(py: Python<'_>, include_sim: bool) -> PyResult<Vec<DeviceInfo>> {

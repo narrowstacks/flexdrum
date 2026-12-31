@@ -3,7 +3,7 @@ name = "flextight-transport"
 description = "Per-OS SCSI pass-through shim for Flextight scanners (macOS SCSITask, Linux SG_IO, Windows scsiscan)"
 # Its own version, not the app's: bump it (and the workspace dependency) only when this crate
 # changes, by semver. See docs/releasing.md, Publishing the libraries.
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 license = "MIT"
 repository.workspace = true
