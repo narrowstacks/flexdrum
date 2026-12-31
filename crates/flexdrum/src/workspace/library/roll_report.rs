@@ -16,6 +16,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::super::pick::pick_new_path;
+use super::super::status::outcome;
 use super::{
     ButtonKind, ButtonSize, IconName, TextRole, TextRoleExt, Workspace, button, icon, palette,
     section_header, tid,
@@ -114,7 +115,7 @@ impl Workspace {
                         r.report = Some(Arc::new(rep));
                         r.scans = scans;
                     }
-                    Err(e) => w.status = t!("status-report-error", error = e.to_string()),
+                    Err(e) => w.tell_failed(t!("status-report-error", error = e.to_string())),
                 }
                 cx.notify();
             });
@@ -146,10 +147,13 @@ impl Workspace {
             .unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
         let name = t!("report-csv-name", roll = self.roll_label(&roll));
         pick_new_path(cx, &dir, Some(&name), move |w, path, cx| {
-            w.status = match std::fs::write(&path, rep.to_csv()) {
+            let result = std::fs::write(&path, rep.to_csv());
+            let mark = outcome(&result);
+            w.status = match result {
                 Ok(()) => t!("status-report-saved", path = path.display().to_string()),
                 Err(e) => t!("status-report-not-saved", error = e.to_string()),
             };
+            w.mark_status(mark);
             cx.notify();
         });
     }

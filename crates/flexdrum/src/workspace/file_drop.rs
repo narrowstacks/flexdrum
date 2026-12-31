@@ -83,7 +83,7 @@ impl Workspace {
         // After the import's own status, so the skipped count shows; the import's result
         // replaces it when it is done.
         if plan.skipped > 0 {
-            self.status = t!("status-drop-skipped", count = plan.skipped);
+            self.tell_warning(t!("status-drop-skipped", count = plan.skipped));
         }
         cx.notify();
     }

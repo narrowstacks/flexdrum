@@ -16,10 +16,12 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::status::outcome;
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 use crate::workspace::help_panel::help_area;
 use crate::workspace::saved_scanners::same_host;
@@ -540,7 +542,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mark = outcome(&r);
         self.status = paired_status(address, &r);
+        self.mark_status(mark);
         let (mut connect_now, mut unsaved) = (false, false);
         if let Some(n) = &mut self.network_inputs {
             n.pairing = false;
@@ -590,6 +594,9 @@ impl Workspace {
                     n.secret_note = note;
                 }
             }
+        }
+        if unsaved {
+            self.mark_status(Status::Warn);
         }
         if connect_now {
             if self.sheet == Some(Sheet::Pair) {
@@ -903,12 +910,7 @@ impl Workspace {
                     ),
             )
             .when_some(n.pair_error.clone(), |d, why| {
-                d.child(
-                    tid("pair-error", div())
-                        .text_role(TextRole::Caption, cx)
-                        .text_color(p.warn)
-                        .child(why),
-                )
+                d.child(tid("pair-error", div()).child(status_caption(Status::Error, why, cx)))
             })
     }
 
@@ -1177,7 +1179,7 @@ impl Workspace {
             Some(Err(why)) => {
                 self.access.failed = Some(why.clone());
                 self.access.no_scanner = false;
-                self.status = why;
+                self.tell_failed(why);
             }
             None => {}
         }

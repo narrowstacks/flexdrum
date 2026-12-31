@@ -4,9 +4,11 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::pick::{PickKind, pick_path};
+use super::status::outcome;
 use crate::doc::Kind;
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor};
 use crate::t;
+use crate::widgets::status::Status;
 
 impl Workspace {
     // ---- custom holders --------------------------------------------------------------------
@@ -89,11 +91,19 @@ impl Workspace {
             &t!("library-import-button"),
             |w, path, cx| {
                 let result = w.profiles.update(cx, |p, cx| {
-                    let r = p.store.import_flexcolor(&path);
+                    let r = p.store.import_flexcolor(&path).map_err(|e| e.to_string());
                     p.save();
                     cx.notify();
-                    r
+                    // Holders that are not on the disk are gone after a restart.
+                    match &p.error {
+                        Some(e) => r.and(Err(e.clone())),
+                        None => r,
+                    }
                 });
+                let mark = match &result {
+                    Ok(0) => Status::Warn,
+                    result => outcome(result),
+                };
                 w.status = match result {
                     Ok(n) => t!(
                         "holders-imported",
@@ -103,9 +113,10 @@ impl Workspace {
                     Err(e) => t!(
                         "holders-import-failed",
                         path = path.display().to_string(),
-                        error = e.to_string()
+                        error = e
                     ),
                 };
+                w.mark_status(mark);
                 cx.notify();
             },
         );
