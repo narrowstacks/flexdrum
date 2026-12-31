@@ -1,0 +1,21 @@
+name: Feature request
+description: Ask for something new, or for a change to something that Flexdrum does now.
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Tell us about the job, and what makes it slow, difficult or impossible now.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you want Flexdrum to do?
+      description: If you have an idea for how it works, write it here. For a change to something on the screen, add a screenshot of how it looks now.
+  - type: textarea
+    id: other-software
+    attributes:
+      label: Does FlexColor or other software do this?
+      description: If it does, write the name and the version, and where to find the feature. A screenshot helps.
