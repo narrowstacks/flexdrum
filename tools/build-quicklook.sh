@@ -21,7 +21,7 @@ mkdir -p "$work" "$app/Contents/PlugIns"
 
 for t in $targets; do
     rustup target add "$t" >/dev/null 2>&1 || true
-    MACOSX_DEPLOYMENT_TARGET=$min cargo build --release --locked -p flexdrum-quicklook --target "$t"
+    MACOSX_DEPLOYMENT_TARGET=$min cargo build --profile dist --locked -p flexdrum-quicklook --target "$t"
 done
 
 # name:module:swift source dir:framework
@@ -38,9 +38,9 @@ for spec in "FlexdrumThumbnail:thumbnail:QuickLookThumbnailing" "FlexdrumPreview
             -target "$arch-apple-macos$min" \
             -import-objc-header "$src/include/flexdrum_quicklook.h" \
             "$src/macos/FlexdrumImage.swift" "$src/macos/$dir/"*.swift \
-            "$target_dir/$t/release/libflexdrum_quicklook.a" \
+            "$target_dir/$t/dist/libflexdrum_quicklook.a" \
             -framework "$framework" -framework ImageIO \
-            -Xlinker -e -Xlinker _NSExtensionMain -o "$out"
+            -Xlinker -dead_strip -Xlinker -x -Xlinker -e -Xlinker _NSExtensionMain -o "$out"
         slices="$slices $out"
     done
     appex="$app/Contents/PlugIns/$name.appex"

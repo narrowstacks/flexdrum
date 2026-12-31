@@ -13,8 +13,8 @@ case "$arch" in
     aarch64 | arm64) arch=aarch64 debarch=arm64 ;;
     *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
 esac
-cargo build --release --locked -p flexdrum -p flexctl
-bin="${CARGO_TARGET_DIR:-target}/release"
+cargo build --profile dist --locked -p flexdrum -p flexctl
+bin="${CARGO_TARGET_DIR:-target}/dist"
 
 # The files both packages carry, laid out under /usr.
 install_usr() { # destination root

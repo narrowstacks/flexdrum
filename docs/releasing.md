@@ -170,6 +170,10 @@ SPARKLE_ED_PRIVATE_KEY=... tools/release/appcast.py macos --version <v> --build 
 key: `FLEXDRUM_UPDATE_KEY=<base64 public key> tools/release/macos.sh` (the environment wins over
 `update.env`).
 
+The scripts build with the `dist` profile, which is smaller and slower to link than `release`, and has
+no symbol names (`docs/perf/binary-size.md`). To read a crash report, build the same commit with
+`CARGO_PROFILE_DIST_STRIP=none`.
+
 The Release workflow builds the two Mac architectures at once on separate runners
 (`tools/release/macos-slice.sh <target>`, which writes `dist/slices/<target>/`) and runs
 `macos.sh` with `UNIVERSAL_SLICES=dist/slices`, so it merges those instead of building.

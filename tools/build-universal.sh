@@ -24,10 +24,10 @@ for t in $targets; do
             # Own target dir: cargo does not track the deployment target for pure Rust crates,
             # so sharing one with the 11.0 builds could reuse objects built for 11.0. The cc
             # crate for the C shim reads MACOSX_DEPLOYMENT_TARGET too.
-            MACOSX_DEPLOYMENT_TARGET="$FLEXCTL_X86_TARGET" cargo build --release --locked -p "$p" \
+            MACOSX_DEPLOYMENT_TARGET="$FLEXCTL_X86_TARGET" cargo build --profile dist --locked -p "$p" \
                 --target "$t" --target-dir "${CARGO_TARGET_DIR:-target}/min-$FLEXCTL_X86_TARGET"
         else
-            cargo build --release --locked -p "$p" --target "$t"
+            cargo build --profile dist --locked -p "$p" --target "$t"
         fi
     done
 done
@@ -35,9 +35,9 @@ slice_path() { # package target
     if [ -n "${UNIVERSAL_SLICES:-}" ]; then
         echo "$UNIVERSAL_SLICES/$2/$1"
     elif [ "$1" = flexctl ] && [ "$2" = x86_64-apple-darwin ]; then
-        echo "${CARGO_TARGET_DIR:-target}/min-$FLEXCTL_X86_TARGET/$2/release/$1"
+        echo "${CARGO_TARGET_DIR:-target}/min-$FLEXCTL_X86_TARGET/$2/dist/$1"
     else
-        echo "${CARGO_TARGET_DIR:-target}/$2/release/$1"
+        echo "${CARGO_TARGET_DIR:-target}/$2/dist/$1"
     fi
 }
 mkdir -p dist

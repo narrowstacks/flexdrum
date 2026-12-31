@@ -87,14 +87,14 @@ function Invoke-Sign([string[]]$files) { & $signScript @files }
 $signing = [bool]($env:WINDOWS_SIGN_PFX_B64 -or $env:AZURE_SIGNING_ENDPOINT)
 
 Step "Building flexdrum and flexctl $version for $triple"
-Invoke-Checked cargo @('build', '--release', '--locked', '-p', 'flexdrum', '-p', 'flexctl', '--target', $triple)
+Invoke-Checked cargo @('build', '--profile', 'dist', '--locked', '-p', 'flexdrum', '-p', 'flexctl', '--target', $triple)
 
 Step "Staging in $stage"
 $ws = Get-WinSparkle
 $wsArch = if ($Arch -eq "arm64") { "ARM64" } else { "x64" }
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage, dist | Out-Null
-Copy-Item "$target\$triple\release\flexdrum.exe", "$target\$triple\release\flexctl.exe" $stage
+Copy-Item "$target\$triple\dist\flexdrum.exe", "$target\$triple\dist\flexctl.exe" $stage
 Copy-Item "$ws\$wsArch\Release\WinSparkle.dll" $stage
 Copy-Item "$ws\COPYING" (Join-Path $stage 'WinSparkle-LICENSE.txt')
 Invoke-Sign @((Join-Path $stage 'flexdrum.exe'), (Join-Path $stage 'flexctl.exe'))
