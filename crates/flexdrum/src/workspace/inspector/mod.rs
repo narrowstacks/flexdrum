@@ -13,7 +13,6 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::help_panel::help_id;
-use super::panels::RIGHT_W;
 use super::shortcuts;
 use super::testid::tid;
 use super::tools::Tool;
@@ -407,7 +406,7 @@ impl Workspace {
         let develop = tab == InspectorTab::Develop;
         let column = div()
             .v_flex()
-            .w(RIGHT_W)
+            .w(self.controls_w())
             .flex_shrink_0()
             .h_full()
             .children(core)

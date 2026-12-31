@@ -402,6 +402,14 @@ impl Workspace {
         self.tools_ui.in_card.get()
     }
 
+    /// The width of the panel that the tool drawn now goes in.
+    pub(super) fn tool_w(&self) -> Pixels {
+        match self.drawing_card() {
+            true => cards::CARD_W,
+            false => self.controls_w(),
+        }
+    }
+
     /// The buttons at the end of a tool's title: keep it open, and take it out into a card.
     pub(super) fn title_buttons(&self, tool: Tool, cx: &mut Context<Self>) -> Div {
         let id = tool.id();

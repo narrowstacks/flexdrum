@@ -5,13 +5,14 @@
 use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
-use super::super::panels::RIGHT_W;
 use super::super::testid::tid;
 use super::super::{Mode, Workspace};
 use super::Tool;
 use super::place::{Place, ToolCard, fit};
 use crate::widgets::{Follow, follow_pointer, over_picture, popover_surface};
 
+/// The width of a card. The inspector's width does not change it.
+pub(super) const CARD_W: Pixels = px(300.);
 /// The pointer must move this far before a press on a title moves the card.
 const START: f32 = 3.;
 
@@ -40,13 +41,13 @@ impl Workspace {
     }
 
     fn card_at(&self, c: &ToolCard) -> (f32, f32) {
-        fit((c.x, c.y), RIGHT_W.into(), self.card_area())
+        fit((c.x, c.y), CARD_W.into(), self.card_area())
     }
 
     pub(super) fn pop_tool_out(&mut self, tool: Tool, cx: &mut Context<Self>) {
         // No card shows yet, so the area is not known: the viewer fills it.
         let w = f32::from(self.viewer_bounds.get().size.width - self.side_reach());
-        self.settings.open_tools.pop_out(tool, RIGHT_W.into(), w);
+        self.settings.open_tools.pop_out(tool, CARD_W.into(), w);
         self.show_tool(tool, cx);
     }
 
@@ -83,7 +84,7 @@ impl Workspace {
                 d.moving |= f32::from(by.x).hypot(f32::from(by.y)) > START;
                 if d.moving {
                     let to = (f32::from(p.x) - d.grab.0, f32::from(p.y) - d.grab.1);
-                    let to = fit(to, RIGHT_W.into(), area);
+                    let to = fit(to, CARD_W.into(), area);
                     self.settings.open_tools.move_card(d.tool, to);
                     self.notify_cards(cx);
                 }
@@ -137,7 +138,7 @@ impl Workspace {
                 .overflow_y_scroll();
             let card = popover_surface(cx).id(SharedString::from(id.clone()));
             let card = over_picture(card, &self.focus)
-                .w(RIGHT_W)
+                .w(CARD_W)
                 .max_h_full()
                 .v_flex()
                 .child(self.tool_body(c.tool, body, cx));

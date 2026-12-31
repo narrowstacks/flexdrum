@@ -8,7 +8,7 @@ use gpui_kit::*;
 
 use super::batch_export::ExportState;
 use super::job_log::DragJob;
-use super::panels::{GAP, SCAN_FLOAT_INSET, SCAN_FLOAT_W, inspector_reach};
+use super::panels::{GAP, SCAN_FLOAT_INSET, SCAN_FLOAT_W};
 use super::scan_progress::JobPhase;
 use super::testid::tid;
 use super::{JobState, QueueItem, Workspace};
@@ -557,7 +557,7 @@ impl Workspace {
             };
         let right = popover_right(
             (self.mode().shows_viewer() && self.editor.is_none() && self.settings.show_right)
-                .then(|| inspector_reach(self.mode())),
+                .then(|| self.inspector_reach()),
             self.help_docked(),
             super::panels::scan_buttons(
                 self.mode().shows_viewer() && self.editor.is_none(),

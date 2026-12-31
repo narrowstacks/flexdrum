@@ -3,7 +3,7 @@ title: Develop a scan
 description: The tools of Edit, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
+elements: inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
 ---
 In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
@@ -22,6 +22,12 @@ The rail on the right side of the inspector has all tools. Click a tool to open 
 A dot next to an icon tells you that the tool has changes on the selected picture. A tool that looks dimmer has nothing to change on this picture. Put the pointer on it to see why.
 
 To use the rail with the keyboard, press Shift+Tab until it has the focus. Press the up and down arrow keys to move, and press Enter to open or close a tool.
+
+### Make the inspector wider
+
+Drag the left edge of the inspector to make it wider or narrower. A wide inspector has longer sliders, and the curve gets larger. Double-click the edge for the normal width. With the keyboard, press Shift+Tab until the edge has the focus, then press the left or right arrow key. Hold Shift for larger steps.
+
+In a small window, the inspector becomes narrower so that the picture has more room. When you make the window larger, your width comes back.
 
 ### Use several tools at once
 

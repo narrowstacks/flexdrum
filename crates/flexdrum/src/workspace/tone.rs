@@ -20,6 +20,7 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::*;
 
 use super::Workspace;
+use super::panels::RIGHT_W;
 use super::prefs::NeutralPreset;
 use super::testid::tid;
 use super::tools::Tool;
@@ -65,8 +66,14 @@ const GRAB: f32 = 8.0;
 /// A curve's points and the plot sampled from them.
 type CurveSamples = (Vec<(i64, i64)>, Rc<Vec<f32>>);
 
-/// Height of the curve editor.
-const CURVE_H: f32 = 196.0;
+/// Height of the curve editor in a panel of the normal width, and in the widest.
+const CURVE_H: (f32, f32) = (196.0, 280.0);
+
+/// The curve grows with the panel, so that a wide one is not all width.
+fn curve_h(panel: f32) -> f32 {
+    let normal = f32::from(RIGHT_W);
+    (CURVE_H.0 + (panel - normal) * 0.6).clamp(CURVE_H.0, CURVE_H.1)
+}
 /// Room around the curve's square so its end points show whole.
 const PAD: f32 = 6.0;
 
@@ -1315,7 +1322,7 @@ impl Workspace {
                 .id("curve-editor")
                 .w_full()
                 .flex_shrink_0()
-                .h(px(CURVE_H))
+                .h(px(curve_h(self.tool_w().into())))
                 .rounded(px(4.))
                 .border_1()
                 .border_color(p.border)
@@ -1689,7 +1696,7 @@ pub(super) fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f3
 
 #[cfg(test)]
 mod tests {
-    use super::{BINS, Histogram, curve_histogram, end_corner, move_point};
+    use super::{BINS, Histogram, curve_h, curve_histogram, end_corner, move_point};
     use flexdrum_imaging::curves;
 
     fn hist() -> Histogram {
@@ -1701,6 +1708,13 @@ mod tests {
             channels: vec![c; 3],
             gray: false,
         }
+    }
+
+    #[test]
+    fn the_curve_grows_with_the_panel() {
+        assert_eq!(curve_h(280.), 196.);
+        assert_eq!(curve_h(300.), 196.);
+        assert_eq!(curve_h(440.), 280.);
     }
 
     #[test]
