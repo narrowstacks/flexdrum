@@ -6,6 +6,8 @@ mod cards;
 mod changed;
 mod place;
 mod rail;
+mod sets;
+mod sets_menu;
 mod without;
 
 use std::cell::Cell;
@@ -20,6 +22,7 @@ use gpui_kit::*;
 
 pub(super) use place::OpenTools;
 use place::Place;
+pub(super) use sets::ToolSets;
 pub(super) use without::ToolsOff;
 
 use super::help_panel::help_area;
@@ -299,6 +302,7 @@ pub(super) struct ToolsUi {
     /// The scroll of each tool's card, in the order of [`TOOLS`].
     card_scroll: [ScrollHandle; TOOLS.len()],
     rail: rail::RailUi,
+    naming: Option<sets_menu::Naming>,
 }
 
 impl ToolsUi {
@@ -310,6 +314,7 @@ impl ToolsUi {
             in_card: Cell::new(None),
             card_scroll: Default::default(),
             rail: rail::RailUi::new(cx),
+            naming: None,
         }
     }
 }
@@ -533,11 +538,12 @@ impl Workspace {
             .map(|c| format!("{}@{:.0},{:.0}", c.tool.id(), c.x, c.y))
             .collect();
         format!(
-            "tools: current={current} kept=[{}] cards=[{}] curves-shown={} off={}\n",
+            "tools: current={current} kept=[{}] cards=[{}] curves-shown={} off={} sets={}\n",
             kept.join(" "),
             cards.join(" "),
             self.tool_shown(Tool::Curves),
-            self.tools_off_state()
+            self.tools_off_state(),
+            self.sets_state()
         )
     }
 }

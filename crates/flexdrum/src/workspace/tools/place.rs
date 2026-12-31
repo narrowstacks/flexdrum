@@ -62,7 +62,7 @@ fn known_one<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Tool>, D::Error> 
 
 /// The entries of a list that this version knows, so a tool of a later version does not lose the
 /// whole settings file.
-fn known<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(
+pub(super) fn known<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(
     d: D,
 ) -> Result<Vec<T>, D::Error> {
     let all = Vec::<serde_json::Value>::deserialize(d)?;

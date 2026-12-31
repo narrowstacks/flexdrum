@@ -58,6 +58,7 @@ gpui_kit::assets::icon_assets!(
         KeyRound,
         Keyboard,
         Layers,
+        LayoutList,
         LibraryBig,
         Link,
         ListOrdered,

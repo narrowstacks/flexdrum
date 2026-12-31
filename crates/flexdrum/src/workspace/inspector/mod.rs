@@ -452,6 +452,11 @@ impl Workspace {
             .h_full()
             .children(core)
             .children(histogram)
+            .children(
+                (mode == Mode::Edit)
+                    .then(|| self.set_name_field(cx))
+                    .flatten(),
+            )
             .child(panel)
             .when(develop, |d| {
                 d.child(tid(

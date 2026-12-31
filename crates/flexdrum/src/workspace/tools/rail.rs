@@ -1,5 +1,6 @@
 //! The rail at the inspector's edge in Edit: one entry for each tool, and one for Info.
 
+use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use super::changed::changed;
@@ -165,7 +166,18 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &RailPress, _, cx| {
                 this.press_rail(entry(this.tools_ui.rail.at), cx)
             }));
-        tid("tools-rail", help_id("tools-rail", rail))
+        // The Sets button is no entry of the rail: the rail's keys do not reach it, and it stays
+        // in view when the rail scrolls.
+        let rail = tid("tools-rail", help_id("tools-rail", rail))
+            .h_auto()
+            .flex_1()
+            .min_h_0();
+        div()
+            .v_flex()
+            .h_full()
+            .flex_shrink_0()
+            .child(rail)
+            .child(self.sets_button(cx))
     }
 }
 

@@ -277,6 +277,22 @@ rail-info = Info
 rail-changed-tip = This tool has changes.
 # $tool: a tool's name. A screen reader says it.
 rail-changed-name = { $tool }, changed
+tool-sets = Sets
+    .tooltip = Open the tools for a job together, or save the open tools as a set
+tool-set-color = Color
+tool-set-cleanup = Cleanup
+tool-set-save = Save open tools...
+tool-set-replace = Replace with open tools
+tool-set-rename = Rename
+tool-set-delete = Delete
+tool-set-name = Name of the set
+tool-set-ok = Save
+tool-set-cancel = Cancel
+tool-set-name-empty = Type a name.
+tool-set-name-taken = A different set has this name. Type a new name.
+# $name: the name of a set of tools.
+status-tool-set-saved = Saved the set "{ $name }"
+status-tool-set-deleted = Deleted the set "{ $name }"
 no-tool-open = Select a tool on the right.
 tool-pin-tip = Keep this tool open at the top. Drag its title to change the order.
 tool-unpin-tip = Do not keep this tool open at the top
