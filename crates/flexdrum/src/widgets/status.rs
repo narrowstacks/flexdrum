@@ -44,17 +44,20 @@ impl Status {
 
 /// `text` after the icon of `status`. A long text wraps beside the icon.
 pub fn status_line(status: Status, text: impl Into<SharedString>, cx: &App) -> Div {
-    let p = palette(cx);
-    div()
-        .h_flex()
-        .items_start()
-        .gap_2()
-        .child(icon(status.icon()).small().text_color(status.color(&p)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_role(TextRole::Body, cx)
-                .child(text.into()),
-        )
+    line(status, text.into(), TextRole::Body, cx)
+}
+
+/// [`status_line`] in small text, for a narrow panel.
+pub fn status_caption(status: Status, text: impl Into<SharedString>, cx: &App) -> Div {
+    line(status, text.into(), TextRole::Caption, cx)
+}
+
+fn line(status: Status, text: SharedString, role: TextRole, cx: &App) -> Div {
+    let glyph = icon(status.icon()).text_color(status.color(&palette(cx)));
+    let row = div().h_flex().items_start();
+    match role {
+        TextRole::Caption => row.gap_1p5().child(glyph.xsmall()),
+        _ => row.gap_2().child(glyph.small()),
+    }
+    .child(div().flex_1().min_w_0().text_role(role, cx).child(text))
 }
