@@ -633,6 +633,8 @@ toolbar-scanner-not-responding = { $scanner } { $serial } (not responding)
 toolbar-scanner-disconnected = { $scanner } { $serial } (disconnected)
 
 status-not-connected = Not connected
+# In place of "Not connected" after the connection to a scanner broke.
+status-connection-lost = Connection lost
 status-reconnecting = Reconnecting...
 # A preview's progress. $task: what it is doing (Previewing 35 mm strip...); $percent: 0 to 100.
 status-progress = { $task } { $percent }%

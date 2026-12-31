@@ -23,6 +23,7 @@ use gpui_kit::*;
 
 use super::export_draft;
 use super::library::{InUse, refreshed};
+use super::status::outcome;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Kind;
@@ -538,12 +539,12 @@ impl Workspace {
                 }
             }
         }
-        self.status = if queued > 0 {
-            t!("status-batch-exporting", count = queued)
+        if queued > 0 {
+            self.status = t!("status-batch-exporting", count = queued);
         } else {
             let failed = failed_since(&self.bx.items, self.bx.batch_from);
-            t!("status-batch-done-failed", failed = failed)
-        };
+            self.tell_failed(t!("status-batch-done-failed", failed = failed));
+        }
         self.peek_drawer(cx);
         self.run_exports(cx);
     }
@@ -630,6 +631,7 @@ impl Workspace {
                         let done = e.clone();
                         w.log_export(&done, result.clone().map(|_| ()), crate::clock::now());
                     }
+                    let mark = outcome(&result);
                     w.status = match &result {
                         Ok(_) => t!("status-exported", path = item.path.display().to_string()),
                         Err(e) => t!(
@@ -641,10 +643,11 @@ impl Workspace {
                     if let Some(n) = &note {
                         w.status = with_note(&w.status, n);
                     }
+                    w.mark_status(mark);
                     if !w.bx.items.iter().any(|e| e.state == ExportState::Waiting) {
                         let failed = failed_since(&w.bx.items, w.bx.batch_from);
                         if failed > 0 {
-                            w.status = t!("status-batch-done-failed", failed = failed);
+                            w.tell_failed(t!("status-batch-done-failed", failed = failed));
                         }
                     }
                     w.run_exports(cx);

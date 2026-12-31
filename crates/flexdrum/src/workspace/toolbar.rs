@@ -429,6 +429,7 @@ impl Workspace {
         // The Details link shows when the text is probably cut short; a click on the text
         // opens the same card either way (issue 755).
         let status = self.status_line();
+        let mark = self.status_mark();
         let cut = super::message_details::status_cut(
             &status,
             f32::from(window.viewport_size().width),
@@ -448,18 +449,16 @@ impl Workspace {
                 div()
                     .h_flex()
                     .gap_1p5()
-                    .child(
-                        div()
-                            .size(px(7.))
-                            .rounded_full()
-                            .bg(if self.connected.is_some() {
-                                p.ok
-                            } else {
-                                p.muted.opacity(0.5)
-                            }),
-                    )
+                    .child(div().size(px(7.)).rounded_full().bg(
+                        match (&self.connected, self.lost) {
+                            (Some(_), _) => p.ok,
+                            (None, Some(_)) => p.warn,
+                            (None, None) => p.muted.opacity(0.5),
+                        },
+                    ))
                     .child(match &self.connected {
                         Some((n, s)) => format!("{n} {s}"),
+                        None if self.lost.is_some() => t!("status-connection-lost"),
                         None => t!("status-not-connected"),
                     }),
             )
@@ -469,11 +468,19 @@ impl Workspace {
                     .id("status-text")
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .text_color(p.muted)
+                    .h_flex()
+                    .gap_1()
+                    // A result reads stronger than routine feedback, and has its mark.
+                    .text_color(if mark.is_some() { p.fg } else { p.muted })
                     .cursor_pointer()
                     .hover(|d| d.text_color(p.fg))
-                    .child(status)
+                    .children(mark.map(|m| {
+                        icon(m.icon())
+                            .xsmall()
+                            .flex_shrink_0()
+                            .text_color(m.color(&p))
+                    }))
+                    .child(div().min_w_0().truncate().child(status))
                     .on_click(cx.listener(|this, _, _, cx| this.open_status_details(cx))),
             ))
             .when(cut, |bar| {

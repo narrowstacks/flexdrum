@@ -12,6 +12,7 @@ use super::{JobState, Workspace};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::status::Status;
 use crate::widgets::{
     ButtonKind, ButtonSize, Unavailable, button, float, popover_surface, tool_button,
 };
@@ -31,6 +32,8 @@ const PROGRESS_RESERVED: f32 = 320.;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Details {
     pub title: String,
+    /// The mark next to the title: the message's own, or an error for a failed job.
+    pub mark: Status,
     /// The whole message, never cut short.
     pub message: String,
     /// One line each: the scanner, the holder, the plan, the time.
@@ -87,6 +90,7 @@ impl Workspace {
     pub(super) fn status_details(&self) -> Details {
         Details {
             title: t!("details-status-title"),
+            mark: self.status_mark().unwrap_or(Status::Off),
             message: self.status_line(),
             facts: vec![
                 self.scanner_fact(),
@@ -121,6 +125,7 @@ impl Workspace {
         }
         Some(Details {
             title: t!("details-job-title", scan = self.job_label(id)),
+            mark: Status::Error,
             message,
             facts,
             job: Some(id),
@@ -206,15 +211,7 @@ impl Workspace {
         let header = div()
             .h_flex()
             .gap_2()
-            .child(
-                icon(if d.job.is_some() {
-                    IconName::TriangleAlert
-                } else {
-                    IconName::Info
-                })
-                .small()
-                .text_color(if d.job.is_some() { p.warn } else { p.muted }),
-            )
+            .child(icon(d.mark.icon()).small().text_color(d.mark.color(&p)))
             .child(
                 div()
                     .flex_1()
@@ -298,6 +295,7 @@ mod tests {
     fn details() -> Details {
         Details {
             title: "Crop 1: scan failed".into(),
+            mark: Status::Error,
             message: "Carefully remove the holder. Switch error (scanner error 0931).".into(),
             facts: vec![
                 "Scanner: Imacon Flextight 848 123".into(),

@@ -9,6 +9,7 @@ use crate::batch::{self, CropLook, EngineKind, Film, Resolution};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::status::{Status, status_line};
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, Unavailable, button, checkbox, segment, segmented,
     select_chrome, select_content, tool_button,
@@ -65,13 +66,11 @@ impl Workspace {
                 .when(warn, |d| {
                     d.child(tid(
                         "scan-warnings",
-                        div()
-                            .v_flex()
-                            .gap_0p5()
-                            .text_role(TextRole::Caption, cx)
-                            .numeric()
-                            .text_color(p.warn)
-                            .children(warnings),
+                        div().v_flex().gap_0p5().numeric().children(
+                            warnings
+                                .into_iter()
+                                .map(|w| status_line(Status::Warn, w, cx)),
+                        ),
                     ))
                 })
         } else {

@@ -4,6 +4,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::pick::{PickKind, pick_path};
+use super::status::outcome;
 use crate::doc::Kind;
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor};
 use crate::t;
@@ -94,6 +95,7 @@ impl Workspace {
                     cx.notify();
                     r
                 });
+                let mark = outcome(&result);
                 w.status = match result {
                     Ok(n) => t!(
                         "holders-imported",
@@ -106,6 +108,7 @@ impl Workspace {
                         error = e.to_string()
                     ),
                 };
+                w.mark_status(mark);
                 cx.notify();
             },
         );

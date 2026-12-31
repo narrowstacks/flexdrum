@@ -123,7 +123,7 @@ impl Workspace {
         let ui = &mut self.library;
         match loaded.scans {
             Ok(r) => ui.results = r,
-            Err(e) => self.status = t!("status-library-error", error = e.to_string()),
+            Err(e) => self.tell_failed(t!("status-library-error", error = e.to_string())),
         }
         ui.restack();
         ui.loaded = true;

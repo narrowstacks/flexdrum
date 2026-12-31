@@ -29,6 +29,7 @@ use gpui_kit::*;
 
 use super::pick::{PickKind, files_or_folders, mixes_files_and_folders, pick_path, pick_paths};
 use super::prefs::config_dir;
+use super::status::outcome;
 use super::strip_menu::StripCell;
 use super::tasks::Task;
 use super::testid::tid;
@@ -40,6 +41,7 @@ use crate::scan_cache;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
+use crate::widgets::status::{Status, status_line};
 use crate::widgets::tone::{row_muted, selection_fill, selection_ring};
 use crate::widgets::{
     ButtonKind, ButtonSize, GridPlace, SelectionExt, Unavailable, badge, button, lazy_cell,
@@ -349,6 +351,19 @@ fn when(secs: i64, now: Now) -> String {
     }
 }
 
+/// The mark of [`archive_status`]: a check only for a complete run that found no problem.
+fn archive_mark(backups: &BackupReport, checked: Option<&FixityReport>) -> Status {
+    if checked.is_some_and(|r| !r.problems.is_empty()) {
+        Status::Error
+    } else if !backups.unavailable.is_empty() {
+        Status::Warn
+    } else if backups.cancelled || checked.is_some_and(|r| r.cancelled) {
+        Status::Off
+    } else {
+        Status::Ok
+    }
+}
+
 /// The status after a search for backup copies and, when it ran, a check of the files: whether it
 /// was stopped, and which backup folders were not there.
 fn archive_status(backups: &BackupReport, checked: Option<&FixityReport>) -> String {
@@ -500,10 +515,10 @@ impl Workspace {
             return;
         }
         let Some(lib) = self.library.lib.clone() else {
-            self.status = t!(
+            self.tell_failed(t!(
                 "status-library-unavailable",
                 error = self.library.error.clone().unwrap_or_default()
-            );
+            ));
             cx.notify();
             return;
         };
@@ -546,6 +561,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.library.busy = None;
+                let mark = outcome(&rep);
                 w.status = match rep {
                     Ok(r) => {
                         for id in &r.scans {
@@ -566,6 +582,7 @@ impl Workspace {
                     }
                     Err(e) => t!("status-library-import-failed", error = e.to_string()),
                 };
+                w.mark_status(mark);
                 w.follow_library_folders();
                 w.refresh_library(cx);
             });
@@ -604,6 +621,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.library.busy = None;
+                let mark = match &rep {
+                    Ok(r) if r.still_missing > 0 => Status::Warn,
+                    r => outcome(r),
+                };
                 w.status = match rep {
                     Ok(r) => {
                         w.library_files_moved(&r.relinked, cx);
@@ -616,6 +637,7 @@ impl Workspace {
                     }
                     Err(e) => t!("status-library-relink-failed", error = e.to_string()),
                 };
+                w.mark_status(mark);
                 w.refresh_library(cx);
             });
         })
@@ -706,10 +728,15 @@ impl Workspace {
             let _: Result<(), _> = this.update(cx, |w, cx| {
                 w.library.busy = None;
                 w.library.check_cancel = None;
+                let mark = match &out {
+                    Ok((backups, checked)) => archive_mark(backups, checked.as_ref()),
+                    Err(_) => Status::Error,
+                };
                 w.status = match out {
                     Ok((backups, checked)) => archive_status(&backups, checked.as_ref()),
                     Err(e) => t!("status-library-check-failed", error = e.to_string()),
                 };
+                w.mark_status(mark);
                 w.refresh_library(cx);
             });
         })
@@ -737,7 +764,7 @@ impl Workspace {
         if let Some(lib) = &self.library.lib
             && let Err(e) = lib.remove_backup_folder(&dir)
         {
-            self.status = t!("status-library-error", error = e.to_string());
+            self.tell_failed(t!("status-library-error", error = e.to_string()));
         }
         self.refresh_library(cx);
     }
@@ -757,7 +784,7 @@ impl Workspace {
             move |w, r, cx| {
                 drop(held);
                 if let Err(e) = r {
-                    w.status = t!("status-library-error", error = e.to_string());
+                    w.tell_failed(t!("status-library-error", error = e.to_string()));
                 }
                 w.refresh_library(cx);
             },
@@ -781,7 +808,7 @@ impl Workspace {
     pub(super) fn rate_library_scan(&mut self, scan: i64, stars: u8, cx: &mut Context<Self>) {
         let Some(lib) = &self.library.lib else { return };
         if let Err(e) = lib.set_rating(&[scan], (stars > 0).then_some(stars)) {
-            self.status = t!("status-library-error", error = e.to_string());
+            self.tell_failed(t!("status-library-error", error = e.to_string()));
         }
         self.refresh_library(cx);
     }
@@ -858,7 +885,7 @@ impl Workspace {
             return;
         }
         if let Err(e) = lib.set_rating(&scans, (stars > 0).then_some(stars)) {
-            self.status = t!("status-library-error", error = e.to_string());
+            self.tell_failed(t!("status-library-error", error = e.to_string()));
             return self.refresh_library(cx);
         }
         self.status = if stars == 0 {
@@ -882,7 +909,7 @@ impl Workspace {
                 self.library.picked.clear();
                 self.refresh_library(cx);
             }
-            Err(e) => self.status = t!("status-library-error", error = e.to_string()),
+            Err(e) => self.tell_failed(t!("status-library-error", error = e.to_string())),
         }
     }
 
@@ -920,10 +947,10 @@ impl Workspace {
             return;
         };
         if row.missing || !row.path.is_file() {
-            self.status = t!(
+            self.tell_warning(t!(
                 "status-library-file-missing",
                 path = row.path.display().to_string()
-            );
+            ));
             cx.notify();
             return;
         }
@@ -971,13 +998,11 @@ impl Workspace {
                             w.attach_export(id, l, cx);
                         }
                     }
-                    Err(e) => {
-                        w.status = t!(
-                            "status-library-open-failed",
-                            path = row.path.display().to_string(),
-                            error = e.to_string()
-                        )
-                    }
+                    Err(e) => w.tell_failed(t!(
+                        "status-library-open-failed",
+                        path = row.path.display().to_string(),
+                        error = e.to_string()
+                    )),
                 }
             },
         );
@@ -1198,7 +1223,7 @@ impl Workspace {
                     e.update(cx, |st, cx| st.set_value("", window, cx));
                 }
             }
-            Err(e) => self.status = t!("status-library-error", error = e.to_string()),
+            Err(e) => self.tell_failed(t!("status-library-error", error = e.to_string())),
         }
         cx.notify();
     }
@@ -1214,7 +1239,7 @@ impl Workspace {
         let n = lib.copies(scan).map_or(0, |c| c.len()) + 1;
         match lib.virtual_copy(scan, &t!("library-copy-name", n = n)) {
             Ok(copy) => self.library_open(copy, cx),
-            Err(e) => self.status = t!("status-library-error", error = e.to_string()),
+            Err(e) => self.tell_failed(t!("status-library-error", error = e.to_string())),
         }
     }
 
@@ -1467,11 +1492,8 @@ impl Workspace {
                     .pb_2()
                     .child(t!("library-counts", scans = scans, rolls = rolls))
                     .when(missing > 0, |d| {
-                        d.child(
-                            div()
-                                .text_color(p.warn)
-                                .child(t!("library-missing-files", count = missing)),
-                        )
+                        let text = t!("library-missing-files", count = missing);
+                        d.child(status_line(Status::Warn, text, cx).text_color(p.fg))
                     }),
             );
         if let Some(search) = &ui.search {
@@ -1770,30 +1792,24 @@ impl Workspace {
         let s = &ui.fixity;
         let bad = ui.problems.len();
         let checked = s.files - s.never_checked;
-        let (line, glyph) = match archive_line(s.files, s.never_checked, bad as i64) {
-            ArchiveLine::NoFiles => (t!("library-archive-no-files"), IconName::CircleCheck),
-            ArchiveLine::NotChecked => (t!("library-archive-not-checked"), IconName::CircleCheck),
-            ArchiveLine::Partly => (
-                t!("library-archive-partly", checked = checked, files = s.files),
-                IconName::CircleCheck,
-            ),
-            ArchiveLine::Ok => (
-                t!("library-archive-ok", ok = s.ok, files = s.files),
-                IconName::CircleCheck,
-            ),
-            ArchiveLine::Problems => (
-                t!("library-archive-problems", count = bad),
-                IconName::TriangleAlert,
-            ),
+        let archive = archive_line(s.files, s.never_checked, bad as i64);
+        let line = match archive {
+            ArchiveLine::NoFiles => t!("library-archive-no-files"),
+            ArchiveLine::NotChecked => t!("library-archive-not-checked"),
+            ArchiveLine::Partly => {
+                t!("library-archive-partly", checked = checked, files = s.files)
+            }
+            ArchiveLine::Ok => t!("library-archive-ok", ok = s.ok, files = s.files),
+            ArchiveLine::Problems => t!("library-archive-problems", count = bad),
         };
         let open = ui.archive_open;
         let mut sec = div().v_flex().gap_1().child(
-            section_header("lib-archive", &line, Some(glyph), Some(!open), cx)
-                .when(bad > 0, |d| d.text_color(p.danger))
-                .on_click(cx.listener(|this, _, _, cx| {
+            section_header("lib-archive", &line, Some(archive.mark()), Some(!open), cx).on_click(
+                cx.listener(|this, _, _, cx| {
                     this.library.archive_open = !this.library.archive_open;
                     cx.notify();
-                })),
+                }),
+            ),
         );
         if !open {
             return sec;
@@ -1836,16 +1852,15 @@ impl Workspace {
             more = s.many_backups
         )));
         if bad > 0 || any_checked {
-            sec = sec.child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(if bad > 0 { p.danger } else { p.muted })
-                    .child(if bad == 0 {
-                        t!("library-health-fine")
-                    } else {
-                        t!("library-health-problems", count = bad)
-                    }),
-            );
+            sec = sec.child(if bad == 0 {
+                status_line(Status::Ok, t!("library-health-fine"), cx)
+            } else {
+                status_line(
+                    Status::Error,
+                    t!("library-health-problems", count = bad),
+                    cx,
+                )
+            });
         }
         for (k, pr) in ui.problems.iter().enumerate().take(8) {
             let name = pr
@@ -2771,6 +2786,18 @@ enum ArchiveLine {
     Partly,
     Ok,
     Problems,
+}
+
+impl ArchiveLine {
+    /// Green only when every file was read back: a check that is not complete proves nothing
+    /// about the other files.
+    fn mark(self) -> Status {
+        match self {
+            ArchiveLine::NoFiles | ArchiveLine::NotChecked | ArchiveLine::Partly => Status::Off,
+            ArchiveLine::Ok => Status::Ok,
+            ArchiveLine::Problems => Status::Error,
+        }
+    }
 }
 
 /// `files` scans' files, of which `never_checked` were never read back and `bad` need a

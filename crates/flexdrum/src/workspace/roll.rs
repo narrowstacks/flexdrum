@@ -385,7 +385,7 @@ impl Workspace {
     /// Saves `r` as the current roll and gives open scans of that roll the new values.
     fn store_roll(&mut self, r: StoredRoll) {
         if let Err(e) = self.roll_ui.store.save(&r) {
-            self.status = t!("status-roll-save-failed", error = e.to_string());
+            self.tell_failed(t!("status-roll-save-failed", error = e.to_string()));
         }
         for d in &mut self.docs {
             if let Some(mut c) = d.doc().catalog()
@@ -526,7 +526,7 @@ impl Workspace {
     /// The film stock's DX numbers were just changed (a remembered code): reload them.
     pub(super) fn reload_stocks(&mut self) {
         if let Some(e) = stocks::use_user_file(Some(&config_dir().stocks())) {
-            self.status = e;
+            self.tell_failed(e);
         }
         self.roll_ui.stocks = stocks::shared();
     }

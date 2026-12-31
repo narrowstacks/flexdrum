@@ -9,10 +9,12 @@ use gpui_kit::*;
 use flexdrum_session::remote::compat::{Install, Mismatch, Update};
 use flexdrum_session::remote::update::{self, Refusal, UpdateError};
 
+use super::status::outcome;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::widgets::status::{Status, status_line};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
 /// What the sheet offers for a mismatch.
@@ -76,13 +78,13 @@ pub(in crate::workspace) struct HostCompat {
     /// Update Host is running.
     updating: bool,
     /// What Update Host said last.
-    outcome: Option<String>,
+    outcome: Option<(Status, String)>,
 }
 
 impl Workspace {
     /// Shows the sheet for `m` (a connection the host and this app cannot make).
     pub(in crate::workspace) fn host_incompatible(&mut self, m: Mismatch) {
-        self.status = status(&m);
+        self.tell_failed(status(&m));
         self.host_compat = HostCompat {
             mismatch: Some(m),
             ..HostCompat::default()
@@ -111,8 +113,10 @@ impl Workspace {
             this.update(cx, |w, cx| {
                 let text = outcome_text(&r);
                 w.host_compat.updating = false;
-                w.host_compat.outcome = Some(text.clone());
+                let mark = outcome(&r);
+                w.host_compat.outcome = Some((mark, text.clone()));
                 w.status = text;
+                w.mark_status(mark);
                 cx.notify();
             })
             .ok();
@@ -239,13 +243,8 @@ impl Workspace {
                     )
                 },
             )
-            .when_some(self.host_compat.outcome.clone(), |d, o| {
-                d.child(
-                    div()
-                        .text_role(TextRole::Caption, cx)
-                        .text_color(p.muted)
-                        .child(o),
-                )
+            .when_some(self.host_compat.outcome.clone(), |d, (mark, text)| {
+                d.child(status_line(mark, text, cx))
             })
             .child(buttons)
     }

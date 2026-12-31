@@ -13,6 +13,7 @@ use super::{Sheet, Workspace};
 use crate::batch;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::widgets::status::{Status, status_line};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
 /// What the disk space sheet holds back.
@@ -76,11 +77,11 @@ impl Workspace {
             free,
         });
         self.sheet = Some(Sheet::DiskSpace);
-        self.status = t!(
+        self.tell_warning(t!(
             "status-disk-short",
             need = batch::format_bytes(need),
             free = batch::format_bytes(free)
-        );
+        ));
         cx.notify();
         false
     }
@@ -108,14 +109,18 @@ impl Workspace {
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(t!(
-                "disk-short",
-                what = what,
-                need = batch::format_bytes(d.need),
-                folder = d.dir.display().to_string(),
-                free = batch::format_bytes(d.free),
-                spare = batch::format_bytes(batch::disk_margin(d.need))
-            )))
+            .child(status_line(
+                Status::Warn,
+                t!(
+                    "disk-short",
+                    what = what,
+                    need = batch::format_bytes(d.need),
+                    folder = d.dir.display().to_string(),
+                    free = batch::format_bytes(d.free),
+                    spare = batch::format_bytes(batch::disk_margin(d.need))
+                ),
+                cx,
+            ))
             .child(
                 div()
                     .text_role(TextRole::Caption, cx)
