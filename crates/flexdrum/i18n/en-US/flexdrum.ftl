@@ -26,6 +26,9 @@ units-pixels = px
 # abbreviation above (mm).
 units-grid-spacing = { $value } { $unit }
 
+# The size of a crop. $width and $height: numbers in the unit; $unit: a unit abbreviation above.
+units-size = { $width } × { $height } { $unit }
+
 ## Crop place and size fields (inspector)
 
 # $unit: the length unit's abbreviation (mm).
@@ -305,7 +308,7 @@ tools-off = Not shown: { $tools }
 tool-pop-out-tip = Move this tool to a card over the picture
 tool-put-back-tip = Put this tool back in the inspector
 # Other names that Find a Tool also accepts, FlexColor's too. Not shown.
-tool-names-film = film type, conversion, positive, negative, slide, black and white, FlexColor, Print, Flat
+tool-names-film = film type, conversion, positive, negative, slide, black and white, FlexColor, Print, Flat, faded colors
 tool-names-light = exposure, contrast, brightness, tone
 tool-names-levels = histogram, black point, white point, end points
 tool-names-curves = gradation, gradations, tone curve
@@ -335,6 +338,7 @@ tool-only-flexcolor = This tool is only for the { -flexcolor } conversion.
 tool-not-flexcolor = This tool is for the Print and Flat conversions.
 tool-only-negatives = This tool is for negatives.
 history-not-in-library = Only pictures in the library have a history.
+history-no-picture = Open a picture to see its history.
 
 ## Preview and Scan buttons under the inspector
 
@@ -380,9 +384,9 @@ film-clue-orange-base = orange film base
 film-clue-neutral = neutral film
 film-clue-no-mask = no orange mask
 film-clue-too-little = not enough film in view
-# Parts of a setup summary in the setups list, joined with commas: "Color negative, FlexColor engine, saturation +12, levels".
+# Parts of a setup summary in the setups list, joined with commas: "Color negative, FlexColor conversion, saturation +12, levels".
 setup-part-nothing = Changes nothing
-setup-part-engine = { $engine } engine
+setup-part-engine = { $engine } conversion
 setup-part-brightness = brightness { $value }
 setup-part-contrast = contrast { $value }
 setup-part-saturation = saturation { $value }
@@ -530,7 +534,7 @@ resolution-group-percent = Percent of native (changes with the holder)
 # The line under the resolution: what Scan would make now. $dpi: a resolution text above;
 # $width, $height: pixels; $count: number of crops; $size: total 3F size (689 MB); $time: the
 # estimated time (2 min). The line breaks only at "·", so keep "·" between values.
-readout-one = { $dpi } · { $width } x { $height } px · { $size } · about { $time }
+readout-one = { $dpi } · { $width } × { $height } px · { $size } · about { $time }
 readout-one-unknown = { $dpi } · { $size } · about { $time }
 readout-many = { $dpi } · { $count } crops · { $size } · about { $time }
 readout-nothing = Nothing to scan with these settings.
@@ -572,7 +576,8 @@ aspect-free = Free
 aspect-frame = Frame
 # A crop in the list. $crop: its number (1); $width, $height: output size in cm, one decimal
 # (4.5); $x, $y: its place on the film in cm, one decimal.
-crop-row-place = { $crop }   { $width } x { $height } cm   at { $x }, { $y }
+# $size: the crop in the unit of Settings, such as "24.0 × 36.0 mm". $x, $y: its place in that unit.
+crop-row-place = { $crop }   { $size }   at { $x }, { $y }
 
 ## Output section
 
@@ -939,7 +944,7 @@ prefs-output-group-file-names = File names
 prefs-output-group-export = Export
 prefs-output-format = Format
 prefs-output-negatives = Negatives
-    .info = Scan writes the raw negative, for you to invert in a raw editor. Linear positive writes the inversion of the Print or Flat engine, before its tone curve. Slides always use Scan.
+    .info = Scan writes the raw negative, for you to invert in a raw editor. Linear positive writes the inversion of the Print or Flat conversion, before its tone curve. Slides always use Scan.
 prefs-output-bit-depth = Bit depth
 prefs-output-quality = Quality
 prefs-output-8-bit-samples = 8-bit samples
@@ -961,12 +966,12 @@ prefs-output-open-after-export = Open each export after it is written
 prefs-output-group-credit = Credit
 prefs-output-group-color = Exports
 prefs-output-color-space = Color space
-    .info = { -app-name } converts each export to this color space and attaches the profile. The { -flexcolor } engine and all slides start from the scanner profile. Negatives on Print and Flat start from sRGB.
+    .info = { -app-name } converts each export to this color space and attaches the profile. The { -flexcolor } conversion and all slides start from the scanner profile. Negatives on Print and Flat start from sRGB.
 prefs-output-rgb-profile = RGB profile
 prefs-output-gray-images = Gray images
 prefs-output-gray-profile = Gray profile
 prefs-output-scanner-profile = Scanner profile
-    .info = This profile describes the colors that the scanner sees. The { -flexcolor } engine and all slides use it. You can make a profile from a target scan, or select an ICC file.
+    .info = This profile describes the colors that the scanner sees. The { -flexcolor } conversion and all slides use it. You can make a profile from a target scan, or select an ICC file.
 prefs-output-make-profile = Make from Target Scan
 prefs-output-make-profile-no-scan = Make from Target Scan (open the scan first)
 
@@ -1099,7 +1104,7 @@ prefs-output-rounding-round = Round
 prefs-output-rounding-dither = Dither
 prefs-output-dng-scan = Scan
 prefs-output-dng-positive = Linear positive
-prefs-output-profile-approximate = { -app-name } cannot find the { -flexcolor } profile for the Flextight X1 848 and 646. The { -flexcolor } engine uses an approximate profile. For the real colors of the scanner, select the profile in your { -flexcolor } installation.
+prefs-output-profile-approximate = { -app-name } cannot find the { -flexcolor } profile for the Flextight X1 848 and 646. The { -flexcolor } conversion uses an approximate profile. For the real colors of the scanner, select the profile in your { -flexcolor } installation.
 # $path: the profile file's path.
 prefs-output-profile-user-copy = Your copy, in { $path }
 prefs-output-profile-from = From { $path }
@@ -1505,9 +1510,9 @@ library-field-roll = Roll
 library-field-frame = Frame
 library-field-camera = Camera
 library-field-caption = Caption
-library-field-engine = Engine
+library-field-engine = Conversion
 library-field-size = Size
-library-size = { $width } x { $height } px, { $dpi } dpi
+library-size = { $width } × { $height } px, { $dpi } dpi
 library-field-shot = Shot
 library-field-scanned = Scanned
 library-field-edits = Edits
@@ -1596,14 +1601,14 @@ export-size-short = Short edge
 export-size-percent = Percent
 export-size-fit = Fit in box
 export-size-fit-tip = Set a width and a height. The picture fits in them and keeps its proportions.
-export-summary-flexcolor = { $width } x { $height } px, { -flexcolor } 3F
-export-summary-flexdrum = { $width } x { $height } px, { -app-name } 3F
-export-summary-dng = { $width } x { $height } px, linear DNG
-export-summary-linear-tiff = { $width } x { $height } px, linear TIFF 16-bit
+export-summary-flexcolor = { $width } × { $height } px, { -flexcolor } 3F
+export-summary-flexdrum = { $width } × { $height } px, { -app-name } 3F
+export-summary-dng = { $width } × { $height } px, linear DNG
+export-summary-linear-tiff = { $width } × { $height } px, linear TIFF 16-bit
 # $format: a file format such as JPEG; $bits: 8 or 16.
-export-summary = { $width } x { $height } px, { $format } { $bits }-bit
-export-summary-lossless = { $width } x { $height } px, { $format } { $bits }-bit, lossless
-export-summary-quality = { $width } x { $height } px, { $format } { $bits }-bit, quality { $quality }
+export-summary = { $width } × { $height } px, { $format } { $bits }-bit
+export-summary-lossless = { $width } × { $height } px, { $format } { $bits }-bit, lossless
+export-summary-quality = { $width } × { $height } px, { $format } { $bits }-bit, quality { $quality }
 export-too-large = { $format } can have at most { $max } pixels on a side. Make the size smaller.
 export-group-start = Start from
 export-group-edited = Edited image
@@ -1687,6 +1692,8 @@ status-exported = Exported { $path }
 status-export-failed = Export of { $name } failed: { $error }
 # A status line with a note added after it.
 status-with-note = { $status }. { $note }
+# $note: what happened to the source file, such as "source moved to the Trash: ...", in the same sentence.
+status-with-source-note = { $status }, { $note }
 status-batch-done-failed = Batch export complete, { $failed } failed. See the Log tab of the queue.
 batch-start-and-move =
     { $sources ->
@@ -1800,7 +1807,7 @@ status-roundtrip-checking = Checking { $name }...
 status-roundtrip-gone = The linked export is not there. Export again.
 status-roundtrip-paused = Update stopped. Possibly another application changed the export.
 status-roundtrip-updating = Updating { $name }...
-status-roundtrip-updated = Updated { $name } ({ $width } x { $height } px)
+status-roundtrip-updated = Updated { $name } ({ $width } × { $height } px)
 status-roundtrip-update-failed = Update failed: { $error }
 status-roundtrip-unlinked = Unlinked the export
 status-roundtrip-opening = Opening the source of { $name }...
@@ -1899,6 +1906,7 @@ setup-kicker = Step { $step } of { $steps } · { $name ->
     [pairing] Pairing
     [output] Output
     [dust] Dust detector
+    [extras] Downloads
     [appearance] Appearance
    *[files] Files
 }
@@ -2062,13 +2070,13 @@ names-exists-overwrite = exists: replaced
 ## Holder editor
 
 # $name: the aperture's name; $width and $length in millimeters.
-holder-aperture-label = { $name }  { $width } x { $length } mm
+holder-aperture-label = { $name }  { $width } × { $length } mm
 holder-code-invalid = The code is not saved. Type a hex number from 1000 to 4FFF.
 holder-overlap = { $first } and { $second } overlap by { $mm } mm
 # $pairs: one or more holder-overlap lines, with a period between them.
 holder-overlap-note = { $pairs }. Split frames overlap, so no film between them is lost.
 holder-deleted = This holder was deleted.
-holder-aperture-row = at { $offset } mm, { $width } x { $length }
+holder-aperture-row = at { $offset } mm, { $width } × { $length }
 holder-custom = CUSTOM HOLDER
 holder-name = Name
 holder-code = Code
@@ -2123,7 +2131,7 @@ status-crop-portrait = Crop orientation: portrait
 # $undo: the Undo shortcut, or the word Undo when it has none.
 status-crop-removed = Crop removed ({ $undo } brings it back)
 # $size: centimeters.
-status-crop-too-small = A crop must be at least { $size } cm across.
+status-crop-too-small = A crop must be at least { $size } { $unit } across.
 status-crop-scan = Drag on the scan to crop it. The file keeps the full scan.
 # After Done. With a change that is not saved yet, with a saved crop, and without a crop.
 status-crop-scan-done = Save the file to keep the crop.
@@ -2314,7 +2322,7 @@ setups-items = { $count ->
 }
 setups-exported = Exported to { $path }
 setups-export-failed = Cannot export to { $path }: { $error }
-setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive pictures start from the setup marked +, and new negative pictures from the setup marked -. A setup marked with the short name of a film stock is for new pictures on that stock. { -flexcolor } setups develop with the { -flexcolor } engine. On the Print and Flat engines, a tool setup changes only contrast, saturation, sharpening, color noise and curves.
+setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive pictures start from the setup marked +, and new negative pictures from the setup marked -. A setup marked with the short name of a film stock is for new pictures on that stock. { -flexcolor } setups use the { -flexcolor } conversion. With the Print and Flat conversions, a tool setup changes only contrast, saturation, sharpening, color noise and curves.
 setups-save-tip = Save the selected picture's adjustments as a setup
 setups-mine = My setups
 setups-more = { $count } more. Search to make the list shorter.
@@ -2352,9 +2360,9 @@ setups-default-stock-tip = Start new pictures on { $stock } from this setup
 setups-rename = Rename
 setups-export-tip = Save as a { -flexcolor } setup file
 # $engine: the engine of the selected picture; $parts: what the setup sets that the engine does not use.
-setups-ignored = The { $engine } engine does not use these parts of the setup: { $parts }.
+setups-ignored = The { $engine } conversion does not use these parts of the setup: { $parts }.
 # $engine: the engine of the selected picture; $classic: the name of the FlexColor engine.
-setups-ignored-all = This setup changes nothing on the { $engine } engine. To use the setup, select the { $classic } engine in Conversion.
+setups-ignored-all = This setup changes nothing with the { $engine } conversion. To use the setup, set Conversion to { $classic }.
 
 ## Roll
 
@@ -2388,16 +2396,16 @@ status-roll-assigned = { $count ->
    *[other] { $count } scans
 } on roll { $roll }. Save ({ $save }) to keep the roll in the files.
 # $kind: the film type; $engine: the develop engine's name.
-status-roll-stock-defaults = { $stock }: { $kind } with the { $engine } engine.
+status-roll-stock-defaults = { $stock }: { $kind } with the { $engine } conversion.
 # $setup: the name of the setup chosen for the film stock.
-status-roll-stock-setup = { $stock }: { $kind } with the { $engine } engine and the setup "{ $setup }".
+status-roll-stock-setup = { $stock }: { $kind } with the { $engine } conversion and the setup "{ $setup }".
 # $process: such as C-41; $discontinued: yes or no.
 roll-stock-line = { $stock }: { $kind }, ISO { $iso }, { $process }{ $discontinued ->
         [yes] { " " }(discontinued)
        *[no] {""}
     }
 roll-stock-defaults = Use film defaults
-roll-stock-defaults-tip = Set the film type, engine and setup of this stock on the selected document
+roll-stock-defaults-tip = Set the film type, conversion and setup of this stock on the selected document
 # $setup: the name of the setup chosen for the film stock.
 roll-stock-setup = New pictures start from the setup "{ $setup }".
 roll-stock-unknown = Not in the stock list.
@@ -2604,7 +2612,8 @@ info-white-target = White target
 info-frame = Frame
 info-holder-code = Holder code
 info-crop = Crop
-info-crop-value = { $width } x { $height } cm at { $left }, { $top }
+# $size: such as "24.0 × 36.0 mm". $left, $top: the place in the same unit.
+info-crop-value = { $size } at { $left }, { $top }
 info-calibration = Calibration
 # $age: how long ago, such as "3 h".
 info-calibration-reused-age = Reused, { $age } old
@@ -2661,6 +2670,7 @@ dust-show = Show dust mask
 # $spots: dust-spots or dust-spots-rejected.
 dust-spots-note = { $spots } in this view.
 dust-spots-pending = Marks show after the view renders.
+dust-spots-hidden = The view does not show Dust now. To see the marks, click the eye in the title.
 dust-brush = Brush
 dust-brush-previews = Use the brush on scans, not on previews.
 dust-brush-hint = Drag over the picture to mark dust or to clear marks.
@@ -2709,9 +2719,11 @@ ai-dust-size = Optional, 12 MB. Without it, all other functions work as before.
 ai-dust-use = To use it, select AI in the Dust section of a scan.
 ai-dust-slides = The AI detector is for negatives only. Auto finds the dust on this slide.
 ai-dust-previews = Auto finds the dust on previews. The AI detector works on scans.
-# $percent: a number from 0 to 100.
-ai-dust-runs = The AI detector reads the scan: { $percent }%. Until then, you see the marks from Auto.
-ai-dust-waits = The AI detector waits for the scan. Until then, you see the marks from Auto.
+# Over a progress bar, with ai-dust-auto-now on a line of its own under it. $percent: a number from
+# 0 to 100.
+ai-dust-runs = Finding dust with AI: { $percent }%
+ai-dust-waits = Finding dust with AI: waiting for the scan
+ai-dust-auto-now = Showing marks from Auto for now.
 # In place of the count of spots.
 ai-dust-soon = The marks from Auto show until the AI marks are ready.
 # After an export, in the status bar.
@@ -2919,11 +2931,11 @@ detail-not-scannable = This crop cannot be scanned, so a detail of it cannot be 
 detail-off-screen = The crop is not on screen. Pan to the crop, or zoom out.
 detail-cannot = Cannot scan a detail here: { $error }
 detail-scanning-crop = Scanning a detail of crop { $crop } at { $dpi } dpi...
-detail-scanned = Detail scanned at { $dpi } dpi ({ $width } x { $height } pixels). Zoom in on the detail to see the pixels of the scan.
+detail-scanned = Detail scanned at { $dpi } dpi ({ $width } × { $height } pixels). Zoom in on the detail to see the pixels of the scan.
 detail-scan = Scan detail
 detail-scan-tip = Scan a small area of the selected crop at its final resolution. If you zoom in, the area is the part on screen.
 detail-scanning = Scanning detail at { $dpi } dpi...
-detail-label = Detail { $dpi } dpi, { $width } x { $height } px
+detail-label = Detail { $dpi } dpi, { $width } × { $height } px
 detail-remove = Remove the detail
 
 ## Noise reduction
@@ -2953,6 +2965,8 @@ strip-empty = Your previews and scans show here. To select more than one, hold {
 strip-no-crops = no crops
 # The Edit mode filmstrip: the scans of the Library's set (no roll picked there) that are not open.
 strip-library-all = Library
+# Over the open files, after the previews.
+strip-files = Files
 strip-crops =
     { $count ->
         [one] { $count } crop
@@ -3656,21 +3670,21 @@ fixity-changed = Changed outside Flexdrum
 fixity-missing = Missing
 paste-group-tone = Tone
 paste-group-color = Color
-paste-group-engine = Film and engine
+paste-group-engine = Film and conversion
 paste-group-sharpening = Sharpening and noise
 paste-group-dust = Dust and grain
 paste-group-crop = Crops
 paste-group-orientation = Orientation
 paste-group-tone-detail = Brightness, contrast, curves, levels, gamma
 paste-group-color-detail = Saturation, color correction and LUT
-paste-group-engine-detail = Film type, negative engine, exposure and balance
+paste-group-engine-detail = Film type, conversion, exposure and balance
 paste-group-sharpening-detail = Unsharp mask, modern sharpener and noise reduction
 paste-group-dust-detail = Dust repair and the grain filter
 paste-group-crop-detail = The crops drawn on a preview, as fractions of the frame
 paste-group-orientation-detail = Rotation, mirroring and straightening
 paste-inline-tone = tone
 paste-inline-color = color
-paste-inline-engine = film and engine
+paste-inline-engine = film and conversion
 paste-inline-sharpening = sharpening and noise
 paste-inline-dust = dust and grain
 paste-inline-crop = crops
@@ -3734,7 +3748,7 @@ preset-head-lossless = { $format } { $bits }-bit lossless
 preset-head-quality = { $format } { $bits }-bit q{ $quality }
 preset-long-edge = long edge { $px } px
 preset-short-edge = short edge { $px } px
-preset-fit = fit { $width } x { $height } px
+preset-fit = fit { $width } × { $height } px
 preset-percent = { $percent }%
 preset-full-size = full size
 preset-flat = flat

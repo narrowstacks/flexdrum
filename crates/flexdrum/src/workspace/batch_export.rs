@@ -271,10 +271,20 @@ fn export_one(
     });
     let auto = matches!(&checked, Ok(done) if done.auto_dust);
     let note = match (auto.then(|| crate::t!("ai-dust-export-auto")), note) {
-        (Some(a), Some(n)) => Some(format!("{a} {n}")),
+        (Some(a), Some(n)) => Some(crate::t!("status-with-note", status = n, note = a)),
         (a, n) => a.or(n),
     };
     (checked, note)
+}
+
+/// The status line of an export with the note of [`export_one`] after it. What happened to the
+/// source goes on in the same sentence; the note about the dust is a sentence of its own.
+fn with_note(status: &str, note: &str) -> String {
+    if note.starts_with(&crate::t!("ai-dust-export-auto")) {
+        t!("status-with-note", status = status, note = note)
+    } else {
+        t!("status-with-source-note", status = status, note = note)
+    }
 }
 
 /// Moves `src` to the Trash; into `$FLEXDRUM_TRASH_DIR` instead when that is set (the UI test
@@ -629,11 +639,7 @@ impl Workspace {
                         ),
                     };
                     if let Some(n) = &note {
-                        w.status = t!(
-                            "status-with-note",
-                            status = w.status.clone(),
-                            note = n.clone()
-                        );
+                        w.status = with_note(&w.status, n);
                     }
                     if !w.bx.items.iter().any(|e| e.state == ExportState::Waiting) {
                         let failed = failed_since(&w.bx.items, w.bx.batch_from);

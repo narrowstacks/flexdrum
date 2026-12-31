@@ -352,8 +352,8 @@ impl SummaryPart {
     pub fn english(&self) -> String {
         match *self {
             SummaryPart::Film(f) => film_label(f).into(),
-            SummaryPart::Engine(develop::EngineKind::Classic) => "FlexColor engine".into(),
-            SummaryPart::Engine(e) => format!("{e:?} engine"),
+            SummaryPart::Engine(develop::EngineKind::Classic) => "FlexColor conversion".into(),
+            SummaryPart::Engine(e) => format!("{e:?} conversion"),
             SummaryPart::Slider(slider, v) => {
                 let label = match slider {
                     Slider::Brightness => "brightness",

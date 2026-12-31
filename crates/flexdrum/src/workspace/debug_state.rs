@@ -543,7 +543,7 @@ impl Workspace {
         if let Some(rows) = self
             .selected
             .map(|i| self.docs[i].doc())
-            .map(|d| info::info_rows(d))
+            .map(|d| info::info_rows(d, self.settings.units))
         {
             out += &match rows {
                 Some(rows) => rows

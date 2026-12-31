@@ -17,7 +17,7 @@ expect-visible roll-dx-use
 shot dx-suggestion.png
 click-id roll-dx-use
 expect stock=Kodak UltraMax 400
-expect Color negative with the Print engine
+expect Color negative with the Print conversion
 expect-hidden roll-dx-use
 click-id mode-scan
 click-id detect-frames

@@ -317,12 +317,11 @@ mod tests {
             t!(
                 "crop-row-place",
                 crop = 2,
-                width = decimal(4.0, 1),
-                height = decimal(3.5, 1),
+                size = "40.0 × 35.0 mm",
                 x = decimal(0.0, 1),
                 y = decimal(1.24, 1)
             ),
-            "2   4.0 x 3.5 cm   at 0.0, 1.2"
+            "2   40.0 × 35.0 mm   at 0.0, 1.2"
         );
         assert_eq!(available()[0].to_string(), FALLBACK);
         let l = |s: &str| component_locale(&s.parse().unwrap());

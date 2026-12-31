@@ -9,9 +9,10 @@
 mod card;
 mod marks;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use flexdrum_imaging::color;
@@ -81,6 +82,10 @@ pub(super) struct Densi {
     pub hide_points: bool,
     /// The card shows its options.
     options: bool,
+    /// The card is in front of the tools' cards: the last one that the user opened or pressed is.
+    pub front: bool,
+    /// The card's height when it was last drawn, points: the crops' labels keep clear of it.
+    card_h: Rc<Cell<f32>>,
     cache: RefCell<HashMap<(u64, PixelRect), AreaStats>>,
     /// The per-pixel look Color Info renders with, for a document and its setting.
     look: RefCell<Option<Look>>,
@@ -98,6 +103,8 @@ impl Densi {
             relative: false,
             hide_points: false,
             options: false,
+            front: true,
+            card_h: Rc::default(),
             cache: RefCell::default(),
             look: RefCell::default(),
             reads: card::ReadsCache::default(),
@@ -331,6 +338,7 @@ impl Workspace {
         self.dens.on = !self.dens.on;
         self.dens.hover = None;
         if self.dens.on {
+            self.dens.front = true;
             self.collapsed.remove("Densitometer");
             // One tool takes the clicks in the viewer.
             self.end_cropping(cx);
@@ -363,7 +371,7 @@ impl Workspace {
         let m = self.dens.store.get_mut(d);
         let spot = if click {
             if m.points.len() >= MAX_PINS {
-                self.status = t!("status-dens-pins-full", max = MAX_PINS);
+                self.tell_here(t!("status-dens-pins-full", max = MAX_PINS));
                 return;
             }
             m.points.push(a);
@@ -532,7 +540,10 @@ impl Workspace {
                     .into_any_element(),
             );
         }
-        out.extend(self.densitometer_card(cx));
+        // With the tools' cards on the picture, it is one of them (`tool_cards`).
+        if !self.cards_show() {
+            out.extend(self.densitometer_card(cx));
+        }
         out
     }
 

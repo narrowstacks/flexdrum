@@ -46,7 +46,7 @@ impl Tool {
 fn without(tool: Tool, mut s: ImageSetting) -> ImageSetting {
     let before = s.correction.clone();
     for k in sliders(tool, &s) {
-        let to = reset_value(k, &s);
+        let to = reset_value(k, &s, &s);
         k.set(&mut s, to);
     }
     let classic = develop::engine(&s) == EngineKind::Classic;
@@ -231,6 +231,11 @@ impl Workspace {
             .toggle_on(off, icon, cx)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_eye(tool, cx)));
         Some(help_area("tool-eye", tid(id, eye)).into_any_element())
+    }
+
+    /// The view of the selected picture leaves `tool` out.
+    pub(in crate::workspace) fn tool_is_off(&self, tool: Tool) -> bool {
+        (self.selected).is_some_and(|i| self.docs[i].tools_off.tools.contains(&tool))
     }
 
     fn toggle_eye(&mut self, tool: Tool, cx: &mut Context<Self>) {

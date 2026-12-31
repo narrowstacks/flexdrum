@@ -56,7 +56,7 @@ click-id paste-group-orientation
 click-id paste-group-engine
 expect paste: groups=[engine]
 click-id paste-apply
-expect Pasted film and engine to 1 document
+expect Pasted film and conversion to 1 document
 expect film=ColorNegative engine=Classic gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=3 redo=0 orient=r1 shown=
 # Nothing checked, nothing to paste.
 click-id paste-some

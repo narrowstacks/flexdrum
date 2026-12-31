@@ -14,11 +14,13 @@ use crate::theme::palette;
 const PAD_H: f32 = 150.;
 /// The point's size.
 const DOT: f32 = 14.;
+/// From the pad's edges to the places at its ends.
+const MARGIN: f32 = DOT / 2. + 2.;
 /// How strong the ground's colors are at the edges.
 const GROUND: f32 = 0.55;
 
-/// What the pointer does on a [`color_pad`]. Places are fractions of the pad, from its lower left
-/// corner.
+/// What the pointer does on a [`color_pad`]. Places are fractions of the pad inside its
+/// margin, from the lower left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PadEvent {
     /// The button goes down, for the `clicks`th time in a row.
@@ -59,7 +61,7 @@ pub fn color_pad(
     let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::default();
     let [left, right, low, high] = inks.map(|c| c.opacity(GROUND));
     let clear = |c: Hsla| c.opacity(0.);
-    // Each edge's color fades to nothing in the middle, over a gray.
+    // Each edge's color fades to nothing at `neutral`, over a gray.
     let ramp = |angle: f32, c: Hsla| {
         linear_gradient(
             angle,
@@ -67,8 +69,10 @@ pub fn color_pad(
             linear_color_stop(clear(c), 1.),
         )
     };
-    let half = || div().absolute();
-    let line = |d: Div| d.absolute().bg(p.fg.opacity(0.25));
+    // From edge to edge of the pad, up and down or across.
+    let tall = || div().absolute().top(px(-MARGIN)).bottom(px(-MARGIN));
+    let wide = || div().absolute().left(px(-MARGIN)).right(px(-MARGIN));
+    let line = p.fg.opacity(0.25);
     let dot = div()
         .absolute()
         .left(relative(at.0))
@@ -97,6 +101,43 @@ pub fn color_pad(
             on(ev, window, cx);
         })
     });
+    // The places on the pad are inside a margin, so that the point is whole at the edges too. The
+    // colors and the lines go over the margin.
+    let plane = div()
+        .absolute()
+        .top(px(MARGIN))
+        .bottom(px(MARGIN))
+        .left(px(MARGIN))
+        .right(px(MARGIN))
+        .child(
+            tall()
+                .left(px(-MARGIN))
+                .right(relative(1. - neutral.0))
+                .bg(ramp(90., left)),
+        )
+        .child(
+            tall()
+                .right(px(-MARGIN))
+                .left(relative(neutral.0))
+                .bg(ramp(270., right)),
+        )
+        .child(
+            wide()
+                .bottom(px(-MARGIN))
+                .top(relative(1. - neutral.1))
+                .bg(ramp(0., low)),
+        )
+        .child(
+            wide()
+                .top(px(-MARGIN))
+                .bottom(relative(neutral.1))
+                .bg(ramp(180., high)),
+        )
+        .child(tall().left(relative(neutral.0)).w(px(1.)).bg(line))
+        .child(wide().top(relative(1. - neutral.1)).h(px(1.)).bg(line))
+        .child(dot)
+        .child(place_now)
+        .children(follow);
     div()
         .id(id)
         .relative()
@@ -108,55 +149,7 @@ pub fn color_pad(
         .border_color(p.border)
         .bg(rgb(0x777777))
         .cursor_crosshair()
-        .child(
-            half()
-                .left_0()
-                .top_0()
-                .bottom_0()
-                .right(relative(0.5))
-                .bg(ramp(90., left)),
-        )
-        .child(
-            half()
-                .right_0()
-                .top_0()
-                .bottom_0()
-                .left(relative(0.5))
-                .bg(ramp(270., right)),
-        )
-        .child(
-            half()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .top(relative(0.5))
-                .bg(ramp(0., low)),
-        )
-        .child(
-            half()
-                .left_0()
-                .right_0()
-                .top_0()
-                .bottom(relative(0.5))
-                .bg(ramp(180., high)),
-        )
-        .child(
-            line(div())
-                .left(relative(neutral.0))
-                .top_0()
-                .bottom_0()
-                .w(px(1.)),
-        )
-        .child(
-            line(div())
-                .top(relative(1. - neutral.1))
-                .left_0()
-                .right_0()
-                .h(px(1.)),
-        )
-        .child(dot)
-        .child(place_now)
-        .children(follow)
+        .child(plane)
         .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
             cx.stop_propagation();
             let at = place(bounds.get(), ev.position);
