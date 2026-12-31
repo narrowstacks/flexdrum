@@ -10,7 +10,7 @@ use gpui_kit::*;
 
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, checkbox, segment, segmented};
+use crate::widgets::{ButtonKind, ButtonSize, button, checkbox, segment, segmented};
 use crate::workspace::Workspace;
 use crate::workspace::menus::{
     ResetConversion, ResetCrops, ResetDustMarks, ResetEverything, ResetFilmType, ResetRollFit,
@@ -240,7 +240,6 @@ impl Workspace {
     /// adjustments.
     pub(in crate::workspace) fn develop_shelf(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = palette(cx);
-        let setups_open = self.setups_shelf_open();
         let shelf = div()
             .id("develop-shelf")
             .flex_shrink_0()
@@ -251,15 +250,6 @@ impl Workspace {
             .pt_2()
             .border_t_1()
             .border_color(p.border);
-        let toggles = div().h_flex().gap_1().child(tid(
-            "setups-toggle",
-            button("setups-toggle", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                .icon(icon(IconName::Bookmark))
-                .label(crate::t!("section-setups"))
-                .tooltip(crate::t!("develop-setups-tip"))
-                .toggle_on(setups_open, IconName::Bookmark, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_setups_shelf(cx))),
-        ));
         let reset = tid(
             "reset-edits",
             button("reset-edits", ButtonKind::Ghost, ButtonSize::XSmall, cx)
@@ -274,11 +264,7 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.reset(Reset::Edits, cx))),
         );
         shelf
-            .child(
-                toggles
-                    .justify_between()
-                    .child(div().h_flex().child(reset).child(self.reset_menu(cx))),
-            )
+            .child(div().h_flex().child(reset).child(self.reset_menu(cx)))
             .child(self.copy_paste_row(cx))
     }
 

@@ -10,6 +10,7 @@ use gpui_kit::component::GlobalState;
 
 use super::library::Move;
 use super::reset::Reset;
+use super::side_panel::SidePanel;
 use super::{Sheet, Workspace, shortcuts};
 use crate::session::Command;
 
@@ -533,7 +534,7 @@ impl Workspace {
                 menu_item(ToggleRightPanel).checked(s.show_right),
                 menu_item(ToggleFilmstrip).checked(s.show_filmstrip),
                 menu_item(ToggleHistory)
-                    .checked(self.history_shows())
+                    .checked(self.side_shown() == Some(SidePanel::History))
                     .disabled(!self.mode().shows_history()),
                 menu_item(HidePanels).checked(s.hidden_panels.is_some()),
                 MenuItem::separator(),
@@ -691,6 +692,16 @@ impl Workspace {
                 return;
             }
             let had_sheet = this.sheet.is_some();
+            // The panel over the picture, unless Esc ends something in front of it or stops a
+            // scan.
+            if !had_sheet
+                && !this.busy
+                && this.gesture.is_none()
+                && !this.cropping()
+                && this.close_side(window, cx)
+            {
+                return;
+            }
             this.cancel(cx);
             // Focus may have been inside the sheet; give it back to the window.
             if had_sheet && this.sheet.is_none() {
@@ -834,7 +845,11 @@ impl Workspace {
             this.settings.show_filmstrip = !this.settings.show_filmstrip;
             this.save_settings(cx)
         });
-        let d = on!(d, ToggleHistory, |this, window, cx| this.toggle_history(cx));
+        let d = on!(d, ToggleHistory, |this, window, cx| this.toggle_side(
+            SidePanel::History,
+            window,
+            cx
+        ));
         // Tab's binding is active only while nothing else has the focus (`shortcuts::context`).
         let d = on!(d, HidePanels, |this, window, cx| this
             .toggle_hidden_panels(window, cx));

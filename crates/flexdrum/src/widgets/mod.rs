@@ -40,7 +40,7 @@ pub use follow::{Follow, follow_pointer};
 pub use glow::{Glow, ScanGlow};
 pub use info::info_button;
 pub use lazy::{GridPlace, lazy_cell, lazy_grid, stacked_height};
-pub use popover::{float, popover_surface, select_chrome, select_content};
+pub use popover::{float, over_picture, popover_surface, select_chrome, select_content};
 pub use rail::{
     RAIL_W, RailEntry, RailNext, RailPress, RailPrevious, bind_rail_keys, rail, rail_entry,
     rail_step,

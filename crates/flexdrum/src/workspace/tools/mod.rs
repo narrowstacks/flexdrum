@@ -305,13 +305,12 @@ impl Workspace {
         self.output_levels_section(panel, cx)
     }
 
-    /// The inspector shows the tools, not Info, History or the setups.
+    /// The inspector shows the tools, not Info.
     fn inspector_has_tools(&self) -> bool {
         let mode = self.mode();
         mode == Mode::Edit
             && self.settings.show_right
             && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::Develop
-            && !self.setups_shelf_open()
     }
 
     /// Whether a tool is on the screen now. It can be scrolled away or folded.

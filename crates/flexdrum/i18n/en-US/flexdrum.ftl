@@ -286,7 +286,6 @@ tool-needs-color = This tool is for color pictures.
 tool-only-flexcolor = This tool is only for the { -flexcolor } conversion.
 tool-not-flexcolor = This tool is for the Print and Flat conversions.
 tool-only-negatives = This tool is for negatives.
-develop-setups-tip = Show or hide the list of setups
 history-not-in-library = Only pictures in the library have a history.
 
 ## Preview and Scan buttons under the inspector
@@ -568,9 +567,9 @@ toolbar-export = Export
 toolbar-export-tooltip = Export...
 toolbar-histogram = Histogram
 toolbar-filmstrip = Filmstrip
-toolbar-history = History
-# Why the History button is gray in Scan.
-toolbar-history-in-edit = Go to Edit to see the history.
+side-setups-tip = Show or hide the list of setups over the picture
+side-history-tip = Show or hide the steps of the picture
+side-close = Close
 toolbar-adjustments-panel = Adjustments panel
 toolbar-settings = Settings
 toolbar-help = Help

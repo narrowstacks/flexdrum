@@ -59,10 +59,6 @@ impl Render for Workspace {
         self.ensure_best_dpi(cx);
         self.settle_hidden_panels(cx);
         self.end_unseen_setup_preview();
-        if !self.settings.show_right {
-            // Closed another way than by History, so History has no inspector to hide again.
-            self.before_history.inspector = true;
-        }
         if self.in_library() {
             // The viewer's More menu goes away with the viewer and sends no close event.
             self.view_more_open = false;
@@ -171,6 +167,7 @@ impl Render for Workspace {
             }
         };
         let cards = self.cards_show().then(|| r.cards());
+        let side = self.side_shown().map(|_| r.side());
         let viewer_showing = !self.in_library() && self.editor.is_none();
         let center = center.id("center-help");
         let center = if viewer_showing {
@@ -185,6 +182,7 @@ impl Render for Workspace {
             .h_full()
             .child(center.size_full())
             .children(cards)
+            .children(side)
             .children(scan_float);
         let help = self.help_column(cx);
         let main = div()

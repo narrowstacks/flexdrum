@@ -11,7 +11,7 @@ click-id eng-print
 idle 30
 expect engine: Print
 # Sharpening becomes the modern sharpener.
-click-id setups-toggle
+click-id toggle-setups
 scroll-to setup-search
 click-id setup-search
 type sharp medium
@@ -37,7 +37,6 @@ shot setups-engines-ignored.png
 open-tool film
 click-id eng-flat
 idle 30
-click-id setups-toggle
 click-id setup-search
 keys secondary-a
 type punch

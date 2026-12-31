@@ -53,7 +53,6 @@ scroll-to curve-reset
 click-id curve-reset
 idle 30
 expect curves: - | -
-click-id setups-toggle
 click-id setup-mine-1
 click-id setup-apply
 idle 30

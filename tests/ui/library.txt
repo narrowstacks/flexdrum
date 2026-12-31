@@ -102,6 +102,7 @@ wait-for current=1 step="Film: B&W negative"
 # any edit following an undo); the step it was taken at stays in the history.
 keys secondary-z
 wait-for current=0 step="As scanned"
+click-id toggle-history
 click-id snap-0
 expect film: BwNegative
 wait-for steps=2 current=1 step="Restore: Print version"

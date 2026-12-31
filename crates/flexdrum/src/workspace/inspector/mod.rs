@@ -41,30 +41,10 @@ pub(in crate::workspace) const WARM_INK: u32 = 0xe8a33dff;
 pub enum InspectorTab {
     #[default]
     Scan,
+    /// An older file can say History, which has its own panel now.
+    #[serde(alias = "History")]
     Develop,
     Info,
-    /// The steps, snapshots and virtual copies of the picture (issue 725).
-    History,
-}
-
-/// What the History toggle goes back to.
-#[derive(Clone, Copy)]
-pub(in crate::workspace) struct BeforeHistory {
-    pub tab: InspectorTab,
-    /// The inspector was open.
-    pub inspector: bool,
-    /// The panels that Hide Panels kept: opening History can end that state.
-    pub hidden: Option<super::hide_panels::Panels>,
-}
-
-impl Default for BeforeHistory {
-    fn default() -> Self {
-        BeforeHistory {
-            tab: InspectorTab::Develop,
-            inspector: true,
-            hidden: None,
-        }
-    }
 }
 
 /// A button's tooltip with the reason it is not available now, when there is one (issue 713):
@@ -98,8 +78,6 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Noise" => crate::t!("section-noise"),
         "Sharpening" => crate::t!("section-sharpening"),
         "Dust" => crate::t!("section-dust"),
-        "History" => crate::t!("section-history"),
-        "Setups" => crate::t!("section-setups"),
         "Densitometer" => crate::t!("section-densitometer"),
         "Info" => crate::t!("section-info"),
         "Roll" => crate::t!("section-roll"),
@@ -125,13 +103,6 @@ impl Workspace {
     ) {
         let from = self.settings.inspector_tab;
         if from != t {
-            if t == InspectorTab::History {
-                self.before_history = BeforeHistory {
-                    tab: from,
-                    inspector: true,
-                    hidden: None,
-                };
-            }
             // Each tab keeps its own scroll position.
             let at = self.tab_scroll.insert(t, Default::default());
             self.tab_scroll.insert(from, self.inspector_scroll.offset());
@@ -151,41 +122,9 @@ impl Workspace {
         } else {
             self.settings.show_right = true;
             self.set_inspector_tab(InspectorTab::Develop, cx);
-            self.close_setups_shelf();
             self.inspector_pins.borrow_mut().show(section);
         }
         self.save_settings(cx);
-    }
-
-    /// The History tab shows: Edit, with the inspector open on it.
-    pub(in crate::workspace) fn history_shows(&self) -> bool {
-        let mode = self.mode();
-        mode.shows_history()
-            && self.settings.show_right
-            && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::History
-    }
-
-    /// Shows the History tab, or goes back to what showed before it: the earlier tab, or no
-    /// inspector. Only Edit has it.
-    pub(in crate::workspace) fn toggle_history(&mut self, cx: &mut Context<Self>) {
-        if !self.mode().shows_history() {
-            return;
-        }
-        if self.history_shows() {
-            if !self.before_history.inspector {
-                self.settings.show_right = false;
-                let hidden = self.before_history.hidden.take();
-                let kept = &mut self.settings.hidden_panels;
-                *kept = kept.take().or(hidden);
-            }
-            self.set_inspector_tab(self.before_history.tab, cx);
-        } else {
-            let inspector = std::mem::replace(&mut self.settings.show_right, true);
-            let hidden = self.settings.hidden_panels;
-            self.set_inspector_tab(InspectorTab::History, cx);
-            self.before_history.inspector = inspector;
-            self.before_history.hidden = hidden;
-        }
     }
 
     pub(in crate::workspace) fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -425,12 +364,8 @@ impl Workspace {
                 self.output_section(panel, cx)
             }
             InspectorTab::Develop => {
-                if self.setups_shelf_open() {
-                    self.setups_shelf_list(panel, cx)
-                } else {
-                    let panel = self.kept_tools(panel, cx);
-                    self.current_tool(panel, cx)
-                }
+                let panel = self.kept_tools(panel, cx);
+                self.current_tool(panel, cx)
             }
             InspectorTab::Info => {
                 // An opened export's round trip: a file of Edit's, not of a scan.
@@ -440,10 +375,6 @@ impl Workspace {
                 let panel = self.best_dpi_section(panel, cx);
                 self.roll_section(panel, cx)
             }
-            InspectorTab::History => panel.child(tid(
-                "history",
-                help_id("history", self.history_tab(cx).id("history-help")),
-            )),
         };
         let panel = panel.child(self.end_marker(cx));
         let pinned = self.pinned_header(cx);

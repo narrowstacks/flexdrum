@@ -10,7 +10,7 @@ use super::super::testid::tid;
 use super::super::{Mode, Workspace};
 use super::Tool;
 use super::place::{Place, ToolCard, fit};
-use crate::widgets::{Follow, follow_pointer, popover_surface};
+use crate::widgets::{Follow, follow_pointer, over_picture, popover_surface};
 
 /// The pointer must move this far before a press on a title moves the card.
 const START: f32 = 3.;
@@ -33,9 +33,10 @@ impl Workspace {
             && !self.settings.open_tools.cards.is_empty()
     }
 
+    /// The part of the viewer that the cards have.
     fn card_area(&self) -> (f32, f32) {
         let s = self.tools_ui.area.get().size;
-        (s.width.into(), s.height.into())
+        ((s.width - self.side_reach()).into(), s.height.into())
     }
 
     fn card_at(&self, c: &ToolCard) -> (f32, f32) {
@@ -44,7 +45,7 @@ impl Workspace {
 
     pub(super) fn pop_tool_out(&mut self, tool: Tool, cx: &mut Context<Self>) {
         // No card shows yet, so the area is not known: the viewer fills it.
-        let w = f32::from(self.viewer_bounds.get().size.width);
+        let w = f32::from(self.viewer_bounds.get().size.width - self.side_reach());
         self.settings.open_tools.pop_out(tool, RIGHT_W.into(), w);
         self.show_tool(tool, cx);
     }
@@ -134,14 +135,11 @@ impl Workspace {
                 .px_3()
                 .pb_3()
                 .overflow_y_scroll();
-            let card = popover_surface(cx)
-                .id(SharedString::from(id.clone()))
+            let card = popover_surface(cx).id(SharedString::from(id.clone()));
+            let card = over_picture(card, &self.focus)
                 .w(RIGHT_W)
                 .max_h_full()
                 .v_flex()
-                // The picture under the card takes no clicks and does not zoom.
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(self.tool_body(c.tool, body, cx));
             // The place reaches to the area's lower edge: a longer tool scrolls in its card.
             let place = div()

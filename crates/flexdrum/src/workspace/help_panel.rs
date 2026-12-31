@@ -153,6 +153,12 @@ pub(super) fn help_id<E: StatefulInteractiveElement>(id: &'static str, element: 
     })
 }
 
+/// Drops `id` from what is under the pointer: its element is not drawn any more, and then no hover
+/// event says that the pointer left it.
+pub(super) fn forget_hover(id: &str, cx: &mut App) {
+    cx.default_global::<Hovered>().0.retain(|h| *h != id);
+}
+
 /// Puts `child` in an area that F1 knows as help id `id`, for controls that cannot take
 /// [`help_id`] themselves (buttons, tabs).
 pub(super) fn help_area(id: &'static str, child: impl IntoElement) -> Stateful<Div> {
