@@ -10,7 +10,7 @@ use gpui_kit::*;
 use super::appearance_preview::{AppearancePreview, ScanLook};
 use super::downloads::Extra;
 use super::help_panel::help_area;
-use super::network::{HostAction, found_label, host_action};
+use super::network::{HostAction, found_label, found_model, host_action};
 use super::onboarding::{Link, Question, Segment, SetupFlow};
 use super::prefs::live_effect_name;
 use super::scanner_models::{model_list, unproven};
@@ -1123,7 +1123,13 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .text_role(TextRole::Body, cx)
-                            .child(found_label(&h)),
+                            .child(found_label(&h))
+                            .children(found_model(&h, &self.settings.network).map(|model| {
+                                tid(format!("setup-host-model-{i}"), div())
+                                    .text_role(TextRole::Caption, cx)
+                                    .text_color(p.muted)
+                                    .child(model)
+                            })),
                     )
                     .child(tid(
                         id.clone(),

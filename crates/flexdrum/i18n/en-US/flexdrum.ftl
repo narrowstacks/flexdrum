@@ -1975,8 +1975,8 @@ setup-files-title = Open .fff and .3f files in { -app-name }?
 setup-files-body = Then a double-click on a scan opens it in { -app-name }.
 setup-files-body-windows = In Windows, you set this in Default Apps. Select { -app-name } there for .fff and for .3f.
 setup-files-no = Not Now
-setup-extras-title = Do you want these optional downloads?
-setup-extras-body = They work on this computer and send nothing. You can always download or remove them in Settings > Application.
+setup-extras-title = Machine learning tools: dedusting and image rotation
+setup-extras-body = These downloads are optional. They work on this computer and send nothing. You can always download or remove them in Settings > Application.
 setup-extras-dust = Finds hairs and lint on negatives that the other detectors can miss. 12 MB.
 setup-extras-rotate = Turns new scans upright. 77 MB.
 setup-look-title = How do you want { -app-name } to look?
@@ -1984,8 +1984,8 @@ setup-look-body = The preview and the window show each change.
 setup-look-theme-note = System uses Dark or Light, as your computer does.
 # $effect: the selected effect (Aurora or Embers); $light: the effect shown in its place.
 setup-look-effect-light = { $effect } needs full effects. This computer shows { $light } in its place.
-setup-log-title = What does the log keep?
-setup-log-body = The log is a file on this computer, and { -app-name } does not send it. If you report a problem, the log helps us find the cause.
+setup-log-title = Debug logging: help improve { -app-name }
+setup-log-body = The log is a file on this computer, and { -app-name } does not send it. If you find a problem, you can add the log to your report. It helps us find the cause.
 # $count: how many scanners. $names: their names, such as "Flextight X5, Flextight 949".
 setup-log-unproven = { $count ->
     [one] { $names } is not tested on a real scanner yet. Turn on the scanner log before you use it.

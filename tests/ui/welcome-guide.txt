@@ -98,7 +98,11 @@ click-id setup-choice-network
 expect setup: q=Pairing step=Some(2) of 8
 expect-hidden scanner-model-848
 expect-visible setup-back
+# An older host does not say its scanner.
 net-found Scan-PC host pair
+expect-hidden setup-host-model-0
+net-found Scan-PC host pair model=848
+expect-visible setup-host-model-0
 click-id setup-host-0
 expect-visible pair-code
 click-id pair-code

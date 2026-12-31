@@ -32,6 +32,7 @@ click-id setup-continue
 click-id setup-continue
 expect setup: q=Logging step=Some(8) of 8
 expect-visible setup-log-warning
+expect-whole setup-log-warning
 shot welcome-guide-log.png
 click-id setup-log-on
 expect-visible setup-log-ok

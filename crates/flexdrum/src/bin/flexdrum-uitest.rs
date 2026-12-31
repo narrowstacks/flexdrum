@@ -107,8 +107,9 @@
 //!                                 or fails), or has one
 //!   driver-fixture DIR            write a made-up scanner driver to DIR (relative: in the output
 //!                                 folder), for import-firmware
-//!   net-found NAME ADDRESS [pair]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
-//!                          the one `host-start` started), in pairing mode with `pair`;
+//!   net-found NAME ADDRESS [pair] [model=KEY]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
+//!                          the one `host-start` started), in pairing mode with `pair`,
+//!                          with the scanner KEY (such as x5; an older host does not say it);
 //!                          Settings must have been opened once
 //!   host-drop              cut the app's connection to the host as a network failure would
 //!   open PATH              open a file as if picked in the Open dialog (out:REL: in the output
@@ -1756,10 +1757,17 @@ impl Harness {
                         .addr(),
                     a => a.parse().map_err(|e| format!("net-found: {e}"))?,
                 };
-                let pairing = parts.next() == Some("pair");
+                let mut pairing = false;
+                let mut model = None;
+                for word in parts {
+                    match word.strip_prefix("model=") {
+                        Some(key) => model = Some(key),
+                        None => pairing |= word == "pair",
+                    }
+                }
                 self.cx.update(|cx| {
                     self.entity.update(cx, |w, cx| {
-                        w.inject_found_host(name, address, pairing);
+                        w.inject_found_host(name, address, pairing, model);
                         cx.notify();
                     })
                 });

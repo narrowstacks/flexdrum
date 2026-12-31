@@ -8,7 +8,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 - **Settings > Scan** has **Default photo engine**: the conversion that new previews and scans start with. It replaces **Film type** and **Negative conversion**. If you had set **Negative conversion**, Flexdrum keeps your choice and now uses it for slides too ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
 - You cannot select a scanner that Flexdrum cannot scan with yet, and a warning shows if you select one that nobody tested ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
-- For a network scanner, the Welcome Guide no longer asks which Flextight you have: the host tells it ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- For a network scanner, the Welcome Guide no longer asks which Flextight you have: the host tells it. Each host on the network also shows its scanner, here and in **Settings > Connect** ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
 - **Conversion** is now the only name for what makes a picture from the scan (**FlexColor**, **Print** or **Flat**). Some places said "engine" ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - **Sets** below the tools in Edit opens the tools for a job with one click. **Color** and **Cleanup** are there at the start, and you can save your own ([#945](https://github.com/narrowstacks/flexdrum/pull/945)).
 - Click **Bend on picture** in **Curves**, then drag up or down on the picture to move the curve at that tone ([#944](https://github.com/narrowstacks/flexdrum/pull/944)).

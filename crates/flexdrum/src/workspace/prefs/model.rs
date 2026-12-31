@@ -165,6 +165,9 @@ pub struct SavedScanner {
     /// The name the host announced when it paired, so a found host still matches the entry
     /// after its address changes (DHCP).
     pub host_name: String,
+    /// The [`flextight::model::Model::key`] of its scanner at the last connection; empty when not
+    /// known. An older host does not announce its scanner.
+    pub model: String,
     /// The secret, filled from the credential store when the app starts.
     #[serde(skip)]
     pub secret: String,

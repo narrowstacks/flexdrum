@@ -49,6 +49,11 @@ impl Workspace {
                 self.host_access(None);
                 self.search.remote = self.session.is_remote();
                 self.search.model = model;
+                if let Some(model) = model.filter(|_| self.search.remote && !simulated)
+                    && self.settings.network.note_model(model)
+                {
+                    self.save_settings(cx);
+                }
                 self.stats_connected(&name, &serial, &firmware, simulated, now);
                 self.firmware_revision = firmware;
                 let name = super::scanner_models::scanner_name(name, model);

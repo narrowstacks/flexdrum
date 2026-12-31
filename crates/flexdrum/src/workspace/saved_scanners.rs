@@ -3,6 +3,8 @@
 //! address, and by the name the host announced when the address no longer matches (an address
 //! from DHCP can change).
 
+use flextight::model::Model;
+
 use super::prefs::{NetworkSettings, SavedScanner};
 
 /// Two host addresses name the same host (case and spaces aside).
@@ -24,6 +26,16 @@ impl NetworkSettings {
     /// The scanner used last, if it is still saved.
     pub fn current_scanner(&self) -> Option<&SavedScanner> {
         self.get(self.current)
+    }
+
+    /// The scanner in use is a `model`; whether that is new.
+    pub fn note_model(&mut self, model: Model) -> bool {
+        let id = self.current;
+        let Some(e) = self.get_mut(id).filter(|e| e.model != model.key()) else {
+            return false;
+        };
+        e.model = model.key().into();
+        true
     }
 
     /// Adds an entry and returns its id. Ids are never used again while the list holds a

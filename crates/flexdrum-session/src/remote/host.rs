@@ -121,6 +121,8 @@ struct Route {
     needs_firmware: bool,
     /// The scanner a client last connected to, or tried to.
     scanner: Option<Model>,
+    /// The scanner that the last search found; None when it found none, or tells only its family.
+    found: Option<Model>,
 }
 
 struct Slot {
@@ -185,7 +187,10 @@ impl Host {
                             route.job = None
                         }
                         Event::Idle => route.job = None,
-                        Event::Connected { .. } => route.needs_firmware = false,
+                        Event::Connected { model, .. } => {
+                            route.needs_firmware = false;
+                            route.found = model.or(route.found);
+                        }
                         Event::Error {
                             during: Step::Connect,
                             error: StepError::Scanner(flextight::Error::Firmware(_)),
@@ -248,6 +253,25 @@ impl Host {
             .unwrap()
             .as_ref()
             .map(|c| c.peer.to_string())
+    }
+
+    /// The scanner this host has, as far as it knows.
+    pub fn scanner(&self) -> Option<Model> {
+        match self.inner.config.source {
+            HostSource::Simulator => Some(crate::session::sim_model()),
+            HostSource::Scanner => self.inner.route.lock().unwrap().found,
+        }
+    }
+
+    /// A search before the first client found `model`.
+    pub fn note_scanner(&self, model: Option<Model>) {
+        let mut route = self.inner.route.lock().unwrap();
+        route.found = route.found.or(model);
+    }
+
+    /// It still takes clients.
+    pub fn is_running(&self) -> bool {
+        self.accept.as_ref().is_some_and(|t| !t.is_finished())
     }
 
     /// The jobs whose results are kept for clients that dropped, with their spill files.
@@ -663,6 +687,8 @@ impl Inner {
             ))),
             HostSource::Scanner => {
                 let found = flextight::discover_rescanning(Prompt::Never);
+                self.route.lock().unwrap().found =
+                    found.candidates.first().and_then(|c| c.exact_model());
                 match found.candidates.into_iter().next() {
                     Some(c) => {
                         self.route.lock().unwrap().scanner = Some(c.model);

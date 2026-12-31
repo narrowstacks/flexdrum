@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use flextight::discovery::{Candidate, Discovery, ScsiSource};
 use flextight::firmware::Kit;
-use flextight::model::{Model, Protocol};
+use flextight::model::Model;
 use flextight::sim::SimConfig;
 use flextight::transport::{Prompt, Rescan};
 use gpui_kit::component::StyledExt as _;
@@ -49,7 +49,7 @@ pub(super) struct ScannerSearch {
 /// An older scanner that waits for its firmware tells only its family, not its model, and its
 /// name is that of the boot loader.
 fn is_guess(c: &Candidate) -> bool {
-    c.model.protocol() == Protocol::One && Model::from_name(&c.name).is_none()
+    c.exact_model().is_none()
 }
 
 fn same_family(a: Model, b: Model) -> bool {
