@@ -47,7 +47,7 @@ The conversion engine turns the scan data into a positive picture.
 
 - **FlexColor**: the correction of FlexColor 4.8, as in the original app.
 - **Print**: on negatives, removes the film base in density space and gives contrast like a print. A color negative with low contrast stays a little soft, so its colors do not become too strong. On positives, it sets the white balance in linear light and keeps the hue of soft highlights. Nothing clips.
-- **Flat**: a flat positive with no clipping, for work in other software.
+- **Flat**: a flat positive with no clipping, for work in other software. On negatives, the clear film around the picture stays a little lighter than black, but not with a roll fit.
 
 For negatives, **Sample neutral** sets the color balance from a gray or white in the picture. **Fit roll** makes one fit for the frames of a roll, so that they match. It uses the scans that you marked in the filmstrip. If you marked only one, it uses all open scans of that roll, but not the scans with **Use roll fit** off. **Match reference** fits exposure, balance and contrast to a lab scan or a photo of the same frame. The match is a start point. It takes a LUT off the picture, because the LUT would change the matched colors.
 

@@ -53,6 +53,17 @@ Done (2026-12-08, #207):
   one factor (neutrals stay neutral) until at most 0.01 % of samples fall outside the curve's
   headroom. The export logs the factor, the clipped share before and after, and the output's
   min and max.
+- Film only (2026-12-30): `rebate::FilmMask` leaves the holder and open light out of that
+  histogram. The holder is dense and neutral in every channel and reaches the edge of the scan.
+  Before, room for the holder widened the ranges of two Flextight Photo scans 3.7 and 4.0 times,
+  and the picture got about a fifth of the output range; now 1.3 and 1.7 times. The holder comes
+  out clipped to white. A negative on the classic engine is fitted on the pictures that frame
+  detection finds, as slides were; the holder in its fit gave a blue cast. A Flat fit also takes
+  in the clear film (`NegativeParams::keep_rebate`), so the rebate stays above black. Not in a roll
+  fit: its ranges also serve Print, whose shadows would turn gray.
+- Black-and-white negatives keep the whole scan in that histogram: a dense sky at the edge of the
+  scan is as dense and neutral as the holder. On two such scans from the 848, a tenth of the
+  picture was over the holder's density limit.
 - Slides (#315): `SlideParams::flat_unclipped` lowers each channel's black and raises the white,
   the same for all channels, until at most 0.01 % of the pixels clip at each end. Samples that the
   sensor clipped (clear film, open light) do not count. A slide on the classic engine is fitted

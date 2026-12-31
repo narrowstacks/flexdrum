@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::GrayMix;
 use crate::density::{DensityScale, density_cutoff};
+use crate::develop::Film;
 use crate::gray_axis::GrayAxis;
 use crate::helpers::{BLOCK, interpolate, look_up, percentile_rank_pct, round14};
 use crate::image::Image;
@@ -404,6 +405,15 @@ impl NegativeParams {
         }
     }
 
+    /// Widens a Flat fit's ranges to take in the clear film, so that the rebate stays above black.
+    /// Print keeps it black. Only for a base sampled from the rebate: an estimate can be the light
+    /// at a sprocket hole. Call it before [`Self::level_grays`], which keeps it in.
+    pub(crate) fn keep_rebate(&mut self) {
+        if self.output == NegOutput::Flat {
+            self.d_min = self.d_min.map(|d| d.min(0.0));
+        }
+    }
+
     /// Moves the density ranges of a color negative's fit onto the film's grays ([`GrayAxis`]),
     /// found in the `regions` it was fitted to. Print keeps its green range, and so its
     /// brightness. Flat keeps the whole picture, so its ranges only grow: each takes in the one it
@@ -722,9 +732,9 @@ pub const FLAT_CLIP_SHARE: f64 = 1e-4;
 pub struct FlatFit {
     /// How much wider the ranges are; 1 when they were kept.
     pub widened: f32,
-    /// Share of samples that would clip with the ranges as they were.
+    /// Share of the film's samples that would clip with the ranges as they were.
     pub clipped_before: f64,
-    /// Share of samples that clip now.
+    /// Share of the film's samples that clip now.
     pub clipped: f64,
     /// The darkest and brightest output samples, 0..1.
     pub min: f32,
@@ -737,11 +747,13 @@ const FLAT_LO: f32 = -2.0;
 const FLAT_HI: f32 = 3.0;
 
 impl NegativeParams {
-    /// These parameters with the Flat engine's output, for every sample of `linear` (a scan's
-    /// linear data): the density ranges are widened about their middles, the same for each
-    /// channel so neutrals stay neutral, until no more than [`FLAT_CLIP_SHARE`] of samples
-    /// would clip at either end.
-    pub fn flat_unclipped(&self, linear: &Image) -> (NegativeParams, FlatFit) {
+    /// These parameters with the Flat engine's output, for the film on `linear` (a scan's linear
+    /// data): the density ranges are widened about their middles, the same for each channel so
+    /// neutrals stay neutral, until no more than [`FLAT_CLIP_SHARE`] of the film's samples would
+    /// clip at either end. On a color negative the holder and open light do not count
+    /// ([`rebate::FilmMask`]): room for them would leave the picture a small part of the output
+    /// range. On black-and-white `film` a dense sky looks the same as the holder, so all counts.
+    pub fn flat_unclipped(&self, linear: &Image, film: Film) -> (NegativeParams, FlatFit) {
         let mut p = NegativeParams {
             output: NegOutput::Flat,
             ..self.clone()
@@ -754,7 +766,15 @@ impl NegativeParams {
             (((v - FLAT_LO) * FLAT_BINS_PER_PLACE).round().max(0.0) as usize).min(bins - 1)
         };
         let mut hist = vec![0u64; bins];
-        for px in linear.data.as_chunks::<3>().0 {
+        let mask = (film == Film::ColorNegative).then(|| rebate::FilmMask::find(linear));
+        let width = linear.width.max(1);
+        for (i, px) in linear.data.as_chunks::<3>().0.iter().enumerate() {
+            if mask
+                .as_ref()
+                .is_some_and(|m| !m.is_film(i % width, i / width))
+            {
+                continue;
+            }
             let n: [f32; 3] = std::array::from_fn(|c| place[c][usize::from(px[c].min(16383))]);
             let v = match &m {
                 Some(m) => {
@@ -1139,8 +1159,8 @@ mod tests {
     fn flat_unclipped_widens_only_as_far_as_needed() {
         let neg = negative();
         let fit = NegativeParams::analyze(&neg, None, NegOutput::Flat, 0.1);
-        let (once, _) = fit.flat_unclipped(&neg);
-        let (same, kept) = once.flat_unclipped(&neg);
+        let (once, _) = fit.flat_unclipped(&neg, Film::ColorNegative);
+        let (same, kept) = once.flat_unclipped(&neg, Film::ColorNegative);
         assert_eq!(kept.widened, 1.0);
         assert_eq!(same, once);
         assert_eq!(kept.clipped, 0.0);
@@ -1153,7 +1173,7 @@ mod tests {
             tight.d_max[c] = mid + half;
         }
         tight.crosstalk = 0.5;
-        let (p, f) = tight.flat_unclipped(&neg);
+        let (p, f) = tight.flat_unclipped(&neg, Film::ColorNegative);
         assert!(f.clipped_before > 0.3, "{}", f.clipped_before);
         assert!(f.widened > 2.0, "{}", f.widened);
         assert!(f.clipped <= FLAT_CLIP_SHARE, "{}", f.clipped);
@@ -1799,6 +1819,41 @@ mod tests {
             (before.d_min[1], before.d_max[1]),
             "Print keeps its brightness"
         );
+    }
+
+    #[test]
+    fn flat_keeps_the_clear_film_above_black() {
+        let regions = [sky_scene()];
+        let rebate = |output| {
+            let (mut p, _) = leveled(&regions, output);
+            p.keep_rebate();
+            p.level_grays(&regions);
+            p.develop_pixel(linear([0.0; 3]).map(f32::from), None)
+        };
+        assert!(rebate(NegOutput::Flat).iter().all(|&v| v > 0.03));
+        assert!(rebate(PRINT).iter().all(|&v| v < 0.03));
+    }
+
+    /// The holder around a negative clips to white instead of taking most of the output range.
+    #[test]
+    fn flat_unclipped_makes_no_room_for_the_holder() {
+        let film = negative();
+        let mut img = Image::new(100, 40);
+        for y in 0..40 {
+            let row = &mut img.data[y * 300..][..300];
+            match y {
+                0..10 | 30.. => row.fill(40),
+                _ => row.copy_from_slice(&film.data),
+            }
+        }
+        let fit = NegativeParams::analyze(&film, None, NegOutput::Flat, 0.1);
+        let (p, f) = fit.flat_unclipped(&img, Film::ColorNegative);
+        assert!(f.widened < 1.05, "{}", f.widened);
+        assert_eq!(p.develop_pixel([40.0; 3], None), [1.0; 3]);
+        // On black-and-white film the same area can be a dense sky, so it gets its room.
+        let (p, f) = fit.flat_unclipped(&img, Film::BwNegative);
+        assert!(f.widened > 1.5, "{}", f.widened);
+        assert!(p.develop_pixel([40.0; 3], None).iter().all(|&v| v < 1.0));
     }
 
     #[test]
