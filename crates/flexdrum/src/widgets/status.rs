@@ -1,11 +1,14 @@
 //! One look for a state: a small icon in the state's color, then the text in the normal text
 //! color, so that the color is never the only sign.
 
-use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::component::{Icon, Sizable, StyledExt};
 use gpui_kit::*;
 
 use crate::icons::IconName;
 use crate::theme::{Palette, TextRole, TextRoleExt, icon, palette};
+
+/// GPUI's line height, as a part of the text size.
+const LINE_HEIGHT: f32 = 1.618;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -53,11 +56,15 @@ pub fn status_caption(status: Status, text: impl Into<SharedString>, cx: &App) -
 }
 
 fn line(status: Status, text: SharedString, role: TextRole, cx: &App) -> Div {
-    let glyph = icon(status.icon()).text_color(status.color(&palette(cx)));
+    let p = palette(cx);
+    let mark = icon(status.icon()).text_color(status.color(&p));
+    // The icon goes in the middle of the first line of text, also when the text wraps.
+    let line_h = px(p.type_scale.size(role) * LINE_HEIGHT);
+    let boxed = |g: Icon| div().h(line_h).flex_shrink_0().h_flex().child(g);
     let row = div().h_flex().items_start();
     match role {
-        TextRole::Caption => row.gap_1p5().child(glyph.xsmall()),
-        _ => row.gap_2().child(glyph.small()),
+        TextRole::Caption => row.gap_1p5().child(boxed(mark.xsmall())),
+        _ => row.gap_2().child(boxed(mark.small())),
     }
     .child(div().flex_1().min_w_0().text_role(role, cx).child(text))
 }
