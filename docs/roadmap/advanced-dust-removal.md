@@ -345,7 +345,22 @@ about 0.17 D there were missed that FlexColor's detector marks.
   coarse texture they stayed at 211. The new marks looked at on a crop were specks. Of the 1047 specks kept
   before, 45 are no longer kept: a lower noise level lets a speck grow into the film around it,
   which changes its cues or makes it too big.
-- Not checked on the 848, nor on black-and-white film.
+- Checked on six 848 scans at 3200 dpi, level 50 (2026-12-31):
+
+| Scan | Specks kept before | After |
+| --- | --- | --- |
+| 6x6 color, beach | 6718 | 7093 |
+| 6x6 color, beach | 3418 | 4454 |
+| 35 mm color, stage | 227 | 487 |
+| 35 mm color, stage | 1755 | 1996 |
+| 35 mm black-and-white, coast | 23 | 32 |
+| 35 mm black-and-white, coast | 47 | 73 |
+
+  Of up to 40 new marks from each scan, looked at on crops, nearly all were small specks. On the
+  stage scans some were at the level of the grain, and on one black-and-white scan one mark was a
+  detail of the picture beside a post. 64 spots marked before had no mark after. Simulated even
+  grain at 3200 and 8000 dpi, with and without a strip of clear film beside it, gave no marks.
+- No real 8000 dpi scan was checked.
 
 ## Decisions
 
