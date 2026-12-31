@@ -53,7 +53,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
-- When there is a new version, a green **Update available** button shows at the bottom right of the window. On macOS and Windows, it opens the updater. On Linux, it shows how to update for the way that you installed Flexdrum: Homebrew, the .deb package or the AppImage ([#933](https://github.com/narrowstacks/flexdrum/pull/933)).
+- When there is a new version, a green **Update available** button shows at the bottom right of the window. On macOS and Windows, it opens the updater. On Linux, it shows how to update for the way that you installed Flexdrum: Homebrew, the .deb package or the AppImage ([#934](https://github.com/narrowstacks/flexdrum/pull/934)).
 - On Windows, you no longer install FlexColor to get the scanner driver. When you import the FlexColor download for the firmware, Flexdrum keeps the Hasselblad driver too, and **Add driver** in **Settings > Connect** adds it to Windows ([#635](https://github.com/narrowstacks/flexdrum/issues/635)).
 - Flexdrum can turn new scans upright. When it is not sure which side is up, the scan stays as it is, and **Undo Rotation** in Edit turns a scan back. It is an optional 77 MB download from Edit, the welcome guide or **Settings > Application**, and it works on your computer ([#929](https://github.com/narrowstacks/flexdrum/pull/929)).
 - An optional AI dust detector finds hairs and lint on negatives that the other detectors can miss. It is a 12 MB download from the Dust section, the welcome guide or **Settings > Application**, and it works on your computer ([#928](https://github.com/narrowstacks/flexdrum/pull/928)).
