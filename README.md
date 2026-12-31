@@ -15,7 +15,7 @@ FlexColor made, with their settings. It can also save 3F files that FlexColor 4.
 **[Guides](https://flexdrum.narrowstacks.dev/docs/)** ·
 **[Report a problem](https://github.com/narrowstacks/flexdrum/issues)**
 
-![Edit mode with a color negative converted to a positive: a wooden building behind a street sign, with the histogram and the adjustment sliders on the right](docs/img/app-edit.webp)
+![Edit mode with a color negative converted to a positive: a wooden building behind a street sign, with the Curves and Color balance tools open on the right and the list of tools beside them](docs/img/app-edit.webp)
 
 > **Flexdrum is in an early but usable stage.** It is tested with a real Flextight 848 and a real Flextight
 > Photo, but not with the other models. See [Will it work with my scanner?](#will-it-work-with-my-scanner)
@@ -36,7 +36,7 @@ TIFF, JPEG, JPEG-XL, DNG and other formats, with presets for the settings you us
 
 | Library | Export |
 |---|---|
-| ![Library mode: filters on the left, a grid of seven scans in the middle, and details of the selected scan on the right](docs/img/app-library.webp) | ![The Export window with two presets selected, and the names and sizes of the two files it will write](docs/img/app-export.webp) |
+| ![Library mode: filters on the left, a grid of six scans in the middle, and details of the selected scan on the right](docs/img/app-library.webp) | ![The Export window with two presets selected, and the names and sizes of the two files it will write](docs/img/app-export.webp) |
 
 **Scan over your network.** If your new computer has no FireWire port, leave the scanner connected
 to an older one and [scan from the new one](https://flexdrum.narrowstacks.dev/docs/network-host).
