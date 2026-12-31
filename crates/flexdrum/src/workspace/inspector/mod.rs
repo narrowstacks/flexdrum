@@ -129,6 +129,18 @@ impl Workspace {
         self.save_settings(cx);
     }
 
+    /// Opens a tool that has a section `section` under its own, and brings that into view.
+    pub(in crate::workspace) fn show_section(
+        &mut self,
+        tool: Tool,
+        section: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.collapsed.remove(section);
+        self.show_tool(tool, cx);
+        self.inspector_pins.borrow_mut().show(section);
+    }
+
     pub(in crate::workspace) fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
         match fold_key(name, self.mode()) {
             Some(key) => {
@@ -298,9 +310,19 @@ impl Workspace {
             Some((low, high)) => widgets::Lead::Ends(low, high),
             None => widgets::Lead::Label(short.as_deref().unwrap_or(k.label)),
         };
-        Some(slider_row(
+        let row = slider_row(
             k.test_id, lead, tint, value, s, k.neutral, fill, press, reset, cx,
-        ))
+        );
+        if !self.just_found(id) {
+            return Some(row);
+        }
+        let found = palette(cx).accent_soft;
+        Some(
+            row.relative()
+                .rounded(px(6.))
+                .bg(found)
+                .child(self.row_marker(cx)),
+        )
     }
 
     pub(in crate::workspace) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {

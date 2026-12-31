@@ -1,0 +1,105 @@
+# Find a Tool: one search over the tools, the sliders and the menu commands.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+click-id lib-scan-2
+click-id lib-open
+wait-for linked doc
+idle 30
+click-id mode-edit
+open-tool light
+idle 30
+# Without a search it lists the tools and the panels.
+click-id find-tool
+expect-visible finder
+expect find: query="" rows=13 marked=Some("Film")
+shot find-open.png
+keys escape
+expect find: closed
+# The key opens it and closes it.
+keys secondary-k
+expect-visible finder
+keys secondary-k
+expect find: closed
+# FlexColor's name for Curves.
+keys secondary-k
+type gradation
+expect rows=1 marked=Some("Curves")
+keys enter
+expect find: closed
+expect current=curves
+# A slider: its tool opens, scrolls to it and marks it, folded or not.
+click-id section-curves-fold
+open-tool light
+click-id section-light-fold
+expect-hidden slider-con
+keys secondary-k
+type contr
+expect marked=Some("Contrast") in=Some("Light")
+shot find-slider.png
+keys enter
+expect current=light
+expect found: Some(Contrast)
+expect-visible slider-con
+shot find-marked.png
+# A slider that does nothing on this picture says why, and Enter leaves the list open.
+keys secondary-k
+type temperature
+expect marked=Some("Temperature") in=Some("Color balance") why=Some("The FlexColor conversion does not have this slider.")
+keys enter
+expect-visible finder
+shot find-why.png
+keys escape
+# The arrow keys go around the list, and a click opens a row.
+keys secondary-k
+type texture
+expect rows=3 marked=Some("Sharpening")
+keys down
+expect marked=Some("Noise reduction")
+keys up up
+expect marked=Some("Dust")
+click-id find-row-0
+expect current=sharpening
+# A menu command runs as from its menu.
+keys secondary-k
+type show crop labels
+keys escape
+keys secondary-k
+type history
+expect marked=Some("History")
+keys enter
+expect-visible history
+keys secondary-k
+type library
+expect in=Some("View menu")
+keys enter
+expect mode=Library
+# From another mode, a tool opens Edit.
+keys secondary-k
+type levels
+expect marked=Some("Levels")
+keys enter
+expect mode=Edit
+expect current=levels
+# A click beside the list closes it.
+keys secondary-k
+expect-visible finder
+click 300 600
+expect find: closed
+# No match.
+keys secondary-k
+type zzzz
+expect rows=0
+shot find-none.png
+keys escape
+# A slider far down comes into view: in the inspector under a pinned tool, and in a card.
+open-tool curves
+click-id tool-pin-curves
+keys secondary-k
+type minimum
+expect marked=Some("Minimum") in=Some("Levels")
+keys enter
+idle 20
+expect-visible slider-out-min
+shot find-scrolled.png

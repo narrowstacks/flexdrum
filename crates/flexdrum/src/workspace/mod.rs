@@ -36,6 +36,7 @@ mod export_sheet;
 mod file_default;
 mod file_drop;
 mod filmstrip;
+mod find;
 mod firmware;
 mod focus;
 mod focus_check;
@@ -838,6 +839,7 @@ pub struct Workspace {
     view_more_open: bool,
     /// The panel over the picture: Setups or History.
     side: Option<side_panel::SidePanel>,
+    find: find::FindUi,
     /// Where each inspector tab not shown now was scrolled to.
     tab_scroll: std::collections::HashMap<inspector::InspectorTab, Point<Pixels>>,
     inspector_pins: inspector::pinned::Pins,
@@ -1204,6 +1206,7 @@ impl Workspace {
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
             side: None,
+            find: Default::default(),
             tab_scroll: Default::default(),
             inspector_pins: Default::default(),
             clipboard: None,

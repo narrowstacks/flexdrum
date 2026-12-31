@@ -235,6 +235,7 @@ impl Render for Workspace {
             .when(self.sheet.is_none(), |d| d.children(self.details_card(cx)))
             .children(holder)
             .children(sheet)
+            .children(self.find_layer())
             .children(file_drop);
         let body = self.file_drop_target(body, cx);
         self.action_handlers(body, cx)

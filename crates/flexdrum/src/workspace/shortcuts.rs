@@ -156,6 +156,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("alt-secondary-[", "RotateAllLeft"),
     ("alt-secondary-]", "RotateAllRight"),
     ("shift-secondary-h", "FlipHorizontal"),
+    ("secondary-k", "FindTool"),
     ("secondary-=", "ZoomIn"),
     ("secondary-+", "ZoomIn"),
     ("secondary--", "ZoomOut"),

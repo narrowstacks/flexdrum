@@ -1,0 +1,170 @@
+//! Find a Tool: one search over the tools, the sliders and the menu
+//! commands. [`index`] says what is in it, [`view`] draws it, and here a result is opened. A new
+//! kind of result is a variant of [`Goal`](index::Goal).
+
+mod index;
+mod view;
+
+use std::time::Duration;
+
+use flexdrum_imaging::knobs::KnobId;
+use gpui_kit::*;
+
+use super::help_panel::help_area;
+use super::shortcut_editor::shown_keys;
+use super::shortcuts::{is_action, with_hint};
+use super::testid::tid;
+use super::{Mode, Workspace};
+use crate::icons::IconName;
+use crate::t;
+use crate::theme::icon;
+use crate::widgets::{ButtonKind, ButtonSize, button, float};
+use index::{Entry, Goal, Picture};
+use view::{Finder, FinderEvent};
+
+/// How long the found slider stays marked.
+const MARK: Duration = Duration::from_millis(1800);
+
+/// From the top of the window: under the toolbar, with room for the menu row.
+const TOP: Pixels = px(84.);
+
+#[derive(Default)]
+pub(super) struct FindUi {
+    open: Option<(Entity<Finder>, Subscription)>,
+    /// The slider that a search just found, and what ends the mark.
+    marked: Option<(KnobId, Task<()>)>,
+}
+
+impl Workspace {
+    fn find_entries(&self) -> Vec<Entry> {
+        let setting = self.selected.map(|i| self.docs[i].setting());
+        let picture = match &setting {
+            _ if self.mode() != Mode::Edit => Picture::Unknown(self.engine),
+            Some(s) => Picture::Open(s),
+            None => Picture::None(self.engine),
+        };
+        let mut out = index::places(&picture);
+        let binds = self.key_binds();
+        self.each_command(|menu, name, action, disabled| {
+            let id = action.name().trim_start_matches("flexdrum::");
+            if is_action(id) && id != "FindTool" {
+                out.push(Entry {
+                    name: name.to_string(),
+                    place: t!("find-in-menu", menu = menu),
+                    words: String::new(),
+                    keys: shown_keys(&binds, id),
+                    why: disabled.then(|| t!("find-not-now")),
+                    goal: Goal::Command(action.boxed_clone()),
+                });
+            }
+        });
+        out
+    }
+
+    /// Opens the search, or closes it when it is open.
+    pub(super) fn toggle_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find.open.is_some() {
+            return self.close_find(window, cx);
+        }
+        // A sheet asks something first.
+        if self.sheet.is_some() {
+            return;
+        }
+        let entries = self.find_entries();
+        let finder = cx.new(|cx| Finder::new(entries, window, cx));
+        let events = cx.subscribe_in(&finder, window, |this, _, ev, window, cx| {
+            this.close_find(window, cx);
+            if let FinderEvent::Go(goal) = ev {
+                this.go_to(goal, window, cx);
+            }
+        });
+        self.find.open = Some((finder, events));
+        cx.notify();
+    }
+
+    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find.open = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn go_to(&mut self, goal: &Goal, window: &mut Window, cx: &mut Context<Self>) {
+        if let Goal::Command(action) = goal {
+            return window.dispatch_action(action.boxed_clone(), cx);
+        }
+        self.set_mode(Mode::Edit, cx);
+        match *goal {
+            Goal::Tool(tool) => self.show_tool(tool, cx),
+            Goal::Section(tool, section) => self.show_section(tool, section, cx),
+            Goal::Slider(tool, id) => self.show_slider(tool, id, cx),
+            Goal::Panel(panel) => self.set_side(Some(panel), cx),
+            Goal::Command(_) => {}
+        }
+    }
+
+    /// Opens a slider's tool, scrolls to the slider and marks it for a moment.
+    fn show_slider(&mut self, tool: super::tools::Tool, id: KnobId, cx: &mut Context<Self>) {
+        self.show_tool(tool, cx);
+        // The tool shows some sliders for one channel or hue at a time.
+        self.tone.levels_channel = 0;
+        if let KnobId::ColorCorr(n) = id {
+            self.tone.hue = usize::from(n) / 6;
+        }
+        self.collapsed.remove("OutputLevels");
+        self.collapsed.remove("Conversion");
+        self.inspector_pins.borrow_mut().show_row();
+        let end = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MARK).await;
+            // The workspace is gone only when its window is.
+            let _ = this.update(cx, |this, cx| {
+                this.find.marked = None;
+                this.notify_right(cx);
+            });
+        });
+        self.find.marked = Some((id, end));
+        cx.notify();
+    }
+
+    /// Whether a search just found this slider.
+    pub(super) fn just_found(&self, id: KnobId) -> bool {
+        self.find.marked.as_ref().is_some_and(|m| m.0 == id)
+    }
+
+    /// The toolbar's button.
+    pub(super) fn find_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        super::toolbar::control(
+            "find-tool",
+            help_area(
+                "find-tool",
+                button("find-tool", ButtonKind::Ghost, ButtonSize::Small, cx)
+                    .icon(icon(IconName::Search))
+                    .label(t!("find-button"))
+                    .tooltip(with_hint(&t!("find-button", "tooltip"), "FindTool", cx))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_find(window, cx))),
+            ),
+        )
+    }
+
+    /// The search over the window's content, at the top.
+    pub(super) fn find_layer(&self) -> Option<AnyElement> {
+        let (finder, _) = self.find.open.as_ref()?;
+        Some(float(
+            div()
+                .absolute()
+                .top(TOP)
+                .left_0()
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(tid("finder", div().child(finder.clone()))),
+        ))
+    }
+
+    /// A line for the UI test harness's `state`.
+    pub(super) fn find_state(&self, cx: &App) -> String {
+        let open = self.find.open.as_ref();
+        let found = self.find.marked.as_ref().map(|m| m.0);
+        let list = open.map_or("find: closed\n".into(), |(f, _)| f.read(cx).state(cx));
+        format!("{list}found: {found:?}\n")
+    }
+}

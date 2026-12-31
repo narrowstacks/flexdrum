@@ -135,6 +135,7 @@ declare_actions! {
     "View" ModeScan crate::t!("action-mode-scan");
     "View" ModeLibrary crate::t!("action-mode-library");
     "View" ModeEdit crate::t!("action-mode-edit");
+    "View" FindTool crate::t!("action-find-tool");
     "View" ZoomIn crate::t!("action-zoom-in");
     "View" ZoomOut crate::t!("action-zoom-out");
     "View" ZoomFit crate::t!("action-zoom-fit");
@@ -312,8 +313,9 @@ impl Workspace {
         self.save_settings(cx);
     }
 
-    /// Rebuilds the menu bar so checkmarks and disabled items follow the window's state.
-    pub(super) fn refresh_menus(&self, cx: &mut App) {
+    /// The window's menus, each with its id. Checkmarks and disabled items follow the window's
+    /// state.
+    fn menu_tree(&self) -> Vec<(&'static str, Menu)> {
         let s = &self.settings;
         let doc = self.selected.is_some();
         let has_crops = self
@@ -499,6 +501,8 @@ impl Workspace {
                 menu_item(ModeLibrary).checked(self.mode() == super::Mode::Library),
                 menu_item(ModeEdit).checked(self.mode() == super::Mode::Edit),
                 MenuItem::separator(),
+                menu_item(FindTool),
+                MenuItem::separator(),
                 menu_item(ZoomIn).disabled(!doc && !self.in_library()),
                 menu_item(ZoomOut).disabled(!doc && !self.in_library()),
                 menu_item(ZoomFit).disabled(!doc),
@@ -561,7 +565,34 @@ impl Workspace {
                 dialog_item(ShowWelcomeGuide),
             ],
         );
-        let menus = vec![app, file, edit, scanner, image, view, window, help];
+        vec![app, file, edit, scanner, image, view, window, help]
+    }
+
+    /// Calls `f` with each command of the menus: its menu's title, its name there, the action,
+    /// and whether it is disabled now.
+    pub(super) fn each_command(&self, mut f: impl FnMut(&str, &str, &dyn Action, bool)) {
+        fn walk(m: &Menu, f: &mut impl FnMut(&str, &str, &dyn Action, bool)) {
+            for it in &m.items {
+                match it {
+                    MenuItem::Submenu(m) => walk(m, f),
+                    MenuItem::Action {
+                        name,
+                        action,
+                        disabled,
+                        ..
+                    } => f(&m.name, name, action.as_ref(), *disabled),
+                    _ => {}
+                }
+            }
+        }
+        for (_, m) in &self.menu_tree() {
+            walk(m, &mut f);
+        }
+    }
+
+    /// Rebuilds the menu bar so checkmarks and disabled items follow the window's state.
+    pub(super) fn refresh_menus(&self, cx: &mut App) {
+        let menus = self.menu_tree();
         match &self.menu_bar {
             None => cx.set_menus(menus.into_iter().map(|(_, m)| m).collect::<Vec<_>>()),
             // Windows and Linux: the workspace draws the menus above its toolbar.
@@ -805,6 +836,7 @@ impl Workspace {
             .set_mode(super::Mode::Library, cx));
         let d = on!(d, ModeEdit, |this, window, cx| this
             .set_mode(super::Mode::Edit, cx));
+        let d = on!(d, FindTool, |this, window, cx| this.toggle_find(window, cx));
         let d = on!(d, ToggleSurvey, |this, window, cx| this.toggle_survey(cx));
         let d = on!(d, ToggleCompare, |this, window, cx| this.toggle_compare(cx));
         let d = on!(d, ToggleHistogram, |this, window, cx| this
