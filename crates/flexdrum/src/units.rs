@@ -86,7 +86,8 @@ impl Units {
     }
 
     /// Text typed in a length field, in millimetres. A bare number is in this unit; a suffix
-    /// (mm, cm, in, ", px) names another.
+    /// (mm, cm, in, ", px) names another. The decimal mark can be a comma (`4,5`), except for
+    /// pixels, where a comma can only be a thousands separator.
     pub fn parse(self, text: &str, px_per_mm: Option<f32>) -> Option<f32> {
         let t = text.trim().to_lowercase();
         let (num, unit) = [
@@ -99,7 +100,12 @@ impl Units {
         .iter()
         .find_map(|(s, u)| t.strip_suffix(s).map(|n| (n, *u)))
         .unwrap_or((&t, self.usable(px_per_mm)));
-        let v: f32 = num.trim().parse().ok()?;
+        let num = num.trim();
+        let num = match unit {
+            Units::Pixels => num.to_owned(),
+            _ => num.replacen(',', ".", 1),
+        };
+        let v: f32 = num.parse().ok()?;
         v.is_finite().then_some(())?;
         Some(v * unit.mm_per_unit(px_per_mm)?)
     }
@@ -140,6 +146,10 @@ mod tests {
         assert_eq!(Units::Pixels.parse("500", Some(250.0)), Some(2.0));
         assert_eq!(Units::Mm.parse("500px", None), None);
         assert_eq!(Units::Mm.parse("abc", None), None);
+        assert_eq!(Units::Cm.parse("2,5", None), Some(25.0));
+        assert_eq!(Units::Mm.parse("1,5 cm", None), Some(15.0));
+        assert_eq!(Units::Mm.parse("1,234.5", None), None);
+        assert_eq!(Units::Pixels.parse("1,234", Some(250.0)), None);
         assert_eq!(Units::Mm.parse("nan", None), None);
     }
 }

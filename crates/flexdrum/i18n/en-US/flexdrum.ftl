@@ -672,6 +672,13 @@ prefs-dev-show-state-backups = { $os ->
     [macos] Show state backups in Finder
    *[other] Show state backups in folder
 }
+prefs-dev-recording = Recording
+    .info = { -app-name } writes each command to the scanner and each reply to a folder, for a developer who looks into a problem. A change of this setting starts with the next connection: to stop a recording, disconnect the scanner. A recording of a preview is about 75 MB, and a recording of a scan is about as large as its 3F file. A recording contains the pictures and the serial number of the scanner. The setting goes off when you quit { -app-name }.
+prefs-dev-recording-check = Record the commands to the scanner
+prefs-dev-show-recordings = { $os ->
+    [macos] Show recordings in Finder
+   *[other] Show recordings in folder
+}
 
 status-diagnostics-copied = Diagnostics copied
 # $count: files written; $folder: the folder's path.

@@ -234,8 +234,9 @@ pub struct AppSettings {
     /// Read the holder before each job of a batch and stop if it changed. Off: FlexColor does
     /// not re-identify the holder between batch items.
     pub check_holder: bool,
-    /// Sweep the focus before each scan (FlexColor's "Enable auto focus on final scan"). Off
-    /// until checked on a real 848.
+    /// Sweep the focus before each scan (FlexColor's "Enable auto focus on final scan"). On:
+    /// on a real 848 it was sharper or equal on 11 of 11 frames (#558). Settings saved before
+    /// that keep their value.
     pub autofocus: bool,
     pub brightness: Brightness,
     /// The System theme: Dark or Light as the OS is. New installs start on it; settings saved
@@ -584,6 +585,10 @@ pub struct DevSettings {
     pub log: crate::logging::LogConfig,
     /// Leave the home folder and user name out of copied and saved diagnostics.
     pub redact_paths: bool,
+    /// Record every command to this computer's scanner from the next connection on. Never saved:
+    /// recordings are large, so each start of the app begins with it off.
+    #[serde(skip)]
+    pub record_scanner: bool,
 }
 
 impl Default for DevSettings {
@@ -595,6 +600,7 @@ impl Default for DevSettings {
             warn_slow_frames: false,
             log: Default::default(),
             redact_paths: true,
+            record_scanner: false,
         }
     }
 }
@@ -724,7 +730,7 @@ impl Default for AppSettings {
             update_found: None,
             auto_detect_holder: true,
             check_holder: false,
-            autofocus: false,
+            autofocus: true,
             brightness: Brightness::Dark,
             follow_system: true,
             accent: Accent::Amber,

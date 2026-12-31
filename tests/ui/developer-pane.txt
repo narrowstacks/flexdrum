@@ -1,7 +1,7 @@
 # Settings > Developer: the pane and its defaults, the log level and area filters applied at
 # runtime, the SCSI command trace, choices kept across a restart, and diagnostics copied and
 # saved as a bundle.
-expect developer: overlay=Off tile_bounds=false flash=false slow_frames=false log=Warn transport=true imaging=true batch=true ui=true scsi=false redact=true
+expect developer: overlay=Off tile_bounds=false flash=false slow_frames=false log=Warn transport=true imaging=true batch=true ui=true scsi=false redact=true record=false
 keys secondary-,
 expect sheet: Some(Preferences)
 click-id pref-pane-developer
@@ -78,8 +78,18 @@ expect-file-has diag/flexdrum.log after-info-level
 expect-file-has diag/flexdrum.log scanner_id <serial> in-the-log
 expect-file-lacks diag/flexdrum.log SIM0000848
 expect-file-lacks diag/diagnostics.txt SIM0000848
-# Everything chosen here is kept.
+# Recording the scanner's commands starts with the next connection.
+scroll-to pref-show-recordings
+click-id pref-record-scanner
+expect record=true
+shot developer-pane-recording.png
+keys escape
+sim
+idle 60
+expect-log recording the scanner's commands into
+keys secondary-,
+# Everything chosen here is kept, but the recording is off after a restart.
 restart
-expect developer: overlay=Graph tile_bounds=true flash=false slow_frames=true log=Info transport=true imaging=true batch=true ui=true scsi=true redact=true
+expect developer: overlay=Graph tile_bounds=true flash=false slow_frames=true log=Info transport=true imaging=true batch=true ui=true scsi=true redact=true record=false
 keys secondary-,
 expect settings pane: Developer

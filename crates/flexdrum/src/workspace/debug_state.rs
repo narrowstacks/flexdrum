@@ -511,7 +511,7 @@ impl Workspace {
         );
         let dev = &self.settings.dev;
         out += &format!(
-            "developer: overlay={:?} tile_bounds={} flash={} slow_frames={} log={:?} transport={} imaging={} batch={} ui={} scsi={} redact={}\n",
+            "developer: overlay={:?} tile_bounds={} flash={} slow_frames={} log={:?} transport={} imaging={} batch={} ui={} scsi={} redact={} record={}\n",
             dev.perf_overlay,
             dev.tile_bounds,
             dev.flash_repaints,
@@ -523,6 +523,7 @@ impl Workspace {
             dev.log.ui,
             dev.log.scsi_trace,
             dev.redact_paths,
+            dev.record_scanner,
         );
         out += &self.network_state();
         out += &format!(

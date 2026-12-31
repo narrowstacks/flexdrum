@@ -149,6 +149,11 @@ impl ConfigDir {
         self.root.join("Scanners")
     }
 
+    /// Recordings of the scanner's commands (Settings > Developer), a folder per connection.
+    pub fn recordings(&self) -> PathBuf {
+        self.root.join("Recordings")
+    }
+
     pub fn themes(&self) -> PathBuf {
         self.root.join("Themes")
     }

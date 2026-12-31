@@ -322,8 +322,8 @@ pub fn back_up(scanner: &mut Scanner, root: &Path, taken: i64) -> std::io::Resul
     keep(root, &capture(scanner, CONNECT_READS, taken))
 }
 
-/// `YYYYMMDD-HHMMSS` in UTC, for file names.
-fn stamp(t: i64) -> String {
+/// `YYYYMMDD-HHMMSS` in UTC from Unix seconds, for file names.
+pub fn stamp(t: i64) -> String {
     let (days, secs) = (t.div_euclid(86_400), t.rem_euclid(86_400));
     // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
     let z = days + 719_468;
