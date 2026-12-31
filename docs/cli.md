@@ -396,6 +396,7 @@ and falls off on both sides.
 ```sh
 flexctl firmware import SOURCE [--model MODEL]... [--root DIR] [--check]
 flexctl firmware show [--root DIR]
+flexctl firmware add-driver [--root DIR]
 ```
 
 `import` copies the firmware of every scanner out of a FlexColor download (Mac or Windows, a
@@ -407,6 +408,11 @@ verifies the files and writes nothing. `show` prints the imported sets and their
 to download FlexColor when there is none. `--root` overrides the firmware folder
 (default: `Firmware` in the config folder). Both print status, source, and for each file its
 name, version, size and SHA-256. Neither needs a scanner. Flexdrum does not ship firmware.
+
+On 64-bit Windows for Intel and AMD processors, `import` also keeps Hasselblad's scanner driver when
+the source is the Windows FlexColor. `add-driver` gives it to Windows, so you do not need to install
+FlexColor. Windows asks for the permission of an administrator and checks the signature of the
+driver. The command does nothing when Windows has a driver for a Flextight already.
 
 ### bringup
 
