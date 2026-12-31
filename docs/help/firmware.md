@@ -18,6 +18,8 @@ Flexdrum never writes to the flash memory of the scanner.
 
 Flexdrum copies only the firmware files, checks each file and keeps a copy on this computer. You do this one time.
 
+On Windows, select the FlexColor download for Windows. It also has the scanner driver, and Flexdrum keeps a copy of that. See [connect a FireWire scanner](help:connect-firewire).
+
 ## Files for each scanner
 
 One FlexColor download has the files for all scanners, and Flexdrum imports all of them at the same time. If you use another scanner later, its firmware is already there. The import stops if the files for a scanner that you selected in **Settings > Connect** are missing. If you imported the firmware with an earlier version, Flexdrum can have the files for only some scanners. It tells you if you must import again.

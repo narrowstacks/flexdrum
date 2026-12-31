@@ -10,9 +10,9 @@ sim-hold 0.21
 keys secondary-r
 wait-for live: Job(1) partial
 # The scan stops at exactly 21% of the batch, which is 42% of its first job. Wait for that: a fast
-# scan can go past any earlier value between two looks.
-wait-for scan button: Scanning 21%
-expect job phase 1: Scanning 42%
+# scan can go past any earlier value between two looks, and the button already rounds 20.5% to 21%.
+wait-for job phase 1: Scanning 42%
+expect scan button: Scanning 21%
 expect scan caption: 1/2 ·
 expect job phase 2: Queued
 expect-visible job-ring-1

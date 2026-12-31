@@ -9,6 +9,7 @@ use gpui_kit::*;
 
 use super::appearance_preview::{AppearancePreview, ScanLook};
 use super::downloads::Extra;
+use super::help_panel::help_area;
 use super::network::{HostAction, found_label, host_action};
 use super::onboarding::{Link, Question, Segment, SetupFlow};
 use super::prefs::live_effect_name;
@@ -814,6 +815,12 @@ impl Workspace {
                 ),
                 None => page,
             };
+        }
+        if !network {
+            page = page.children(
+                self.driver_card("setup-driver", cx)
+                    .map(|c| help_area("setup-driver", c)),
+            );
         }
         // A local scanner: once the firmware is stored, find it and connect.
         if ready && !network && !importing {

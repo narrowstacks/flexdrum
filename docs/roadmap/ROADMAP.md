@@ -37,8 +37,8 @@ No new features. Bugs and gaps found after v0.1.0 shipped:
 ### 0.2: finish the 848 and open the libraries
 
 1. Finish hardware bring-up on the 848: holder detection, calibration reuse, reconnect
-   ([#146](https://github.com/narrowstacks/flexdrum/issues/146), [#147](https://github.com/narrowstacks/flexdrum/issues/147)), batch raw scanning on hardware and a real preview trace for CI; then
-   switch autofocus on by default.
+   ([#146](https://github.com/narrowstacks/flexdrum/issues/146), [#147](https://github.com/narrowstacks/flexdrum/issues/147)), batch raw scanning on hardware and a real preview trace for CI.
+   Done: autofocus on by default ([#558](https://github.com/narrowstacks/flexdrum/issues/558)).
 2. Network scanning follow-ups: the macOS 10.13 host ([#302](https://github.com/narrowstacks/flexdrum/issues/302)). Done: saved scanners with names and
    locations ([#549](https://github.com/narrowstacks/flexdrum/issues/549)), partial save when the host goes away ([#307](https://github.com/narrowstacks/flexdrum/issues/307)).
 3. Done: user documentation. The in-app help and the website's `/docs` share one source in
@@ -73,12 +73,12 @@ running copy (#530), Sparkle updates, the `flextight` Python package, Homebrew c
 |---|---|---|---|---|
 | [Hardware bring-up of the 848](hardware-bring-up-848.md) | Transport, firmware, calibration, preview and scan on the real scanner; settle inferred protocol details. On the Windows PC (`scsiscan`) the 848 has previewed, scanned, run autofocus and detail scans; bring-up kit `flexctl bringup` ready; FireWire on a Big Sur iMac works too; every-holder, calibration-reuse and reconnect checks remain; ASFireWire (macOS 26+) is untested ([#520](https://github.com/narrowstacks/flexdrum/issues/520)) | in progress | L | none |
 | [Firmware import during onboarding](firmware-import-onboarding.md) | First-run step: link to Hasselblad's FlexColor download, import the Mac or Windows installer (848 firmware is identical in both), verify and store; gates real-scanner connect | done | M | none |
-| [Autofocus](autofocus.md) | Port `FocusCorrection`, sub-step peak fit, per-crop focus, Check focus popover, `flexctl check-focus`; verified on the 848, still off by default | done-partly | M | bring-up |
+| [Autofocus](autofocus.md) | Port `FocusCorrection`, sub-step peak fit, per-crop focus, Check focus popover, `flexctl check-focus`; verified on the 848, on by default | done | M | bring-up |
 | [Crop-aware optical zoom](crop-aware-optical-zoom.md) | Zoom optics to the crop, never upsample silently, live true dpi | done-partly | M | bring-up, crop editing |
 | [Multi-pass and oversampling](multi-pass-and-oversampling.md) | Averaging passes, multi-exposure HDR, vertical line averaging | planned | L | bring-up, headroom, registration |
 | [Highlight headroom calibration](highlight-headroom-calibration.md) | Calibrate below full scale so the film base does not clip (FlexColor maps it to 106 %) | Proposed | M | bring-up |
 | [Calibration reuse and black offset](calibration-reuse-and-black-offset.md) | Reuse dark/white like FlexColor; refresh ADC offset on FlexColor's timer (Flexdrum did it once) | done-partly | S | bring-up |
-| [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY); sense errors with what to do; simulator fault injection; partial scan salvage; hardware check and drum homing on reconnect remain | done-partly | M | bring-up |
+| [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY); sense errors with what to do; simulator fault injection; partial scan salvage; the film holder returned on reconnect; hardware check remains | done-partly | M | bring-up |
 | [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on connect (kit, `flexctl` and the app; fixed-white buffers left out) | done-partly | S | bring-up |
 | [Network scanning](network-scanning.md) | Scanner on one machine (e.g. Windows), app on another (e.g. Mac); headless host streams the session over the LAN. Done: toolbar list and pairing sheet (#529), firmware sent to a host that has none (#531), host and app compatibility check. Follow-ups: saved scanners (#549), partial save when the host is gone (#307), 10.13 host (#302) | done-partly | L | bring-up, robust transport, Windows backend for a Windows host; host also runs on 2009-2010 iMacs (macOS 10.13) |
 | [Grain-limited dpi finder](grain-limited-dpi.md) | Find where the detail of a scan ends and only grain remains (`flexctl resolve`, Info > Best resolution); a max-dpi test strip and a saved dpi per stock remain | done-partly | M | bring-up, autofocus |
@@ -180,7 +180,7 @@ running copy (#530), Sparkle updates, the `flextight` Python package, Homebrew c
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
 | [Display-off testability](offscreen-testability.md) | Offscreen harness for every feature; element-addressed commands, JSON state; UI suite runs on Linux (#537); `flexdrum-uitest bench` frame-budget mode (#546, [../perf/](../perf/)) | done-partly | M | none |
-| [SCSI trace record and replay](scsi-trace-record-replay.md) | Record real hardware sessions, replay in CI (record, replay, redaction, `ReplaySource` and real 848 scan and holder traces done; preview trace left) | done-partly | M | bring-up to record |
+| [SCSI trace record and replay](scsi-trace-record-replay.md) | Record real hardware sessions, replay in CI (record, replay, redaction, thinning, recording from the app, `ReplaySource` and real 848 scan and holder traces done; preview trace left) | done-partly | M | bring-up to record |
 | [Golden reference tests](golden-reference-tests.md) | Measure classic engine vs FlexColor's own previews on the owner's 3F files | done-partly | M | none |
 
 ## Small ideas

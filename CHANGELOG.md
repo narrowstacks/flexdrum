@@ -7,6 +7,9 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Changed
 
 - **Color balance** is now a tool of its own, first in the **Color** group in Edit. It has a pad to set the temperature and the tint together. **Exposure**, **Contrast** and the other tone sliders are in **Light** ([#933](https://github.com/narrowstacks/flexdrum/pull/933)).
+- **Autofocus before each scan** is on for new installs. On a real Flextight 848 it made scans sharper or left them the same. If you used an earlier version, your setting stays as it was ([#558](https://github.com/narrowstacks/flexdrum/issues/558)).
+- When the connection to the scanner stops during a preview or a scan and then comes back, Flexdrum tells the scanner to return the film holder ([#147](https://github.com/narrowstacks/flexdrum/issues/147)).
+- Length fields, such as the crop size, also accept a decimal comma, for example "2,5" ([#479](https://github.com/narrowstacks/flexdrum/issues/479)).
 - Headings in Help are larger than the text and have more space above them, so you can find a part of a topic quickly. File names and commands show in a fixed-width font, and a box with a command shows a copy button when you point at it ([#916](https://github.com/narrowstacks/flexdrum/pull/916)).
 - Double-click a slider in Edit to set it back to its start value. Slider handles no longer touch the names next to them, such as **Shadow depth** ([#912](https://github.com/narrowstacks/flexdrum/pull/912)).
 - When a preview of a negative has only one crop, with **Print** or **Flat**, its scan keeps the automatic color fit of the preview. Before, it got a new fit from the crop alone and could look cooler or darker than the preview ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
@@ -55,6 +58,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - Edit can keep several tools open at once. The pin in the title of a tool keeps it at the top of the inspector, and the button next to it moves the tool to a card over the picture ([#935](https://github.com/narrowstacks/flexdrum/pull/935)).
+- **Settings > Developer > Recording** records the commands to the scanner and its replies, for a developer who looks into a problem with your scanner ([#631](https://github.com/narrowstacks/flexdrum/issues/631)).
+- On Windows, you no longer install FlexColor to get the scanner driver. When you import the FlexColor download for the firmware, Flexdrum keeps the Hasselblad driver too, and **Add driver** in **Settings > Connect** adds it to Windows ([#635](https://github.com/narrowstacks/flexdrum/issues/635)).
 - Flexdrum can turn new scans upright. When it is not sure which side is up, the scan stays as it is, and **Undo Rotation** in Edit turns a scan back. It is an optional 77 MB download from Edit, the welcome guide or **Settings > Application**, and it works on your computer ([#929](https://github.com/narrowstacks/flexdrum/pull/929)).
 - An optional AI dust detector finds hairs and lint on negatives that the other detectors can miss. It is a 12 MB download from the Dust section, the welcome guide or **Settings > Application**, and it works on your computer ([#928](https://github.com/narrowstacks/flexdrum/pull/928)).
 - The Welcome Guide starts with a notice: Flexdrum is beta software, it is not official Hasselblad software, and you use it at your own risk. Two boxes let you agree, and a button opens the GitHub page where you can report problems. If you used an earlier version, only the notice shows, one time ([#894](https://github.com/narrowstacks/flexdrum/pull/894)).

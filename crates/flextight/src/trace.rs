@@ -6,6 +6,7 @@
 //! reads both back and answers a driver exactly as the scanner did, failing on the first command
 //! that differs from the recording.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -16,6 +17,7 @@ use flextight_transport::{DataPhase, ScsiDevice, Sense, TransportError};
 use serde::{Deserialize, Serialize};
 
 use crate::calib_cache::Clock;
+use crate::scanner::line_not_ready;
 
 pub const TRACE_FILE: &str = "trace.jsonl";
 pub const BLOB_FILE: &str = "trace.bin";
@@ -180,7 +182,14 @@ impl Rec {
             .and_then(|line| writeln!(self.log, "{line}"))
             .and_then(|()| self.log.flush());
         if let Err(err) = r {
-            self.write_error.get_or_insert(err.to_string());
+            self.failed(&err);
+        }
+    }
+
+    fn failed(&mut self, err: &io::Error) {
+        if self.write_error.is_none() {
+            log::warn!("the recording of the scanner's commands is not complete: {err}");
+            self.write_error = Some(err.to_string());
         }
     }
 
@@ -201,7 +210,7 @@ impl Rec {
                 )
             }
             Err(err) => {
-                self.write_error.get_or_insert(err.to_string());
+                self.failed(&err);
                 (None, None)
             }
         }
@@ -361,6 +370,112 @@ pub fn payload(e: &Entry, blob: &mut Option<File>) -> io::Result<Vec<u8>> {
         return Ok(v);
     }
     Ok(Vec::new())
+}
+
+/// Image reads [`thin`] keeps at the start and at the end of each scan.
+const THIN_KEEP: (usize, usize) = (3, 1);
+
+/// What [`thin`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Thinned {
+    /// Image reads that now answer with the lines of a kept read, and all of them.
+    pub repeated: usize,
+    pub reads: usize,
+    /// Size of [`BLOB_FILE`] before and after.
+    pub before: u64,
+    pub after: u64,
+}
+
+/// Makes the trace in `dir` small enough for a test fixture, in place. Every command stays, so a
+/// replay is as strict as before; but in the middle of each preview and scan an image read
+/// answers with the lines of a kept read near the start. Calibration, focus and holder reads
+/// keep their own data, because the driver decides the next commands from them.
+pub fn thin(dir: &Path) -> io::Result<Thinned> {
+    let mut entries = load(dir)?;
+    let before = std::fs::metadata(dir.join(BLOB_FILE)).map_or(0, |m| m.len());
+    let mut done = Thinned {
+        repeated: 0,
+        reads: 0,
+        before,
+        after: 0,
+    };
+    let mut source = File::open(dir.join(BLOB_FILE)).ok();
+    let mut in_scan = false;
+    // The image reads of the scan at hand.
+    let mut reads: Vec<usize> = Vec::new();
+    for i in 0..entries.len() {
+        let cdb = unhex(&entries[i].cdb).unwrap_or_default();
+        match cdb[..] {
+            // SCAN: option 0 of command 1 reads the image, anything else is a focus sweep.
+            [0x1B, _, opt, cmd, ..] => {
+                thin_reads(&mut entries, &mut reads, &mut done);
+                in_scan = (cmd, opt) == (1, 0);
+            }
+            [0xDB, ..] => in_scan = false,
+            // READ with flag 0: image lines, not a calibration or holder read.
+            // A "line not ready" answer stays as it is: the driver sends the READ again.
+            [0x28, _, _, _, _, 0, ..]
+                if in_scan
+                    && entries[i].blob.is_some()
+                    && !line_not_ready(&payload(&entries[i], &mut source)?) =>
+            {
+                reads.push(i)
+            }
+            _ => {}
+        }
+    }
+    thin_reads(&mut entries, &mut reads, &mut done);
+
+    // Write the kept blobs one after the other, each once, then the lines that point at them.
+    let (new_log, new_blob) = (dir.join("trace.jsonl.new"), dir.join("trace.bin.new"));
+    let mut moved: HashMap<u64, u64> = HashMap::new();
+    let mut blob = BufWriter::new(File::create(&new_blob)?);
+    let mut log = BufWriter::new(File::create(&new_log)?);
+    for e in &mut entries {
+        if let Some(b) = &e.blob {
+            let offset = match moved.get(&b.offset) {
+                Some(o) => *o,
+                None => {
+                    let d = payload(e, &mut source)?;
+                    blob.write_all(&d)?;
+                    moved.insert(b.offset, done.after);
+                    done.after += d.len() as u64;
+                    done.after - d.len() as u64
+                }
+            };
+            e.blob = Some(BlobRef { offset, len: b.len });
+        }
+        writeln!(log, "{}", serde_json::to_string(e)?)?;
+    }
+    blob.flush()?;
+    log.flush()?;
+    drop((blob, log, source));
+    std::fs::rename(new_blob, dir.join(BLOB_FILE))?;
+    std::fs::rename(new_log, dir.join(TRACE_FILE))?;
+    Ok(done)
+}
+
+/// Points the middle of one scan's `reads` at the data of its first reads, in turn. A read of
+/// another length keeps its own.
+fn thin_reads(entries: &mut [Entry], reads: &mut Vec<usize>, done: &mut Thinned) {
+    let reads = std::mem::take(reads);
+    done.reads += reads.len();
+    let (first, last) = THIN_KEEP;
+    if reads.len() <= first + last {
+        return;
+    }
+    let kept: Vec<Option<BlobRef>> = reads[..first]
+        .iter()
+        .map(|&i| entries[i].blob.clone())
+        .collect();
+    for (n, &i) in reads[first..reads.len() - last].iter().enumerate() {
+        let from = &kept[n % first];
+        let len = |b: &Option<BlobRef>| b.as_ref().map(|b| b.len);
+        if len(from) == len(&entries[i].blob) {
+            entries[i].blob = from.clone();
+            done.repeated += 1;
+        }
+    }
 }
 
 struct Cursor {
@@ -549,6 +664,67 @@ mod tests {
         let e = load(&dir).unwrap();
         assert_eq!(e.len(), 1);
         assert_eq!(e[0].error.as_ref().unwrap().kind, "unsupported");
+    }
+
+    /// A preview, thinned, still replays command for command from a much smaller file, and its
+    /// first lines are the recorded ones.
+    #[test]
+    fn a_thinned_preview_still_replays() {
+        use crate::discovery::{ReplaySource, SimSource};
+        use crate::frames::FRAMES_848;
+        use crate::scanner::{Observer, ScanRequest};
+        use crate::sim::{SimConfig, SimFaults};
+
+        /// Answers one READ in the middle of the scan with "line not ready".
+        struct NotReadyOnce(Option<SimFaults>);
+        impl Observer for NotReadyOnce {
+            fn progress(&mut self, fraction: f32, _: &str) {
+                if fraction > 0.4
+                    && let Some(f) = self.0.take()
+                {
+                    f.apply("busy-reads=1").unwrap();
+                }
+            }
+        }
+
+        let dir = temp("thin");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut req = ScanRequest::whole_frame(FRAMES_848[0]);
+        req.preview = true;
+        req.autofocus = true;
+        let config = SimConfig::default();
+        let faults = config.faults.clone();
+        let mut s = SimSource::new(config)
+            .candidate()
+            .open_recorded(&dir, "a preview")
+            .unwrap();
+        s.detect_holder(&()).unwrap();
+        let whole = s.acquire(&req, &mut NotReadyOnce(Some(faults))).unwrap();
+        // A second scan on the same connection is thinned by itself.
+        s.acquire(&req, &mut ()).unwrap();
+        drop(s);
+
+        let t = thin(&dir).unwrap();
+        assert!(t.repeated > 0 && t.repeated < t.reads, "{t:?}");
+        assert!(t.after * 4 < t.before, "{t:?}");
+        assert_eq!(
+            std::fs::metadata(dir.join(BLOB_FILE)).unwrap().len(),
+            t.after
+        );
+
+        let source = ReplaySource::new(&dir);
+        let mut s = source.candidate().unwrap().open().unwrap();
+        s.detect_holder(&()).unwrap();
+        let again = s.acquire(&req, &mut ()).unwrap();
+        s.acquire(&req, &mut ()).unwrap();
+        let rp = source.replay().unwrap();
+        assert_eq!(rp.mismatch(), None);
+        let (served, total) = rp.progress();
+        assert_eq!(served, total);
+        assert_eq!(again.data.len(), whole.data.len());
+        let row = whole.width as usize * 3;
+        assert_eq!(again.data[..row], whole.data[..row]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -95,6 +95,11 @@
 //!                                 others; `MODEL:loader` one that still waits for its firmware
 //!   scanner-access missing|ok     as if Linux has no udev rule for the scanner, or has one (the
 //!                                 start: ok, on every OS)
+//!   scanner-driver missing|refused|fails|ok  as if Windows has no driver for the scanner (what
+//!                                 it does with one the app adds: takes it, gets no permission,
+//!                                 or fails), or has one
+//!   driver-fixture DIR            write a made-up scanner driver to DIR (relative: in the output
+//!                                 folder), for import-firmware
 //!   net-found NAME ADDRESS [pair]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
 //!                          the one `host-start` started), in pairing mode with `pair`;
 //!                          Settings must have been opened once
@@ -1655,6 +1660,25 @@ impl Harness {
                         .update(cx, |w, cx| w.pin_scanner_access(missing, cx))
                 });
                 self.pump(50);
+            }
+            "scanner-driver" => {
+                use flextight::transport::driver::Install;
+                let (missing, added) = match rest.trim() {
+                    "missing" => (true, Ok(Install::Done)),
+                    "refused" => (true, Ok(Install::Refused)),
+                    "fails" => (true, Err("Access is denied. [0x5]".to_string())),
+                    "ok" => (false, Ok(Install::Done)),
+                    _ => return Err("scanner-driver missing|refused|fails|ok".into()),
+                };
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.pin_scanner_driver(missing, added, cx))
+                });
+                self.pump(50);
+            }
+            "driver-fixture" => {
+                flextight::firmware::driver::write_synthetic(&output_path(&unquote(rest)))
+                    .map_err(|e| format!("driver-fixture: {e}"))?;
             }
             "net-found" => {
                 let mut parts = rest.split_whitespace();

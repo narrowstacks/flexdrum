@@ -84,6 +84,30 @@ Scan with the 848 on Windows 10/11 (x86_64 and arm64), using the same driver and
   architecture (x64, arm64) with WinSparkle for updates, signed with a .pfx or Azure Artifact
   Signing when set up. Not yet run on Windows. See `docs/releasing.md`.
 
+## Scanner driver (#635)
+
+The firmware import keeps Hasselblad's driver package from the FlexColor download
+(`flextight::firmware::driver`), and **Add driver** or `flexctl firmware add-driver` registers it
+with `pnputil /add-driver <inf> /install` as an administrator (`flextight_transport::driver`).
+From the files of FlexColor 4.8.9.1:
+
+- The signed package is `HASSELBLAD.INF` with `hasselblad_amd64.cat`, also on 64-bit Windows.
+  `HASSELBLAD_64BIT.INF` is older and names no catalog, so Windows does not accept it.
+- Hasselblad signed the catalog (SHA-1, for Windows XP to 7), not Microsoft, so Windows also asks
+  whether to trust Hasselblad.
+- The INF binds the scanner to `scsiscan.sys` through `sti.inf`. It also copies `scsiscan.sys`,
+  and takes it from Windows' own files (`LayoutFile`).
+- It names no scanner for ARM64, so Flexdrum does not offer it there.
+
+Windows keeps the INF of an added package as `C:\Windows\INF\oem<n>.inf`. The app offers the driver
+only when none of those names a Flextight for 64-bit Windows.
+
+To check on a PC that never had FlexColor, with a scanner: whether Windows 10 and 11 still accept
+the package, what the two questions look like, that a scanner that is already on appears without a
+restart, and that a refusal gives the message for it. The exit code of `pnputil` after "Don't
+install" is not known: the code takes `0xE0000242` and `0xE0000243` for it, and shows any other as a
+failure with its number. Windows logs what it did in `C:\Windows\INF\setupapi.dev.log`.
+
 ## Decisions
 
 - Buffer lines are read as a 16-bit count of lines scanned since SCAN: `BufferFreeSpace`
@@ -193,8 +217,7 @@ the log, whether a power cycle released it).
   Check the Windows FlexColor binary in `vendor/win` to see which IOCTL it uses (decompile it
   with the existing `tools/re/decompile.sh` flow) and copy the approach, not code.
 - Use the `windows` crate (Microsoft's bindings).
-- Driver install: document using the INF from the FlexColor Windows installer (user-supplied, not
-  redistributed) or Windows' generic still-image class.
+- Driver install: done in #635, see below.
 - App: build with `cargo build --target x86_64-pc-windows-msvc`; package as MSIX or a zip; file
   association for `.fff`.
 - CI: build and run unit tests and the simulator on a GitHub Actions Windows runner; offscreen UI

@@ -4,7 +4,8 @@
 //!
 //! Nothing here downloads anything. The user gets FlexColor from Hasselblad's own page
 //! ([`DOWNLOAD_PAGE`]) and points the app at it; only the firmware files are copied out,
-//! never FlexColor's program, help or other resources.
+//! never FlexColor's program, help or other resources. On Windows the import also keeps
+//! Hasselblad's scanner driver from the same download ([`super::driver`]).
 //!
 //! Hasselblad serves both downloads as a `.zip`: the Mac one holds `FlexColor 4.8.13
 //! Installer.mpkg`, the Windows one `SetupFlexColor4891.exe`. Either zip as downloaded, the bare
@@ -670,7 +671,18 @@ pub fn inspect(
     models: &[Model],
     progress: &mut dyn FnMut(&str),
 ) -> Result<Vec<Checked>> {
+    Ok(look(source, models, false, progress)?.0)
+}
+
+/// [`inspect`], and with `driver` also the Windows driver package, if there is one.
+pub fn look(
+    source: &Path,
+    models: &[Model],
+    driver: bool,
+    progress: &mut dyn FnMut(&str),
+) -> Result<(Vec<Checked>, Option<super::driver::Package>)> {
     let mut scan = Scanner {
+        drivers: driver.then(Default::default),
         found: Vec::new(),
         notes: Vec::new(),
         progress,
@@ -683,7 +695,7 @@ pub fn inspect(
     if source.is_dir() {
         let mut archives = Vec::new();
         let walked = scan.walk(source, &name, 0, &mut archives);
-        if complete(&name, &scan.found, models) {
+        if complete(&name, &scan.found, models) && !scan.driver_due() {
             archives.clear();
         } else {
             walked?;
@@ -694,7 +706,7 @@ pub fn inspect(
                 continue;
             };
             scan.consider(&origin, origin.clone(), &mut file, 0, false)?;
-            if complete(&name, &scan.found, models) {
+            if complete(&name, &scan.found, models) && !scan.driver_due() {
                 break;
             }
         }
@@ -707,27 +719,62 @@ pub fn inspect(
         found,
         notes,
         progress,
+        drivers,
         ..
     } = scan;
     let sets = choose(&name, &found, &notes, models)?;
     for (kit, e) in sets_in(&name, &found).1 {
         progress(&format!("No {} firmware: {e}", model_names(kit, &[])));
     }
-    Ok(sets)
+    let package = drivers.and_then(|seen| {
+        let package = seen.package(&name);
+        if package.is_none() {
+            progress("No Windows scanner driver: only the Windows FlexColor has it");
+        }
+        package
+    });
+    Ok((sets, package))
 }
 
 /// Imports the firmware of every scanner from `source` into `root`, a folder for each kit. Writes
 /// nothing when a set that `models` need is not complete. A set that none of `models` needs does not
 /// replace a stored one, unless it is known and has no warning, and does not fail the import when
-/// it cannot be stored. `progress` hears about both. Returns the manifests written.
+/// it cannot be stored. `progress` hears about both. Returns the manifests written. A Windows
+/// that can use the scanner driver also gets that, when the source has it.
 pub fn import(
     source: &Path,
     root: &Path,
     models: &[Model],
     progress: &mut dyn FnMut(&str),
 ) -> Result<Vec<Manifest>> {
-    let sets = inspect(source, models, progress)?;
+    let driver = flextight_transport::driver::supported();
+    Ok(import_with(source, root, models, driver, progress)?.sets)
+}
+
+/// What [`import_with`] wrote.
+#[derive(Debug)]
+pub struct Imported {
+    pub sets: Vec<Manifest>,
+    /// Why the driver package that the source has was not stored.
+    pub driver_error: Option<Error>,
+}
+
+/// [`import`], with the Windows driver package only for `driver`, whatever this computer is.
+pub fn import_with(
+    source: &Path,
+    root: &Path,
+    models: &[Model],
+    driver: bool,
+    progress: &mut dyn FnMut(&str),
+) -> Result<Imported> {
+    let (sets, package) = look(source, models, driver, progress)?;
     progress("Storing");
+    // The firmware is of use without the driver, so this does not fail the import.
+    let driver_error = package.and_then(|p| super::driver::store(&p, root).err());
+    if let Some(e) = &driver_error {
+        log::warn!("the scanner driver was not stored: {e}");
+        progress(&format!("The scanner driver was not stored: {e}"));
+    }
     let needed = Kit::for_models(models);
     let (own, other): (Vec<_>, Vec<_>) = sets
         .into_iter()
@@ -761,23 +808,34 @@ pub fn import(
     // With no `models` and nothing stored, the failure is the result.
     match failed {
         Some(e) if stored.is_empty() => Err(e),
-        _ => Ok(stored),
+        _ => Ok(Imported {
+            sets: stored,
+            driver_error,
+        }),
     }
 }
 
 /// Writes a checked set to its kit's folder in `root` with its manifest.
 pub fn store(checked: &Checked, root: &Path) -> Result<()> {
-    std::fs::create_dir_all(root)?;
-    let dir = root.join(&checked.manifest.model);
-    let tmp = root.join(format!(".{}.importing", checked.manifest.model));
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp)?;
-    for (role, bytes) in &checked.data {
-        std::fs::write(tmp.join(role.file_name()), bytes)?;
-    }
     let json = serde_json::to_vec_pretty(&checked.manifest)
         .map_err(|e| Error::Firmware(format!("manifest: {e}")))?;
-    std::fs::write(tmp.join(MANIFEST), json)?;
+    let mut files: Vec<(&str, &[u8])> = (checked.data.iter())
+        .map(|(role, bytes)| (role.file_name(), bytes.as_slice()))
+        .collect();
+    files.push((MANIFEST, &json));
+    replace_folder(root, &checked.manifest.model, &files)
+}
+
+/// Writes `files` to the folder `name` in `root`, in place of what it had, once all are written.
+pub(super) fn replace_folder(root: &Path, name: &str, files: &[(&str, &[u8])]) -> Result<()> {
+    std::fs::create_dir_all(root)?;
+    let dir = root.join(name);
+    let tmp = root.join(format!(".{name}.importing"));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp)?;
+    for (file, bytes) in files {
+        std::fs::write(tmp.join(file), bytes)?;
+    }
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
     }
@@ -903,7 +961,7 @@ pub fn receive(source: &str, files: Vec<(Role, Vec<u8>)>) -> Result<Checked> {
     })
 }
 
-fn base_name(name: &str) -> &str {
+pub(super) fn base_name(name: &str) -> &str {
     name.rsplit(['/', '\\']).next().unwrap_or(name)
 }
 
@@ -936,6 +994,8 @@ struct Scanner<'a> {
     notes: Vec<String>,
     progress: &'a mut dyn FnMut(&str),
     entries: usize,
+    /// The parts of the Windows driver package, when the import wants it.
+    drivers: Option<super::driver::Seen>,
 }
 
 impl Scanner<'_> {
@@ -949,13 +1009,23 @@ impl Scanner<'_> {
         Ok(())
     }
 
+    /// The file is firmware, or part of the Windows driver package that this import wants.
+    fn wants(&self, name: &str) -> bool {
+        Role::for_name(name).is_some() || self.drivers.is_some() && super::driver::wanted(name)
+    }
+
+    /// The import wants the driver package and has not come across all of it.
+    fn driver_due(&self) -> bool {
+        (self.drivers.as_ref()).is_some_and(|seen| seen.package("").is_none())
+    }
+
     fn note(&mut self, note: &str) {
         if !self.notes.iter().any(|n| n == note) {
             self.notes.push(note.into());
         }
     }
 
-    /// Keeps the firmware files in `dir` and below, and lists the archives there in `archives`,
+    /// Keeps the wanted files in `dir` and below, and lists the archives there in `archives`,
     /// with their origins. A file or folder that cannot be read is skipped, except the first.
     fn walk(
         &mut self,
@@ -987,7 +1057,7 @@ impl Scanner<'_> {
             let origin = format!("{origin}/{name}");
             if meta.is_dir() {
                 self.walk(&path, &origin, depth + 1, archives)?;
-            } else if meta.is_file() && Role::for_name(&name).is_some() {
+            } else if meta.is_file() && self.wants(&name) {
                 let read = std::fs::File::open(&path)
                     .map_err(Error::from)
                     .and_then(|mut f| self.consider(&name, origin.clone(), &mut f, 0, false));
@@ -1021,6 +1091,19 @@ impl Scanner<'_> {
             r.take(MAX_FIRMWARE + 1).read_to_end(&mut data)?;
             if data.len() as u64 <= MAX_FIRMWARE {
                 self.found.push(Found { role, origin, data });
+            }
+            return Ok(());
+        }
+        if let Some(seen) = &mut self.drivers
+            && super::driver::wanted(base)
+        {
+            let mut data = Vec::new();
+            let read = r.take(super::driver::MAX_FILE + 1).read_to_end(&mut data);
+            // The firmware after it is of use without the driver.
+            if let Err(e) = read {
+                log::debug!("skipping {origin}: {e}");
+            } else if data.len() as u64 <= super::driver::MAX_FILE {
+                seen.add(base, origin, data);
             }
             return Ok(());
         }
@@ -1114,7 +1197,7 @@ impl Scanner<'_> {
                 .collect();
             for name in names {
                 self.count()?;
-                let wanted = Role::for_name(&name).is_some() || container_name(base_name(&name));
+                let wanted = self.wants(&name) || container_name(base_name(&name));
                 if !wanted {
                     continue;
                 }
