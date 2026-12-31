@@ -175,7 +175,10 @@ The Release workflow builds the two Mac architectures at once on separate runner
 `macos.sh` with `UNIVERSAL_SLICES=dist/slices`, so it merges those instead of building.
 
 Pinned third-party downloads (Sparkle, WinSparkle, appimagetool) are in `tools/release/pins.env`
-with their SHA-256 and cached in `target/release-deps`.
+with their SHA-256 and cached in `target/release-deps`. After a version change there, copy the
+license file of the new version to `packaging/licenses/` and run `just licenses`, which writes
+`THIRD-PARTY-LICENSES.txt` (in every package, About and `flexctl licenses`). CI fails when a new
+crate is not in that file.
 
 ## flexctl on its own
 

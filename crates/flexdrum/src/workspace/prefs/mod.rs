@@ -2,6 +2,7 @@
 //! The settings file is in `model`, each Settings pane in a file of its own, and the rows they
 //! are built from in `rows`.
 
+mod credits;
 mod developer;
 mod model;
 mod notifications;
@@ -15,6 +16,7 @@ pub(in crate::workspace) mod search;
 mod viewer;
 
 use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable, StyledExt};
@@ -36,6 +38,12 @@ pub(super) use model::{CACHE_GB, config_dir, load_input_profile};
 pub(super) use profiles::CreditInputs;
 pub(super) use rows::SearchHit;
 pub(super) use viewer::live_effect_name;
+
+/// The app's own icon, the same picture that the OS shows.
+static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    let png = include_bytes!("../../../../../packaging/icons/flexdrum.png");
+    Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
+});
 
 /// The search field at the top of the Settings sidebar, and each pane's scroll (a search result
 /// scrolls its pane to the row).
@@ -612,20 +620,8 @@ impl Workspace {
             .items_center()
             .gap_2()
             .pt_4()
-            .child(
-                div()
-                    .size(px(56.))
-                    .rounded(px(14.))
-                    .bg(p.accent)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        theme::icon(IconName::Aperture)
-                            .size(px(32.))
-                            .text_color(p.accent_fg),
-                    ),
-            )
+            // The tile fills 80 % of the picture: 56 pt.
+            .child(img(ImageSource::Image(APP_ICON.clone())).size(px(70.)))
             .child(
                 div()
                     .text_role(TextRole::Title, cx)
@@ -654,14 +650,7 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(t!("about-license")),
             )
-            // jpeg-encoder's IJG license asks for this notice.
-            .child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_center()
-                    .text_color(p.muted)
-                    .child(t!("about-ijg")),
-            )
+            .child(self.credits_section(cx))
     }
 }
 
