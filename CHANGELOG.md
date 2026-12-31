@@ -6,7 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- **Conversion** is now the only name for what makes a picture from the scan (**FlexColor**, **Print** or **Flat**). Some places said "engine" ([#PR](PRURL)).
+- **Conversion** is now the only name for what makes a picture from the scan (**FlexColor**, **Print** or **Flat**). Some places said "engine" ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - **Sets** below the tools in Edit opens the tools for a job with one click. **Color** and **Cleanup** are there at the start, and you can save your own ([#945](https://github.com/narrowstacks/flexdrum/pull/945)).
 - Click **Bend on picture** in **Curves**, then drag up or down on the picture to move the curve at that tone ([#944](https://github.com/narrowstacks/flexdrum/pull/944)).
 - Click the eye in the title of a tool in Edit to see the picture without that tool. Your files and exports do not change ([#943](https://github.com/narrowstacks/flexdrum/pull/943)).
@@ -129,12 +129,12 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
-- The unit in **Settings > View > Units** now applies to all crop sizes: also the labels on the picture, the crop list, the filmstrip and **Info**, which always showed centimeters ([#PR](PRURL)).
-- In a narrow window, all buttons stay in the toolbar: some show only their icon. The main window has a minimum size ([#PR](PRURL)).
-- With the **FlexColor** conversion, the reset button of a slider goes back to the value that a new picture starts with, and it shows only when the value is different ([#PR](PRURL)).
-- The label of a crop stays next to the crop and off its buttons, also when a strip has many frames. The densitometer and the tool cards no longer open behind each other ([#PR](PRURL)).
-- The AI dust detector shows a progress bar while it reads a scan ([#PR](PRURL)).
-- A message about one mode or picture, such as "Preview ready", goes away from the status bar when you go to another mode or picture ([#PR](PRURL)).
+- The unit in **Settings > View > Units** now applies to all crop sizes: also the labels on the picture, the crop list, the filmstrip and **Info**, which always showed centimeters ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- In a narrow window, all buttons stay in the toolbar: some show only their icon. The main window has a minimum size ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- With the **FlexColor** conversion, the reset button of a slider goes back to the value that a new picture starts with, and it shows only when the value is different ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- The label of a crop stays next to the crop and off its buttons, also when a strip has many frames. The densitometer and the tool cards no longer open behind each other ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- The AI dust detector shows a progress bar while it reads a scan ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- A message about one mode or picture, such as "Preview ready", goes away from the status bar when you go to another mode or picture ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - For the 24x36x4 holder on a Flextight X1, Flexdrum now sets the focus to the same position as FlexColor. Nobody has tried Flexdrum with a real X1 yet ([#926](https://github.com/narrowstacks/flexdrum/issues/926)).
 - **History** names more steps: saturation, crosstalk, sharpening, dust, curves, levels, LUT, **Auto** and roll fits. Before, many edits, most of all with **Flat**, showed only as "Edit" ([#925](https://github.com/narrowstacks/flexdrum/pull/925)).
 - On Windows and Linux, the firmware import lets you select a file: the FlexColor .zip, the installer or one firmware file. Before, it showed only folders. A new button, **Select folder...**, selects a folder. In a folder, Flexdrum uses the firmware files that are there before it opens a .zip or an installer ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).

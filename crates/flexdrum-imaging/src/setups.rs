@@ -1203,7 +1203,7 @@ mod tests {
         assert_eq!(win.film(), Some(Film::ColorNegative));
         assert_eq!(
             by_name("Maker Test 400").summary(),
-            "Color negative, FlexColor engine, saturation +12, levels"
+            "Color negative, FlexColor conversion, saturation +12, levels"
         );
     }
 
