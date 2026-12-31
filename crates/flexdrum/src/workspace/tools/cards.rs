@@ -33,9 +33,10 @@ impl Workspace {
             && !self.settings.open_tools.cards.is_empty()
     }
 
+    /// The part of the viewer that the cards have.
     fn card_area(&self) -> (f32, f32) {
         let s = self.tools_ui.area.get().size;
-        (s.width.into(), s.height.into())
+        ((s.width - self.side_reach()).into(), s.height.into())
     }
 
     fn card_at(&self, c: &ToolCard) -> (f32, f32) {
@@ -44,7 +45,7 @@ impl Workspace {
 
     pub(super) fn pop_tool_out(&mut self, tool: Tool, cx: &mut Context<Self>) {
         // No card shows yet, so the area is not known: the viewer fills it.
-        let w = f32::from(self.viewer_bounds.get().size.width);
+        let w = f32::from(self.viewer_bounds.get().size.width - self.side_reach());
         self.settings.open_tools.pop_out(tool, RIGHT_W.into(), w);
         self.show_tool(tool, cx);
     }

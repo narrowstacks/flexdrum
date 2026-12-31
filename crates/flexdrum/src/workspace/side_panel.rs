@@ -6,7 +6,7 @@
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
-use super::help_panel::{help_area, help_id};
+use super::help_panel::{forget_hover, help_area, help_id};
 use super::shortcuts::with_hint;
 use super::testid::tid;
 use super::{Mode, Workspace};
@@ -84,8 +84,14 @@ fn max_height(viewer: f32) -> f32 {
 impl Workspace {
     /// The panel that shows now.
     pub(super) fn side_shown(&self) -> Option<SidePanel> {
-        self.side
-            .filter(|_| self.mode() == Mode::Edit && self.editor.is_none())
+        let picture = self.mode() == Mode::Edit && self.editor.is_none() && !self.in_survey();
+        self.side.filter(|_| picture)
+    }
+
+    /// How much of the viewer's right side the open panel takes: what else floats there (the tool
+    /// cards, the histogram) stays to the left of it.
+    pub(super) fn side_reach(&self) -> Pixels {
+        self.side_shown().map_or(px(0.), |_| W + INSET)
     }
 
     /// Opens a panel in place of the other one. Only Edit shows it.
@@ -117,7 +123,10 @@ impl Workspace {
 
     pub(super) fn set_side(&mut self, to: Option<SidePanel>, cx: &mut Context<Self>) {
         if self.side != to {
-            self.side = to;
+            if let Some(closed) = std::mem::replace(&mut self.side, to) {
+                // It can close under the pointer, which then never leaves it.
+                forget_hover(closed.id(), cx);
+            }
             self.end_setup_preview();
             self.stop_naming_setup();
             self.refresh_menus(cx);

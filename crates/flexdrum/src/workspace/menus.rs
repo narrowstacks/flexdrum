@@ -692,8 +692,10 @@ impl Workspace {
                 return;
             }
             let had_sheet = this.sheet.is_some();
-            // The panel over the picture, unless Esc ends something in front of it.
+            // The panel over the picture, unless Esc ends something in front of it or stops a
+            // scan.
             if !had_sheet
+                && !this.busy
                 && this.gesture.is_none()
                 && !this.cropping()
                 && this.close_side(window, cx)

@@ -54,7 +54,7 @@ impl Panels {
 /// Tab does nothing.
 pub(super) fn toggle(now: Panels, kept: Option<Panels>) -> (Panels, Option<Panels>) {
     match kept {
-        Some(k) if !now.covers(k) => (k.or(now), None),
+        Some(k) if !now.covers(k) => (now.or(k), None),
         _ if now.any() => (Panels::default(), Some(now)),
         _ => (now, None),
     }
@@ -69,7 +69,7 @@ impl Workspace {
             help: self.help_docked(),
             histogram: s.show_histogram,
             cards: s.show_cards && !s.open_tools.cards.is_empty(),
-            side: self.side_shown(),
+            side: self.side,
         }
     }
 
@@ -146,6 +146,12 @@ mod tests {
             ..Panels::default()
         };
         assert!(toggle(filmstrip, kept).0.filmstrip);
+        // Another panel opened over the picture meanwhile stays, in place of the hidden one.
+        let history = Panels {
+            side: Some(SidePanel::History),
+            ..Panels::default()
+        };
+        assert_eq!(toggle(history, kept).0.side, Some(SidePanel::History));
         // All kept panels opened again by hand: Tab hides them again.
         assert_eq!(toggle(now, Some(now)), (Panels::default(), Some(now)));
         // Nothing showing and nothing kept: Tab does nothing.

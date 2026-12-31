@@ -1682,7 +1682,7 @@ impl Workspace {
                 v.child(
                     div()
                         .absolute()
-                        .right(px(12.))
+                        .right(px(12.) + self.side_reach())
                         .top(px(12.))
                         .w(px(216.))
                         .child(tid(

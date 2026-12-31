@@ -49,7 +49,16 @@ click-id toggle-right
 click-id toggle-history
 expect-visible history
 expect-hidden inspector
+# The histogram and a tool in a card stay clear of it.
+expect-visible hist-lo
+expect-visible hist-output
 click-id toggle-right
+click-id tool-pop-out-light
+idle 10
+expect-visible tool-put-back-light
+expect-visible reset-con
+shot side-history-card.png
+click-id tool-put-back-light
 # Docked Help shows beside it.
 click-id toolbar-help
 expect-visible help-panel
