@@ -129,6 +129,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- When you resize or move the window, an open sheet such as **Settings** or the beta notice no longer closes. The check boxes of the notice are always in view ([#947](https://github.com/narrowstacks/flexdrum/pull/947)).
 - The unit in **Settings > View > Units** now applies to all crop sizes: also the labels on the picture, the crop list, the filmstrip and **Info**, which always showed centimeters ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - In a narrow window, all buttons stay in the toolbar: some show only their icon. The main window has a minimum size ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - With the **FlexColor** conversion, the reset button of a slider goes back to the value that a new picture starts with, and it shows only when the value is different ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).

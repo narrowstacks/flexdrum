@@ -949,6 +949,8 @@ pub struct Workspace {
     /// Scanner usage statistics and the cleaning reminder.
     stats: stats::StatsUi,
     sheet: Option<Sheet>,
+    /// The window's bounds at a press beside the open sheet, until its release.
+    scrim_press: Option<Bounds<Pixels>>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
     pane_focus: FocusHandle,
     /// The file name preset editor and each queued scan's naming facts.
@@ -1282,6 +1284,7 @@ impl Workspace {
             setup: Default::default(),
             stats: stats::StatsUi::open(),
             sheet: None,
+            scrim_press: None,
             pane_focus: cx.focus_handle(),
             names: Default::default(),
             credit_inputs: None,
