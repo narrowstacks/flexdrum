@@ -30,7 +30,8 @@ would close the app.
 
 Linux, 4 cores, `release` against `dist` without the strip, runs alternated, median of three.
 
-- UI (`tools/bench` viewer, edit and pan): between 6 % faster and 9 % slower per frame, at most 0.2 ms.
+- UI (`tools/bench` viewer, edit and pan): between 6 % faster and 9 % slower per frame. That is at
+  most 0.2 ms, or 0.4 ms for an exposure drag, which develops the picture in the same step here.
 - Exports of a 3200 dpi 6x6 negative with `flexctl convert`: JPEG 2.85 to 3.00 s, TIFF 5.86 to 6.10 s, PNG 6.73 to
   7.18 s. The files are identical.
 - The AI models (dust, rotation): the same time and the same result. Their matrix kernels (`tract-linalg`) are at level 3.
@@ -39,4 +40,5 @@ Linux, 4 cores, `release` against `dist` without the strip, runs alternated, med
 
 - `flexctl` in the Mac app and the Linux and Windows packages repeats most of the app's code.
 - The Mac app holds both architectures, so half of it is never used on one Mac.
-- The AI models' runtime (`tract` and the crates it uses) is about a fifth of the Linux app.
+- The AI models' runtime (`tract` and the crates it uses) is at least 15 MB of the 106 MB Linux app
+  before these changes.
