@@ -11,13 +11,14 @@ impl Workspace {
     /// A plain-text summary of what the window shows, for the UI test harness.
     pub fn debug_state(&self, cx: &App) -> String {
         let mut out = format!(
-            "connected: {}\nbusy: {}\nstatus: {}\nframe: {}\nfilm: {:?}\nengine: {:?}\nselected: {:?}\nmarked: {}\n",
+            "connected: {}\nbusy: {}\nstatus: {}\nstatus mark: {:?}\nframe: {}\nfilm: {:?}\nengine: {:?}\nselected: {:?}\nmarked: {}\n",
             self.connected
                 .as_ref()
                 .map(|(n, s)| format!("{n} {s}"))
                 .unwrap_or_else(|| "no".into()),
             self.busy,
             self.status_line(),
+            self.status_mark(),
             self.frame.name,
             self.film,
             self.engine,

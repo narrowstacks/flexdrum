@@ -10,7 +10,7 @@ wait-for Library: 6 added
 expect-hidden fix-check
 click-id lib-archive
 click-id fix-check
-wait-for Archive checked: 6 files correct, 0 with problems
+wait-for Archive checked: 6 files correct, no problems
 expect archive: files=6 checked=6 ok=6 damaged=0
 expect backups=6/0/0
 # A backup folder with copies of everything.
@@ -25,6 +25,7 @@ shot archive-health.png
 flip-byte "scans/2026-041/2026-041 01.fff" 1000
 click-id fix-check
 wait-for Archive checked: 5 files correct, 1 with problems
+expect status mark: Some(Error)
 expect archive: files=6 checked=6 ok=5 damaged=1
 expect archive problem: 2026-041 01.fff | damaged | copies=1
 expect-visible fix-reveal-0
@@ -86,7 +87,7 @@ expect-not archive problem
 # A backup folder that is not there: the status names it, also after a full check (issue 863).
 rename backup unplugged
 click-id fix-check
-wait-for Archive checked: 6 files correct, 0 with problems
+wait-for Archive checked: 6 files correct, no problems
 expect Backup folder not available:
 shot archive-backup-missing.png
 # Another folder is searched, but the search is not complete.
@@ -96,5 +97,5 @@ click-id fix-backup-add
 wait-for Search for backup copies not complete. Backup folder not available:
 rename unplugged backup
 click-id fix-check
-wait-for status: Archive checked: 6 files correct, 0 with problems, 0 skipped
+wait-for status: Archive checked: 6 files correct, no problems
 expect-not Backup folder not available

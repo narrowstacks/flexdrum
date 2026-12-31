@@ -289,12 +289,9 @@ impl Workspace {
                         w.ensure_ai_dust(cx);
                     }
                     Err(e) => {
-                        w.status = t!(
-                            "docs-read-failed",
-                            name = d.name.as_str(),
-                            error = e.to_string()
-                        );
                         d.pixels = super::PixelLoad::Failed(e.to_string());
+                        let name = d.name.clone();
+                        w.tell_failed(t!("docs-read-failed", name = name, error = e.to_string()));
                     }
                 }
                 cx.notify();
@@ -460,13 +457,11 @@ impl Workspace {
                             w.library_attach(id, path.clone(), crate::clock::now(), None, cx);
                             w.remember_recent(path.clone(), cx);
                         }
-                        Err(e) => {
-                            w.status = t!(
-                                "docs-open-failed",
-                                path = path.display().to_string(),
-                                error = e.to_string()
-                            )
-                        }
+                        Err(e) => w.tell_failed(t!(
+                            "docs-open-failed",
+                            path = path.display().to_string(),
+                            error = e.to_string()
+                        )),
                     }
                     cx.notify();
                 });

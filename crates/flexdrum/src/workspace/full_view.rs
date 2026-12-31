@@ -14,7 +14,8 @@ impl Workspace {
         let Some(&i) = docs.iter().find(|&&i| self.docs[i].quick) else {
             return false;
         };
-        self.status = t!("status-not-loaded", name = self.docs[i].name.as_str());
+        let name = self.docs[i].name.clone();
+        self.tell_warning(t!("status-not-loaded", name = name));
         self.pending_slider_sync = true;
         cx.notify();
         true

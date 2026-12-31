@@ -74,7 +74,11 @@ impl Workspace {
                     name = name.as_str(),
                     app = app_label(app.as_deref())
                 ),
-                Err(e) => e,
+                Err(e) => {
+                    self.tell_failed(e);
+                    cx.notify();
+                    return;
+                }
             }
         };
         cx.notify();

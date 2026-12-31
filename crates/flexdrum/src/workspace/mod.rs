@@ -860,6 +860,8 @@ pub struct Workspace {
     preview_status: Option<PreviewStatus>,
     /// The last message about one place in the app, which only that place shows.
     here: Option<status::Here>,
+    /// The mark of the last message that has one.
+    marked_status: Option<status::Marked>,
     /// The inspector's scroll area, and where its section headers were drawn (issue 727).
     inspector_scroll: ScrollHandle,
     /// The viewer bar's More menu is open.
@@ -1235,6 +1237,7 @@ impl Workspace {
             filmstrip_scroll: ScrollHandle::new(),
             preview_status: None,
             here: None,
+            marked_status: None,
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
             side: None,

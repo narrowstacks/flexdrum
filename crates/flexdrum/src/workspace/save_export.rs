@@ -11,6 +11,7 @@ use gpui_kit::*;
 
 use super::pick::{PickKind, pick_new_path, pick_path};
 use super::prefs::AppSettings;
+use super::status::outcome;
 use super::tasks::Task;
 use super::{SaveState, Workspace};
 use crate::doc::Kind;
@@ -106,6 +107,7 @@ impl Workspace {
             // Not through `export::run`: a `.cube` is text, with no picture to check.
             move || lut::export_with_input(&doc, &p, &title, &opts),
             move |w, result, _| {
+                let mark = outcome(&result);
                 w.status = match result {
                     Ok(r) => t!(
                         "status-lut-exported",
@@ -116,6 +118,7 @@ impl Workspace {
                     ),
                     Err(e) => t!("status-lut-failed", error = e.to_string()),
                 };
+                w.mark_status(mark);
             },
         );
     }
@@ -158,6 +161,7 @@ impl Workspace {
                 if result.is_ok() {
                     w.mark_saved(id, &path, cx);
                 }
+                let mark = outcome(&result);
                 w.status = match result {
                     Ok(hashes) => {
                         w.library_file_saved(path.clone(), crate::clock::now(), hashes, cx);
@@ -165,6 +169,7 @@ impl Workspace {
                     }
                     Err(e) => t!("status-save-failed", error = e.to_string()),
                 };
+                w.mark_status(mark);
                 cx.notify();
             });
         })
@@ -255,10 +260,12 @@ impl Workspace {
                     }
                     w.remember_recent(path.clone(), cx);
                 }
+                let mark = outcome(&result);
                 w.status = match result {
                     Ok(_) => t!("status-saved", path = path.display().to_string()),
                     Err(e) => t!("status-save-failed", error = e.to_string()),
                 };
+                w.mark_status(mark);
             },
         );
     }
