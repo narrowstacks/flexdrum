@@ -12,8 +12,13 @@ expect sheet: Some(Setup)
 # A press at the window's edge (the start of a resize) or beside the notice does not close it.
 click 1 450
 expect sheet: Some(Setup)
-drag 1 450 200 450
+click 200 450
 expect sheet: Some(Setup)
+# The controls behind the notice do not react.
+click-id mode-edit
+click-id settings
+expect sheet: Some(Setup)
+expect-visible preview-and-scan
 keys escape
 expect sheet: None
 restart
@@ -27,7 +32,7 @@ expect sheet: None
 # Beside a sheet that needs no answer, a click closes it.
 keys secondary-,
 expect sheet: Some(Preferences)
-click 1 450
+click 200 450
 expect sheet: None
 keys secondary-,
 click-id pref-pane-application

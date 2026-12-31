@@ -59,6 +59,21 @@ pub(super) fn bind_pane_keys(cx: &mut App) {
     ]);
 }
 
+/// The height of one title bar row (gpui-kit's `TITLE_BAR_HEIGHT`, which it does not export).
+const TITLE_ROW: Pixels = px(34.);
+/// The room at the window's edges that the layer behind a sheet leaves free, so that a window that
+/// draws its own frame (Linux) can still be resized there. No control is that close to an edge.
+const EDGE: Pixels = px(8.);
+
+/// A press on the layer behind the open sheet, until its release.
+#[derive(Clone, Copy)]
+pub(super) struct ScrimPress {
+    /// Where the window was.
+    window: Bounds<Pixels>,
+    /// On the toolbar, which is the window's title bar: a drag from here moves the window.
+    title_bar: bool,
+}
+
 /// A click beside the sheet closes it. A drag of the window's edge or title bar starts with a press
 /// there too, and must not: the window's bounds then differ from those at the press. Nor does it
 /// close a sheet that needs an answer.
@@ -354,10 +369,18 @@ impl Workspace {
             // The notice alone is as tall as its text; the guide keeps one size for all questions,
             // tall enough for its notice.
             .when(sheet == Sheet::Setup && !self.setup.notice_alone(), |d| {
-                d.h(px(620.))
+                d.h(px(600.))
             })
             .max_h(relative(0.88))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    // A window move can take the release of an earlier press beside the sheet.
+                    this.scrim_press = None;
+                    cx.stop_propagation();
+                }),
+            )
             .child(
                 sheet_header(sheet.icon(), &title, cx).child(tid(
                     "sheet-close",
@@ -375,16 +398,6 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .bg(gpui_kit::black().opacity(0.5))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, _| this.scrim_press = Some(window.bounds())),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let press = this.scrim_press.take();
-                    if closes_on_scrim(press, window.bounds(), this.setup_needs_answer()) {
-                        this.close_sheet(window, cx);
-                    }
-                }))
                 // Esc closes the sheet even while one of its text fields has focus, but not when
                 // it only stopped a shortcut recording (GPUI still calls this listener then).
                 .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
@@ -393,9 +406,52 @@ impl Workspace {
                         this.close_sheet(window, cx);
                     }
                 }))
+                .child(self.sheet_backdrop(cx))
                 .child(card)
                 .into_any_element(),
         )
+    }
+
+    /// The layer behind the open sheet: it keeps the mouse from the controls under it, closes the
+    /// sheet on a click, and moves the window for the title bar that it covers. The menu row on
+    /// Windows and Linux stays free, because it has the window's buttons.
+    fn sheet_backdrop(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let top = if self.menu_bar.is_some() {
+            TITLE_ROW
+        } else {
+            px(0.)
+        };
+        div()
+            .id("sheet-backdrop")
+            .absolute()
+            .top(top)
+            .left(EDGE)
+            .right(EDGE)
+            .bottom(EDGE)
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, window, _| {
+                    this.scrim_press = Some(ScrimPress {
+                        window: window.bounds(),
+                        title_bar: ev.position.y < top + TITLE_ROW,
+                    });
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, _| {
+                if ev.pressed_button == Some(MouseButton::Left)
+                    && this.scrim_press.is_some_and(|press| press.title_bar)
+                {
+                    this.scrim_press = None;
+                    window.start_window_move();
+                }
+            }))
+            .on_click(cx.listener(|this, _, window, cx| {
+                let press = this.scrim_press.take().map(|press| press.window);
+                if closes_on_scrim(press, window.bounds(), this.setup_needs_answer()) {
+                    this.close_sheet(window, cx);
+                }
+            }))
     }
 
     /// Settings: the pane list on the left, the chosen pane on the right.
