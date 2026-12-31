@@ -3154,7 +3154,7 @@ scan-canceling = Canceling...
 
 ## Updates
 
-updates-available-status = { -app-name } { $version } is available. Get it from About { -app-name }.
+updates-available-status = { -app-name } { $version } is available. Click Update available.
 updates-up-to-date-status = Flexdrum is up to date
 updates-failed-status = Cannot check for updates: { $error }
 updates-none = This build does not update automatically.
@@ -3163,7 +3163,20 @@ updates-available = Flexdrum { $version } is available.
 updates-up-to-date = Flexdrum is up to date.
 updates-failed = Cannot check: { $error }
 updates-check = Check for Updates
-updates-download = Download { $version }
+# The badge in the status bar.
+updates-badge = Update available
+# $version: the new version, for example 0.3.0.
+updates-get = Get { $version }
+sheet-update = Update { -app-name }
+# $version: the new version, for example 0.3.0. $ours: this version, for example 0.2.0.
+updates-versions = { -app-name } { $version } is available. You have { $ours }.
+updates-how-homebrew = You installed { -app-name } with Homebrew. To update it, run this command in a terminal:
+updates-how-deb = You installed { -app-name } with the .deb package. Download the new package. Then run this command in the folder of the download:
+updates-how-appimage = You use the AppImage. Download the new AppImage. Then run this command in the folder of the download. It puts the new file in place of the old file:
+updates-how-other = Update { -app-name } the same way that you installed it. The release page has the new files.
+updates-then-restart = Then quit { -app-name } and open it again.
+updates-page = Release Page
+updates-download = Download
 updates-auto = Check for updates automatically
 
 ## Network scanner

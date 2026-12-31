@@ -91,6 +91,8 @@
 //!                          can send it
 //!   plug-in [MODEL...]            as if the system found these scanners (`Model::key`s) and no
 //!                                 others; `MODEL:loader` one that still waits for its firmware
+//!   update-found none|homebrew|deb|appimage|other  as if a check found an update for a copy
+//!                                  installed that way (the badge in the status bar)
 //!   scanner-access missing|ok     as if Linux has no udev rule for the scanner, or has one (the
 //!                                 start: ok, on every OS)
 //!   scanner-driver missing|refused|fails|ok  as if Windows has no driver for the scanner (what
@@ -1651,6 +1653,13 @@ impl Harness {
                     self.entity
                         .update(cx, |w, cx| w.pin_scanner_access(missing, cx))
                 });
+                self.pump(50);
+            }
+            "update-found" => {
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.pin_update_found(rest.trim(), cx))
+                })?;
                 self.pump(50);
             }
             "scanner-driver" => {

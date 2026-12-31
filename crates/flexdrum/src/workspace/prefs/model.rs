@@ -228,6 +228,8 @@ pub struct AppSettings {
     pub check_updates: bool,
     /// When our own update check last got an answer (Unix seconds); Linux only.
     pub update_checked_at: Option<i64>,
+    /// The update that the last check found, for the badge in the status bar.
+    pub update_found: Option<crate::updates::Found>,
     pub auto_detect_holder: bool,
     /// Read the holder before each job of a batch and stop if it changed. Off: FlexColor does
     /// not re-identify the holder between batch items.
@@ -719,6 +721,7 @@ impl Default for AppSettings {
         AppSettings {
             check_updates: true,
             update_checked_at: None,
+            update_found: None,
             auto_detect_holder: true,
             check_holder: false,
             autofocus: false,

@@ -29,6 +29,26 @@ pub(super) struct ScannerAccess {
     pinned: bool,
 }
 
+/// A command for a terminal, in a frame.
+pub(super) fn command_box(
+    id: impl std::fmt::Display,
+    command: impl Into<SharedString>,
+    cx: &App,
+) -> AnyElement {
+    let p = palette(cx);
+    tid(id, div())
+        .px_2()
+        .py_1p5()
+        .rounded(px(6.))
+        .bg(p.app)
+        .border_1()
+        .border_color(p.border)
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_role(TextRole::Caption, cx)
+        .child(command.into())
+        .into_any_element()
+}
+
 impl Workspace {
     /// Looks for the udev rule again, in the background.
     pub(super) fn check_scanner_access(&self, cx: &mut Context<Self>) {
@@ -149,18 +169,7 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(t!("scanner-access-body")),
             )
-            .child(
-                tid(format!("{id}-command"), div())
-                    .px_2()
-                    .py_1p5()
-                    .rounded(px(6.))
-                    .bg(p.app)
-                    .border_1()
-                    .border_color(p.border)
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_role(TextRole::Caption, cx)
-                    .child(COMMAND),
-            )
+            .child(command_box(format!("{id}-command"), COMMAND, cx))
             .child(buttons)
     }
 
