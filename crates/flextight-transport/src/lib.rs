@@ -9,6 +9,8 @@
 
 use std::time::Duration;
 
+pub mod driver;
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
@@ -17,6 +19,8 @@ mod linux_rescan;
 mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(target_os = "windows")]
+mod windows_driver;
 
 /// Data phase of a command.
 pub enum DataPhase<'a> {

@@ -97,6 +97,7 @@ mod scan_crop;
 mod scan_jobs;
 mod scan_progress;
 mod scanner_access;
+mod scanner_driver;
 mod scanner_models;
 mod scanner_search;
 mod selective_color;
@@ -745,6 +746,8 @@ pub struct Workspace {
     search: scanner_search::ScannerSearch,
     /// Linux: whether this user may open a scanner (`scanner_access.rs`).
     access: scanner_access::ScannerAccess,
+    /// Windows: whether it has a driver for a scanner (`scanner_driver.rs`).
+    driver: scanner_driver::ScannerDriver,
     frame: Frame,
     profiles: Entity<Profiles>,
     settings: AppSettings,
@@ -1129,6 +1132,7 @@ impl Workspace {
             devices: Vec::new(),
             search: Default::default(),
             access: Default::default(),
+            driver: Default::default(),
             frame: scanner_models::first_frame(flextight::model::Model::F848),
             profiles,
             settings,
