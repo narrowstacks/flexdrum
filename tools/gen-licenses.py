@@ -63,12 +63,12 @@ COMPONENTS = [
 
 # A crate's license files, best first: with a choice of licenses, the first one that is there.
 CHOICE = ["mit", "bsd", "isc", "zlib", "0bsd", "bsl|boost", "unicode", "mpl", "cc0", "unlicense", "apache"]
-IS_LICENSE = re.compile(r"(?i)^(licen[sc]e|copying|copyright|unlicense|notice|patents|ofl)([-_. ].*)?$")
+IS_LICENSE = re.compile(r"(?i)^(licen[sc]e|copying|copyright|unlicense|notice|patents|ofl|third[-_ ]?party)([-_. ].*)?$")
 SOURCE_CODE = {".rs", ".svg", ".c", ".h", ".cc", ".html", ".py"}
 # Files with a license under another name.
 MORE_FILES = {"freetype-sys": ["freetype2/docs/FTL.TXT"]}
 # Folders of a crate that do not go into the program.
-NOT_SHIPPED = {"tests", "test", "examples", "benches", "debian", "bazel", "extras", "target",
+NOT_SHIPPED = {"tests", "test", "examples", "benches", "debian", "bazel", "target",
                "html5lib-tests", "xml5lib-tests"}
 
 
@@ -100,12 +100,19 @@ def pick(files, expression):
 def license_files(folder, expression):
     def is_license(f):
         return f.is_file() and IS_LICENSE.match(f.name) and f.suffix not in SOURCE_CODE
-    own = pick(sorted(f for f in folder.iterdir() if is_license(f)), expression)
+    files = sorted(f for f in folder.iterdir() if is_license(f))
+    # Notices of code that the crate took over: they count whatever license is picked.
+    others = [f for f in files if re.search(r"third.?party", f.name, re.I)]
+    own = pick([f for f in files if f not in others], expression) + others
     # C libraries and data that a crate carries, each with its own license.
     inside = defaultdict(list)
     for f in sorted(folder.rglob("*")):
         parts = f.relative_to(folder).parts[:-1]
-        if parts and not NOT_SHIPPED & set(parts) and is_license(f):
+        if not parts or NOT_SHIPPED & set(parts):
+            continue
+        if parts[-1].lower() in {"licenses", ".licenses"} and f.is_file():
+            own.append(f)
+        elif is_license(f):
             inside[f.parent].append(f)
     for files in inside.values():
         patents = [f for f in files if f.name.lower().startswith("patents")]
@@ -114,11 +121,23 @@ def license_files(folder, expression):
     return own
 
 
+def only_apache(text, at):
+    """Whether a file with the Apache terms (from `at`) has no other license or notice."""
+    end = text.find("END OF TERMS AND CONDITIONS", at)
+    before = [line for line in text[:at].split("\n") if line.strip()]
+    after = text[end:] if end >= 0 else ""
+    last = after.rfind("limitations under the License.")
+    rest = after[last:].split("License.", 1)[-1] if last >= 0 else ""
+    # Above the terms: the title, its address and perhaps the holder and the short grant.
+    return len(before) <= 16 and not rest.strip() and not re.search(
+        r"Permission is hereby|Redistribution and use|\bMIT\b|\bBSD\b", text[:at] + after)
+
+
 def split_notice(text):
     """(copyright lines at the top, the rest), so that crates with the same license share it."""
     text = "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip()
     at = text.find("TERMS AND CONDITIONS FOR USE, REPRODUCTION")
-    if "Apache License" in text and at >= 0:
+    if at >= 0 and only_apache(text, at):
         # The full Apache text, with the holder's line above it or in the appendix.
         holders = [line.strip() for line in text.split("\n")
                    if re.match(r"\s*Copyright\b.*\d{4}", line) and not re.search(r"[\[{]", line)]
