@@ -92,10 +92,11 @@ impl Workspace {
     pub(super) fn setup_state(&self) -> String {
         let f = &self.setup.flow;
         format!(
-            "setup: q={:?} step={:?} of {}\n",
+            "setup: q={:?} step={:?} of {} agreed={:?}\n",
             f.question(),
             f.number(),
-            f.steps()
+            f.steps(),
+            self.setup.agreed
         )
     }
 

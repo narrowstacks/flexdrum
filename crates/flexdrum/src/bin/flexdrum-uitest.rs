@@ -24,6 +24,7 @@
 //! runs everywhere else (for what only one platform has, such as the system accent color).
 //!
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
+//!   click-part ID PERCENT  left click PERCENT of the way across ID (10: near its left edge)
 //!   right-click-id ID      right click on ID (opens its context menu)
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
 //!   double-click-id ID [DX]
@@ -978,6 +979,13 @@ impl Harness {
                 let m = Self::modifiers(parts)?;
                 let placed = self.reveal(id)?;
                 self.click_at(placed.bounds.center(), m);
+            }
+            "click-part" => {
+                let (id, part) = rest.trim().split_once(' ').ok_or("click-part ID PERCENT")?;
+                let part: f32 = part.parse().map_err(|e| format!("click-part: {e}"))?;
+                let b = self.reveal(id)?.bounds;
+                let at = point(b.left() + b.size.width * (part / 100.), b.center().y);
+                self.click_at(at, Modifiers::default());
             }
             "open-tool" => {
                 let id = rest.trim();
