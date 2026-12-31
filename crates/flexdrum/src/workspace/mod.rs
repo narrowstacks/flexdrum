@@ -188,6 +188,8 @@ struct BeforeOf {
 /// window renders and saves for it.
 struct Doc {
     open: OpenDoc,
+    /// The tools whose eye is off.
+    tools_off: tools::ToolsOff,
     rendered: Option<Arc<RenderImage>>,
     histogram: Option<Arc<Histogram>>,
     /// The rendered picture's subsample in the output space, for the histogram of a crop.
@@ -335,6 +337,7 @@ impl Doc {
             clipping: None,
             dust: None,
             dust_for: None,
+            tools_off: Default::default(),
             focus: None,
             measuring_focus: false,
             best_dpi: Default::default(),
@@ -479,7 +482,7 @@ impl Doc {
     /// The render turned back to film orientation, for the holder editor; kept until the next
     /// render.
     fn film_image(&self) -> Option<Arc<RenderImage>> {
-        let rendered = self.rendered.as_ref()?;
+        let rendered = self.whole_picture()?;
         let o = self.orientation();
         if o == Orient::IDENTITY {
             return Some(rendered.clone());
@@ -499,7 +502,7 @@ impl Doc {
     /// A picture of crop `n` as its scan will come out, at most `side` pixels across; cut
     /// from the current render and kept until the render or the crop changes.
     fn crop_thumb(&self, n: usize, side: u32) -> Option<Arc<RenderImage>> {
-        let rendered = self.rendered.as_ref()?;
+        let rendered = self.whole_picture()?;
         let display = self.orientation();
         let c = self.crops().get(n)?;
         let key = ThumbKey {

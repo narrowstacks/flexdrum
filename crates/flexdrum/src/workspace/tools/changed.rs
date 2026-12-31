@@ -20,16 +20,22 @@ fn moved(s: &ImageSetting, tool: Tool, at: impl Fn(&Knob) -> Option<f32>) -> boo
         })
 }
 
+/// Where a slider is on a new picture like `s`.
+pub(super) fn reset_value(k: &Knob, s: &ImageSetting) -> f32 {
+    // FlexColor's own settings for a film type are not all at neutral: a color negative starts
+    // with some saturation.
+    let classic = develop::engine(s) == EngineKind::Classic;
+    let first = classic.then(|| workflow::default_setting(develop::film(s)));
+    first.and_then(|f| k.get(&f)).unwrap_or(k.neutral)
+}
+
 /// Whether `tool` has changes on a picture with setting `s`: a value that is not where the
 /// tool's Reset puts it. The film type, the conversion, FlexColor's levels and its switches have no
 /// such value, because Flexdrum or the scan's file sets them: they count when they differ from
 /// `start`, the picture's first setting.
 pub(super) fn changed(tool: Tool, s: &ImageSetting, start: &ImageSetting) -> bool {
     let classic = develop::engine(s) == EngineKind::Classic;
-    // FlexColor's own settings for a film type are not all at neutral: a color negative starts
-    // with some saturation.
-    let first = classic.then(|| workflow::default_setting(develop::film(s)));
-    let reset = |k: &Knob| first.as_ref().and_then(|f| k.get(f)).unwrap_or(k.neutral);
+    let reset = |k: &Knob| reset_value(k, s);
     let sliders = || moved(s, tool, |k| Some(reset(k)));
     // Another film type or conversion makes a new fit, and nobody knows what its first levels and
     // switches were.

@@ -46,6 +46,8 @@ impl Workspace {
         self.gesture = None;
         self.crop_sel = None;
         self.match_amount_left(cx);
+        let shown = self.selected.map(|i| self.docs[i].id);
+        self.show_all_tools(|d| Some(d.id) != shown, cx);
         for d in &mut self.docs {
             d.set_cropping(false);
         }

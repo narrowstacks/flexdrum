@@ -3,7 +3,7 @@ title: Develop a scan
 description: The tools of Edit, from film type to dust repair and setups.
 section: film
 order: 10
-elements: find-tool, inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
+elements: find-tool, tool-eye, tools-off, inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
 ---
 In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
@@ -54,6 +54,14 @@ Under the tools, a shelf stays in view when you scroll:
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
 Each slider shows its label and its value on one row. A reset button shows at the end of the row when the value is changed, or when the pointer is on the row. Click the reset button, or double-click the slider, to set it back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
+
+### See the picture without one tool
+
+Click the eye in the title of a tool to see what the tool does to the picture. The viewer then shows the picture without that tool. Click the eye again to show the tool. You can turn off more than one tool.
+
+This changes only what you see. The file, the history, exports and thumbnails stay the same. The status bar shows the names of the tools that are off, and a click there shows them all again. The tools also come back when you select another picture or leave Edit. If you change a tool that is off, it comes back at once.
+
+**Levels** and **Curves** also have a switch below the title. That switch is different: it changes the file and your exports.
 
 ## Reset
 

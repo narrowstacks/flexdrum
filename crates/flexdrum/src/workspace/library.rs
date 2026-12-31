@@ -398,6 +398,7 @@ impl Workspace {
         }
         self.close_survey(cx);
         self.end_cropping(cx);
+        self.show_all_tools(|_| true, cx);
         let was_scan = self.settings.mode == super::Mode::Scan;
         self.settings.mode = mode;
         let to_scan = mode == super::Mode::Scan;

@@ -222,7 +222,7 @@ impl Workspace {
             let badges = self.badges(d, cx);
             // Inside a tray (a preview with crops) the picture gives up the tray's padding.
             let thumb_h = if d.crops().is_empty() { 78.0 } else { 70.0 };
-            let thumb = match &d.rendered {
+            let thumb = match d.whole_picture() {
                 Some(r) => div()
                     .w_full()
                     .h(px(thumb_h))
