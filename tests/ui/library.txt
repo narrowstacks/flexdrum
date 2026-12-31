@@ -64,7 +64,6 @@ expect library: ok open=false
 expect steps=1 current=0 step="As scanned"
 # Edits become history steps; undo moves the current step back.
 click-id mode-edit
-click-id tab-develop
 click-id film-bw
 expect film: BwNegative
 wait-for step="Film: B&W negative"
@@ -111,7 +110,7 @@ click-id virtual-copy
 wait-for (Copy 1)
 idle 30
 expect step="Virtual copy: Copy 1"
-click-id tab-develop
+open-tool film
 click-id film-pos
 wait-for step="Film: Positive"
 click-id library

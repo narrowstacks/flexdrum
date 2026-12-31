@@ -12,8 +12,8 @@ expect x6 picking=false
 # Auto on the fresh preview: it already has the automatic fit, so nothing changes (not even the
 # roll) and the button says so with a check mark, until the next edit.
 click-id mode-edit
-click-id tab-develop
 expect auto_done=false
+open-tool light
 click-id auto
 idle 30
 expect status: Auto on the whole image: the picture already has the automatic fit.
@@ -24,10 +24,12 @@ click-id reset-edits
 wait-for Reset Edits: nothing to reset.
 expect undo=0 redo=0
 # The FlexColor levels come from the pictures of the strip too, with Auto as with the first fit.
+open-tool film
 click-id eng-classic
 idle 30
 expect engine: Classic
 expect undo=1 redo=0
+open-tool light
 click-id auto
 idle 30
 expect auto_done=true
@@ -40,8 +42,7 @@ idle 30
 expect engine: Print
 # The picker: the next click in the picture balances on it, as one undo step.
 click-id mode-edit
-click-id tab-develop
-click-id devgroup-color
+open-tool balance
 click-id wb-pick
 expect picking=true
 click 130 417
@@ -67,9 +68,9 @@ expect-not saturation=1.00
 click-id reset-nsat
 idle 30
 expect saturation=1.00
-click-id devgroup-basic
 # The tone sliders of the Print conversion: highlights, shadows, whites, blacks.
 expect tone=[+0.00, +0.00, +0.00, +0.00]
+open-tool light
 drag-id slider-pwhite -200 0
 idle 30
 expect tone=[+0.00, +0.00, -1.00, +0.00]
@@ -77,10 +78,9 @@ click-id reset-pwhite
 idle 30
 expect tone=[+0.00, +0.00, +0.00, +0.00]
 # The Negative section (open by default): crosstalk off and back as single steps.
-click-id devgroup-color
+open-tool negative
 scroll-to roll-fit
 shot negative-section.png
-click-id devgroup-color
 drag-id slider-crosstalk -300 0
 idle 30
 expect negative: crosstalk=0.00
@@ -92,7 +92,6 @@ click-id mode-scan
 click-id detect-frames
 expect Found 6 frames
 click-id mode-edit
-click-id tab-develop
 click-id roll-fit
 wait-for share one fit
 expect x6 picking
@@ -108,7 +107,6 @@ idle 30
 expect selected: Some(1)
 expect negative: crosstalk=0.70 base=rebate roll=R
 click-id mode-edit
-click-id tab-develop
 scroll-to roll-follow
 click-id roll-follow
 idle 30

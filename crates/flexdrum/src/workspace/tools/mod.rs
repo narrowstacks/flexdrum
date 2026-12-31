@@ -1,14 +1,17 @@
 //! The editing tools of Edit. [`TOOLS`] has one entry for each, and everything that lists tools
-//! (the inspector, the kept tools, the cards) reads it: a new tool is one variant of [`Tool`] and
+//! (the rail, the inspector, the cards) reads it: a new tool is one variant of [`Tool`] and
 //! one entry here.
 
 mod cards;
+mod changed;
 mod place;
+mod rail;
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use flexdrum_imaging::develop;
+use flexdrum_imaging::knobs::{Knob, KnobId, Section};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow::EngineKind;
 use gpui_kit::component::{Sizable, StyledExt};
@@ -18,7 +21,7 @@ pub(super) use place::OpenTools;
 use place::Place;
 
 use super::help_panel::help_area;
-use super::inspector::{DevelopGroup, InspectorTab, section_title};
+use super::inspector::{InspectorTab, section_title};
 use super::testid::{Tagged, tid};
 use super::{Mode, Workspace};
 use crate::icons::IconName;
@@ -44,6 +47,15 @@ pub enum Tool {
 
 type Draw = fn(&Workspace, Stateful<Div>, &mut Context<Workspace>) -> Stateful<Div>;
 
+/// The tools between two lines of the rail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Group {
+    Basic,
+    Tone,
+    Color,
+    Detail,
+}
+
 /// What the app knows about a tool.
 pub(super) struct ToolDef {
     pub tool: Tool,
@@ -51,18 +63,18 @@ pub(super) struct ToolDef {
     /// more sections under it.
     pub section: &'static str,
     pub icon: IconName,
-    pub group: DevelopGroup,
+    group: Group,
     /// Adds the tool's sections to a panel.
     draw: Draw,
 }
 
-/// Every tool, in the order it shows.
+/// Every tool, in the order of the rail.
 pub(super) const TOOLS: [ToolDef; 11] = {
     const fn def(
         tool: Tool,
         section: &'static str,
         icon: IconName,
-        group: DevelopGroup,
+        group: Group,
         draw: Draw,
     ) -> ToolDef {
         ToolDef {
@@ -73,11 +85,18 @@ pub(super) const TOOLS: [ToolDef; 11] = {
             draw,
         }
     }
-    use DevelopGroup::{Basic, Color, Detail, Tone};
+    use Group::{Basic, Color, Detail, Tone};
     type W = Workspace;
     [
         def(Tool::Film, "Film", IconName::Film, Basic, W::film_tool),
         def(Tool::Light, "Light", IconName::Sun, Basic, W::light_section),
+        def(
+            Tool::Balance,
+            "Balance",
+            IconName::Blend,
+            Basic,
+            W::balance_section,
+        ),
         def(
             Tool::Levels,
             "Levels",
@@ -93,13 +112,6 @@ pub(super) const TOOLS: [ToolDef; 11] = {
             W::curves_section,
         ),
         def(
-            Tool::Balance,
-            "Balance",
-            IconName::Blend,
-            Color,
-            W::balance_section,
-        ),
-        def(
             Tool::Color,
             "Color",
             IconName::Palette,
@@ -113,7 +125,7 @@ pub(super) const TOOLS: [ToolDef; 11] = {
             Color,
             W::negative_section,
         ),
-        def(Tool::Lut, "Lut", IconName::Palette, Color, W::lut_section),
+        def(Tool::Lut, "Lut", IconName::Box, Color, W::lut_section),
         def(
             Tool::Noise,
             "Noise",
@@ -152,12 +164,52 @@ impl Tool {
     }
 
     /// Stable id for test ids; never shown.
+    /// The tool that shows a slider with this conversion. Print has its Midtone in Levels, where
+    /// its own tone sliders are in Light.
+    pub fn of_knob(k: &Knob, engine: EngineKind) -> Tool {
+        match k.section {
+            Section::Light if k.id == KnobId::Midtone && engine != EngineKind::Classic => {
+                Tool::Levels
+            }
+            Section::Conversion => Tool::Film,
+            Section::Light => Tool::Light,
+            Section::Balance => Tool::Balance,
+            Section::Levels | Section::OutputLevels => Tool::Levels,
+            Section::Color => Tool::Color,
+            Section::Negative => Tool::Negative,
+            Section::Lut => Tool::Lut,
+            Section::Noise => Tool::Noise,
+            Section::Sharpening => Tool::Sharpening,
+            Section::Dust => Tool::Dust,
+        }
+    }
+
     pub fn id(self) -> String {
         self.def().section.to_lowercase()
     }
 
     pub fn title(self) -> String {
         section_title(self.def().section)
+    }
+
+    /// The first tool of a group that the settings before the rail name.
+    pub fn first_of_old_group(group: &str) -> Tool {
+        match group {
+            "Tone" => Tool::Levels,
+            "Color" => Tool::Balance,
+            "Detail" => Tool::Noise,
+            _ => Tool::Film,
+        }
+    }
+
+    /// The word on the rail.
+    fn word(self) -> String {
+        match self {
+            Tool::Balance => t!("rail-balance"),
+            Tool::Noise => t!("rail-noise"),
+            Tool::Sharpening => t!("rail-sharpening"),
+            _ => self.title(),
+        }
     }
 }
 
@@ -213,30 +265,10 @@ pub(super) fn why_not(tool: Tool, s: Option<&ImageSetting>) -> Option<WhyNot> {
     }
 }
 
-/// What the inspector and the picture area show, for [`on_screen`].
-#[derive(Clone, Copy, Debug)]
-struct Showing {
-    /// The inspector shows the tools of this group.
-    group: Option<DevelopGroup>,
-    /// The inspector shows the kept tools.
-    kept: bool,
-    cards: bool,
-}
-
-/// Whether a tool at `place` is on the screen (it can be scrolled away).
-fn on_screen(tool: Tool, place: Place, showing: Showing) -> bool {
-    match place {
-        Place::Card => showing.cards,
-        Place::Kept => showing.kept,
-        Place::Group => showing.group == Some(tool.def().group),
-    }
-}
-
 /// A kept tool's title on its way to a new place.
 struct KeptDrag(Tool);
 
 /// What of the tools' places is not in the settings.
-#[derive(Default)]
 pub(super) struct ToolsUi {
     /// The picture area that the cards are in, as last drawn.
     area: Rc<Cell<Bounds<Pixels>>>,
@@ -245,6 +277,19 @@ pub(super) struct ToolsUi {
     moved: bool,
     /// The sections drawn now go in a card, not in the inspector.
     in_card: Cell<bool>,
+    rail: rail::RailUi,
+}
+
+impl ToolsUi {
+    pub fn new(cx: &mut Context<Workspace>) -> Self {
+        ToolsUi {
+            area: Rc::default(),
+            drag: None,
+            moved: false,
+            in_card: Cell::new(false),
+            rail: rail::RailUi::new(cx),
+        }
+    }
 }
 
 impl Workspace {
@@ -260,20 +305,28 @@ impl Workspace {
         self.output_levels_section(panel, cx)
     }
 
-    /// Whether a tool is on the screen now (it can be scrolled away), and not folded.
-    pub(super) fn tool_shown(&self, tool: Tool) -> bool {
+    /// The inspector shows the tools, not Info, History or the setups.
+    fn inspector_has_tools(&self) -> bool {
         let mode = self.mode();
-        let develop = mode == Mode::Edit
+        mode == Mode::Edit
             && self.settings.show_right
-            && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::Develop;
-        let group = develop && !self.setups_shelf_open();
-        let showing = Showing {
-            group: group.then_some(self.settings.develop_group),
-            kept: group,
-            cards: self.cards_show(),
-        };
-        on_screen(tool, self.settings.open_tools.place(tool), showing)
-            && !self.collapsed.contains(tool.def().section)
+            && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::Develop
+            && !self.setups_shelf_open()
+    }
+
+    /// Whether a tool is on the screen now. It can be scrolled away or folded.
+    fn tool_open(&self, tool: Tool) -> bool {
+        let open = &self.settings.open_tools;
+        match open.place(tool) {
+            Place::Card => self.cards_show(),
+            Place::Kept => self.inspector_has_tools(),
+            Place::Rail => self.inspector_has_tools() && open.current == Some(tool),
+        }
+    }
+
+    /// Whether a tool is on the screen now, and not folded.
+    pub(super) fn tool_shown(&self, tool: Tool) -> bool {
+        self.tool_open(tool) && !self.collapsed.contains(tool.def().section)
     }
 
     /// A tool's sections, or its title with the reason why it does nothing here.
@@ -324,44 +377,25 @@ impl Workspace {
         panel
     }
 
-    /// The tools of the chosen group, less the ones that are open in another place.
-    pub(super) fn group_tools(
+    /// The tool from the rail, under the kept ones.
+    pub(super) fn current_tool(
         &self,
-        mut panel: Stateful<Div>,
+        panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let mut left = 0;
-        for def in self.tools_in_group() {
-            left += 1;
-            panel = (def.draw)(self, panel, cx);
-        }
-        if left == 0 && self.selected.is_some() {
-            panel = panel.child(tid(
-                "group-elsewhere",
+        let open = &self.settings.open_tools;
+        match open.current.filter(|&t| open.place(t) == Place::Rail) {
+            Some(tool) => self.tool_body(tool, panel, cx),
+            None if open.at_top().next().is_none() => panel.child(tid(
+                "no-tool-open",
                 div()
                     .pt_3()
                     .text_role(TextRole::Caption, cx)
                     .text_color(palette(cx).muted)
-                    .child(t!("group-has-no-more-tools")),
-            ));
+                    .child(t!("no-tool-open")),
+            )),
+            None => panel,
         }
-        panel
-    }
-
-    /// The tools that the chosen group shows for the selected picture, less the ones that are open
-    /// in another place. Levels shows a note where it has nothing to change.
-    fn tools_in_group(&self) -> impl Iterator<Item = &'static ToolDef> {
-        let setting = self.selected.map(|i| self.docs[i].setting());
-        TOOLS.iter().filter(move |d| {
-            d.group == self.settings.develop_group
-                && self.settings.open_tools.place(d.tool) == Place::Group
-                && matches!(why_not(d.tool, setting.as_ref()), None | Some(WhyNot::Flat))
-        })
-    }
-
-    /// The first tool that the inspector shows under the kept ones, by its section.
-    pub(super) fn first_group_section(&self) -> Option<&'static str> {
-        self.tools_in_group().map(|d| d.section).next()
     }
 
     /// Whether the section title drawn now goes in a card.
@@ -430,7 +464,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Tagged<Stateful<Div>> {
         match self.settings.open_tools.place(tool) {
-            Place::Group => title,
+            Place::Rail => title,
             Place::Kept => title.on_drag(KeptDrag(tool), |d, _, _, cx| {
                 let name = d.0.title();
                 cx.new(|_| DragGhost(name))
@@ -452,6 +486,7 @@ impl Workspace {
     /// A line for the UI test harness's `state`.
     pub(super) fn tools_state(&self) -> String {
         let o = &self.settings.open_tools;
+        let current = o.current.map_or("-".into(), |t| t.id());
         let kept: Vec<_> = o.kept.iter().map(|t| t.id()).collect();
         let cards: Vec<_> = o
             .cards
@@ -459,7 +494,7 @@ impl Workspace {
             .map(|c| format!("{}@{:.0},{:.0}", c.tool.id(), c.x, c.y))
             .collect();
         format!(
-            "tools: kept=[{}] cards=[{}] curves-shown={}\n",
+            "tools: current={current} kept=[{}] cards=[{}] curves-shown={}\n",
             kept.join(" "),
             cards.join(" "),
             self.tool_shown(Tool::Curves)
@@ -469,7 +504,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{DevelopGroup, Place, Showing, TOOLS, Tool, WhyNot, on_screen, why_not};
+    use super::{TOOLS, Tool, WhyNot, why_not};
     use flexdrum_imaging::develop;
     use flexdrum_imaging::image::Image;
     use flexdrum_imaging::settings::ImageSetting;
@@ -510,29 +545,5 @@ mod tests {
         assert_eq!(why_not(Tool::Negative, Some(&s)), None);
         assert_eq!(why_not(Tool::Curves, None), Some(WhyNot::NoPicture));
         assert_eq!(why_not(Tool::Film, None), None);
-    }
-
-    #[test]
-    fn a_kept_tool_shows_with_every_group() {
-        let tone = Showing {
-            group: Some(DevelopGroup::Tone),
-            kept: true,
-            cards: true,
-        };
-        let color = Showing {
-            group: Some(DevelopGroup::Color),
-            ..tone
-        };
-        assert!(on_screen(Tool::Curves, Place::Group, tone));
-        assert!(!on_screen(Tool::Curves, Place::Group, color));
-        assert!(on_screen(Tool::Curves, Place::Kept, color));
-        // Info and History have no tools, and a hidden inspector has none either.
-        let none = Showing {
-            group: None,
-            kept: false,
-            cards: true,
-        };
-        assert!(!on_screen(Tool::Curves, Place::Kept, none));
-        assert!(on_screen(Tool::Curves, Place::Card, none));
     }
 }

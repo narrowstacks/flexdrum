@@ -231,7 +231,7 @@ impl Workspace {
         true
     }
 
-    /// The Basic group's part about rotation: that the app turned this scan, or the offer to
+    /// The Film tool's part about rotation: that the app turned this scan, or the offer to
     /// download it. None when there is nothing to say.
     pub(super) fn auto_rotate_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let d = self.selected.map(|i| &self.docs[i])?;

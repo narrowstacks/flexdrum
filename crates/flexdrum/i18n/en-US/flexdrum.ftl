@@ -233,9 +233,6 @@ scan-crops-again = { $count ->
 
 ## Inspector (the panel on the right)
 
-inspector-tab-scan = Scan
-inspector-tab-develop = Develop
-inspector-tab-info = Info
 # $count: documents picked in the filmstrip, always 2 or more.
 inspector-documents-selected = { $count ->
     [one] { $count } document selected
@@ -269,15 +266,21 @@ section-densitometer = Densitometer
 section-info = Scan details
 section-roll = Roll
 section-resolution = Best resolution
-develop-group-basic = Basic
-develop-group-tone = Tone
-develop-group-color = Color
-develop-group-detail = Detail
+# The rail of tools in Edit. The words are under small icons: at most 9 letters fit.
+rail-name = Tools
+rail-balance = Balance
+rail-noise = Noise
+rail-sharpening = Sharpen
+rail-info = Info
+    .tooltip = Scan details, densitometer, roll and linked export
+rail-changed-tip = This tool has changes.
+# $tool: a tool's name. A screen reader says it.
+rail-changed-name = { $tool }, changed
+no-tool-open = Select a tool on the right.
 tool-pin-tip = Keep this tool open at the top. Drag its title to change the order.
 tool-unpin-tip = Do not keep this tool open at the top
 tool-pop-out-tip = Move this tool to a card over the picture
 tool-put-back-tip = Put this tool back in the inspector
-group-has-no-more-tools = This group has no more tools for this picture.
 tool-needs-picture = Open a picture to use this tool.
 tool-needs-color = This tool is for color pictures.
 tool-only-flexcolor = This tool is only for the { -flexcolor } conversion.
@@ -309,7 +312,7 @@ footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
 
 status-canceling = Canceling...
 
-## Develop tab: film, conversion, adjust
+## Edit: film, conversion, adjust
 
 # Film type buttons (short).
 film-short-positive = Positive
@@ -420,7 +423,7 @@ gray-mix-red = Red
 gray-mix-green = Green
 gray-mix-blue = Blue
 
-## Develop tab: color balance
+## Edit: color balance
 
 balance-pad = Color balance pad
     .tooltip = Drag across to change the temperature, and up or down to change the tint. Double-click to reset the two.

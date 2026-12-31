@@ -3,7 +3,6 @@
 open tests/ui/fixtures/dusty.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
 click-id film-pos
 idle 30
 expect engine: Classic
@@ -12,7 +11,7 @@ expect fill=FlexColor
 scroll 1290 400 3000
 shot dust-off.png
 # Turning it on repairs on screen and is one undo step.
-click-id devgroup-detail
+open-tool dust
 click-id dust-on
 idle 30
 expect dust: on=true level=50
@@ -54,10 +53,12 @@ keys secondary-z
 idle 30
 expect fill=Texture
 # The grain filter is in the Noise reduction section, above.
+open-tool noise
 scroll-to dust-grain
 click-id dust-grain
 idle 30
 expect grain=true
+open-tool dust
 scroll-to dust-show
 click-id dust-show
 idle 30

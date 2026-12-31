@@ -3,7 +3,7 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-info
+open-tool info
 expect-not best-dpi-find
 click-id mode-scan
 click-id res-dropdown
@@ -13,7 +13,7 @@ idle 300
 expect save=Saved
 click-id mode-edit
 click-id doc-1
-click-id tab-info
+open-tool info
 expect best dpi: none
 scroll 1290 600 3000
 click-id best-dpi-find

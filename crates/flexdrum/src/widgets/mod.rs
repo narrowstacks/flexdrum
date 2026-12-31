@@ -17,6 +17,7 @@ pub mod glow;
 pub mod info;
 pub mod lazy;
 pub mod popover;
+pub mod rail;
 pub mod section_header;
 pub mod segmented;
 pub mod selection;
@@ -40,6 +41,10 @@ pub use glow::{Glow, ScanGlow};
 pub use info::info_button;
 pub use lazy::{GridPlace, lazy_cell, lazy_grid, stacked_height};
 pub use popover::{float, popover_surface, select_chrome, select_content};
+pub use rail::{
+    RAIL_W, RailEntry, RailNext, RailPress, RailPrevious, bind_rail_keys, rail, rail_entry,
+    rail_step,
+};
 pub use section_header::section_header;
 pub use segmented::{segment, segmented};
 pub use selection::SelectionExt;
@@ -47,7 +52,7 @@ pub use sheet::{sheet_header, sheet_surface};
 pub use slider::{Fill, Lead, slider, slider_row, slider_tinted};
 pub use spinner::{BusySpinner, ScanSpinner};
 pub use switch::switch;
-pub use tabs::{compact_tabs, tab, tabs};
+pub use tabs::{compact_tabs, tab};
 
 use gpui_kit::component::ThemeColor;
 

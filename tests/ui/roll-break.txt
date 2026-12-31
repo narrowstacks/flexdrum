@@ -4,7 +4,7 @@ sim
 idle 60
 drag 400 120 650 370
 click-id mode-edit
-click-id tab-info
+open-tool info
 click-id section-roll
 click-id roll-new
 click-id roll-label
@@ -41,7 +41,7 @@ wait-for live: Job(3) partial
 expect status: Scanning 1 frame(s)... New roll: film type changed from Positive to Color negative (2026-042).
 # The scan keeps running while the Edit mode shows the roll.
 click-id mode-edit
-click-id tab-info
+open-tool info
 scroll-to roll-stock
 shot roll-break.png
 sim-release

@@ -405,10 +405,10 @@ pub struct AppSettings {
     /// The inspector tab shown last.
     #[serde(default)]
     pub inspector_tab: crate::workspace::inspector::InspectorTab,
-    /// The Develop tab's group of tools shown last (Basic, Tone, Color, Detail).
-    #[serde(default)]
-    pub develop_group: crate::workspace::inspector::DevelopGroup,
-    /// The tools of Edit that stay open: at the top of the inspector, and in cards.
+    /// Before the rail, Edit showed a group of tools ("Tone"): read from an older file only.
+    #[serde(default, skip_serializing)]
+    pub develop_group: Option<String>,
+    /// The tools of Edit that are open.
     #[serde(default)]
     pub open_tools: crate::workspace::tools::OpenTools,
     /// The cards of `open_tools` show; Hide Panels hides them.
@@ -862,11 +862,20 @@ impl AppSettings {
         if unprofiled {
             crate::performance::migrate(&mut s);
         }
+        s.open_old_group();
         // The presets (and the migration of a pre-preset file) come from the shared reader.
         s.name_presets = flexdrum_library::settings::name_presets(bytes.as_deref().unwrap_or(&[]));
         (s.output_space, s.gray_output) =
             super::profiles::resolve_output_profiles(s.output_space, s.gray_output);
         s
+    }
+
+    /// The group of tools that a file from before the rail names opens its first tool.
+    fn open_old_group(&mut self) {
+        if let Some(group) = self.develop_group.take() {
+            self.open_tools.current =
+                Some(crate::workspace::tools::Tool::first_of_old_group(&group));
+        }
     }
 
     pub fn save(&self) {
@@ -1035,6 +1044,24 @@ mod tests {
         assert_eq!(SettingsPane::Connect.step(-1), SettingsPane::Connect);
         assert_eq!(SettingsPane::Shortcuts.step(1), SettingsPane::Developer);
         assert_eq!(SettingsPane::Developer.step(1), SettingsPane::Developer);
+    }
+
+    #[test]
+    fn a_group_of_tools_from_an_older_file_opens_its_first_tool() {
+        use crate::workspace::tools::Tool;
+        let read = |json: &str| {
+            let mut s: AppSettings = serde_json::from_str(json).unwrap();
+            s.open_old_group();
+            s.open_tools.current
+        };
+        assert_eq!(read(r#"{"develop_group": "Tone"}"#), Some(Tool::Levels));
+        assert_eq!(read(r#"{"develop_group": "Color"}"#), Some(Tool::Balance));
+        assert_eq!(read("{}"), Some(Tool::Film));
+        // Nothing open is a choice too, and a tool that this version does not know is none.
+        assert_eq!(read(r#"{"open_tools": {"current": null}}"#), None);
+        assert_eq!(read(r#"{"open_tools": {"current": "Glow"}}"#), None);
+        let s = serde_json::to_string(&AppSettings::default()).unwrap();
+        assert!(!s.contains("develop_group"));
     }
 
     #[test]

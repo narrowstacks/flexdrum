@@ -6,7 +6,7 @@ sim
 idle 60
 drag 400 120 650 370
 click-id mode-edit
-click-id tab-info
+open-tool info
 # Roll starts collapsed.
 click-id section-roll
 click-id roll-new

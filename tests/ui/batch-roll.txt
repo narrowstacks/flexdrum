@@ -26,8 +26,7 @@ expect x6 picking
 expect save=Saved dirty=false undo=1
 # The frame can opt out of the batch's roll and back in.
 click-id mode-edit
-click-id tab-develop
-click-id devgroup-color
+open-tool negative
 scroll-to roll-follow
 click-id roll-follow
 idle 30
@@ -37,21 +36,21 @@ idle 30
 expect-not own picking
 expect x6 picking
 # Auto gives the frame its own fit and keeps the way back to the roll's.
-click-id devgroup-basic
+open-tool light
 scroll-to auto
 click-id auto
 idle 30
 expect status: Auto corrected on
 expect This picture now has its own fit
-click-id devgroup-color
 expect own picking
+open-tool negative
 scroll-to roll-follow
 shot roll-auto-own-fit.png
 click-id roll-follow
 idle 30
 expect-not own picking
 # Another conversion keeps the roll, also through FlexColor's, which has none.
-click-id devgroup-basic
+open-tool film
 scroll-to eng-flat
 click-id eng-flat
 idle 30
@@ -80,7 +79,7 @@ expect x6 picking
 # With one scan selected, Fit roll takes the roll's open scans, without one that opted out.
 click-id doc-2
 idle 30
-click-id devgroup-color
+open-tool negative
 scroll-to roll-follow
 click-id roll-follow
 idle 30

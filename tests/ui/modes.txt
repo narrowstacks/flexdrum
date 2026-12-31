@@ -1,5 +1,5 @@
 # Scan, Library and Edit modes (#684): the toolbar's three tabs and Cmd/Ctrl+1 to 3. Scan shows the
-# scan controls and the film type only; Edit shows Develop and Info and, on its filmstrip, the
+# scan controls and the film type only; Edit shows the rail of tools and, on its filmstrip, the
 # Library's set. A scan keeps running in Edit, and the job pill shows it in every mode.
 library-fixture scans
 sim
@@ -10,15 +10,17 @@ expect-visible library
 expect-visible mode-edit
 expect-visible section-scan
 expect-visible film-neg
+expect-hidden tools-rail
 expect-visible preview
 expect-visible scan
 shot modes-scan.png
-# Edit: Develop and Info, no Preview and Scan under them.
+# Edit: a tool and the rail, no Preview and Scan under them.
 keys secondary-3
 expect layout: tab=Develop holder=closed drawer=closed mode=Edit
-expect-visible tab-develop
-expect-visible tab-info
-expect-visible devgroup-basic
+expect-visible tools-rail
+expect-visible rail-film
+expect-visible rail-info
+expect-visible section-film
 expect-hidden scan
 shot modes-edit.png
 keys secondary-2

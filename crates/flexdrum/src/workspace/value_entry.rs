@@ -65,7 +65,7 @@ impl Workspace {
     }
 
     /// Sets the typed value and closes the field. Text that is not a number changes nothing.
-    fn commit_value_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn commit_value_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.value_entry.take() else {
             return;
         };

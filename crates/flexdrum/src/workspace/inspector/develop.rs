@@ -1,14 +1,13 @@
 //! Develop: film, conversion and the adjustment sliders.
 
 use flexdrum_imaging::develop::{self, GrayMix};
-use flexdrum_imaging::knobs::{KNOBS, KnobId, Section};
+use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::DevelopGroup;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, checkbox, segment, segmented};
@@ -20,6 +19,7 @@ use crate::workspace::menus::{
 use crate::workspace::reset::Reset;
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
+use crate::workspace::tools::Tool;
 
 impl Workspace {
     /// Film type.
@@ -195,10 +195,8 @@ impl Workspace {
                 let setting = self.selected.map(|i| self.docs[i].setting());
                 let gray = setting.as_ref().is_some_and(develop::is_gray);
                 if let Some(setting) = &setting {
-                    // Print has its Midtone in Levels only: here are its own tone sliders.
-                    let here = |id| id != KnobId::Midtone || self.engine == EngineKind::Classic;
-                    let light = KNOBS.iter().filter(|k| k.section == Section::Light);
-                    for k in light.filter(|k| here(k.id)) {
+                    let here = |k: &&Knob| Tool::of_knob(k, self.engine) == Tool::Light;
+                    for k in KNOBS.iter().filter(here) {
                         panel = panel.children(self.knob_row(k.id, setting, cx));
                     }
                     panel = panel.children(self.apply_sliders_row(setting, cx));
@@ -236,32 +234,8 @@ impl Workspace {
         }
         panel
     }
-    /// The chips that pick the Develop tab's group of tools, over the tools' scroll.
-    pub(in crate::workspace) fn develop_groups(&self, cx: &mut Context<Self>) -> Div {
-        // While the setups show, no group is selected: a click on one shows its tools again.
-        // With no picture open in Edit there is nothing to develop: the chips are disabled.
-        let idle = self.edit_has_nothing();
-        let current = (!self.setups_shelf_open()).then_some(self.settings.develop_group);
-        let mut seg = segmented(cx);
-        for g in DevelopGroup::ALL {
-            seg = seg.child(
-                segment(
-                    SharedString::from(format!("devgroup-{}", g.id())),
-                    &g.label(),
-                    None,
-                    current == Some(g),
-                    idle,
-                    cx,
-                )
-                .when(!idle, |s| {
-                    s.on_click(cx.listener(move |this, _, _, cx| this.set_develop_group(g, cx)))
-                }),
-            );
-        }
-        div().flex_shrink_0().px_3().pt_2().pb_1().child(seg)
-    }
 
-    /// The shelf under the Develop tab's tools, which does not scroll away: Setups (which shows
+    /// The shelf under the tools, which does not scroll away: Setups (which shows
     /// the setups in place of the tools), Reset, and copy and paste of
     /// adjustments.
     pub(in crate::workspace) fn develop_shelf(&self, cx: &mut Context<Self>) -> Stateful<Div> {

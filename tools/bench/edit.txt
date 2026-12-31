@@ -2,7 +2,7 @@
 #   just bench edit --scale 2   (builds it and sets FLEXDRUM_BENCH_NATURAL=1)
 # A simulator preview and a library of 300 scans: the Library grid hovered and scrolled, then
 # the Edit mode, whose filmstrip shows the Library's set: slider drags (every frame changes the
-# setting, so the draft renders and every region draws), the Develop tab hovered and scrolled.
+# setting, so the draft renders and every region draws), the tools hovered and scrolled.
 sim
 idle 60
 library-fixture-roll roll 300
@@ -13,7 +13,12 @@ idle 60
 bench library-hover 120 hover 700 150 800
 bench library-scroll 120 scroll 700 500 8
 click-id mode-edit
-click-id tab-develop
+# Enough tools to scroll.
+open-tool light
+click-id tool-pin-light
+open-tool curves
+click-id tool-pin-curves
+open-tool levels
 idle 30
 bench exposure-drag 120 drag-id slider-exp 60
 idle 30

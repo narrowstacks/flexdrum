@@ -949,7 +949,7 @@ const FILMS: [(&str, Film); 4] = [
     ("bw-positive", Film::BwPositive),
 ];
 
-/// The film type as the Develop tab's segments name it.
+/// The film type as the Film tool's segments name it.
 fn short_film(f: Film) -> String {
     match f {
         Film::Positive => t!("film-short-positive"),

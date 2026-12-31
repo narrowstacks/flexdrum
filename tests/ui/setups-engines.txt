@@ -5,7 +5,6 @@
 open tests/ui/fixtures/imported.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
 click-id film-neg
 idle 30
 click-id eng-print
@@ -35,7 +34,7 @@ click-id setup-flexdrum-soft
 expect-visible setup-ignored
 shot setups-engines-ignored.png
 # B&W punch only sets contrast, which the Flat engine does not have: the apply says so.
-click-id devgroup-basic
+open-tool film
 click-id eng-flat
 idle 30
 click-id setups-toggle

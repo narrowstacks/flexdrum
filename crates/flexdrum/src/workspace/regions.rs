@@ -259,9 +259,9 @@ impl Regions {
     }
 
     /// Each style matches the root of the region's builder: a cached view is laid out at it.
-    pub(super) fn right(&self) -> AnyElement {
+    pub(super) fn right(&self, mode: super::Mode) -> AnyElement {
         let style = StyleRefinement::default()
-            .w(px(300.))
+            .w(super::panels::inspector_w(mode))
             .flex_shrink_0()
             .h_full();
         self.right.clone().cached(style).into_any_element()

@@ -919,7 +919,7 @@ pub struct Workspace {
     crop_entry: crop_entry::CropEntry,
     open_app: open_in_app::OpenState,
     library: library::LibraryUi,
-    /// Named settings: the Setups section of the Develop tab.
+    /// Named settings: the setups of Edit.
     setups: setups::SetupsUi,
     setup_preview: setup_preview::SetupPreview,
     /// The imported scanner firmware.
@@ -1244,7 +1244,7 @@ impl Workspace {
             dust_ui: Default::default(),
             focus_ui: Default::default(),
             balance: balance::BalanceUi::new(cx),
-            tools_ui: Default::default(),
+            tools_ui: tools::ToolsUi::new(cx),
             neg_ui: Default::default(),
             tone: Default::default(),
             levels: Default::default(),

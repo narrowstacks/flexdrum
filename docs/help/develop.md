@@ -1,24 +1,33 @@
 ---
 title: Develop a scan
-description: The sections of the Develop tab, from film type to dust repair and setups.
+description: The tools of Edit, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, section-setups, develop-shelf, history
+elements: inspector, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, section-setups, develop-shelf, history
 ---
-In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
+In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
-The tools are in four groups. Click a group above the tools to show it:
+The rail on the right side of the inspector has all tools. Click a tool to open it. It replaces the tool that was open before. Click it again to close it.
 
-- **Basic**: Film, Conversion and Light.
-- **Tone**: Levels (with the **FlexColor** and **Print** conversions), Output levels (only with **FlexColor**) and Curves.
-- **Color**: Color balance, Color (only with **FlexColor**) and, for negatives, Negative and LUT.
-- **Detail**: Noise reduction, Sharpening and Dust.
+- **Film** has the film type and the conversion.
+- **Light** has the exposure, the contrast and the tone sliders.
+- **Balance** has the color balance and the saturation.
+- **Levels** has the levels of the **FlexColor** and **Print** conversions, and the output levels of **FlexColor**.
+- **Curves** has the tone curves.
+- **Color** has the selective color correction of **FlexColor**.
+- **Negative** and **LUT** are for negatives with **Print** or **Flat**.
+- **Noise**, **Sharpen** and **Dust** have the noise reduction, the sharpening and the dust repair.
+- **Info** has no adjustments. It shows the details of the scan, the density range and the roll.
+
+A dot next to an icon tells you that the tool has changes on the selected picture. A tool that looks dimmer has nothing to change on this picture. Put the pointer on it to see why.
+
+To use the rail with the keyboard, press Shift+Tab until it has the focus. Press the up and down arrow keys to move, and press Enter to open or close a tool.
 
 ### Use several tools at once
 
-Each tool can stay open, whatever group you click. Use the two buttons at the end of its title:
+A tool can stay open when you open a different one. Use the two buttons at the end of its title:
 
-- The pin keeps the tool open at the top of the tools. Click it again to let the tool go. You can pin more than one tool, and you can drag a title to change their order.
+- The pin keeps the tool open at the top of the tools. Click it again to let the tool go. A click on the tool in the rail also closes it. You can pin more than one tool, and you can drag a title to change their order.
 - The card button moves the tool to a card over the picture. Drag the title of the card to move it. To put the tool back in the inspector, click the button in the title of the card.
 
 Click the title of a tool to fold it, also when it is pinned or in a card. Flexdrum keeps your pinned tools and cards when you close it. The cards show in Edit only, and **View > Hide Panels** hides them too.
@@ -77,13 +86,13 @@ With **Print**, on negatives and on positives, four more sliders change one part
 - **Whites** changes the brightest tones, up to pure white. If the brightest parts are white with no detail, set a negative value. If the scan has detail there, it comes back.
 - **Blacks** changes the darkest tones, down to pure black. If the darkest parts are black with no detail, set a positive value.
 
-For positives with **Print**, **Dark detail** makes the detail in the darkest parts of a slide easier to see. It does not change the bright and middle tones. It measures the noise of the scan and starts above it, so it changes a scan with much noise less. To make the noise weaker, use **Noise reduction** in Detail. At 0 % it changes nothing.
+For positives with **Print**, **Dark detail** makes the detail in the darkest parts of a slide easier to see. It does not change the bright and middle tones. It measures the noise of the scan and starts above it, so it changes a scan with much noise less. To make the noise weaker, use **Noise**. At 0 % it changes nothing.
 
 With **FlexColor**, the sliders are the ones of the original application. The switch **Contrast, brightness, shadow depth** turns these three sliders off and keeps their values, so that you can compare. When you move one of the sliders, the switch turns on again.
 
 ## Color balance
 
-Color balance shows for pictures with color. It is the first tool in the **Color** group.
+Color balance is for pictures with color. Its name on the rail is **Balance**.
 
 With **Print** and **Flat**, a pad shows above the sliders. Drag its point to the left to make the picture cooler, or to the right to make it warmer. Drag it up to add magenta, or down to add green. Double-click the pad to reset it. After a click on the pad, press an arrow key to move the point one step. Hold Shift to move it ten steps.
 
@@ -213,9 +222,9 @@ While you move a slider, Flexdrum shows a smaller, less sharp picture without du
 
 ## History
 
-The **History** tab shows the steps of the selected picture, with the newest step at the top. The name of a step says what changed, for example "Saturation 120%". Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
+**History** shows the steps of the selected picture, with the newest step at the top. The name of a step says what changed, for example "Saturation 120%". Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
 
-You can also click the clock button in the toolbar or select **View > History** to show the tab. Do it again to go back to the tab that you used before.
+Click the clock button in the toolbar or select **View > History** to show it in the inspector. Do it again to go back to the tools.
 
 ## Setups
 
