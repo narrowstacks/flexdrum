@@ -343,7 +343,8 @@ impl Workspace {
             self.dens.on = false;
             self.close_target();
             self.neg_ui.picking = false;
-            self.tell_here(match t {
+            // The tool stays on when another picture is selected.
+            self.tell_in_mode(match t {
                 ToneTool::Shadow => t!("status-pick-shadow"),
                 ToneTool::Highlight => t!("status-pick-highlight"),
                 ToneTool::Curve => t!("status-pick-curve"),
