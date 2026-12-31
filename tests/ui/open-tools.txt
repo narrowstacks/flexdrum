@@ -23,7 +23,7 @@ expect-visible curve-editor
 scroll-to tool-pin-balance
 click-id tool-pin-balance
 expect kept=[curves balance]
-click-id section-curves
+click-id section-curves-fold
 idle 10
 expect-hidden curve-editor
 expect curves-shown=false
@@ -31,7 +31,7 @@ shot open-tools-folded.png
 drag-onto section-balance section-curves
 idle 10
 expect kept=[balance curves]
-click-id section-curves
+click-id section-curves-fold
 idle 10
 scroll-to balance-pad
 shot open-tools-kept.png
@@ -61,10 +61,10 @@ expect-hidden dens-card
 shot open-tools-card.png
 # The move did not fold it. A click on the title does.
 expect-visible balance-pad
-click-id section-balance
+click-id section-balance-fold
 idle 10
 expect-hidden balance-pad
-click-id section-balance
+click-id section-balance-fold
 # Two cards, then the inspector away: the cards stay with the picture.
 click-id devgroup-tone
 idle 10
@@ -82,8 +82,8 @@ idle 10
 expect-visible kept-curves
 expect-hidden tool-card-curves
 # Tab hides the cards with the other panels.
-click-id section-balance
-click-id section-balance
+click-id section-balance-fold
+click-id section-balance-fold
 keys tab
 idle 10
 expect-hidden tool-card-balance
