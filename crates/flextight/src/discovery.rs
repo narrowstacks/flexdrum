@@ -20,6 +20,7 @@ use crate::trace::{self, Replay};
 use crate::{Error, Result};
 
 type Opener = dyn Fn() -> Result<Scanner> + Send + Sync;
+type DeviceOpener = dyn Fn() -> Result<Box<dyn ScsiDevice>> + Send + Sync;
 
 /// A scanner a source found. Cheap to clone; nothing is held open until [`Candidate::open`].
 #[derive(Clone)]
@@ -31,6 +32,8 @@ pub struct Candidate {
     pub id: String,
     pub simulated: bool,
     open: Arc<Opener>,
+    /// The bare device, for [`Candidate::open_recorded`].
+    device: Option<Arc<DeviceOpener>>,
 }
 
 impl Candidate {
@@ -47,6 +50,23 @@ impl Candidate {
             id: id.into(),
             simulated,
             open: Arc::new(open),
+            device: None,
+        }
+    }
+
+    /// A candidate that opens `device`, so its commands can also be recorded.
+    pub fn of_device(
+        model: Model,
+        name: impl Into<String>,
+        id: impl Into<String>,
+        simulated: bool,
+        device: impl Fn() -> Result<Box<dyn ScsiDevice>> + Send + Sync + 'static,
+    ) -> Candidate {
+        let device: Arc<DeviceOpener> = Arc::new(device);
+        let opener = device.clone();
+        Candidate {
+            device: Some(device),
+            ..Candidate::new(model, name, id, simulated, move || Scanner::open(opener()?))
         }
     }
 
@@ -54,6 +74,31 @@ impl Candidate {
     pub fn open(&self) -> Result<Scanner> {
         (self.open)()
     }
+
+    /// Connects with every command recorded into `dir` (created if missing): `trace.jsonl` and
+    /// `trace.bin`, as a bring-up bundle has them ([`crate::trace`]). Not read-only: scanning
+    /// sends commands that set the scanner up. `note` heads the trace.
+    pub fn open_recorded(&self, dir: &Path, note: &str) -> Result<Scanner> {
+        let device = self.device.as_ref().ok_or_else(|| {
+            Error::Unsupported(format!("the commands of {} cannot be recorded", self.name))
+        })?;
+        record(device()?, dir, note)
+    }
+}
+
+/// Opens `device` with every command recorded into `dir`.
+fn record(device: Box<dyn ScsiDevice>, dir: &Path, note: &str) -> Result<Scanner> {
+    let rec = std::fs::create_dir_all(dir)
+        .and_then(|()| trace::Recorder::create(device, dir, false))
+        .map_err(|e| {
+            let what = format!(
+                "cannot record the scanner's commands into {}",
+                dir.display()
+            );
+            std::io::Error::new(e.kind(), format!("{what}: {e}"))
+        })?;
+    rec.note(note);
+    Scanner::open(rec.device())
 }
 
 impl fmt::Debug for Candidate {
@@ -174,23 +219,16 @@ impl ScannerSource for ScsiSource {
 fn scsi_candidate(info: DeviceInfo, model: Model, inquiry: &Inquiry) -> Candidate {
     let name = format!("{} {}", inquiry.vendor(), inquiry.product());
     let id = info.id.clone();
-    Candidate::new(model, name, id, false, move || {
-        Scanner::open(transport::open(&info)?)
-    })
+    Candidate::of_device(model, name, id, false, move || Ok(transport::open(&info)?))
 }
 
-/// Connects to the SCSI scanner `id` with every command recorded into `dir` (created if
-/// missing): `trace.jsonl` and `trace.bin`, as a bring-up bundle has them (`crate::trace`). Not
-/// read-only: scanning sends commands that set the scanner up. `note` heads the trace.
+/// [`Candidate::open_recorded`] for the SCSI scanner `id`.
 pub fn open_recorded(id: &str, dir: &std::path::Path, note: &str) -> Result<Scanner> {
     let info = transport::enumerate()?
         .into_iter()
         .find(|d| d.id == id)
         .ok_or_else(|| Error::Disconnected(format!("no Flextight with id {id:?} is connected")))?;
-    std::fs::create_dir_all(dir)?;
-    let rec = crate::trace::Recorder::create(transport::open(&info)?, dir, false)?;
-    rec.note(note);
-    Scanner::open(rec.device())
+    record(transport::open(&info)?, dir, note)
 }
 
 fn looks_like_flextight(info: &DeviceInfo) -> bool {
@@ -241,12 +279,12 @@ impl SimSource {
     /// The simulator, which is always there.
     pub fn candidate(&self) -> Candidate {
         let config = self.config.clone();
-        Candidate::new(
+        Candidate::of_device(
             config.model,
             format!("Imacon {}", config.model.product()),
             SimSource::id(config.model),
             true,
-            move || Scanner::open(config.device()?),
+            move || config.device(),
         )
     }
 }

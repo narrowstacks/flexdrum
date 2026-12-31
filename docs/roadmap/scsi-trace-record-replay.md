@@ -1,6 +1,6 @@
 # SCSI trace record and replay
 
-Status: done-partly (record, replay, redaction, `ReplaySource` and real 848 traces landed; a real preview trace is left) | Size: M | Group: Testing
+Status: done-partly (record, replay, redaction, `ReplaySource` and real 848 traces landed; a committed preview trace is left) | Size: M | Group: Testing
 Depends on: nothing to build; hardware-bring-up-848 to record real traces
 
 ## Goal
@@ -80,7 +80,16 @@ immediately.
   and `tests/fixtures/848-r185-scan` (a 157 x 157 px scan at 800 dpi, found through
   `ReplaySource` and scanned again command for command by `tests/replay_scan.rs`).
 
+- The app records too: Settings > Developer > Recording (`Command::SetRecordings`,
+  `Candidate::open_recorded`), from the next connection on, one folder for each connection in
+  `Recordings/` in the config folder. Off at each start of the app.
+- `trace::thin` (`flexctl bringup fixture --thin`) makes a preview small enough to commit: every
+  command stays, but image reads in the middle of a preview or scan answer with the lines of the
+  first reads. Calibration, focus and holder reads keep their data, because the driver decides
+  from them.
+
 ## Follow-ups
 
-- A real preview trace, and an app setting to record a session.
+- Commit a real preview trace: one from the 848 was recorded on 2026-12-18 (74 MB), on the
+  Windows PC. Thin it, then replay it as `tests/replay_scan.rs` does.
 - Feed recorded pages and lines back into the simulator's defaults.
