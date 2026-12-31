@@ -6,7 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- **About Flexdrum** has a **Credits** list with the projects that Flexdrum uses, such as the AI dust detector, automatic rotation and Sparkle. **All Licenses** opens a file with their licenses, and `flexctl licenses` prints it (PRLINK).
+- **About Flexdrum** has a **Credits** list with the projects that Flexdrum uses, such as the AI dust detector, automatic rotation and Sparkle. **All Licenses** opens a file with their licenses, and `flexctl licenses` prints it ([#958](https://github.com/narrowstacks/flexdrum/pull/958)).
 - Results are easier to see: messages in the status bar, the archive check in the Library, scan warnings and the holder list show a green check, an amber triangle or a red cross next to the text. After the connection to a scanner breaks, the status bar says **Connection lost** ([#956](https://github.com/narrowstacks/flexdrum/pull/956)).
 - **Conversion** is now the only name for what makes a picture from the scan (**FlexColor**, **Print** or **Flat**). Some places said "engine" ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - **Sets** below the tools in Edit opens the tools for a job with one click. **Color** and **Cleanup** are there at the start, and you can save your own ([#945](https://github.com/narrowstacks/flexdrum/pull/945)).
