@@ -708,12 +708,13 @@ impl ScanDocument {
         let encode: Box<dyn Fn(u16) -> u16> = if classic {
             Box::new(move |v| g2[usize::from(v.min(16383))] << 2)
         } else {
-            Box::new(encode_sqrt16)
+            let lut: Vec<u16> = (0..16384).map(encode_sqrt16).collect();
+            Box::new(move |v| lut[usize::from(v.min(16383))])
         };
         let data = &image.data;
         let ifd0_pixels: tiff::PixelWriter = Box::new(move |w: &mut dyn Write| {
-            let mut buf = Vec::with_capacity(1 << 16);
-            for chunk in data.chunks(1 << 15) {
+            let mut buf = Vec::with_capacity(1 << 23);
+            for chunk in data.chunks(1 << 22) {
                 buf.clear();
                 buf.extend(chunk.iter().flat_map(|v| o.u16(encode(*v))));
                 w.write_all(&buf)?;

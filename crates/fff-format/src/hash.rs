@@ -60,7 +60,24 @@ impl FileHasher {
 
     /// The next bytes of the file.
     pub fn update(&mut self, buf: &[u8]) {
+        // Prototype: the two hashes side by side for large buffers.
+        if buf.len() >= 1 << 18 && self.strips.is_some() {
+            let mut whole = std::mem::take(&mut self.whole);
+            std::thread::scope(|s| {
+                let h = s.spawn(|| {
+                    whole.update(buf);
+                    whole
+                });
+                self.strip_update(buf);
+                self.whole = h.join().unwrap();
+            });
+            return;
+        }
         self.whole.update(buf);
+        self.strip_update(buf);
+    }
+
+    fn strip_update(&mut self, buf: &[u8]) {
         if let Some(r) = &self.strips {
             let (chunk_start, chunk_end) = (self.pos, self.pos + buf.len() as u64);
             while self.at < self.order.len() {

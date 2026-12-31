@@ -340,22 +340,30 @@ struct StripEncoder<'a, W: Write + Seek> {
 }
 
 impl<W: Write + Seek> StripEncoder<'_, W> {
-    fn emit(&mut self, mut strip: Vec<u8>) -> io::Result<()> {
-        for row in strip.chunks_mut(self.row_bytes) {
-            predict_row(self.order, self.bits, self.samples, row);
+    fn emit(&mut self, strips: Vec<Vec<u8>>) -> io::Result<()> {
+        let (order, bits, samples, row_bytes) =
+            (self.order, self.bits, self.samples, self.row_bytes);
+        let packed = flexdrum_pool::map(strips, |mut strip| -> io::Result<Vec<u8>> {
+            for row in strip.chunks_mut(row_bytes) {
+                predict_row(order, bits, samples, row);
+            }
+            let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            z.write_all(&strip)?;
+            z.finish()
+        });
+        for p in packed {
+            let p = p?;
+            self.offsets.push(self.w.stream_position()?);
+            self.counts.push(p.len() as u64);
+            self.w.write_all(&p)?;
         }
-        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        z.write_all(&strip)?;
-        let packed = z.finish()?;
-        self.offsets.push(self.w.stream_position()?);
-        self.counts.push(packed.len() as u64);
-        self.w.write_all(&packed)
+        Ok(())
     }
 
     fn finish(mut self) -> io::Result<(Vec<u64>, Vec<u64>)> {
         if !self.buf.is_empty() {
             let rest = std::mem::take(&mut self.buf);
-            self.emit(rest)?;
+            self.emit(rest.chunks(self.strip_bytes).map(<[u8]>::to_vec).collect())?;
         }
         Ok((self.offsets, self.counts))
     }
@@ -364,10 +372,12 @@ impl<W: Write + Seek> StripEncoder<'_, W> {
 impl<W: Write + Seek> Write for StripEncoder<'_, W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         self.buf.extend_from_slice(data);
-        while self.buf.len() >= self.strip_bytes {
-            let rest = self.buf.split_off(self.strip_bytes);
-            let strip = std::mem::replace(&mut self.buf, rest);
-            self.emit(strip)?;
+        let batch = flexdrum_pool::threads() * 2 * self.strip_bytes;
+        if self.buf.len() >= batch {
+            let full = self.buf.len() / self.strip_bytes * self.strip_bytes;
+            let rest = self.buf.split_off(full);
+            let all = std::mem::replace(&mut self.buf, rest);
+            self.emit(all.chunks(self.strip_bytes).map(<[u8]>::to_vec).collect())?;
         }
         Ok(data.len())
     }

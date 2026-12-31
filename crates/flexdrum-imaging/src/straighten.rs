@@ -155,7 +155,29 @@ pub fn source_rect(
 
 /// A `full`-size image at a fractional pixel position (pixel centers at integers), edges
 /// repeated, read from `img`: the part of it starting at `origin`.
+#[inline]
 fn bicubic(img: &Image, x: f32, y: f32, origin: (usize, usize), full: (usize, usize)) -> [u16; 3] {
+    // Prototype: four lanes a tap (the fourth is dropped), the same sums in the same order.
+    if x >= 1.0 && y >= 1.0 && x + 4.0 < full.0 as f32 && y + 4.0 < full.1 as f32 {
+        let (xi, yi) = (x as i32, y as i32);
+        let (wx, wy) = (weights(x - xi as f32), weights(y - yi as f32));
+        let (x0, y0) = (xi as usize - 1 - origin.0, yi as usize - 1 - origin.1);
+        if x0 + 5 <= img.width {
+            let mut acc = [0f32; 4];
+            for (j, wyj) in wy.iter().enumerate() {
+                let at = ((y0 + j) * img.width + x0) * 3;
+                let t: &[u16; 13] = img.data[at..at + 13].try_into().unwrap();
+                for (i, wxi) in wx.iter().enumerate() {
+                    let k = wyj * wxi;
+                    let p = [t[i * 3], t[i * 3 + 1], t[i * 3 + 2], t[i * 3 + 3]].map(f32::from);
+                    for c in 0..4 {
+                        acc[c] += k * p[c];
+                    }
+                }
+            }
+            return [round14(acc[0]), round14(acc[1]), round14(acc[2])];
+        }
+    }
     let (xf, yf) = (x.floor(), y.floor());
     let (wx, wy) = (weights(x - xf), weights(y - yf));
     let (x0, y0) = (xf as i64 - 1, yf as i64 - 1);
