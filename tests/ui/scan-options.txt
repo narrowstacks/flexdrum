@@ -7,7 +7,6 @@ idle 60
 expect preview 24x36x6
 # Film type Auto: start from Positive, Auto picks the color negative by its orange base.
 click-id mode-edit
-click-id tab-develop
 click-id film-pos
 expect film: Positive
 click-id film-auto

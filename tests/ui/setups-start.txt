@@ -5,8 +5,7 @@ sim
 idle 60
 expect engine: Print
 click-id mode-edit
-click-id tab-develop
-click-id setups-toggle
+click-id toggle-setups
 click-id setup-search
 type muted
 click-id setup-flexdrum-muted

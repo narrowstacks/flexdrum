@@ -22,7 +22,6 @@ use crate::notify::plain_cause;
 use crate::session::ScanJob;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::popover_surface;
 use crate::widgets::tone::row_muted;
 
 /// What retrying a job needs besides its plan, kept from when its batch started (the per-job
@@ -396,21 +395,6 @@ impl Workspace {
 pub(super) struct DragJob {
     pub(super) id: u64,
     pub(super) name: String,
-}
-
-/// The name under the pointer while a row is dragged.
-pub(super) struct DragGhost(pub(super) String);
-
-impl Render for DragGhost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette(cx);
-        popover_surface(cx)
-            .px_3()
-            .py_1()
-            .text_role(TextRole::Caption, cx)
-            .text_color(p.fg)
-            .child(self.0.clone())
-    }
 }
 
 impl Workspace {

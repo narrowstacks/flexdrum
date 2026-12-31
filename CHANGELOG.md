@@ -6,6 +6,16 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- **Sets** below the tools in Edit opens the tools for a job with one click. **Color** and **Cleanup** are there at the start, and you can save your own ([#945](https://github.com/narrowstacks/flexdrum/pull/945)).
+- Click **Bend on picture** in **Curves**, then drag up or down on the picture to move the curve at that tone ([#944](https://github.com/narrowstacks/flexdrum/pull/944)).
+- Click the eye in the title of a tool in Edit to see the picture without that tool. Your files and exports do not change ([#943](https://github.com/narrowstacks/flexdrum/pull/943)).
+- Press **⌘K** (**Ctrl+K** on Windows and Linux) in Edit, or click **Find a tool** in the toolbar, and type a name to go to a tool, a slider or a menu command. FlexColor's names, such as "gradation", work too ([#942](https://github.com/narrowstacks/flexdrum/pull/942)).
+- The panels are quieter, so the picture and the values stand out: section titles have no icon, a selected option is gray and not in the accent color, and the reset button of a slider shows only when you can use it ([#941](https://github.com/narrowstacks/flexdrum/pull/941)).
+- Drag the left edge of the inspector to make it wider or narrower, for longer sliders and a bigger curve. Double-click the edge for the normal width ([#940](https://github.com/narrowstacks/flexdrum/pull/940)).
+- The histogram in Edit is a slim strip, so the tools have more room. Click its bars to show the full histogram ([#939](https://github.com/narrowstacks/flexdrum/pull/939)).
+- **Setups** and **History** are buttons in the toolbar in Edit, and each opens a panel over the picture, so the tools stay in view ([#725](https://github.com/narrowstacks/flexdrum/issues/725), [#938](https://github.com/narrowstacks/flexdrum/pull/938)).
+- Edit has one rail with all tools and a dot at each tool that changed the picture, in place of its tabs and groups ([#936](https://github.com/narrowstacks/flexdrum/pull/936)).
+- **Color balance** is now a tool of its own in Edit. It has a pad to set the temperature and the tint together. **Exposure**, **Contrast** and the other tone sliders are in **Light** ([#933](https://github.com/narrowstacks/flexdrum/pull/933)).
 - **Autofocus before each scan** is on for new installs. On a real Flextight 848 it made scans sharper or left them the same. If you used an earlier version, your setting stays as it was ([#558](https://github.com/narrowstacks/flexdrum/issues/558)).
 - When the connection to the scanner stops during a preview or a scan and then comes back, Flexdrum tells the scanner to return the film holder ([#147](https://github.com/narrowstacks/flexdrum/issues/147)).
 - Length fields, such as the crop size, also accept a decimal comma, for example "2,5" ([#479](https://github.com/narrowstacks/flexdrum/issues/479)).
@@ -30,7 +40,6 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - **Print** no longer gives color negatives with low contrast too much contrast and color. Pictures that you already have keep their look until you click **Auto** ([#913](https://github.com/narrowstacks/flexdrum/pull/913)).
 - Buttons that show a panel or a view tool, such as the four at the top right, are quieter when they are on: the icon has the accent color on a gray tile, so **Scan** is the brightest button. The filmstrip and inspector buttons show their keys in the tooltip ([#747](https://github.com/narrowstacks/flexdrum/issues/747)).
 - The bar in the viewer is shorter, so it covers less of the picture: zoom, rotate, flip, before/after and the clipping overlays stay, and focus map, grid, histogram and densitometer are in its new menu (the three dots) ([#748](https://github.com/narrowstacks/flexdrum/issues/748)).
-- History is a tab in the Edit inspector, next to Develop and Info, so it takes no space from the picture. The clock button in the toolbar and **View > History** show the tab and go back again ([#725](https://github.com/narrowstacks/flexdrum/issues/725)).
 - Help in the main window shows the topic title at its top, also when you scroll the topic ([#743](https://github.com/narrowstacks/flexdrum/issues/743)).
 - The Library sidebar is shorter: the contact sheet options moved to their own window (**Contact sheet...** or **File > Contact Sheet...**), and the archive health is one line, such as "Archive: 6 of 6 OK", that opens the details ([#731](https://github.com/narrowstacks/flexdrum/issues/731)).
 - The histogram corners show a warning sign only when that end is clipped, with the percentage of clipped pixels, such as "Shadows 0.6 %" ([#745](https://github.com/narrowstacks/flexdrum/issues/745)).
@@ -60,6 +69,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - A scanner host on Linux can run `flexctl serve` over SSH or as a service, and find a SCSI scanner that you turn on after the computer, after you run a command one time on the host. When Linux does not let the host search for the scanner or use it, Flexdrum now says so and shows the command ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
+- Edit can keep several tools open at once. The pin in the title of a tool keeps it at the top of the inspector, and the button next to it moves the tool to a card over the picture ([#935](https://github.com/narrowstacks/flexdrum/pull/935)).
 - **Settings > Developer > Recording** records the commands to the scanner and its replies, for a developer who looks into a problem with your scanner ([#631](https://github.com/narrowstacks/flexdrum/issues/631)).
 - On Windows, you no longer install FlexColor to get the scanner driver. When you import the FlexColor download for the firmware, Flexdrum keeps the Hasselblad driver too, and **Add driver** in **Settings > Connect** adds it to Windows ([#635](https://github.com/narrowstacks/flexdrum/issues/635)).
 - Flexdrum can turn new scans upright. When it is not sure which side is up, the scan stays as it is, and **Undo Rotation** in Edit turns a scan back. It is an optional 77 MB download from Edit, the welcome guide or **Settings > Application**, and it works on your computer ([#929](https://github.com/narrowstacks/flexdrum/pull/929)).

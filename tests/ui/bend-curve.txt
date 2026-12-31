@@ -1,0 +1,50 @@
+# Bend on picture: a drag up or down on the picture moves the curve at the tone under the pointer.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+click-id mode-edit
+click-id film-neg
+click-id eng-print
+idle 30
+open-tool curves
+# Off until asked: a drag on the picture changes no curve.
+expect tool=None
+drag 475 391 475 351
+expect curves: - |
+scroll-to bend-curve
+click-id bend-curve
+expect tool=Some(Bend)
+# A click marks the tone and changes nothing.
+click 475 391
+expect undo=0 redo=0
+expect curves: - |
+shot bend-curve-on.png
+# One drag is one point and one undo step.
+drag 475 391 475 351
+idle 30
+expect undo=1 redo=0
+expect-not curves: - |
+shot bend-curve-up.png
+# The same tone again: the point that is there moves.
+drag 475 391 475 411
+idle 30
+expect undo=2 redo=0
+keys secondary-z
+keys secondary-z
+idle 30
+expect curves: - |
+# The wheel and an Alt drag still zoom and pan.
+wheel 400 400 5
+idle 30
+drag 400 400 420 420 alt
+idle 30
+expect curves: - |
+expect tool=Some(Bend)
+keys escape
+expect tool=None
+# It ends with its button: another tool, or another mode.
+click-id bend-curve
+expect tool=Some(Bend)
+click-id rail-noise
+idle 5
+expect tool=None

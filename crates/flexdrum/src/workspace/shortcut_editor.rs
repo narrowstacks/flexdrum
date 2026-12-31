@@ -44,7 +44,7 @@ pub(super) fn shortcut_matches(query: &str, menu: &str, label: &str, keys: &[Str
 type SheetRow = (String, Vec<String>);
 
 /// The keys of `action` as the lists show them ("⌘E", "Ctrl+E").
-fn shown_keys(binds: &[Bind], action: &str) -> Vec<String> {
+pub(super) fn shown_keys(binds: &[Bind], action: &str) -> Vec<String> {
     shortcuts::keys_for(binds, action)
         .iter()
         .map(|k| shortcuts::display(k))
@@ -61,7 +61,7 @@ struct Pending {
 }
 
 impl Workspace {
-    fn key_binds(&self) -> Vec<Bind> {
+    pub(super) fn key_binds(&self) -> Vec<Bind> {
         shortcuts::effective(&self.settings.shortcuts)
     }
 

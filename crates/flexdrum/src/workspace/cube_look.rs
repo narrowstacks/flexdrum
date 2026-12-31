@@ -1,4 +1,4 @@
-//! The LUT section of the Develop tab: a `.cube` file over a color negative's finished picture, and
+//! The LUT tool of Edit: a `.cube` file over a color negative's finished picture, and
 //! how strong it is. The math and the folder of files are `flexdrum_imaging::cube_look`.
 
 use flexdrum_imaging::cube_look::{self, CreativeLut};
@@ -103,13 +103,7 @@ impl Workspace {
         if !develop::takes_lut(&setting) {
             return panel;
         }
-        let (head, open) = self.header_with_help(
-            "Lut",
-            IconName::Palette,
-            Some(t!("lut-help").into()),
-            None,
-            cx,
-        );
+        let (head, open) = self.header_with_help("Lut", Some(t!("lut-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;
@@ -125,7 +119,7 @@ impl Workspace {
             false,
             cx,
         )
-        .child(select_content(IconName::Palette, false, label, cx))
+        .child(select_content(IconName::Box, false, label, cx))
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
             let choose = |lut: Option<CreativeLut>| {
                 let this = this.clone();

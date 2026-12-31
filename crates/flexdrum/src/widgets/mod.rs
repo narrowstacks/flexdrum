@@ -8,12 +8,17 @@ pub mod badge;
 pub mod button;
 pub mod card;
 pub mod checkbox;
+pub mod color_pad;
 pub mod density;
 pub mod dock;
+pub mod drag_ghost;
+pub mod follow;
 pub mod glow;
 pub mod info;
 pub mod lazy;
 pub mod popover;
+pub mod rail;
+pub mod resize_edge;
 pub mod section_header;
 pub mod segmented;
 pub mod selection;
@@ -28,12 +33,20 @@ pub use badge::badge;
 pub use button::{ButtonKind, ButtonSize, ToggleOn, Unavailable, button, tool_button};
 pub use card::{card, inspector_card};
 pub use checkbox::checkbox;
+pub use color_pad::{PadEvent, color_pad};
 pub use density::{Density, density};
 pub use dock::docked_bar;
+pub use drag_ghost::DragGhost;
+pub use follow::{Follow, follow_pointer};
 pub use glow::{Glow, ScanGlow};
 pub use info::info_button;
 pub use lazy::{GridPlace, lazy_cell, lazy_grid, stacked_height};
-pub use popover::{float, popover_surface, select_chrome, select_content};
+pub use popover::{float, over_picture, popover_surface, select_chrome, select_content};
+pub use rail::{
+    RAIL_W, RailEntry, RailNext, RailPress, RailPrevious, bind_rail_keys, rail, rail_entry,
+    rail_step,
+};
+pub use resize_edge::{EdgeEvent, resize_edge};
 pub use section_header::section_header;
 pub use segmented::{segment, segmented};
 pub use selection::SelectionExt;
@@ -41,7 +54,7 @@ pub use sheet::{sheet_header, sheet_surface};
 pub use slider::{Fill, Lead, slider, slider_row, slider_tinted};
 pub use spinner::{BusySpinner, ScanSpinner};
 pub use switch::switch;
-pub use tabs::{compact_tabs, tab, tabs};
+pub use tabs::{compact_tabs, tab};
 
 use gpui_kit::component::ThemeColor;
 

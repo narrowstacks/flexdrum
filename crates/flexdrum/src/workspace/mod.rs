@@ -11,6 +11,7 @@ mod ai_dust;
 mod appearance;
 mod appearance_preview;
 mod auto_rotate;
+mod balance;
 mod batch_export;
 mod batch_roll;
 mod batch_start;
@@ -35,6 +36,7 @@ mod export_sheet;
 mod file_default;
 mod file_drop;
 mod filmstrip;
+mod find;
 mod firmware;
 mod focus;
 mod focus_check;
@@ -51,6 +53,7 @@ mod holders;
 mod host_compat;
 mod info;
 mod inspector;
+mod inspector_width;
 mod job_failure;
 mod job_log;
 mod job_pill;
@@ -109,6 +112,7 @@ mod setups;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
+mod side_panel;
 mod stats;
 mod strip_menu;
 mod strip_view;
@@ -120,6 +124,7 @@ mod tile_view;
 pub use mode::Mode;
 mod tone;
 mod toolbar;
+pub(crate) mod tools;
 mod updates;
 mod value_entry;
 mod view_more;
@@ -183,6 +188,8 @@ struct BeforeOf {
 /// window renders and saves for it.
 struct Doc {
     open: OpenDoc,
+    /// The tools whose eye is off.
+    tools_off: tools::ToolsOff,
     rendered: Option<Arc<RenderImage>>,
     histogram: Option<Arc<Histogram>>,
     /// The rendered picture's subsample in the output space, for the histogram of a crop.
@@ -330,6 +337,7 @@ impl Doc {
             clipping: None,
             dust: None,
             dust_for: None,
+            tools_off: Default::default(),
             focus: None,
             measuring_focus: false,
             best_dpi: Default::default(),
@@ -474,7 +482,7 @@ impl Doc {
     /// The render turned back to film orientation, for the holder editor; kept until the next
     /// render.
     fn film_image(&self) -> Option<Arc<RenderImage>> {
-        let rendered = self.rendered.as_ref()?;
+        let rendered = self.whole_picture()?;
         let o = self.orientation();
         if o == Orient::IDENTITY {
             return Some(rendered.clone());
@@ -494,7 +502,7 @@ impl Doc {
     /// A picture of crop `n` as its scan will come out, at most `side` pixels across; cut
     /// from the current render and kept until the render or the crop changes.
     fn crop_thumb(&self, n: usize, side: u32) -> Option<Arc<RenderImage>> {
-        let rendered = self.rendered.as_ref()?;
+        let rendered = self.whole_picture()?;
         let display = self.orientation();
         let c = self.crops().get(n)?;
         let key = ThumbKey {
@@ -612,6 +620,8 @@ enum Gesture {
     },
     /// Dragging on the navigator: the view follows the pointer.
     Navigate,
+    /// Bending the curve at the tone that the press found (its point is in `ToneUi::bend`).
+    Bend,
     /// Painting a dust mask stroke (the points are in `DustUi::stroke`).
     Brush,
 }
@@ -832,7 +842,9 @@ pub struct Workspace {
     inspector_scroll: ScrollHandle,
     /// The viewer bar's More menu is open.
     view_more_open: bool,
-    before_history: inspector::BeforeHistory,
+    /// The panel over the picture: Setups or History.
+    side: Option<side_panel::SidePanel>,
+    find: find::FindUi,
     /// Where each inspector tab not shown now was scrolled to.
     tab_scroll: std::collections::HashMap<inspector::InspectorTab, Point<Pixels>>,
     inspector_pins: inspector::pinned::Pins,
@@ -909,13 +921,18 @@ pub struct Workspace {
     dust_ui: dust::DustUi,
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
+    balance: balance::BalanceUi,
+    tools_ui: tools::ToolsUi,
+    inspector_width: inspector_width::InspectorWidth,
+    /// The panel of tools drawn now has a section already: the next one gets a line above it.
+    section_above: Cell<bool>,
     tone: tone::ToneUi,
     levels: levels_editor::LevelsUi,
     roll_ui: roll::RollUi,
     crop_entry: crop_entry::CropEntry,
     open_app: open_in_app::OpenState,
     library: library::LibraryUi,
-    /// Named settings: the Setups section of the Develop tab.
+    /// Named settings: the setups of Edit.
     setups: setups::SetupsUi,
     setup_preview: setup_preview::SetupPreview,
     /// The imported scanner firmware.
@@ -1033,6 +1050,11 @@ impl Workspace {
         if !settings.section_defaults_v4 {
             settings.section_defaults_v4 = true;
             settings.collapsed.push(inspector::SCAN_HISTOGRAM.into());
+        }
+        // Adjust became Light and Color balance: a fold it had stays on both.
+        if let Some(n) = settings.collapsed.iter().position(|c| c == "Adjust") {
+            settings.collapsed[n] = "Light".into();
+            settings.collapsed.push("Balance".into());
         }
         flexdrum_imaging::cube_look::use_dir(&config_dir().luts());
         let (session, events) = Session::start();
@@ -1188,7 +1210,8 @@ impl Workspace {
             preview_status: None,
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
-            before_history: Default::default(),
+            side: None,
+            find: Default::default(),
             tab_scroll: Default::default(),
             inspector_pins: Default::default(),
             clipboard: None,
@@ -1234,6 +1257,10 @@ impl Workspace {
             target: Default::default(),
             dust_ui: Default::default(),
             focus_ui: Default::default(),
+            balance: balance::BalanceUi::new(cx),
+            tools_ui: tools::ToolsUi::new(cx),
+            inspector_width: inspector_width::InspectorWidth::new(cx),
+            section_above: Cell::new(false),
             neg_ui: Default::default(),
             tone: Default::default(),
             levels: Default::default(),

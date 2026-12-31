@@ -5,13 +5,13 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 expect rendered=1335x2400
+open-tool light
 hold-id slider-exp 40 0
 idle 30
 expect undo=1 redo=0 orient=r0 shown=1998x3591 rendered=667x1200
 expect histogram=rgb
-expect-visible histogram-pinned
+expect-visible histogram-slim
 shot slider-drag-held.png
 release
 idle 30

@@ -3,10 +3,9 @@
 open tests/ui/fixtures/dusty.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
 click-id film-pos
 idle 30
-click-id devgroup-detail
+open-tool dust
 click-id dust-on
 idle 30
 expect dust: on=true level=50 grain=false detector=Classic show=false marked=209 spots=
@@ -75,4 +74,20 @@ expect strokes=2
 click-id dust-brush-add
 expect brush=Add
 click-id dust-on
+expect brush=Off
+# The dust brush takes the drags on the picture, so it ends Bend on picture, which puts it away in turn.
+open-tool curves
+click-id tool-pin-curves
+scroll-to bend-curve
+click-id bend-curve
+open-tool dust
+click-id dust-on
+idle 30
+scroll-to dust-brush-add
+click-id dust-brush-add
+expect tool=None
+expect brush=Add
+scroll-to bend-curve
+click-id bend-curve
+expect tool=Some(Bend)
 expect brush=Off

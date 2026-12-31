@@ -6,7 +6,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::help_panel::help_area;
-use super::inspector::tip_with_reason;
+
 use super::menus::{Open, Save, SaveForFlexColor};
 use super::shortcuts;
 use super::testid::tid;
@@ -19,11 +19,14 @@ use crate::widgets::{
     ButtonKind, ButtonSize, ToggleOn, Unavailable, button, compact_tabs, tab, tool_button,
 };
 
+/// The room that gpui-kit's title bar keeps at its left end: for the traffic lights on macOS.
+const TITLE_BAR_INSET: Pixels = px(if crate::platform::MAC { 80. } else { 12. });
+
 /// A clickable control in the toolbar, tagged like [`tid`]. The toolbar is the window's drag
 /// area, and on Windows GPUI reports every point of it to the OS as the caption, buttons
 /// included: a press there starts the OS move loop, which swallows the release, so clicks went
 /// missing. Occluding the drag area under the control makes Windows see an ordinary click.
-fn control(id: impl std::fmt::Display, element: impl IntoElement) -> Div {
+pub(super) fn control(id: impl std::fmt::Display, element: impl IntoElement) -> Div {
     div().occlude().child(tid(id, element))
 }
 
@@ -86,13 +89,20 @@ impl Workspace {
         div().w(px(1.)).h(px(20.)).mx_1().bg(palette(cx).border)
     }
 
-    pub(in crate::workspace) fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::workspace) fn toolbar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let p = palette(cx);
         let doc = self.selected.is_some();
         // Without the word mark, the tabs keep the same inset from the window edge as its padding.
         let mut bar = div()
             .h_flex()
             .flex_1()
+            .min_w_0()
+            // The title bar lets its content grow past the window: keep the last buttons in it.
+            .max_w(window.viewport_size().width - TITLE_BAR_INSET)
             .gap_1()
             .pr_2()
             .when(!crate::platform::MAC, |bar| bar.pl_2())
@@ -150,12 +160,16 @@ impl Workspace {
                             .rounded(px(6.))
                             .bg(p.raised)
                             .text_role(TextRole::Caption, cx)
-                            .child(div().size(px(7.)).rounded_full().bg(if self.busy {
-                                p.warn
-                            } else {
-                                p.ok
-                            }))
-                            .child(format!("{name} {serial}")),
+                            .child(
+                                div()
+                                    .size(px(7.))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(if self.busy { p.warn } else { p.ok }),
+                            )
+                            // In a narrow window the scanner's name gives way to the buttons.
+                            .min_w_0()
+                            .child(div().min_w_0().truncate().child(format!("{name} {serial}"))),
                     )
                     .child(control(
                         "disconnect",
@@ -254,6 +268,9 @@ impl Workspace {
             .child(div().flex_1())
             .children(self.regions.as_ref().map(|r| r.job_pill()))
             .child(self.save_split(doc, cx))
+            .when(mode == super::Mode::Edit, |b| {
+                b.child(self.find_button(cx)).child(self.side_buttons(cx))
+            })
             .child(control(
                 "export",
                 help_area(
@@ -297,20 +314,6 @@ impl Workspace {
                             this.settings.show_filmstrip = !this.settings.show_filmstrip;
                             this.save_settings(cx);
                         })),
-                    ))
-                    .child(control(
-                        "toggle-history",
-                        tool_button(
-                            "toggle-history",
-                            IconName::Clock,
-                            tip_with_reason(
-                                shortcuts::with_hint(&t!("toolbar-history"), "ToggleHistory", cx),
-                                (!mode.shows_history()).then(|| t!("toolbar-history-in-edit")),
-                            ),
-                        )
-                        .disabled(!mode.shows_history())
-                        .toggle_on(self.history_shows(), IconName::Clock, cx)
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_history(cx))),
                     ))
                     .child(control(
                         "toggle-right",
@@ -404,6 +407,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = palette(cx);
+        let tools_off = self.tools_off_note(cx);
         let progress = self.progress(cx);
         // The Details link shows when the text is probably cut short; a click on the text
         // opens the same card either way (issue 755).
@@ -463,6 +467,7 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.open_status_details(cx))),
                 ))
             });
+        bar = bar.children(tools_off);
         if let Some((f, msg)) = progress {
             // A batch's percentage is on the Scan button; previews only show it here.
             if self.batch_progress(cx).is_none() {

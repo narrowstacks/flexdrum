@@ -23,9 +23,25 @@ pub fn popover_surface(cx: &App) -> Div {
         .border_color(effects::edge(&p))
 }
 
+/// A panel that stays over the picture: the picture under it takes no clicks and does not zoom,
+/// and a click on an empty part of it moves the focus to `focus` (the workspace), as a click on
+/// a docked panel does, so a field in it sets its value and the shortcuts work again.
+pub fn over_picture(panel: Stateful<Div>, focus: &FocusHandle) -> Stateful<Div> {
+    let focus = focus.clone();
+    panel
+        .occlude()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            // A control in the panel that took the click has prevented the default.
+            if !window.default_prevented() {
+                window.focus(&focus, cx);
+            }
+            cx.stop_propagation();
+        })
+}
+
 /// Draws `placed`, an absolutely positioned wrapper around a popover, above the window's other
 /// content.
-pub fn float(placed: Div) -> AnyElement {
+pub fn float(placed: impl IntoElement) -> AnyElement {
     deferred(placed).with_priority(1).into_any_element()
 }
 

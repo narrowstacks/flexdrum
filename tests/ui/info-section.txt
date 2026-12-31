@@ -12,7 +12,7 @@ expect info Take: 4
 expect info Calibration: Measured for this scan
 expect info Software: Flexdrum
 click-id mode-edit
-click-id tab-info
+open-tool info
 scroll 1290 400 3000
 shot info-open.png
 # An imported TIFF has no provenance.

@@ -8,7 +8,6 @@ click-id film-pos
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 wait-for view render fresh: Some(true)
 expect accuracy=Standard
 keys secondary-,

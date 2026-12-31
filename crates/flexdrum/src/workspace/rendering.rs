@@ -102,6 +102,7 @@ impl Workspace {
     pub(super) fn ensure_render(&mut self, i: usize, cx: &mut Context<Self>) {
         // A detail over the preview follows its setting.
         self.ensure_detail_render(cx);
+        self.docs[i].note_edit_of_hidden_tool();
         // A render in flight calls this again when it lands, so the key (a serialization of the
         // whole setting) is only worked out once per render, not for every slider event.
         if self.docs[i].rendering {
@@ -120,6 +121,7 @@ impl Workspace {
         let key = render::view_key(&setting, &color, draft.is_some());
         if d.rendered.is_some() && d.rendered_key == key {
             d.stale_view = None;
+            d.note_current_render();
             if !d.in_gesture() {
                 self.ensure_full_dust(i, cx);
                 self.ensure_ai_dust(cx);
