@@ -1,13 +1,11 @@
-# Autofocus: the Scan section's toggle (kept in settings), each crop's sweep line picked from
+# Autofocus: the Scan section's toggle (on by default, kept in settings), each crop's sweep line picked from
 # the preview, and a scan of film lying 2000 steps off the calibrated focus, corrected by it.
 # env: FLEXDRUM_SIM_FOCUS_ERROR=2000
 sim
 idle 60
 expect preview 60x60
-expect autofocus: false lines=["middle"]
-click-id mode-scan
-click-id autofocus
 expect autofocus: true
+click-id mode-scan
 drag 400 120 650 370
 idle 30
 expect autofocus: true lines=["
@@ -21,4 +19,6 @@ keys secondary-right
 expect selected: Some(1)
 expect info Autofocus: lens moved +2000 steps
 click-id autofocus
+expect autofocus: false
+restart
 expect autofocus: false

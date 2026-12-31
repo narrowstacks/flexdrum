@@ -17,6 +17,7 @@ use crate::widgets::{
     ButtonKind, ButtonSize, Unavailable, button, segment, segmented, tool_button,
 };
 use crate::workspace::Workspace;
+use crate::workspace::help_panel::help_area;
 use crate::workspace::scanner_models::standard_frames;
 use crate::workspace::stats::today;
 use crate::workspace::testid::tid;
@@ -89,6 +90,10 @@ impl Workspace {
         div()
             .v_flex()
             .children(self.access_card("pref-access", cx))
+            .children(
+                self.driver_card("pref-driver", cx)
+                    .map(|c| help_area("pref-driver", c)),
+            )
             .child(self.network_rows(cx))
             .child(self.scanner_model_rows(cx))
             .child(self.firmware_prefs(cx))
