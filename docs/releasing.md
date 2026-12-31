@@ -50,6 +50,13 @@ finds a SCSI scanner that was turned on late. For the other installs,
   `platform/macos.rs` postpones the relaunch and asks the app to quit. When the guard lets it
   quit, the app hands Sparkle its install block, and Sparkle quits, installs and relaunches. If the
   person keeps the app open, the update waits for their next quit.
+- While there is an update, the status bar has a green Update available badge. On macOS and Windows
+  the updater's callbacks set it (`platform::UpdaterEvent`), Skip This Version removes it, and a
+  click opens the updater's window, also for a Homebrew install (the cask has `auto_updates`). On
+  Linux our own check sets it, and a click opens a sheet with the steps for how this copy was
+  installed (`updates::steps`): Homebrew, the `.deb` or the AppImage, else the release page. The
+  steps build the `.deb`'s address from the AppImage's, so both must stay in the same release with
+  the names from `tools/release/linux.sh`.
 
 ## Changelog
 

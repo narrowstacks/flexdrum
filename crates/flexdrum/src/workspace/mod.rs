@@ -660,6 +660,8 @@ enum Sheet {
     RemoveScans,
     /// The scanner host and this app cannot work together: which one to update, and how.
     HostCompat,
+    /// How to update this copy (Linux, where no updater does it).
+    Update,
     /// Pairing with a scanner host found on the network, by the code that it shows.
     Pair,
     /// Replacing a damaged scan with its backup copy.
@@ -681,6 +683,7 @@ impl Sheet {
             Sheet::Contact => IconName::Grid3x3,
             Sheet::DiskSpace | Sheet::RestoreScan => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
+            Sheet::Update => IconName::ArrowDownToLine,
             Sheet::Pair => IconName::Wifi,
             Sheet::RemoveScans => IconName::Trash,
             Sheet::CloseUnsaved
