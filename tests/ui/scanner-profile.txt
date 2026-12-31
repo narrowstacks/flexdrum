@@ -29,12 +29,13 @@ wait-for busy=false sel=None fit=Bad
 expect file=Some("target.txt")
 shot scanner-profile-bad.png
 # Each mark on its patch: the picture leaves the card free, so all six are in reach.
-drag-id target-mark-a1 -36 -24
-drag-id target-mark-a22 36 -24
-drag-id target-mark-l1 -36 25
-drag-id target-mark-l22 36 25
-drag-id target-mark-gs0 -36 24
-drag-id target-mark-gs23 36 24
+# The offsets fit the picture's size at this window size.
+drag-id target-mark-a1 -33 -21
+drag-id target-mark-a22 33 -21
+drag-id target-mark-l1 -33 22
+drag-id target-mark-l22 33 22
+drag-id target-mark-gs0 -33 21
+drag-id target-mark-gs23 33 21
 wait-for busy=false sel=Some("GS23") fit=Better patches=288
 # The arrow keys move the last mark, and the fit follows.
 keys shift-left shift-left shift-left
