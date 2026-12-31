@@ -52,7 +52,7 @@ jobs:
           # What the Rust build reads: the crates, the workspace files, and the docs, themes and
           # icons the app compiles in (help.rs, user_themes.rs, build.rs). Any other doc
           # (docs/ outside these, README.md, CHANGELOG.md, GLOSSARY.md) runs nothing.
-          rust='^(crates/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|docs/help/|docs/themes/|packaging/icons/)'
+          rust='^(crates/|Cargo\.(toml|lock)$|THIRD-PARTY-LICENSES\.txt$|rust-toolchain\.toml$|\.cargo/|docs/help/|docs/themes/|packaging/icons/)'
           # Crates the macOS and Windows jobs never build (the Python bindings: python-wheels.yml).
           not_native='^crates/flextight-py/'
           # Crates the app does not depend on.
@@ -83,7 +83,7 @@ jobs:
           fi
           if has '^(justfile|\.github/workflows/ci\.yml)$'; then justfile=true; fi
           if [ "$linux$native$x86_64$ui" != falsefalsefalsefalse ] \
-            || has '^(\.github/workflows/ci\.yml|tools/check-platform\.sh)$'; then
+            || has '^(\.github/workflows/ci\.yml|tools/(check-platform\.sh|gen-licenses\.py)|packaging/licenses/.*)$'; then
             lint=true
           fi
           tee -a "$GITHUB_OUTPUT" <<OUT
@@ -167,6 +167,9 @@ jobs:
       # The app's platform/ and imaging's host/ type-checked for Windows and Linux on their own.
       - name: Platform code
         run: tools/check-platform.sh
+      # Every crate in the release builds has its notice in THIRD-PARTY-LICENSES.txt.
+      - name: License notices
+        run: tools/gen-licenses.py --check
 
   # Every crate's tests. The other OSes rerun only the crates whose code or behaviour differs
   # by OS; the rest is pure logic this job already covers.

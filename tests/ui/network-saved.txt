@@ -5,7 +5,7 @@ host-start TEST1-SECRT-FOR22-THE33-HOST4 pair=24681357
 expect saved=1
 keys secondary-,
 click-id pref-pane-connect
-net-found Scan-PC host pair
+net-found Scan-PC host pair model=848
 expect found=1
 scroll-to pref-net-pair
 click-id pref-net-name
@@ -26,7 +26,8 @@ type Lab scanner
 click-id pref-net-address
 type 192.168.1.30:48848
 expect-visible pref-net-saved-1
-scroll-to pref-net-add
+scroll-to pref-net-saved-0
+expect-whole pref-net-model-0
 shot network-saved-list.png
 keys escape
 # The found host connects under its saved name.

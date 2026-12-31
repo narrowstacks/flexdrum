@@ -30,4 +30,5 @@ expect host firmware sending: false
 expect status: The scanner host has the firmware: Checked (not a known release)
 shot network-firmware-sent.png
 click-id fw-done
-expect sheet: None
+# Settings opened this window, so Settings is back.
+expect sheet: Some(Preferences)

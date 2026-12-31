@@ -3,8 +3,8 @@
 use gpui_kit::Window;
 
 pub use super::posix::{
-    claim_instance, path_from_bytes, path_to_bytes, physical_memory, process_cpu_time,
-    thread_cpu_time,
+    INSTALL_FLEXCTL, claim_instance, home_bin, path_from_bytes, path_to_bytes, physical_memory,
+    process_cpu_time, shell_finds, thread_cpu_time,
 };
 
 pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
@@ -23,6 +23,14 @@ pub const FALLBACK_FONTS: &[&[u8]] = &[
 /// The chosen program, or `xdg-open` for the default app.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
     std::process::Command::new(app.map_or(std::ffi::OsStr::new("xdg-open"), |a| a.as_os_str()))
+}
+
+pub fn more_terminal_dirs() -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
+pub fn flexctl_command() -> String {
+    INSTALL_FLEXCTL.into()
 }
 
 /// Child programs open no window here; nothing to do.

@@ -20,7 +20,8 @@ use crate::render::{BINS, HistSource, Histogram};
 use crate::session::LiveTarget;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::ToggleOn;
+use crate::widgets::status::Status;
+use crate::widgets::{BusySpinner, ToggleOn};
 use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, segment, segmented, tool_button};
 
 /// Margin around the fitted image, points.
@@ -1636,7 +1637,74 @@ impl Workspace {
                     .child(t!("viewer-rendering")),
             );
         }
+        if d.slow && d.sharpens() {
+            v = v.child(self.loading_badge(cx));
+        }
+        if let (true, super::PixelLoad::Failed(e)) = (d.quick, &d.pixels) {
+            v = v.child(self.failed_badge(d.id, e, cx));
+        }
         self.viewer_input(v, cx)
+    }
+
+    /// The spinner at the top left while the stored preview shows and the full picture loads.
+    fn loading_badge(&self, cx: &App) -> impl IntoElement + use<> {
+        let spin = match self.load_spinner.clone().filter(|_| !cx.reduce_motion()) {
+            Some(s) => s.cached(BusySpinner::layout()).into_any_element(),
+            None => icon(IconName::LoaderCircle)
+                .small()
+                .text_color(gpui_kit::white())
+                .into_any_element(),
+        };
+        tid(
+            "viewer-loading",
+            div()
+                .id("viewer-loading")
+                .absolute()
+                .top(px(12.))
+                .left(px(self.dens_inset() + 12.))
+                .p_1p5()
+                .rounded_full()
+                .bg(gpui_kit::black().opacity(0.6))
+                // A cached view has no size of its own.
+                .child(div().size_3p5().child(spin))
+                .tooltip(|window, cx| Tooltip::new(t!("viewer-loading-full")).build(window, cx)),
+        )
+    }
+
+    /// The warning in the spinner's place when the full scan cannot be read: the small preview is
+    /// all there is. A click reads it again.
+    fn failed_badge(
+        &self,
+        id: u64,
+        error: &str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let tip = SharedString::from(t!("viewer-loading-failed", error = error));
+        tid(
+            "viewer-loading-failed",
+            div()
+                .absolute()
+                .top(px(12.))
+                .left(px(self.dens_inset() + 12.))
+                // A press is for the button, not for the tool on the picture behind it.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    button(
+                        "viewer-loading-failed",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .icon(icon(IconName::TriangleAlert))
+                    .label(t!("viewer-loading-retry"))
+                    .tooltip(tip)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(i) = this.docs.iter().position(|d| d.id == id) {
+                            this.retry_pixels(i, cx);
+                        }
+                    })),
+                ),
+        )
     }
 
     /// The viewer's pointer gestures, its bar and its histogram, over the picture's layers `v`.
@@ -1873,11 +1941,20 @@ impl Workspace {
             return self.edit_empty_state(cx).into_any_element();
         }
         let p = palette(cx);
-        let (title, hint): (String, String) = match (&self.connected, self.busy, &self.detected) {
-            (None, _, _) => (t!("viewer-no-scanner"), t!("viewer-no-scanner-hint")),
-            (Some(_), true, _) => (t!("viewer-working"), self.status.clone()),
-            (Some(_), false, Some(d)) if !d.found => (d.text.clone(), t!("viewer-no-holder-hint")),
+        let (mark, title, hint) = match (&self.connected, self.busy, &self.detected) {
+            (None, _, _) => (
+                self.lost.is_some().then_some(Status::Warn),
+                t!("viewer-no-scanner"),
+                t!("viewer-no-scanner-hint"),
+            ),
+            (Some(_), true, _) => (None, t!("viewer-working"), self.status.clone()),
+            (Some(_), false, Some(d)) if !d.found => (
+                Some(Status::Warn),
+                d.text.clone(),
+                t!("viewer-no-holder-hint"),
+            ),
             (Some((n, _)), false, _) => (
+                Some(Status::Ok),
                 t!("viewer-ready", scanner = n.clone()),
                 t!("viewer-ready-hint", frame = self.frame.name),
             ),
@@ -1953,9 +2030,16 @@ impl Workspace {
                     .child(
                         div()
                             .pt_2()
+                            .h_flex()
+                            .gap_2()
                             .text_role(TextRole::Title, cx)
                             .text_color(p.fg)
-                            .child(title),
+                            .children(
+                                mark.map(|m| {
+                                    icon(m.icon()).flex_shrink_0().text_color(m.color(&p))
+                                }),
+                            )
+                            .child(div().min_w_0().child(title)),
                     )
                     .child(
                         div()

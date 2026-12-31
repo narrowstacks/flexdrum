@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use flextight::firmware::Kit;
 use flextight::firmware::import::{self, Installed, Role, model_names};
 use flextight::model::Model;
-use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::component::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -22,7 +22,7 @@ use crate::icons::IconName;
 use crate::session::HostFirmware;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
+use crate::widgets::{ButtonKind, ButtonSize, Status, Unavailable, button, status_line};
 
 /// Where the imported firmware is kept (Firmware in the config folder).
 pub(super) fn firmware_root() -> PathBuf {
@@ -233,6 +233,7 @@ impl Workspace {
     pub(super) fn simulator_connected(&mut self) {
         if self.sheet == Some(Sheet::Firmware) {
             self.sheet = None;
+            self.sheet_returns = false;
         }
     }
 
@@ -296,8 +297,8 @@ impl Workspace {
     pub(super) fn host_firmware_status(&self, cx: &App) -> Option<Div> {
         let h = self.fw.host.as_ref()?;
         let p = palette(cx);
-        let (name, color, text) = if self.fw.sending {
-            (IconName::LoaderCircle, p.muted, t!("firmware-sending"))
+        let (status, text) = if self.fw.sending {
+            (Status::Busy, t!("firmware-sending"))
         } else {
             match h.set(Kit::of(self.firmware_model())) {
                 Some(m) => {
@@ -308,11 +309,10 @@ impl Workspace {
                         .collect();
                     (
                         if m.verified() {
-                            IconName::CircleCheck
+                            Status::Ok
                         } else {
-                            IconName::TriangleAlert
+                            Status::Warn
                         },
-                        if m.verified() { p.ok } else { p.warn },
                         t!(
                             "firmware-host-installed",
                             scanner = self.firmware_model().name(),
@@ -321,23 +321,10 @@ impl Workspace {
                         ),
                     )
                 }
-                None => (IconName::Info, p.muted, t!("firmware-host-none")),
+                None => (Status::Off, t!("firmware-host-none")),
             }
         };
-        let mut out = div().v_flex().gap_1().child(
-            div()
-                .h_flex()
-                .items_start()
-                .gap_2()
-                .child(icon(name).small().text_color(color))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_role(TextRole::Body, cx)
-                        .child(text),
-                ),
-        );
+        let mut out = div().v_flex().gap_1().child(status_line(status, text, cx));
         if let Some(e) = h.error.as_ref().filter(|_| !self.fw.sending) {
             out = out.child(
                 div()
@@ -452,30 +439,16 @@ impl Workspace {
     /// last error, with an icon. The sets of other scanners share one line.
     pub(super) fn firmware_status(&self, cx: &App) -> Div {
         let p = palette(cx);
-        let line = |name: IconName, color: Hsla, text: String| {
-            div()
-                .h_flex()
-                .items_start()
-                .gap_2()
-                .child(icon(name).small().text_color(color))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_role(TextRole::Body, cx)
-                        .child(text),
-                )
-        };
         let mut out = div().v_flex().gap_1p5();
         if let Some(step) = &self.fw.importing {
-            return out.child(line(
-                IconName::LoaderCircle,
-                p.muted,
+            return out.child(status_line(
+                Status::Busy,
                 t!("firmware-step", step = step.clone()),
+                cx,
             ));
         }
         if let Some(e) = &self.fw.error {
-            out = out.child(line(IconName::CircleX, p.danger, e.clone()));
+            out = out.child(status_line(Status::Error, e.clone(), cx));
         }
         let chosen = self.settings.scanner_models();
         let needed = Kit::for_models(&chosen);
@@ -483,26 +456,26 @@ impl Workspace {
             self.fw.sets.iter().partition(|(k, _)| needed.contains(k));
         for (kit, inst) in own {
             let m = &inst.manifest;
-            let color = if m.verified() { p.ok } else { p.warn };
+            let status = if m.verified() {
+                Status::Ok
+            } else {
+                Status::Warn
+            };
             let files: Vec<String> = m
                 .files
                 .iter()
                 .map(|f| format!("{} {}", f.name, f.version))
                 .collect();
             out = out
-                .child(line(
-                    if m.verified() {
-                        IconName::CircleCheck
-                    } else {
-                        IconName::TriangleAlert
-                    },
-                    color,
+                .child(status_line(
+                    status,
                     t!(
                         "firmware-installed",
                         scanner = model_names(*kit, &chosen),
                         status = m.status().to_lowercase(),
                         files = files.join(", ")
                     ),
+                    cx,
                 ))
                 .child(
                     div()
@@ -523,14 +496,14 @@ impl Workspace {
         }
         for kit in self.fw.missing(&chosen) {
             let files: Vec<&str> = kit.roles().iter().map(|r| Role::file_name(*r)).collect();
-            out = out.child(line(
-                IconName::Info,
-                p.muted,
+            out = out.child(status_line(
+                Status::Off,
                 t!(
                     "firmware-missing",
                     scanner = model_names(kit, &chosen),
                     files = files.join(", ")
                 ),
+                cx,
             ));
         }
         if !other.is_empty() {
@@ -543,7 +516,7 @@ impl Workspace {
                     .collect();
                 t!("firmware-other-scanners", scanners = names.join(", "))
             };
-            out = out.child(line(IconName::Info, p.muted, text));
+            out = out.child(status_line(Status::Off, text, cx));
         }
         out
     }

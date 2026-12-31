@@ -1,0 +1,65 @@
+# While a scan still shows the small preview stored in its file: Auto and a new conversion need the
+# full picture and say so, at most two files are read at once, and a scan that cannot be read says
+# so and can be tried again.
+# env: FLEXDRUM_UITEST_ANIMATE=1
+checker-fixture scans/a.fff
+checker-fixture scans/b.fff
+checker-fixture scans/c.fff
+checker-fixture scans/d.fff
+# One pixel makes each its own scan: equal ones share their place in the cache.
+flip-byte scans/b.fff 10000000
+flip-byte scans/c.fff 10000002
+flip-byte scans/d.fff 10000004
+click-id library
+library-import scans
+wait-for Library: 4 added
+click-id mode-edit
+idle 10
+click-id rail-light
+load-hold
+click-id strip-lib-0
+wait-for current=true
+click-id auto
+expect status: No change: a is not fully loaded.
+expect auto_done=false
+# So does a change of the conversion, and what the panel says stays right.
+click-id rail-film
+click-id eng-print
+expect status: No change: a is not fully loaded.
+expect engine: Classic
+# A turn does not measure the picture.
+keys secondary-]
+expect orient=r1
+load-release
+idle 60
+expect view: 2400x1761 preview=false
+click-id eng-print
+idle 60
+expect engine: Print
+# With two files being read, the third waits for its turn. Its file goes away before that.
+load-hold
+click-id strip-lib-1
+wait-for selected: Some(1)
+expect preview=true
+click-id strip-lib-2
+wait-for selected: Some(2)
+expect preview=true
+click-id strip-lib-3
+wait-for selected: Some(3)
+wait-for current=true
+expect preview=true
+wait 500
+expect spinner=true
+rename scans/d.fff scans/away.fff
+load-release
+idle 60
+expect status: Cannot read the full scan of d
+expect-hidden viewer-loading
+expect-visible viewer-loading-failed
+shot open-quick-failed.png
+# The disk is there again.
+rename scans/away.fff scans/d.fff
+click-id viewer-loading-failed
+idle 60
+expect view: 2400x1761 preview=false
+expect-hidden viewer-loading-failed

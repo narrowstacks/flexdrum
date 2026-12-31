@@ -163,3 +163,50 @@ pub fn path_to_bytes(path: &Path) -> Vec<u8> {
 pub fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
     Some(PathBuf::from(OsStr::from_bytes(bytes)))
 }
+
+/// Installs `flexctl` from the latest release.
+pub const INSTALL_FLEXCTL: &str =
+    "curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh";
+
+/// Where that puts it for one user, which not every shell has in its `PATH` when the app starts.
+pub fn home_bin() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".local/bin"))
+}
+
+/// Whether the person's shell finds `name`, with the `PATH` of a new terminal. Blocking: it starts
+/// the shell, and stops one that takes too long.
+pub fn shell_finds(name: &str) -> bool {
+    use std::os::unix::process::CommandExt as _;
+    let Some(shell) = std::env::var_os("SHELL") else {
+        return false;
+    };
+    let mut cmd = std::process::Command::new(shell);
+    let null = std::process::Stdio::null;
+    cmd.args(["-l", "-i", "-c", &format!("command -v {name}")]);
+    cmd.stdin(null()).stdout(null()).stderr(null());
+    // SAFETY: setsid is safe between fork and exec. In a session of its own, an interactive shell
+    // cannot take the terminal that the app was started from.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        })
+    };
+    let Ok(mut child) = cmd.spawn() else {
+        return false;
+    };
+    let until = std::time::Instant::now() + SHELL_TIME;
+    while std::time::Instant::now() < until {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    false
+}
+
+/// How long a shell can take to start.
+const SHELL_TIME: Duration = Duration::from_secs(5);

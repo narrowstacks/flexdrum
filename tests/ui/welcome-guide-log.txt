@@ -1,0 +1,46 @@
+# The welcome guide's log question: a warning for a scanner that nobody has scanned with yet, and one
+# button for the log that a problem report needs. A scanner that the app cannot scan with yet cannot
+# be selected.
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+expect sheet: Some(Setup)
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
+click-id setup-choice-local
+click-id scanner-model-rf
+expect scanners: []
+expect-hidden setup-continue
+click-id scanner-model-848
+expect-hidden scanner-models-warning
+click-id scanner-model-x5
+expect scanners: ["848", "x5"]
+expect-whole scanner-models-warning
+expect-whole setup-continue
+shot scanner-models-warning.png
+click-id scanner-model-949
+shot scanner-models-warning-two.png
+click-id scanner-model-949
+click-id setup-continue
+click-id setup-skip
+click-id setup-skip
+click-id setup-skip
+click-id setup-dust-get
+idle 30
+expect-visible ai-dust-installed
+shot welcome-guide-extras-installed.png
+click-id setup-continue
+click-id setup-continue
+expect setup: q=Logging step=Some(8) of 8
+expect-visible setup-log-warning
+expect-whole setup-log-warning
+shot welcome-guide-log.png
+click-id setup-log-on
+expect-visible setup-log-ok
+expect-hidden setup-log-on
+expect log: level=Debug transport=true scsi=true
+shot welcome-guide-log-on.png
+click-id setup-log-scsi
+expect-visible setup-log-warning
+click-id setup-log-scsi
+click-id setup-continue
+expect setup: q=Done step=None of 8

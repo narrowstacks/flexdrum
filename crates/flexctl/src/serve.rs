@@ -119,6 +119,11 @@ pub fn run(a: ServeArgs) -> Result<()> {
         accept_firmware: !a.no_remote_firmware,
     })
     .map_err(|e| format!("listening on port {}: {e}", a.port))?;
+    if a.lan {
+        // Apps can then show which scanner this host has. One turned on later shows after the
+        // first connection.
+        host.look_for_scanner();
+    }
     let what = if a.sim {
         "the simulator"
     } else {
@@ -134,7 +139,7 @@ pub fn run(a: ServeArgs) -> Result<()> {
         secret.display(),
         path.display()
     );
-    let mut advert = if a.lan {
+    let advert = if a.lan {
         match Advertiser::start(&name, host.addr().port(), code.is_some()) {
             Ok(ad) => Some(ad),
             Err(e) => {
@@ -154,8 +159,8 @@ pub fn run(a: ServeArgs) -> Result<()> {
             PAIR_WINDOW.as_secs() / 60,
             MAX_FAILURES
         );
-        watch_pairing(&host, advert.as_mut());
     }
+    watch(&host, advert, code.is_some(), a.sim);
     host.wait();
     Ok(())
 }
@@ -208,29 +213,54 @@ fn restart(exe: &std::path::Path, args: &[std::ffi::OsString]) -> std::io::Error
     }
 }
 
-/// Reports how pairing mode ends, and stops announcing it.
-fn watch_pairing(host: &Host, mut advert: Option<&mut Advertiser>) {
-    loop {
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        let end = match host.pairing() {
-            PairingStatus::Ended(end) => end,
-            PairingStatus::Off => return,
-            PairingStatus::Open { .. } => continue,
-        };
-        match end {
-            PairingEnd::Paired(peer) => eprintln!("Paired with the Flexdrum app at {}.", peer.ip()),
-            PairingEnd::WrongCodes => eprintln!(
-                "Pairing ended after {MAX_FAILURES} wrong codes; restart with --pair for a new code."
-            ),
-            PairingEnd::TimedOut => {
-                eprintln!("Pairing ended (time is up); restart with --pair for a new code.")
+/// While the host runs: reports how pairing mode ends, and keeps the announcement right about it
+/// and about the scanner.
+fn watch(host: &Host, mut advert: Option<Advertiser>, mut pairing: bool, simulated: bool) {
+    let mut told = None;
+    while host.is_running() && (pairing || advert.is_some()) {
+        let scanner = host.scanner();
+        if told != scanner
+            && let Some(ad) = &mut advert
+        {
+            told = scanner;
+            warn_unannounced(ad.set_scanner(scanner.map(|m| (m, simulated))));
+        }
+        if pairing && let Some(end) = pairing_end(host) {
+            pairing = false;
+            if let Some(end) = end {
+                report_pairing(end);
+                if let Some(ad) = &mut advert {
+                    warn_unannounced(ad.set_pairing(false));
+                }
             }
         }
-        if let Some(ad) = advert.as_deref_mut()
-            && let Err(e) = ad.set_pairing(false)
-        {
-            log::warn!("could not update the network announcement: {e}");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+fn warn_unannounced(r: std::result::Result<(), String>) {
+    if let Err(e) = r {
+        log::warn!("could not update the network announcement: {e}");
+    }
+}
+
+/// None while pairing mode is open; else how it ended, if it was ever on.
+fn pairing_end(host: &Host) -> Option<Option<PairingEnd>> {
+    match host.pairing() {
+        PairingStatus::Ended(end) => Some(Some(end)),
+        PairingStatus::Off => Some(None),
+        PairingStatus::Open { .. } => None,
+    }
+}
+
+fn report_pairing(end: PairingEnd) {
+    match end {
+        PairingEnd::Paired(peer) => eprintln!("Paired with the Flexdrum app at {}.", peer.ip()),
+        PairingEnd::WrongCodes => eprintln!(
+            "Pairing ended after {MAX_FAILURES} wrong codes; restart with --pair for a new code."
+        ),
+        PairingEnd::TimedOut => {
+            eprintln!("Pairing ended (time is up); restart with --pair for a new code.")
         }
-        return;
     }
 }

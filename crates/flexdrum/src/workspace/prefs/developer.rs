@@ -35,23 +35,7 @@ impl Workspace {
                 })),
             );
         }
-        let mut level = segmented(cx);
-        for l in Level::ALL {
-            level = level.child(
-                segment(
-                    SharedString::from(format!("pref-log-{}", l.label().to_lowercase())),
-                    &level_label(l),
-                    None,
-                    s.log.level == l,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.dev.log.level = l;
-                    this.save_settings(cx);
-                })),
-            );
-        }
+        let level = self.log_level_control("pref-log", cx);
         let areas = Self::stack([
             Self::pref_check(
                 "pref-log-transport",
@@ -305,6 +289,32 @@ impl Workspace {
             ))
     }
 
+    /// How much the log keeps. The welcome guide has it too.
+    pub(in crate::workspace) fn log_level_control(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut level = segmented(cx);
+        for l in Level::ALL {
+            level = level.child(
+                segment(
+                    SharedString::from(format!("{id}-{}", l.label().to_lowercase())),
+                    &level_label(l),
+                    None,
+                    self.settings.dev.log.level == l,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.dev.log.level = l;
+                    this.save_settings(cx);
+                })),
+            );
+        }
+        level
+    }
+
     /// What a diagnostics report says about this session.
     fn diagnostics_facts(&self, lines: usize) -> Facts {
         let s = &self.settings;
@@ -412,8 +422,11 @@ fn settings_summary(s: &AppSettings) -> Vec<(String, String)> {
                 .unwrap_or_else(|| format!("{:?}", s.brightness)),
         ),
         ("text size", format!("{:?}", s.text_size)),
-        ("default film", format!("{:?}", s.default_film)),
-        ("default engine", format!("{:?}", s.default_engine)),
+        (
+            "default photo engine",
+            s.photo_engine
+                .map_or("automatic".into(), |e| e.code().to_string()),
+        ),
         ("color managed view", s.manage_display.to_string()),
         (
             "export",

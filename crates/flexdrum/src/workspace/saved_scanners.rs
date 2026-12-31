@@ -3,6 +3,8 @@
 //! address, and by the name the host announced when the address no longer matches (an address
 //! from DHCP can change).
 
+use flextight::model::Model;
+
 use super::prefs::{NetworkSettings, SavedScanner};
 
 /// Two host addresses name the same host (case and spaces aside).
@@ -24,6 +26,16 @@ impl NetworkSettings {
     /// The scanner used last, if it is still saved.
     pub fn current_scanner(&self) -> Option<&SavedScanner> {
         self.get(self.current)
+    }
+
+    /// The scanner in use is a `model`; whether that is new.
+    pub fn note_model(&mut self, model: Model) -> bool {
+        let id = self.current;
+        let Some(e) = self.get_mut(id).filter(|e| e.model != model.key()) else {
+            return false;
+        };
+        e.model = model.key().into();
+        true
     }
 
     /// Adds an entry and returns its id. Ids are never used again while the list holds a
@@ -81,6 +93,10 @@ impl NetworkSettings {
             .or_else(|| self.find_for(address, host_name))
             .unwrap_or_else(|| self.add(address, host_name));
         if let Some(s) = self.get_mut(id) {
+            if !s.host_name.trim().eq_ignore_ascii_case(host_name.trim()) {
+                // Another host, perhaps with another scanner.
+                s.model.clear();
+            }
             s.address = address.trim().to_string();
             s.host_name = host_name.trim().to_string();
         }
@@ -105,7 +121,22 @@ impl NetworkSettings {
 
 #[cfg(test)]
 mod tests {
+    use flextight::model::Model;
+
     use crate::workspace::prefs::NetworkSettings;
+
+    #[test]
+    fn the_scanner_model_goes_when_the_entry_pairs_with_another_host() {
+        let mut n = NetworkSettings::default();
+        let id = n.record_pairing("192.168.1.20", "Scan PC", None);
+        n.current = id;
+        assert!(n.note_model(Model::F848));
+        // The same host at a new address (DHCP).
+        n.record_pairing("192.168.1.44", "Scan PC", Some(id));
+        assert_eq!(n.get(id).unwrap().model, "848");
+        n.record_pairing("192.168.1.50", "Lab PC", Some(id));
+        assert_eq!(n.get(id).unwrap().model, "");
+    }
 
     #[test]
     fn entries_match_by_address_then_by_the_host_name() {

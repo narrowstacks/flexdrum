@@ -59,6 +59,7 @@ Source: "{#SourceDir}\flexdrum.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\flexctl.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\WinSparkle.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
+Source: "..\..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"
 Source: "{#SourceDir}\WinSparkle-LICENSE.txt"; DestDir: "{app}"
 
 [Icons]

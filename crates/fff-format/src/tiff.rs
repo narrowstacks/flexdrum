@@ -1187,21 +1187,7 @@ impl TiffFile {
         let data = if deflate {
             self.read_deflate(&layout, &offsets, &counts, rps, height)?
         } else {
-            // Decoded strip by strip straight into samples: one strip of bytes at a time, never
-            // a second full-size copy.
-            let mut data: Vec<u16> = Vec::with_capacity(total / bytes_per);
-            let mut strip = Vec::new();
-            for (&off, &cnt) in offsets.iter().zip(&counts) {
-                let done = data.len() * bytes_per;
-                if done >= total {
-                    break;
-                }
-                self.file.seek(SeekFrom::Start(off))?;
-                strip.resize((cnt as usize).min(total - done), 0);
-                self.file.read_exact(&mut strip)?;
-                layout.samples_into(&strip, &mut data);
-            }
-            data
+            self.read_plain(&layout, &offsets, &counts, total)?
         };
         if data.len() * bytes_per < total {
             return Err(Error::Format("image data is truncated".into()));
@@ -1213,6 +1199,52 @@ impl TiffFile {
             bits,
             data,
         })
+    }
+
+    /// The samples of uncompressed strips, `total` bytes of them at most. A 3F keeps the whole scan
+    /// in one strip, so strips are read in pieces, never a second full-size copy, and the pool
+    /// decodes each piece.
+    fn read_plain(
+        &mut self,
+        l: &StripLayout,
+        offsets: &[u64],
+        counts: &[u64],
+        total: usize,
+    ) -> Result<Vec<u16>> {
+        let bytes_per = usize::from(l.bits / 8);
+        // What the strips can fill, so a damaged header does not ask for more than the file has.
+        let stored = self.file.get_ref().metadata()?.len();
+        let held = (counts.iter())
+            .fold(0u64, |a, &c| a.saturating_add(c))
+            .min(stored);
+        if held < total as u64 {
+            return Err(Error::Format("image data is truncated".into()));
+        }
+        let mut data = vec![0u16; total / bytes_per];
+        let mut buf = vec![0u8; PLAIN_PIECE_BYTES.min(total)];
+        let mut done = 0;
+        for (&off, &cnt) in offsets.iter().zip(counts) {
+            if done >= data.len() {
+                break;
+            }
+            self.file.seek(SeekFrom::Start(off))?;
+            // Whole samples only, as a strip holds them.
+            let mut left = (cnt as usize / bytes_per).min(data.len() - done);
+            while left > 0 {
+                let n = left.min(buf.len() / bytes_per);
+                let bytes = &mut buf[..n * bytes_per];
+                self.file.read_exact(bytes)?;
+                let per = n.div_ceil(flexdrum_pool::threads()).max(PLAIN_MIN_SAMPLES);
+                let parts = data[done..done + n]
+                    .chunks_mut(per)
+                    .zip(bytes.chunks(per * bytes_per));
+                flexdrum_pool::map(parts, |(dst, src)| l.samples_into(src, dst));
+                done += n;
+                left -= n;
+            }
+        }
+        data.truncate(done);
+        Ok(data)
     }
 
     /// The samples of Deflate strips of `rps` rows. Strips are read in batches and each batch
@@ -1261,6 +1293,11 @@ impl TiffFile {
     }
 }
 
+/// Bytes of uncompressed strips read before they are decoded together.
+const PLAIN_PIECE_BYTES: usize = 16 << 20;
+/// Samples worth a thread of their own.
+const PLAIN_MIN_SAMPLES: usize = 1 << 18;
+
 /// Compressed bytes of Deflate strips read before they are inflated together.
 const DEFLATE_BATCH_BYTES: usize = 64 << 20;
 
@@ -1275,18 +1312,16 @@ struct StripLayout {
 }
 
 impl StripLayout {
-    /// Appends the samples of uncompressed strip bytes.
-    fn samples_into(&self, strip: &[u8], data: &mut Vec<u16>) {
+    /// Decodes strip bytes into `dst`, as many samples as it holds.
+    fn samples_into(&self, strip: &[u8], dst: &mut [u16]) {
         if self.bits == 16 {
-            data.extend(
-                strip
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|b| self.order.read_u16(b)),
-            );
+            for (d, b) in dst.iter_mut().zip(strip.as_chunks::<2>().0) {
+                *d = self.order.read_u16(b);
+            }
         } else {
-            data.extend(strip.iter().map(|&b| u16::from(b)));
+            for (d, &b) in dst.iter_mut().zip(strip) {
+                *d = u16::from(b);
+            }
         }
     }
 
@@ -1306,15 +1341,7 @@ impl StripLayout {
                 unpredict_row(self.order, self.bits, self.samples, row);
             }
         }
-        if self.bits == 16 {
-            for (d, b) in dst.iter_mut().zip(strip.as_chunks::<2>().0) {
-                *d = self.order.read_u16(b);
-            }
-        } else {
-            for (d, &b) in dst.iter_mut().zip(&strip) {
-                *d = u16::from(b);
-            }
-        }
+        self.samples_into(&strip, dst);
         Ok(())
     }
 }

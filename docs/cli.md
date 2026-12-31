@@ -26,7 +26,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Round-trip editing](#round-trip-editing): `export-info`, `update-export`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
 - [Library commands](#library-commands): `library`, `contact-sheet`, `stats`
-- [Installing and updating](#installing-and-updating): `self-update`
+- [Installing and updating](#installing-and-updating): `self-update`, `licenses`
 - [Output options](#output-options-for-scan-and-convert)
 - [Driving flexctl from another program](#driving-flexctl-from-another-program)
 
@@ -1008,7 +1008,8 @@ Portra 400	3	2	1 min 55 s	240
 ## Installing and updating
 
 The app installs `flexctl` too (inside `Flexdrum.app`, with the Windows installer, and in the
-Linux `.deb`). For a machine that needs only the command line, such as a High Sierra iMac hosting
+Linux `.deb`). **Settings > Application > flexctl** tells you if a terminal finds it and if its version
+is the same as the app's, and shows the command that installs or updates it. For a machine that needs only the command line, such as a High Sierra iMac hosting
 a scanner with `serve`, install it alone:
 
 ```sh
@@ -1053,6 +1054,14 @@ flexctl self-update --from https://mirror.example/flexctl-0.2.0-macos.zip
 - Downloads use the system `curl`. If it cannot reach GitHub (an old machine, no internet),
   download the zip on another computer from the releases page and use `--from`.
 - When the folder is not writable, run it with `sudo` (or from an administrator prompt).
+
+### licenses
+
+Prints the licenses of the projects that `flexctl` and the app use (`THIRD-PARTY-LICENSES.txt`).
+
+```sh
+flexctl licenses | less
+```
 
 ## Output options for scan and convert
 

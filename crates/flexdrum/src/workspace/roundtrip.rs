@@ -12,12 +12,14 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
 use super::pick::{PickKind, pick_path};
+use super::status::outcome;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::widgets::status::Status;
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
 /// The export a document is linked to: where "Update export" writes.
@@ -152,10 +154,12 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.end_task(task);
+                let mark = outcome(&result);
                 w.status = match &result {
                     Ok(_) => t!("status-exported", path = path.display().to_string()),
                     Err(e) => t!("status-export-error", error = e.to_string()),
                 };
+                w.mark_status(mark);
                 if let Ok(done) = result {
                     w.note_auto_dust(&done);
                     w.stats_export(&path, format, None, crate::clock::now());
@@ -176,6 +180,7 @@ impl Workspace {
                 status = self.status.clone(),
                 note = t!("ai-dust-export-auto")
             );
+            self.mark_status(Status::Warn);
         }
     }
 
@@ -224,7 +229,7 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| match state {
                 ExportState::Unchanged => w.run_update(id, cx),
                 ExportState::Missing => {
-                    w.status = t!("status-roundtrip-gone");
+                    w.tell_warning(t!("status-roundtrip-gone"));
                     cx.notify();
                 }
                 other => {
@@ -235,7 +240,7 @@ impl Workspace {
                     };
                     w.round.prompt = Some((id, why));
                     w.sheet = Some(Sheet::UpdateExport);
-                    w.status = t!("status-roundtrip-paused");
+                    w.tell_warning(t!("status-roundtrip-paused"));
                     cx.notify();
                 }
             });
@@ -280,17 +285,17 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 match result {
                     Ok(done) => {
-                        w.status = t!(
+                        w.tell_done(t!(
                             "status-roundtrip-updated",
                             name = file_name(&t.path),
                             width = done.size.0,
                             height = done.size.1
-                        );
+                        ));
                         w.note_auto_dust(&done);
                         w.export_written(id, &t.path, &done);
                     }
                     Err(e) => {
-                        w.status = t!("status-roundtrip-update-failed", error = e.to_string())
+                        w.tell_failed(t!("status-roundtrip-update-failed", error = e.to_string()))
                     }
                 }
                 cx.notify();
@@ -349,10 +354,10 @@ impl Workspace {
                     Err(e) => e,
                     _ => t!("roundtrip-why-missing"),
                 };
-                self.status = t!(
+                self.tell_warning(t!(
                     "status-roundtrip-source-missing",
                     name = file_name(&link.export)
-                );
+                ));
                 self.round.missing = Some((link, why));
                 self.sheet = Some(Sheet::SourceMissing);
                 cx.notify();
@@ -400,7 +405,7 @@ impl Workspace {
             let p = path.clone();
             let loaded = cx
                 .background_executor()
-                .spawn(async move { crate::scan_cache::open(&p, None, side) })
+                .spawn(async move { crate::scan_cache::open_quick(&p, None, side) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 match loaded {
@@ -418,13 +423,11 @@ impl Workspace {
                         w.attach_export(id, link, cx);
                         w.remember_recent(path.clone(), cx);
                     }
-                    Err(e) => {
-                        w.status = t!(
-                            "status-library-open-failed",
-                            path = path.display().to_string(),
-                            error = e.to_string()
-                        )
-                    }
+                    Err(e) => w.tell_failed(t!(
+                        "status-library-open-failed",
+                        path = path.display().to_string(),
+                        error = e.to_string()
+                    )),
                 }
                 cx.notify();
             });
@@ -497,11 +500,11 @@ impl Workspace {
                         Ok(Some(true)) => w.open_located(link, path, cx),
                         Ok(known) => w.ask_other_scan(link, path, known.is_some(), cx),
                         Err(e) => {
-                            w.status = t!(
+                            w.tell_failed(t!(
                                 "status-library-open-failed",
                                 path = path.display().to_string(),
                                 error = e.to_string()
-                            );
+                            ));
                             cx.notify();
                         }
                     });

@@ -10,11 +10,13 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::pick::pick_new_path;
+use super::status::outcome;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::status::Status;
 use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented, tool_button};
 
 /// Columns a custom grid starts with and its range.
@@ -154,6 +156,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.library.busy = None;
+                let mark = match &result {
+                    Ok(r) if !r.skipped.is_empty() => Status::Warn,
+                    r => outcome(r),
+                };
                 w.status = match result {
                     Ok(r) => {
                         let files = r
@@ -175,6 +181,7 @@ impl Workspace {
                     }
                     Err(e) => t!("contact-failed", error = e.to_string()),
                 };
+                w.mark_status(mark);
                 cx.notify();
             });
         })

@@ -26,6 +26,7 @@ install_usr() { # destination root
     install -Dm644 packaging/icons/flexdrum.png "$1/usr/share/icons/hicolor/512x512/apps/flexdrum.png"
     install -Dm644 packaging/linux/60-flexdrum.rules "$1/usr/share/flexdrum/60-flexdrum.rules"
     install -Dm644 LICENSE "$1/usr/share/doc/flexdrum/copyright"
+    install -Dm644 THIRD-PARTY-LICENSES.txt "$1/usr/share/doc/flexdrum/THIRD-PARTY-LICENSES.txt"
 }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/flexdrum-linux.XXXXXX")

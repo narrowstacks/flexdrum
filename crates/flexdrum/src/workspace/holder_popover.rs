@@ -13,6 +13,7 @@ use super::testid::tid;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, button, checkbox, float, popover_surface, section_header,
@@ -219,7 +220,10 @@ impl Workspace {
             (None, true) => t!("holder-note-auto"),
             (_, false) => t!("holder-note-manual", frame = self.frame.name),
         };
-        let warn = auto && self.detected.as_ref().is_some_and(|d| !d.found);
+        let mark = (self.detected.as_ref().filter(|_| auto && reads)).map(|d| match d.found {
+            true => Status::Ok,
+            false => Status::Warn,
+        });
         div()
             .v_flex()
             .w(px(232.))
@@ -244,12 +248,13 @@ impl Workspace {
                 ))
             })
             .child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(if warn { p.warn } else { p.muted })
-                    .pt_1()
-                    .pb_1()
-                    .child(note),
+                match mark {
+                    Some(m) => status_caption(m, note, cx),
+                    None => (div().text_role(TextRole::Caption, cx))
+                        .text_color(p.muted)
+                        .child(note),
+                }
+                .py_1(),
             )
             .child(list)
     }

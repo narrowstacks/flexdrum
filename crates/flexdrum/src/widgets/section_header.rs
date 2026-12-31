@@ -4,17 +4,18 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::status::Status;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::workspace::testid::{Tagged, tid};
 
 /// A panel section title in sentence case at the header role (13 px semibold): the chevron when
-/// it can collapse, then the title. `state` is an icon that tells a state (the archive's health); a
-/// title has none for its looks. Callers add an info icon after it.
+/// it can collapse, then the title. `state` is a status mark (the archive's health); a title has
+/// no icon for its looks. Callers add an info icon after it.
 pub fn section_header(
     id: impl Into<ElementId>,
     title: &str,
-    state: Option<IconName>,
+    state: Option<Status>,
     collapsed: Option<bool>,
     cx: &App,
 ) -> Tagged<Stateful<Div>> {
@@ -43,7 +44,9 @@ pub fn section_header(
                     div().child(chevron.xsmall()),
                 ))
             })
-            .when_some(state, |d, n| d.child(icon(n).xsmall().text_color(p.muted)))
+            .when_some(state, |d, s| {
+                d.child(icon(s.icon()).xsmall().text_color(s.color(&p)))
+            })
             .child(title.to_string()),
     )
 }

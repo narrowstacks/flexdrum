@@ -15,6 +15,7 @@ use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::status::Status;
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
 /// Range of the film base margin, mm (negative trims into the picture), and its step.
@@ -143,6 +144,12 @@ impl Workspace {
             self.read_dx(self.docs[i].id, skew, cx);
             t!("frames-ready-found", count = crops.len())
         };
+        // Nothing found, or not sure: the crops are the user's to draw or check.
+        self.mark_status(if crops.is_empty() || !unsure.is_empty() {
+            Status::Warn
+        } else {
+            Status::Ok
+        });
         self.refresh_menus(cx);
     }
 
@@ -191,6 +198,11 @@ impl Workspace {
             msg += &t!("frames-unsure", frames = unsure.join(", "));
         }
         self.status = msg;
+        self.mark_status(if crops.is_empty() || !unsure.is_empty() {
+            Status::Warn
+        } else {
+            Status::Ok
+        });
         // Read the DX code again along the film's measured skew.
         let skew = found.pictures().next().map(|f| f.skew_deg);
         self.read_dx(self.docs[i].id, skew, cx);
