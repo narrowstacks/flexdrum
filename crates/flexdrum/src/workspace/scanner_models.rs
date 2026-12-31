@@ -6,8 +6,8 @@
 use flextight::frames::{self, Frame};
 use flextight::model::{Model, Protocol, Support};
 use flextight::optics::Calibration;
-use gpui_kit::component::StyledExt;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -18,7 +18,7 @@ use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button, checkbox};
+use crate::widgets::{ButtonKind, ButtonSize, Status, button, checkbox, status_line};
 
 /// The models `keys` ([`Model::key`]) name, in the order they were chosen. Keys of a newer
 /// version are left out.
@@ -33,6 +33,7 @@ fn named(keys: &[String]) -> Vec<Model> {
 }
 
 /// `models` with `model` chosen, or not chosen when it was. One always stays.
+/// A model that the app cannot scan with goes out only.
 fn toggled(models: &[Model], model: Model) -> Vec<Model> {
     let mut out = models.to_vec();
     match out.iter().position(|m| *m == model) {
@@ -40,9 +41,21 @@ fn toggled(models: &[Model], model: Model) -> Vec<Model> {
         Some(i) => {
             out.remove(i);
         }
-        None => out.push(model),
+        None if model.is_supported() => out.push(model),
+        None => {}
     }
     out
+}
+
+/// Those of `models` that nobody has scanned with yet.
+pub(super) fn unproven(models: &[Model]) -> Vec<Model> {
+    let untested = |m: &Model| m.support() == Support::Untested;
+    models.iter().copied().filter(untested).collect()
+}
+
+pub(super) fn model_list(models: &[Model]) -> String {
+    let names: Vec<&str> = models.iter().map(|m| m.name()).collect();
+    names.join(", ")
 }
 
 /// The name to show for a scanner that reports `name`: that name, unless it stands for another model
@@ -229,6 +242,8 @@ impl Workspace {
             let trigger = trigger.on_click(cx.listener(move |this, _, window, cx| {
                 this.simulate(model);
                 if closes {
+                    // To the main window, also when Settings opened this sheet.
+                    this.sheet_returns = false;
                     this.close_sheet(window, cx);
                 }
                 cx.notify();
@@ -251,6 +266,8 @@ impl Workspace {
                         this.update(cx, |this, cx| {
                             this.simulate(model);
                             if closes {
+                                // To the main window, also when Settings opened this sheet.
+                                this.sheet_returns = false;
                                 this.close_sheet(window, cx);
                             }
                             cx.notify();
@@ -301,6 +318,27 @@ impl Workspace {
             }))
     }
 
+    /// The warning for the chosen scanners that nobody has scanned with yet.
+    pub(super) fn unproven_note(
+        &self,
+        chosen: &[Model],
+        cx: &App,
+    ) -> Option<impl IntoElement + use<>> {
+        let models = unproven(chosen);
+        (!models.is_empty()).then(|| {
+            let text = t!(
+                "scanner-models-warning",
+                count = models.len(),
+                names = model_list(&models)
+            );
+            let line = status_line(Status::Warn, text, cx);
+            tid(
+                "scanner-models-warning",
+                line.p_3().rounded(px(8.)).bg(palette(cx).raised),
+            )
+        })
+    }
+
     fn scanner_model_row(
         &self,
         model: Model,
@@ -312,6 +350,8 @@ impl Workspace {
         let on = chosen.contains(&model);
         let (note, caution) = support_note(model.support());
         let found = self.is_plugged_in(model);
+        // One that was chosen before can still go out.
+        let can_choose = on || model.is_supported();
         let next = toggled(chosen, model);
         let on_card = next.clone();
         tid(
@@ -319,9 +359,12 @@ impl Workspace {
             div()
                 .id(id.clone())
                 .v_flex()
-                .cursor_pointer()
-                .hover(|d| d.bg(p.hover))
-                .on_click(cx.listener(move |this, _, _, cx| this.choose_scanners(&on_card, cx)))
+                .map(|d| match can_choose {
+                    true => (d.cursor_pointer().hover(|d| d.bg(p.hover))).on_click(
+                        cx.listener(move |this, _, _, cx| this.choose_scanners(&on_card, cx)),
+                    ),
+                    false => d.opacity(0.55),
+                })
                 .px_2p5()
                 .py_1p5()
                 .rounded(px(8.))
@@ -333,6 +376,7 @@ impl Workspace {
                     checkbox((id, 0))
                         .label(model.name())
                         .checked(on)
+                        .disabled(!can_choose)
                         .on_click(cx.listener(move |this, _: &bool, _, cx| {
                             cx.stop_propagation();
                             this.choose_scanners(&next, cx)
@@ -399,6 +443,17 @@ mod tests {
         let two = toggled(&one, Model::X1);
         assert_eq!(two, [Model::Photo, Model::X1]);
         assert_eq!(toggled(&two, Model::Photo), [Model::X1]);
+    }
+
+    #[test]
+    fn a_scanner_that_cannot_scan_yet_goes_out_only() {
+        let planned = (Model::ALL.into_iter()).find(|m| !m.is_supported());
+        let planned = planned.expect("a planned model");
+        assert_eq!(toggled(&[Model::F848], planned), [Model::F848]);
+        assert_eq!(toggled(&[Model::F848, planned], planned), [Model::F848]);
+        // The warning is for the others: these cannot be chosen.
+        assert_eq!(super::unproven(&[Model::F848, planned]), []);
+        assert_eq!(super::unproven(&[Model::F848, Model::X5]), [Model::X5]);
     }
 
     #[test]

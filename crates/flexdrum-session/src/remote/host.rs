@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use flextight::discovery::ScsiSource;
 use flextight::firmware::{Kit, import};
 use flextight::model::Model;
 use flextight::sim::SimSpeed;
@@ -109,6 +110,8 @@ struct Inner {
     pairing: Mutex<Option<PairingMode>>,
     /// An update of this flexctl is running.
     updating: AtomicBool,
+    /// Held while a search has the scanner open: one at a time.
+    looking: Mutex<()>,
 }
 
 /// Where the session's events go (the client's writer, the finisher, a drain, or nowhere), and
@@ -121,6 +124,8 @@ struct Route {
     needs_firmware: bool,
     /// The scanner a client last connected to, or tried to.
     scanner: Option<Model>,
+    /// The scanner that the last search found; None when it found none, or tells only its family.
+    found: Option<Model>,
 }
 
 struct Slot {
@@ -170,6 +175,7 @@ impl Host {
             stop: AtomicBool::new(false),
             pending: AtomicUsize::new(0),
             updating: AtomicBool::new(false),
+            looking: Mutex::default(),
         });
         let pump = inner.clone();
         thread::Builder::new()
@@ -185,7 +191,10 @@ impl Host {
                             route.job = None
                         }
                         Event::Idle => route.job = None,
-                        Event::Connected { .. } => route.needs_firmware = false,
+                        Event::Connected { model, .. } => {
+                            route.needs_firmware = false;
+                            route.found = model.or(route.found);
+                        }
                         Event::Error {
                             during: Step::Connect,
                             error: StepError::Scanner(flextight::Error::Firmware(_)),
@@ -248,6 +257,37 @@ impl Host {
             .unwrap()
             .as_ref()
             .map(|c| c.peer.to_string())
+    }
+
+    /// The scanner this host has, as far as it knows.
+    pub fn scanner(&self) -> Option<Model> {
+        match self.inner.config.source {
+            HostSource::Simulator => Some(crate::session::sim_model()),
+            HostSource::Scanner => self.inner.route.lock().unwrap().found,
+        }
+    }
+
+    /// Looks for the scanner once in the background, for [`Self::scanner`]. Not while a client is
+    /// served, because its session talks to the scanner.
+    pub fn look_for_scanner(&self) {
+        if self.inner.config.source != HostSource::Scanner {
+            return;
+        }
+        let inner = self.inner.clone();
+        thread::spawn(move || {
+            let _one = inner.looking.lock().unwrap();
+            if inner.client.lock().unwrap().is_some() {
+                return;
+            }
+            let found = flextight::discover(&[&ScsiSource]);
+            let model = found.candidates.first().and_then(|c| c.exact_model());
+            inner.route.lock().unwrap().found = model;
+        });
+    }
+
+    /// It still takes clients.
+    pub fn is_running(&self) -> bool {
+        self.accept.as_ref().is_some_and(|t| !t.is_finished())
     }
 
     /// The jobs whose results are kept for clients that dropped, with their spill files.
@@ -662,7 +702,12 @@ impl Inner {
                 crate::session::sim_model(),
             ))),
             HostSource::Scanner => {
-                let found = flextight::discover_rescanning(Prompt::Never);
+                let found = {
+                    let _one = self.looking.lock().unwrap();
+                    flextight::discover_rescanning(Prompt::Never)
+                };
+                self.route.lock().unwrap().found =
+                    found.candidates.first().and_then(|c| c.exact_model());
                 match found.candidates.into_iter().next() {
                     Some(c) => {
                         self.route.lock().unwrap().scanner = Some(c.model);

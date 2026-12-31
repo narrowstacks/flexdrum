@@ -13,7 +13,7 @@ use super::testid::tid;
 use super::{Doc, Workspace};
 use crate::batch::Orient;
 use crate::t;
-use crate::widgets::{ButtonKind, ButtonSize, button};
+use crate::widgets::{ButtonKind, ButtonSize, Status, button, status_caption};
 
 pub(super) struct AutoRotate {
     pub(super) download: Download,
@@ -296,15 +296,15 @@ impl Workspace {
             })
             .child(self.extra_control(Extra::Rotate, t!("auto-rotate-about"), cx));
         let note = match self.extra_error(Extra::Rotate) {
-            Some(e) => e,
-            None if installed => t!("auto-rotate-use"),
-            None => t!("auto-rotate-size"),
+            Some(e) => status_caption(Status::Error, e, cx).into_any_element(),
+            None if installed => Self::note(t!("auto-rotate-use"), cx),
+            None => Self::note(t!("auto-rotate-size"), cx),
         };
         div().child(Self::pref_row_info(
             &t!("prefs-auto-rotate"),
             Some(t!("prefs-auto-rotate", "info")),
             control,
-            Some(Self::note(note, cx)),
+            Some(note),
             cx,
         ))
     }
