@@ -236,6 +236,7 @@ pub fn steps(release: &Release, install: Install, appimage: Option<&Path>, arch:
                 _ => return None,
             };
             let name = format!("flexdrum_{}_{arch}.deb", release.version);
+            plain(&name).then_some(())?;
             Some((
                 Some(format!("{folder}/{name}")),
                 format!("sudo apt install ./{name}"),
@@ -244,6 +245,7 @@ pub fn steps(release: &Release, install: Install, appimage: Option<&Path>, arch:
         // Over the old file, so its launcher and the file type still find it.
         Install::AppImage => release.file.as_deref().and_then(|file| {
             let name = file.rsplit_once('/')?.1;
+            plain(name).then_some(())?;
             let old = quoted(&appimage?.display().to_string());
             Some((
                 Some(file.to_string()),
@@ -264,6 +266,13 @@ pub fn steps(release: &Release, install: Install, appimage: Option<&Path>, arch:
             command: None,
         },
     }
+}
+
+/// Whether a name from the feed can go into a command as it is: nothing a shell reads as more
+/// than a file name. The feed is not signed.
+fn plain(name: &str) -> bool {
+    name.chars()
+        .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
 /// `s` as one word for a shell.
@@ -418,6 +427,16 @@ mod tests {
             app.command.unwrap(),
             r"chmod +x ./Flexdrum-0.3.0-linux-aarch64.AppImage && mv ./Flexdrum-0.3.0-linux-aarch64.AppImage '/home/a/it'\''s here/Flexdrum.AppImage'"
         );
+        // A feed with more than a name in it never reaches a command.
+        for bad in ["0.3.0;x|sh;", "0.3.0 $(x)"] {
+            let mut release = release.clone();
+            release.version = bad.into();
+            release.file = Some(format!("{base}/Flexdrum-{bad}.AppImage"));
+            for install in [Install::SystemPackage, Install::AppImage] {
+                let refused = steps(&release, install, Some(old), "x86_64");
+                assert_eq!((refused.download, refused.command), (None, None));
+            }
+        }
         // A feed without the file: only the release page is left.
         release.file = None;
         let none = steps(&release, Install::AppImage, Some(old), "aarch64");

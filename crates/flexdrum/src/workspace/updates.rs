@@ -10,6 +10,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::prefs::AppSettings;
 use super::scanner_access::command_box;
 use super::testid::tid;
 use super::{Sheet, Workspace};
@@ -17,7 +18,7 @@ use crate::icons::IconName;
 use crate::platform::{self, UpdaterEvent};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::updates::{self, Found, Outcome, Steps};
+use crate::updates::{self, Found, Outcome, Release, Steps};
 use crate::widgets::{ButtonKind, ButtonSize, button, switch};
 
 /// What the window knows about updates.
@@ -31,8 +32,9 @@ pub(super) struct UpdateState {
     last: Option<Outcome>,
     /// The update to show the badge for.
     found: Option<Found>,
-    /// What the Update sheet shows, worked out when it opens.
-    steps: Option<Steps>,
+    /// What the Update sheet shows, worked out when it opens. With its release, because a check
+    /// can end while the sheet is open.
+    steps: Option<(Release, Steps)>,
     /// Copy Command was clicked: its label says so.
     copied: bool,
     /// Test hook: the steps are as the test set them, not as this computer is.
@@ -54,8 +56,14 @@ fn updater_event(event: UpdaterEvent, cx: &mut App) {
         UpdaterEvent::Found => Some(Found::new(None)),
         UpdaterEvent::NotFound => None,
     };
-    if let Some(ws) = super::main_window::workspace(cx) {
-        ws.update(cx, |w, cx| w.set_update_found(found, cx));
+    match super::main_window::workspace(cx) {
+        Some(ws) => ws.update(cx, |w, cx| w.set_update_found(found, cx)),
+        // The window is closed (macOS): the next one reads it from the settings.
+        None => {
+            let mut settings = AppSettings::load();
+            settings.update_found = found;
+            settings.save();
+        }
     }
 }
 
@@ -211,7 +219,7 @@ impl Workspace {
         let release = self.updates.found.as_ref().and_then(|f| f.release.as_ref());
         let Some(release) = release else { return };
         if !self.updates.pinned {
-            self.updates.steps = Some(updates::steps_here(release));
+            self.updates.steps = Some((release.clone(), updates::steps_here(release)));
         }
         self.updates.copied = false;
         self.sheet = Some(Sheet::Update);
@@ -220,8 +228,7 @@ impl Workspace {
 
     /// The sheet that says how to update a copy that no updater updates.
     pub(super) fn update_sheet(&self, cx: &mut Context<Self>) -> Div {
-        let release = self.updates.found.as_ref().and_then(|f| f.release.clone());
-        let (Some(release), Some(steps)) = (release, self.updates.steps.clone()) else {
+        let Some((release, steps)) = self.updates.steps.clone() else {
             return div();
         };
         let how = match steps.install {
@@ -316,7 +323,7 @@ impl Workspace {
             _ => return Err("update-found none|homebrew|deb|appimage|other".into()),
         };
         let at = "https://github.com/narrowstacks/flexdrum/releases";
-        let release = updates::Release {
+        let release = Release {
             version: "9.0.0".into(),
             url: format!("{at}/tag/v9.0.0"),
             file: Some(format!(
@@ -324,7 +331,8 @@ impl Workspace {
             )),
         };
         let old = std::path::Path::new("/home/ana/Applications/Flexdrum.AppImage");
-        self.updates.steps = Some(updates::steps(&release, install, Some(old), "x86_64"));
+        let steps = updates::steps(&release, install, Some(old), "x86_64");
+        self.updates.steps = Some((release.clone(), steps));
         self.updates.pinned = true;
         self.set_update_found(Some(Found::new(Some(release))), cx);
         Ok(())
@@ -336,7 +344,7 @@ impl Workspace {
         format!(
             "update: found={} install={:?} copied={}\n",
             self.updates.found.is_some(),
-            steps.map(|s| s.install),
+            steps.map(|(_, s)| s.install),
             self.updates.copied
         )
     }
