@@ -1,0 +1,141 @@
+# Several tools at once in Edit: the rail opens one tool at a time, a tool can stay open at the top
+# of the inspector above it, and it can be in a card over the picture. Nothing is kept open until
+# asked, and no tool is special.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+click-id mode-edit
+expect tools: current=film kept=[] cards=[] curves-shown=false
+# Keep Curves open, then open Color balance: Curves stays above it, once.
+click-id rail-curves
+expect tools: current=curves kept=[] cards=[] curves-shown=true
+click-id tool-pin-curves
+expect tools: current=curves kept=[curves] cards=[] curves-shown=true
+expect-visible kept-curves
+click-id rail-levels
+expect-visible section-levels
+click-id rail-balance
+idle 10
+expect-hidden section-levels
+expect-visible section-balance
+expect curves-shown=true
+scroll-to curve-editor
+expect-visible curve-editor
+# A second tool goes under the first. A drag of its title changes the order.
+scroll-to tool-pin-balance
+click-id tool-pin-balance
+expect kept=[curves balance]
+click-id section-curves-fold
+idle 10
+expect-hidden curve-editor
+expect curves-shown=false
+shot open-tools-folded.png
+drag-onto section-balance-fold section-curves-fold
+idle 10
+expect kept=[balance curves]
+click-id section-curves-fold
+idle 10
+scroll-to balance-pad
+shot open-tools-kept.png
+# The two tools edit the picture without another click on the rail.
+drag-id balance-pad 30 -20
+idle 30
+expect-not balance=[+0.000, +0.000, +0.000]
+click-id rail-noise
+idle 10
+expect-visible section-noise
+# Info has no tools. A click on a kept tool then goes back to it and does not close it.
+click-id rail-info
+expect-hidden kept-curves
+expect curves-shown=false
+click-id rail-balance
+expect tools: current=noise kept=[balance curves]
+# A tool in a card: it leaves the inspector, and its title moves it.
+scroll-to tool-pop-out-balance
+click-id tool-pop-out-balance
+idle 10
+expect kept=[balance curves] cards=[balance@
+expect-visible tool-card-balance
+expect-hidden kept-balance
+drag-id section-balance -200 40
+idle 10
+shot open-tools-card.png
+# The move did not fold it. A click on the title does.
+expect-visible balance-pad
+click-id section-balance-fold
+idle 10
+expect-hidden balance-pad
+click-id section-balance-fold
+# Two cards, then the inspector away: the cards stay with the picture.
+idle 10
+scroll-to tool-pop-out-curves
+click-id tool-pop-out-curves
+idle 10
+expect-visible tool-card-curves
+expect curves-shown=true
+drag-id curve-editor 0 -30
+idle 30
+expect curves: 0,0;
+shot open-tools-cards.png
+click-id tool-put-back-curves
+idle 10
+expect-visible kept-curves
+expect-hidden tool-card-curves
+# Tab hides the cards with the other panels.
+click-id section-balance-fold
+click-id section-balance-fold
+keys tab
+idle 10
+expect-hidden tool-card-balance
+keys tab
+idle 10
+expect-visible tool-card-balance
+# With only a part of the panels back, a tool that goes to a card still shows.
+keys tab
+click-id toggle-right
+idle 10
+expect-hidden tool-card-balance
+click-id rail-levels
+scroll-to tool-pop-out-levels
+click-id tool-pop-out-levels
+idle 10
+expect-visible tool-card-levels
+expect-visible tool-card-balance
+click-id tool-put-back-levels
+expect tools: current=levels
+keys tab
+idle 10
+# Film and its Conversion in a card: the inspector's sticky title is not from the card.
+click-id rail-film
+scroll-to tool-pop-out-film
+click-id tool-pop-out-film
+idle 10
+expect-visible tool-card-film
+expect-not inspector pinned: Conversion
+click-id tool-put-back-film
+# Scan and Library have none.
+click-id mode-scan
+expect-hidden tool-card-balance
+click-id mode-edit
+click-id tool-put-back-balance
+idle 10
+expect cards=[]
+click-id tool-pin-balance
+expect kept=[curves] cards=[]
+# A click on the rail also closes a kept tool.
+click-id rail-curves
+expect tools: current=film kept=[] cards=[]
+# A kept tool that the picture cannot use says why, and can be let go.
+click-id rail-levels
+scroll-to tool-pin-levels
+click-id tool-pin-levels
+click-id rail-film
+scroll-to eng-flat
+click-id eng-flat
+idle 30
+scroll-to tool-unavailable-levels
+expect-visible tool-unavailable-levels
+shot open-tools-unavailable.png
+click-id tool-pin-levels
+expect kept=[]
+expect-hidden tool-unavailable-levels

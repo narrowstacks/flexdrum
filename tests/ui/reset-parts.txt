@@ -5,7 +5,6 @@ sim
 idle 60
 expect film=ColorNegative engine=Print
 click-id mode-edit
-click-id tab-develop
 # Another film type and conversion, and a turn.
 click-id film-bw
 idle 30

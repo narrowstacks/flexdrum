@@ -524,7 +524,7 @@ impl Workspace {
             .child(section_header(
                 "report-chart",
                 &t!("report-chart"),
-                Some(IconName::ChartColumn),
+                None,
                 None,
                 cx,
             ))
@@ -561,7 +561,7 @@ impl Workspace {
         let mut table = div().v_flex().mx_3().mt_3().mb_4().child(section_header(
             "report-frames",
             &t!("report-frames"),
-            Some(IconName::ListOrdered),
+            None,
             None,
             cx,
         ));

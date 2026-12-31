@@ -3,8 +3,8 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 expect exposure=+0.00
+open-tool light
 drag-id slider-exp 40 0
 idle 30
 expect-not exposure=+0.00
@@ -49,8 +49,14 @@ drag-id slider-exp -30 0
 idle 30
 expect-not exposure=+0.00
 # FlexColor's sliders: Shadow depth starts at the left end of its track, next to its long label.
+open-tool film
 click-id film-pos
 idle 30
 expect engine: Classic
+open-tool light
 scroll-to slider-sdepth
 shot slider-reset-flexcolor.png
+# The reset button of a slider at its start value shows only under the pointer and with the focus.
+hover-id value-sdepth
+wait 50
+shot slider-reset-hover.png

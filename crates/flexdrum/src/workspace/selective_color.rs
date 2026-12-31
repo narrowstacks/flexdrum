@@ -1,4 +1,4 @@
-//! The Color section of the Develop tab: FlexColor's selective color correction for the classic
+//! The Color tool of Edit: FlexColor's selective color correction for the classic
 //! engine (`TColorCorrWindow`). Pick a hue region, by hand or with the dominant color picker, and
 //! add or remove each of six colors in it. The values are FlexColor's ColorCorr key, the math is
 //! `flexdrum_imaging::color` (docs/re/image-pipeline.md §I.5.1).
@@ -27,6 +27,11 @@ const HUE_TABS: [&str; 6] = [
 /// The ColorCorr knob of `hue` that adds color `added`.
 fn knob_id(hue: usize, added: usize) -> KnobId {
     KnobId::ColorCorr((hue * 6 + added) as u8)
+}
+
+/// The hue that a ColorCorr knob corrects, as text in a sentence.
+pub(super) fn hue_of(entry: u8) -> String {
+    HUES[usize::from(entry) / 6].to_lowercase()
 }
 
 /// A 14-bit color as a swatch (FlexColor's `>> 6`, shown as is).
@@ -80,13 +85,7 @@ impl Workspace {
             return panel;
         }
         let p = palette(cx);
-        let (head, open) = self.header_with_help(
-            "Color",
-            IconName::Palette,
-            Some(t!("color-help").into()),
-            None,
-            cx,
-        );
+        let (head, open) = self.header_with_help("Color", Some(t!("color-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

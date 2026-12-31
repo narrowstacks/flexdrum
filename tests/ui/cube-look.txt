@@ -7,8 +7,7 @@ expect engine: Print
 expect x3 picking=false
 expect lut: none
 click-id mode-edit
-click-id tab-develop
-click-id devgroup-color
+open-tool lut
 scroll-to lut-menu
 expect-visible lut-menu
 shot lut-none.png

@@ -15,9 +15,9 @@ expect Done(
 click-id doc-1
 idle 30
 click-id mode-edit
-click-id tab-develop
 expect undo=0 redo=0
 shot single-scan-kept.png
+open-tool light
 click-id auto
 idle 30
 expect status: Auto corrected on

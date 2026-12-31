@@ -6,7 +6,6 @@ use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use super::Workspace;
-use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use flexdrum_imaging::ScanDocumentExt;
@@ -22,7 +21,7 @@ impl Workspace {
             return panel;
         };
         let p = palette(cx);
-        let (head, open) = self.header("Info", IconName::Info, None, cx);
+        let (head, open) = self.header("Info", None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

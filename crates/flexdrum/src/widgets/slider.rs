@@ -9,6 +9,7 @@
 
 use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::button::tool_button;
@@ -211,6 +212,14 @@ const LOW_W: f32 = LABEL_W - 2. * END_GAP;
 /// Width of the color name at the right end of a two-color slider, so those rows line up.
 const END_W: f32 = 52.;
 
+/// The hover group of a [`slider_row`].
+const ROW: &str = "slider-row";
+
+/// Whether a slider is away from its neutral point, by more than the rounding of its steps.
+fn changed(value: f32, neutral: f32) -> bool {
+    (value - neutral).abs() > 5e-4
+}
+
 /// What a [`slider_row`] shows around its track.
 pub enum Lead<'a> {
     /// A label before the track.
@@ -225,7 +234,8 @@ pub enum Lead<'a> {
 /// track or its thumb before the slider does, with its click count. The slider itself gets only
 /// first clicks, so that a double-click can reset it. `neutral` is where Reset
 /// puts the value and, with [`Fill::Neutral`], where the fill starts. `tint` colors the track from its low end to its high end (see
-/// [`slider_tinted`]).
+/// [`slider_tinted`]). Reset shows when there is something to reset, under the pointer and with the
+/// keyboard focus; it always keeps its place.
 #[allow(clippy::too_many_arguments)]
 pub fn slider_row(
     id: &str,
@@ -240,6 +250,7 @@ pub fn slider_row(
     cx: &App,
 ) -> Div {
     let p = palette(cx);
+    let quiet = !changed(s.read(cx).value().start(), neutral);
     let (label, label_w, end) = match lead {
         Lead::Label(l) => (
             div().text_role(TextRole::Body, cx).child(l.to_string()),
@@ -267,6 +278,7 @@ pub fn slider_row(
         ),
     };
     div()
+        .group(ROW)
         .h_flex()
         .items_center()
         .gap_1()
@@ -309,7 +321,7 @@ pub fn slider_row(
                 .whitespace_nowrap()
                 .text_role(TextRole::Caption, cx)
                 .numeric()
-                .text_color(p.muted)
+                .text_color(p.fg)
                 .child(value),
         )
         .child(tid(
@@ -320,13 +332,24 @@ pub fn slider_row(
                 "Reset",
             )
             .xsmall()
+            .when(quiet, |b| {
+                b.opacity(0.)
+                    .group_hover(ROW, |s| s.opacity(1.))
+                    .focus_visible(|s| s.opacity(1.))
+            })
             .on_click(on_reset),
         ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::fraction;
+    use super::{changed, fraction};
+
+    #[test]
+    fn one_step_is_a_change() {
+        assert!(!changed(0.1 + 0.2, 0.3));
+        assert!(changed(0.001, 0.));
+    }
 
     #[test]
     fn fraction_clamps() {

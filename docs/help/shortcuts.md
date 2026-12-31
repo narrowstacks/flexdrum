@@ -95,6 +95,7 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Scan**: `⌘1` on macOS, `Ctrl+1` on Windows and Linux
 - **Library**: `⌘2` on macOS, `Ctrl+2` on Windows and Linux
 - **Edit**: `⌘3` on macOS, `Ctrl+3` on Windows and Linux
+- **Find a Tool**: `⌘K` on macOS, `Ctrl+K` on Windows and Linux
 - **Zoom In**: `⌘=` or `⌘+` on macOS, `Ctrl+=` or `Ctrl++` on Windows and Linux
 - **Zoom Out**: `⌘-` on macOS, `Ctrl+-` on Windows and Linux
 - **Fit in Window**: `⌘0` on macOS, `Ctrl+0` on Windows and Linux

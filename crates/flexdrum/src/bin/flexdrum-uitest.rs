@@ -30,6 +30,8 @@
 //!                          double-click DX points right of the center of ID (default 0)
 //!   drag X1 Y1 X2 Y2 [MODS]
 //!                          left-button drag in 12 steps, MODS held throughout
+//!   drag-onto ID TARGET    left-button drag from the center of ID to the center of TARGET, which
+//!                          must show without a scroll
 //!   move X Y               mouse move
 //!   scroll X Y DY          scroll the area under X Y down by DY points (negative: up), as a
 //!                          trackpad does (pixel deltas)
@@ -201,6 +203,8 @@
 //! bounds in window coordinates while drawing, scrolling included.
 //!   click-id ID [MODS]     click the center of element ID; waits up to 10 s for it to be drawn, and
 //!                          scrolls its panel first when needed
+//!   open-tool ID           open a tool of Edit, or Info, from the rail (`curves`, `info`): click its
+//!                          entry, unless it is open (a click would close it)
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn (within 10 s) and its center is inside its clipping panel
 //!   expect-whole ID        fail unless ID is drawn and no part of it is cut off by its clipping panel
@@ -973,6 +977,17 @@ impl Harness {
                 let placed = self.reveal(id)?;
                 self.click_at(placed.bounds.center(), m);
             }
+            "open-tool" => {
+                let id = rest.trim();
+                let open = self
+                    .cx
+                    .read(|cx| self.entity.read(cx).rail_entry_open(id))
+                    .ok_or_else(|| format!("open-tool: no entry {id}"))?;
+                if !open {
+                    let at = self.reveal(&format!("rail-{id}"))?.bounds.center();
+                    self.click_at(at, Modifiers::default());
+                }
+            }
             "right-click-id" => {
                 let at = self.reveal(rest.trim())?.bounds.center();
                 self.cx
@@ -1162,6 +1177,12 @@ impl Harness {
                 } else {
                     self.drag_between(from, to, m);
                 }
+            }
+            "drag-onto" => {
+                let (id, target) = rest.split_once(' ').ok_or("drag-onto ID TARGET")?;
+                let from = self.reveal(id)?.bounds.center();
+                let to = self.placed(target.trim())?.bounds.center();
+                self.drag_between(from, to, Modifiers::default());
             }
             "release" => {
                 let at = self.held.take().ok_or("release: nothing held")?;

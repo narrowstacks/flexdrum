@@ -1,28 +1,85 @@
 ---
 title: Develop a scan
-description: The sections of the Develop tab, from film type to dust repair and setups.
+description: The tools of Edit, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, section-film, section-conversion, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, section-setups, develop-shelf, history
+elements: tool-sets, find-tool, bend-curve, tool-eye, tools-off, inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
 ---
-In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
+In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
-The tools are in four groups. Click a group above the tools to show it:
+![The Edit window: the picture in the middle, the tools Curves and Color balance at its right, and the rail with all tools at the right edge.](img/edit.webp)
 
-- **Basic**: Film, Conversion and Adjust.
-- **Tone**: Levels (with the **FlexColor** and **Print** conversions), Output levels (only with **FlexColor**) and Curves.
-- **Color**: Color and, for negatives, Negative and LUT.
-- **Detail**: Noise reduction, Sharpening and Dust.
+The rail on the right side of the inspector has all tools. Click a tool to open it. It replaces the tool that was open before. Click it again to close it.
+
+- **Film** has the film type and the conversion.
+- **Light** has the exposure, the contrast and the tone sliders.
+- **Balance** has the color balance and the saturation.
+- **Levels** has the levels of the **FlexColor** and **Print** conversions, and the output levels of **FlexColor**.
+- **Curves** has the tone curves.
+- **Color** has the selective color correction of **FlexColor**.
+- **Negative** and **LUT** are for negatives with **Print** or **Flat**.
+- **Noise**, **Sharpen** and **Dust** have the noise reduction, the sharpening and the dust repair.
+- **Info** has no adjustments. It shows the details of the scan, the density range and the roll.
+
+A dot next to an icon tells you that the tool has changes on the selected picture. A tool that looks dimmer has nothing to change on this picture. Put the pointer on it to see why.
+
+To use the rail with the keyboard, press Shift+Tab until it has the focus. Press the up and down arrow keys to move, and press Enter to open or close a tool.
+
+### Find a tool by its name
+
+1. Click **Find a tool** in the toolbar, select **View > Find a Tool**, or press **⌘K** (**Ctrl+K** on Windows and Linux).
+2. Type a part of a name. The list shows the tools, the sliders and the menu commands that match.
+3. Press the up or down arrow key to go to a result, and press Enter to open it. You can also click it.
+
+A tool opens in Edit, and the inspector scrolls to a slider and marks it for a moment. The list also knows some names of FlexColor. For example, "gradation" finds **Curves** and "texture" finds **Sharpening**. A dimmed result does nothing now, and the list shows why. Press Esc to close the list.
+
+### Make the inspector wider
+
+Drag the left edge of the inspector to make it wider or narrower. A wide inspector has longer sliders, and the curve gets larger. Double-click the edge for the normal width. With the keyboard, press Shift+Tab until the edge has the focus, then press the left or right arrow key. Hold Shift for larger steps.
+
+In a small window, the inspector becomes narrower so that the picture has more room. When you make the window larger, your width comes back.
+
+### Use several tools at once
+
+A tool can stay open when you open a different one. Use the two buttons at the end of its title:
+
+- The pin keeps the tool open at the top of the tools. Click it again to let the tool go. A click on the tool in the rail also closes it. You can pin more than one tool, and you can drag a title to change their order.
+- The card button moves the tool to a card over the picture. Drag the title of the card to move it. To put the tool back in the inspector, click the button in the title of the card.
+
+![Curves and Color balance are pinned in the inspector, and Light is in a card over the picture.](img/edit-cards.webp)
+
+Click the title of a tool to fold it, also when it is pinned or in a card. Flexdrum keeps your pinned tools and cards when you close it. The cards show in Edit only, and **View > Hide Panels** hides them too.
 
 When you scroll the tools, the name of the section at the top stays in view. Click it to go back to the start of that section.
 
 Under the tools, a shelf stays in view when you scroll:
 
-- **Setups** opens the list of setups above the shelf. Click it again to close the list.
 - **Reset** sets all adjustments of the selected pictures back to the look of a new scan. The arrow next to it resets one part only, or everything. The section **Reset** below explains each one.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
-Each slider shows its label, its value and a reset button on one row. Click the reset button, or double-click the slider, to set it back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
+Each slider shows its label and its value on one row. A reset button shows at the end of the row when the value is changed, or when the pointer is on the row. Click the reset button, or double-click the slider, to set it back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
+
+### Save sets of tools
+
+A set opens the tools for one job together and closes the others. It changes only which tools show. It never changes the picture.
+
+Click **Sets** below the rail and select a set. Flexdrum has two sets at the start: **Color** has **Curves** and **Color balance**, and **Cleanup** has **Dust**, **Noise reduction** and **Sharpening**. A check mark shows the set that is open now.
+
+To make your own set:
+
+1. Open the tools that you use together. Pin them, or move them to cards.
+2. Click **Sets** and select **Save open tools...**.
+3. Type a name and press Enter.
+
+The menu also has **Replace with open tools**, **Rename** and **Delete** for each set.
+
+### See the picture without one tool
+
+Click the eye in the title of a tool to see what the tool does to the picture. The viewer then shows the picture without that tool. Click the eye again to show the tool. You can turn off more than one tool.
+
+This changes only what you see. The file, the history, exports and thumbnails stay the same. The status bar shows the names of the tools that are off, and a click there shows them all again. The tools also come back when you select another picture or leave Edit. If you change a tool that is off, it comes back at once.
+
+**Levels** and **Curves** also have a switch below the title. That switch is different: it changes the file and your exports.
 
 ## Reset
 
@@ -57,9 +114,9 @@ After a match, **Strength** sets how much of it applies. Changes that you make a
 
 **Export look as LUT** saves the color and tone of this develop as a .cube 3D LUT, for Resolve, Photoshop, darktable and other applications. A LUT does not contain sharpening or dust repair.
 
-## Adjust
+## Light
 
-**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. A new preview already has this fit, so **Auto** does not change it. With **Print** and **Flat**, if a preview of one negative has only one crop, its scan keeps the fit of the preview. The colors then match the preview. Click **Auto** or **Reset** to fit that scan again on its own. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast, tone and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
+**Exposure** and **Contrast** change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. A new preview already has this fit, so **Auto** does not change it. With **Print** and **Flat**, if a preview of one negative has only one crop, its scan keeps the fit of the preview. The colors then match the preview. Click **Auto** or **Reset** to fit that scan again on its own. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast, tone and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
 
 With **Print**, on negatives and on positives, four more sliders change one part of the tones each. At 0 a slider changes nothing. A positive value makes its tones brighter, and a negative value makes them darker.
 
@@ -68,18 +125,28 @@ With **Print**, on negatives and on positives, four more sliders change one part
 - **Whites** changes the brightest tones, up to pure white. If the brightest parts are white with no detail, set a negative value. If the scan has detail there, it comes back.
 - **Blacks** changes the darkest tones, down to pure black. If the darkest parts are black with no detail, set a positive value.
 
-For positives with **Print**, **Dark detail** makes the detail in the darkest parts of a slide easier to see. It does not change the bright and middle tones. It measures the noise of the scan and starts above it, so it changes a scan with much noise less. To make the noise weaker, use **Noise reduction** in Detail. At 0 % it changes nothing.
+For positives with **Print**, **Dark detail** makes the detail in the darkest parts of a slide easier to see. It does not change the bright and middle tones. It measures the noise of the scan and starts above it, so it changes a scan with much noise less. To make the noise weaker, use **Noise**. At 0 % it changes nothing.
 
-With **Print** and **Flat**, these sliders also change the color:
+With **FlexColor**, the sliders are the ones of the original application. The switch **Contrast, brightness, shadow depth** turns these three sliders off and keeps their values, so that you can compare. When you move one of the sliders, the switch turns on again.
+
+## Color balance
+
+Color balance is for pictures with color. Its name on the rail is **Balance**.
+
+With **Print** and **Flat**, a pad shows above the sliders. Drag its point to the left to make the picture cooler, or to the right to make it warmer. Drag it up to add magenta, or down to add green. Double-click the pad to reset it. After a click on the pad, press an arrow key to move the point one step. Hold Shift to move it ten steps.
+
+The pad changes **Temperature** and **Tint** together. These are the sliders:
 
 - **Saturation** makes the colors stronger or weaker. At 100 % you get the colors of the film. At 0 % the picture is gray. Grays and whites do not change.
 - **Temperature** is the color of the light, in kelvin. The fit starts at 5500 K, the daylight that color film is made for. If the light was warm, for example a tungsten lamp at about 3200 K, set a lower value to make the picture cooler. Set a higher value to make the picture warmer.
 - **Tint** corrects a green or magenta cast. If the light was green, for example from fluorescent tubes, set a positive value to add magenta. Set a negative value to add green.
 - The three color sliders (**Red** to **Cyan**, **Green** to **Magenta** and **Blue** to **Yellow**) set the balance of each color. The two colors show at the two ends of each slider, and the slider shows the colors from one end to the other. Move it toward the color that you want more of. The **Temperature** slider goes from blue to amber and the **Tint** slider from green to magenta. They change the same balance as Temperature and Tint, so all five sliders move together. Use them for a cast that Temperature and Tint do not correct.
 
-With **FlexColor**, the sliders are the ones of the original application. The switch **Contrast, brightness, shadow depth** turns these three sliders off and keeps their values, so that you can compare. When you move one of the sliders, the switch turns on again.
-
 The fit already balances the colors of each frame, so a fitted picture shows 5500 K, whatever the light was. Temperature and Tint are corrections from the fit, not measurements of the light. **Sample neutral** also moves Temperature and Tint.
+
+To remove a color cast, click **Sample neutral** and then click a gray or a white in the picture. **Save neutral** keeps this balance as a preset for other pictures.
+
+With **FlexColor**, Color balance has **Saturation**, **Sample neutral** and the presets. The levels of each channel are in Levels.
 
 ## Levels
 
@@ -124,6 +191,8 @@ The FlexColor gradation curves, from 0 to 255. The histogram of the picture befo
 3. Double-click a point to remove it.
 
 The two end points are the black point and the white point. To make the dark tones black, drag the lower left point to the right. To make the bright tones white, drag the upper right point to the left. To make black lighter or white darker, drag an end point up or down. Double-click an end point to put it back in its corner.
+
+To change a tone where you see it in the picture, click **Bend on picture** below the curve. The pointer changes to an arrow that points up and down. Then press on the picture and drag up or down: the curve moves at that tone. If the curve has a point near the tone, that point moves. If not, the curve gets a new point. A click with no drag only marks the tone on the curve. To stop, press Esc or click the button again. While it is on, the mouse wheel still zooms, and a drag with the middle button or with Alt held still moves the picture.
 
 To move a point one level at a time, click it and press an arrow key. Hold Shift to move it 10 levels.
 
@@ -194,13 +263,15 @@ While you move a slider, Flexdrum shows a smaller, less sharp picture without du
 
 ## History
 
-The **History** tab shows the steps of the selected picture, with the newest step at the top. The name of a step says what changed, for example "Saturation 120%". Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
+**History** shows the steps of the selected picture, with the newest step at the top. The name of a step says what changed, for example "Saturation 120%". Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
 
-You can also click the clock button in the toolbar or select **View > History** to show the tab. Do it again to go back to the tab that you used before.
+Click **History** in the toolbar or select **View > History** to show it in a panel over the picture, next to the inspector. The tools stay in view. To close the panel, click **History** again or press Esc.
 
 ## Setups
 
 A setup is a named group of settings that you apply to the selected pictures. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
+
+Click **Setups** in the toolbar to show the list in a panel over the picture. It opens in the same place as **History**, and only one of them is open at a time. To close it, click **Setups** again or press Esc.
 
 A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, the saturation becomes the saturation of the engine, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
 

@@ -1,0 +1,84 @@
+# The eye in a tool's title: the viewer leaves the tool out, and nothing else knows of it.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+click-id mode-edit
+click-id rail-film
+expect-hidden tool-eye-film
+click-id rail-light
+drag-id slider-exp 40 0
+idle 30
+expect undo=1 redo=0
+shot tool-off-with.png
+click-id tool-eye-light
+idle 30
+expect off=[light] own-thumbnail=true
+expect undo=1 redo=0
+expect-visible tools-off
+shot tool-off-without.png
+# A second one, then the status bar brings all back.
+click-id rail-balance
+click-id tool-eye-balance
+idle 30
+expect off=[light balance] own-thumbnail=true
+click-id tools-off
+idle 30
+expect off=[] own-thumbnail=false
+expect-hidden tools-off
+# An edit of another tool leaves it off, an edit of the tool itself brings it back.
+click-id tool-eye-balance
+click-id rail-light
+drag-id slider-pcon 20 0
+idle 30
+expect off=[balance]
+click-id tool-eye-light
+idle 30
+expect off=[balance light]
+drag-id slider-pcon 20 0
+idle 30
+expect off=[balance] own-thumbnail=true
+click-id rail-balance
+click-id tool-eye-balance
+idle 30
+expect off=[] own-thumbnail=false
+# Reset changes several tools in one step, and the hidden one comes back.
+click-id rail-light
+click-id tool-eye-light
+idle 30
+expect off=[light]
+click-id reset-edits
+idle 30
+expect off=[] own-thumbnail=false
+# A curve point is a change of Curves.
+click-id rail-curves
+click-id tool-eye-curves
+expect off=[curves]
+drag-id curve-editor 0 -30
+idle 30
+expect off=[]
+# A picker reads the whole picture, so all tools come back.
+click-id tool-eye-curves
+expect off=[curves]
+scroll-to pick-curve
+click-id pick-curve
+idle 30
+expect off=[]
+keys escape
+# It ends with Edit.
+click-id rail-dust
+click-id tool-eye-dust
+idle 30
+expect off=[dust]
+click-id library
+click-id mode-edit
+idle 30
+expect off=[] own-thumbnail=false
+# Also when the holder list opens the Scan panel.
+click-id rail-light
+click-id tool-eye-light
+idle 30
+expect off=[light]
+keys alt-secondary-l
+idle 30
+expect mode=Scan
+expect off=[] own-thumbnail=false

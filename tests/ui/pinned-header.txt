@@ -3,10 +3,13 @@
 open tests/ui/fixtures/dusty.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
-click-id devgroup-detail
+open-tool noise
+click-id tool-pin-noise
+open-tool dust
 click-id dust-on
 idle 30
+scroll-to section-noise
+idle 10
 expect inspector pinned: none
 expect undo=1 redo=0
 expect-hidden pinned-section-noise
@@ -23,10 +26,11 @@ idle 10
 expect inspector pinned: none
 expect undo=1 redo=0
 expect-visible section-noise
-# Another group draws its own headers: the old copy goes away.
+# When the tool closes, the copy of its title goes away.
 scroll 1290 500 60
 idle 10
 expect inspector pinned: Noise
-click-id devgroup-basic
+click-id rail-noise
 idle 10
+expect-hidden kept-noise
 expect-not inspector pinned: Noise

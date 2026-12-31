@@ -43,10 +43,10 @@ expect-not scan button: Scan 2 crops again
 open tests/ui/fixtures/dusty.tif
 idle 30
 click-id mode-edit
-click-id devgroup-detail
 expect dust: on=false
 scroll 1290 600 3000
 shot audit-dust-off.png
+open-tool dust
 click-id dust-on
 idle 30
 expect dust: on=true

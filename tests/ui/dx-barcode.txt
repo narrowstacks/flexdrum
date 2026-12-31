@@ -8,7 +8,7 @@ expect preview 60x170
 expect product=95-7 confident=true
 expect DX 95-7: Kodak UltraMax 400.
 click-id mode-edit
-click-id tab-info
+open-tool info
 click-id section-roll
 click-id roll-new
 expect roll: R
@@ -25,7 +25,7 @@ expect Found 4 frames
 idle 30
 expect frames=[7 8 9 10]
 click-id mode-edit
-click-id tab-info
+open-tool info
 expect-visible roll-stock
 shot dx-frames.png
 click-id mode-scan

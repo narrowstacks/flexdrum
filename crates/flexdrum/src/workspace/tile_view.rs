@@ -99,6 +99,10 @@ impl Workspace {
     /// they lack), a batch at a time, then those of the "before" in a before/after; each batch
     /// landing asks for the next. Other documents let go of theirs.
     pub(super) fn ensure_tiles(&mut self, cx: &mut Context<Self>) {
+        // The viewer's size changes with each step of the drag: the picture waits for the last.
+        if self.resizing_inspector() {
+            return;
+        }
         let Some(i) = self.selected else { return };
         for (j, d) in self.docs.iter_mut().enumerate() {
             if j != i && !d.tiles.busy && !d.before_tiles.busy {

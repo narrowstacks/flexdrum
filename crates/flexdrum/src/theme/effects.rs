@@ -12,7 +12,7 @@
 use gpui_kit::{BoxShadow, Hsla, black, point, px, white};
 
 use super::Palette;
-use super::model::{SELECTED_TINT, Style};
+use super::model::Style;
 
 /// Shadow alphas below are for dark themes; light themes multiply them by this.
 const LIGHT_SHADOW: f32 = 0.38;
@@ -177,7 +177,7 @@ fn composite(p: &Palette, base: Hsla, panel: f32, card: f32) -> Hsla {
 
 /// Fits a new palette to its style. Rich: the inspector's panel at 80% and cards at 45%; where
 /// the window ground would pull the text colors under 4.5:1 on them, the cards fainter and the
-/// panel more opaque until they read. Then the accent text (and a selected chip's) is taken
+/// panel more opaque until they read. Then the accent text is taken
 /// further from the ground until it reads on both that and the opaque panel.
 pub(super) fn settle(p: &mut Palette) {
     if p.style != Style::Rich {
@@ -199,8 +199,6 @@ pub(super) fn settle(p: &mut Palette) {
         .unwrap_or((1., 0.));
     let texts = [inspector_ground(p), p.panel];
     p.accent_text = readable(p.accent_text, &texts, p.dark);
-    let chips = texts.map(|g| g.blend(p.accent.opacity(SELECTED_TINT)));
-    p.accent_selected_text = readable(p.accent_selected_text, &chips, p.dark);
 }
 
 /// The text colors drawn on the inspector's cards, the accent's aside.
@@ -329,7 +327,6 @@ mod tests {
                         ..look(Style::Rich)
                     };
                     let p = Palette::new(&b.spec(), &l);
-                    let chip = |bg: Hsla| bg.blend(p.accent.opacity(SELECTED_TINT));
                     let what = format!("{b:?} {surround:?} {accent:?}");
                     {
                         let ground = inspector_ground(&p);
@@ -337,11 +334,7 @@ mod tests {
                             .into_iter()
                             .chain([p.accent_text])
                             .map(|t| (t, ground))
-                            .chain([
-                                (p.accent_text, p.panel),
-                                (p.accent_selected_text, chip(ground)),
-                                (p.accent_selected_text, chip(p.panel)),
-                            ])
+                            .chain([(p.accent_text, p.panel)])
                         {
                             let r = contrast(t, bg);
                             assert!(r >= 4.5, "{what}: {r:.2}:1");

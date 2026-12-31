@@ -12,7 +12,6 @@ use std::rc::Rc;
 use gpui_kit::*;
 
 use super::section_title;
-use crate::icons::IconName;
 use crate::theme::palette;
 use crate::widgets::section_header;
 use crate::workspace::Workspace;
@@ -21,7 +20,6 @@ use crate::workspace::Workspace;
 #[derive(Clone, Copy, Debug)]
 pub(in crate::workspace) struct PinHeader {
     pub title: &'static str,
-    pub icon: IconName,
     /// The header's top in the scrolled content, in points from the content's top.
     pub y: f32,
     pub h: f32,
@@ -35,8 +33,24 @@ pub(in crate::workspace) struct PinState {
     headers: Vec<PinHeader>,
     /// The section whose header the inspector draws at the top now.
     pub shown: Option<&'static str>,
-    /// A section to scroll to once the next draw has recorded where it is.
-    reveal: Option<&'static str>,
+    /// What to scroll to once the next draw has recorded where it is.
+    reveal: Option<Reveal>,
+}
+
+/// What the next draw brings into view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reveal {
+    Section(&'static str),
+    /// A section of a tool in a card.
+    CardSection(&'static str),
+    /// The marked row, in the inspector or in a card.
+    Row,
+}
+
+/// Whether a header at `y` in the content shows with room for some of its section, in a view of
+/// height `h` scrolled to `scroll_y`.
+fn in_view(y: f32, scroll_y: f32, h: f32) -> bool {
+    y >= scroll_y && y <= scroll_y + h * 0.6
 }
 
 pub(in crate::workspace) type Pins = Rc<RefCell<PinState>>;
@@ -59,6 +73,21 @@ pub(in crate::workspace) fn pinned(headers: &[PinHeader], scroll_y: f32) -> Opti
 }
 
 impl PinState {
+    /// Scrolls to a section after the next draw, when it does not already show.
+    pub(in crate::workspace) fn show(&mut self, title: &'static str) {
+        self.reveal = Some(Reveal::Section(title));
+    }
+
+    /// [`Self::show`] for a section of a tool in a card.
+    pub(in crate::workspace) fn show_in_card(&mut self, title: &'static str) {
+        self.reveal = Some(Reveal::CardSection(title));
+    }
+
+    /// Scrolls to the row that has a [`Workspace::row_marker`] after the next draw, when it does not show.
+    pub(in crate::workspace) fn show_row(&mut self) {
+        self.reveal = Some(Reveal::Row);
+    }
+
     fn current(&self, scroll_y: f32) -> Option<PinHeader> {
         pinned(&self.headers, scroll_y).map(|i| self.headers[i])
     }
@@ -82,11 +111,7 @@ pub(in crate::workspace) fn start_marker(pins: &Pins) -> impl IntoElement {
 }
 
 /// Fills a section header's box and records where it is.
-pub(in crate::workspace) fn header_marker(
-    pins: &Pins,
-    title: &'static str,
-    icon: IconName,
-) -> impl IntoElement {
+pub(in crate::workspace) fn header_marker(pins: &Pins, title: &'static str) -> impl IntoElement {
     let pins = pins.clone();
     canvas(
         move |bounds, _, _| {
@@ -94,7 +119,6 @@ pub(in crate::workspace) fn header_marker(
             let Some(top) = s.top else { return };
             s.headers.push(PinHeader {
                 title,
-                icon,
                 y: bounds.top().as_f32() - top,
                 h: bounds.size.height.as_f32(),
             });
@@ -107,7 +131,61 @@ pub(in crate::workspace) fn header_marker(
     .size_full()
 }
 
+/// How far to scroll so that a row from `top` to `bottom` shows in a view of height `h`, all from
+/// the view's top. It then sits in the upper third, clear of a pinned header. None: it shows.
+fn row_scroll(top: f32, bottom: f32, h: f32) -> Option<f32> {
+    // The height of the pinned header that can cover the row.
+    const COVERED: f32 = 36.;
+    (top < COVERED || bottom > h).then_some(top - h / 3.)
+}
+
 impl Workspace {
+    /// Fills a row's box and brings the row into view when [`PinState::show_row`] asked for it.
+    pub(in crate::workspace) fn row_marker(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        self.reveal_marker(Reveal::Row, cx)
+    }
+
+    /// The same for the title of a section in a card, and [`PinState::show_in_card`].
+    pub(in crate::workspace) fn card_section_marker(
+        &self,
+        title: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        self.reveal_marker(Reveal::CardSection(title), cx)
+    }
+
+    fn reveal_marker(&self, what: Reveal, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let pins = self.inspector_pins.clone();
+        let scroll = self.tool_scroll().clone();
+        let ws = cx.weak_entity();
+        canvas(
+            move |row, window, cx| {
+                let mut s = pins.borrow_mut();
+                if s.reveal != Some(what) {
+                    return;
+                }
+                s.reveal = None;
+                let view = scroll.bounds();
+                let from_top = |y: Pixels| (y - view.top()).as_f32();
+                let (top, bottom) = (from_top(row.top()), from_top(row.bottom()));
+                if let Some(by) = row_scroll(top, bottom, view.size.height.as_f32()) {
+                    let at = scroll.offset();
+                    let y = (at.y - px(by)).clamp(-scroll.max_offset().y, px(0.));
+                    scroll.set_offset(point(at.x, y));
+                    window.defer(cx, move |_, cx| {
+                        // The workspace is gone only when its window is.
+                        let _ = ws.update(cx, |ws, cx| ws.notify_right(cx));
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
     fn inspector_scroll_y(&self) -> f32 {
         -self.inspector_scroll.offset().y.as_f32()
     }
@@ -133,8 +211,22 @@ impl Workspace {
         canvas(
             move |_, window, cx| {
                 let mut s = pins.borrow_mut();
-                let target = s.reveal.take();
-                let target = target.and_then(|t| s.headers.iter().find(|h| h.title == t));
+                let target = match s.reveal {
+                    Some(Reveal::Section(t)) => {
+                        s.reveal = None;
+                        Some(t)
+                    }
+                    // The element's own marker does it.
+                    Some(Reveal::Row | Reveal::CardSection(_)) | None => None,
+                };
+                let (at, h) = (
+                    -scroll.offset().y.as_f32(),
+                    scroll.bounds().size.height.as_f32(),
+                );
+                let target = target.and_then(|t| {
+                    let found = s.headers.iter().find(|h| h.title == t)?;
+                    (!in_view(found.y, at, h)).then_some(found)
+                });
                 if let Some(h) = target {
                     scroll.set_offset(point(scroll.offset().x, px(-h.y)));
                 }
@@ -172,7 +264,7 @@ impl Workspace {
         let header = section_header(
             SharedString::from(format!("pinned-section-{}", h.title)),
             &section_title(h.title),
-            Some(h.icon),
+            None,
             None,
             cx,
         )
@@ -199,34 +291,23 @@ impl Workspace {
         )
     }
 
-    /// Scrolls the inspector to the start of a section, which may only show from the next draw.
-    pub(in crate::workspace) fn reveal_section(
-        &mut self,
-        title: &'static str,
-        cx: &mut Context<Self>,
-    ) {
-        self.collapsed.remove(title);
-        self.inspector_pins.borrow_mut().reveal = Some(title);
-        self.notify_right(cx);
-    }
-
-    /// Draws the inspector again, not the other regions.
+    /// Draws the inspector and the tools in cards again, not the other regions.
     pub(in crate::workspace) fn notify_right(&self, cx: &mut Context<Self>) {
         match &self.regions {
             Some(r) => r.notify_right(cx),
             None => cx.notify(),
         }
+        self.notify_cards(cx);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{IconName, PinHeader, pinned};
+    use super::{PinHeader, in_view, pinned, row_scroll};
 
     fn h(y: f32) -> PinHeader {
         PinHeader {
             title: "S",
-            icon: IconName::Film,
             y,
             h: 30.0,
         }
@@ -255,6 +336,23 @@ mod tests {
         assert_eq!(pinned(&hs, 169.0), Some(0));
         // At the next header's own top it shows itself.
         assert_eq!(pinned(&hs, 200.0), None);
+    }
+
+    #[test]
+    fn a_section_that_shows_needs_no_scroll() {
+        assert!(in_view(120.0, 100.0, 400.0));
+        // Above the top, or so low that only its title would show.
+        assert!(!in_view(90.0, 100.0, 400.0));
+        assert!(!in_view(450.0, 100.0, 400.0));
+    }
+
+    #[test]
+    fn a_found_row_comes_into_view_under_the_pinned_header() {
+        assert_eq!(row_scroll(100., 128., 600.), None);
+        assert_eq!(row_scroll(900., 928., 600.), Some(700.));
+        // Above the view, or covered by the pinned header.
+        assert_eq!(row_scroll(-100., -72., 600.), Some(-300.));
+        assert_eq!(row_scroll(10., 38., 600.), Some(-190.));
     }
 
     #[test]

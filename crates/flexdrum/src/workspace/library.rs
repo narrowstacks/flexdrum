@@ -398,6 +398,7 @@ impl Workspace {
         }
         self.close_survey(cx);
         self.end_cropping(cx);
+        self.show_all_tools(|_| true, cx);
         let was_scan = self.settings.mode == super::Mode::Scan;
         self.settings.mode = mode;
         let to_scan = mode == super::Mode::Scan;
@@ -1241,11 +1242,11 @@ impl Workspace {
 
     // ---- drawing ---------------------------------------------------------------------------
 
-    /// The inspector's History tab: the selected library picture's steps, its snapshots and
+    /// The content of the History panel: the selected library picture's steps, its snapshots and
     /// Virtual copy. A picture that is not in the library has no history.
-    pub(super) fn history_tab(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn history_list(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let mut panel = div().v_flex().w_full().gap_1().pt_2();
+        let mut panel = div().v_flex().w_full().gap_1();
         let linked = self
             .selected
             .and_then(|i| self.library.linked.get(&self.docs[i].id).map(|l| (i, l)));
@@ -1446,7 +1447,7 @@ impl Workspace {
             .child(section_header(
                 "lib-head",
                 &t!("library-title"),
-                Some(IconName::LibraryBig),
+                None,
                 None,
                 cx,
             ))
@@ -1534,7 +1535,7 @@ impl Workspace {
         side = side.child(section_header(
             "lib-rolls",
             &t!("library-rolls"),
-            Some(IconName::Film),
+            None,
             None,
             cx,
         ));
@@ -2455,7 +2456,7 @@ impl Workspace {
             .child(section_header(
                 "lib-detail-head",
                 &t!("library-scan"),
-                Some(IconName::Image),
+                None,
                 None,
                 cx,
             ))

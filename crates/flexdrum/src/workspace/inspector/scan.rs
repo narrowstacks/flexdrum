@@ -96,7 +96,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let model = self.model();
-        let (head, open) = self.header("Scan", IconName::ScanLine, None, cx);
+        let (head, open) = self.header("Scan", None, cx);
         panel = panel.child(head);
         if open {
             // The saved settings show also with no scanner; the size and time need one.
@@ -629,13 +629,8 @@ impl Workspace {
     ) -> Stateful<Div> {
         let p = palette(cx);
         if self.is_preview_selected() {
-            let (head, open) = self.header_with_help(
-                "Crops",
-                IconName::Crop,
-                Some(t!("crops-help").into()),
-                None,
-                cx,
-            );
+            let (head, open) =
+                self.header_with_help("Crops", Some(t!("crops-help").into()), None, cx);
             panel = panel.child(head);
             if open {
                 // Nine presets: three rows of three in one control.
@@ -896,7 +891,7 @@ impl Workspace {
     ) -> Stateful<Div> {
         let p = palette(cx);
         // Where scans go.
-        let (head, open) = self.header("Output", IconName::FolderOpen, None, cx);
+        let (head, open) = self.header("Output", None, cx);
         panel = panel.child(head);
         if open {
             let out = self.output_dir();
@@ -949,7 +944,7 @@ const FILMS: [(&str, Film); 4] = [
     ("bw-positive", Film::BwPositive),
 ];
 
-/// The film type as the Develop tab's segments name it.
+/// The film type as the Film tool's segments name it.
 fn short_film(f: Film) -> String {
     match f {
         Film::Positive => t!("film-short-positive"),

@@ -138,6 +138,7 @@ action-swap-crop-orientation = Swap Crop Orientation
 
 # Scanner menu.
 action-use-simulator = Use Simulator
+action-find-tool = Find a Tool
 action-find-scanners = Find Scanners
 action-disconnect = Disconnect
 action-preview = Preview
@@ -233,9 +234,6 @@ scan-crops-again = { $count ->
 
 ## Inspector (the panel on the right)
 
-inspector-tab-scan = Scan
-inspector-tab-develop = Develop
-inspector-tab-info = Info
 # $count: documents picked in the filmstrip, always 2 or more.
 inspector-documents-selected = { $count ->
     [one] { $count } document selected
@@ -252,7 +250,8 @@ section-linked-export = Linked export
 section-output = Output
 section-film = Film
 section-conversion = Conversion
-section-adjust = Adjust
+section-light = Light
+section-balance = Color balance
 section-levels = Levels
 section-output-levels = Output levels
 section-curves = Curves
@@ -268,11 +267,73 @@ section-densitometer = Densitometer
 section-info = Scan details
 section-roll = Roll
 section-resolution = Best resolution
-develop-group-basic = Basic
-develop-group-tone = Tone
-develop-group-color = Color
-develop-group-detail = Detail
-develop-setups-tip = Show or hide the list of setups
+# The rail of tools in Edit. The words are under small icons: at most 9 letters fit.
+rail-name = Tools
+rail-balance = Balance
+rail-noise = Noise
+rail-sharpening = Sharpen
+rail-info = Info
+    .tooltip = Scan details, densitometer, roll and linked export
+rail-changed-tip = This tool has changes.
+# $tool: a tool's name. A screen reader says it.
+rail-changed-name = { $tool }, changed
+tool-sets = Sets
+    .tooltip = Open the tools for a job together, or save the open tools as a set
+tool-set-color = Color
+tool-set-cleanup = Cleanup
+tool-set-save = Save open tools...
+tool-set-replace = Replace with open tools
+tool-set-rename = Rename
+tool-set-delete = Delete
+tool-set-name = Name of the set
+tool-set-ok = Save
+tool-set-cancel = Cancel
+tool-set-name-empty = Type a name.
+tool-set-name-taken = A different set has this name. Type a new name.
+tool-set-no-tools = No tool is open. Open one or more tools first.
+# $name: the name of a set of tools.
+status-tool-set-saved = Saved the set "{ $name }"
+status-tool-set-deleted = Deleted the set "{ $name }"
+no-tool-open = Select a tool on the right.
+tool-pin-tip = Keep this tool open at the top. Drag its title to change the order.
+tool-unpin-tip = Do not keep this tool open at the top
+tool-eye-tip = Show the picture without this tool. The file does not change.
+tool-eye-switch-tip = Show the picture without this tool. The file does not change, but the switch below changes the file.
+tool-eye-off-tip = Show the picture with this tool again
+tools-off = Not shown: { $tools }
+    .tooltip = The viewer shows the picture without these tools. The file does not change. Click to show them again.
+tool-pop-out-tip = Move this tool to a card over the picture
+tool-put-back-tip = Put this tool back in the inspector
+# Other names that Find a Tool also accepts, FlexColor's too. Not shown.
+tool-names-film = film type, conversion, positive, negative, slide, black and white, FlexColor, Print, Flat
+tool-names-light = exposure, contrast, brightness, tone
+tool-names-levels = histogram, black point, white point, end points
+tool-names-curves = gradation, gradations, tone curve
+tool-names-balance = white balance, temperature, tint, saturation, CMY
+tool-names-color = color correction, selective color, hue
+tool-names-negative = film base, mask, crosstalk, reference
+tool-names-lut = cube, look, lookup table
+tool-names-noise = color noise filter, grain, texture
+tool-names-sharpening = texture, unsharp mask, USM, sharpen
+tool-names-dust = FlexTouch, scratches, spots, dedust, texture
+side-names-setups = presets, settings, styles
+side-names-history = undo, steps, versions
+find-button = Find a tool
+    .tooltip = Search the tools, the sliders and the menu commands
+find-placeholder = Find a tool, a slider or a command
+find-no-match = No tool, slider or command has this name.
+find-in-tools = Tool
+find-in-toolbar = Toolbar
+find-in-hue = { $tool }, in { $hue }
+find-in-menu = { $menu } menu
+find-no-slider = The { $engine } conversion does not have this slider.
+find-only-positives = This slider is for positives.
+find-not-now = Not available now
+tool-needs-picture = Open a picture to use this tool.
+tool-needs-color = This tool is for color pictures.
+tool-only-flexcolor = This tool is only for the { -flexcolor } conversion.
+tool-not-flexcolor = This tool is for the Print and Flat conversions.
+tool-only-negatives = This tool is for negatives.
 history-not-in-library = Only pictures in the library have a history.
 
 ## Preview and Scan buttons under the inspector
@@ -298,7 +359,7 @@ footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
 
 status-canceling = Canceling...
 
-## Develop tab: film, conversion, adjust
+## Edit: film, conversion, adjust
 
 # Film type buttons (short).
 film-short-positive = Positive
@@ -408,6 +469,14 @@ gray-mix-luminance = Luminance
 gray-mix-red = Red
 gray-mix-green = Green
 gray-mix-blue = Blue
+
+## Edit: color balance
+
+balance-pad = Color balance pad
+    .tooltip = Drag across to change the temperature, and up or down to change the tint. Double-click to reset the two.
+balance-help = Drag the point on the pad: to the left for a cooler picture, to the right for a warmer one, up for magenta and down for green. The pad and the sliders change the same balance.
+
+    To remove a cast, click Sample neutral and then a gray or white in the picture. With FlexColor, the sliders for each channel are in Levels.
 
 # Faded-dye restoration. $percent: whole number (60).
 fade-none = No faded dye found.
@@ -546,9 +615,11 @@ toolbar-export = Export
 toolbar-export-tooltip = Export...
 toolbar-histogram = Histogram
 toolbar-filmstrip = Filmstrip
-toolbar-history = History
-# Why the History button is gray in Scan.
-toolbar-history-in-edit = Go to Edit to see the history.
+side-setups-tip = Show or hide the list of setups over the picture
+side-history-tip = Show or hide the steps of the picture
+side-close = Close
+inspector-edge = Inspector width
+    .tooltip = Drag to change the width. Double-click for the normal width.
 toolbar-adjustments-panel = Adjustments panel
 toolbar-settings = Settings
 toolbar-help = Help
@@ -2115,6 +2186,7 @@ viewer-before-defaults = Defaults
 viewer-before-reference = Reference
 viewer-before = Before
 viewer-hist-output = Output
+viewer-hist-open = Show the full histogram
 viewer-hist-raw = Raw
 viewer-hist-linear-saturated = Linear scan data, saturated
 viewer-hist-linear = Linear scan data
@@ -2135,6 +2207,7 @@ status-auto-unchanged = Auto on { $what }: the picture already has the automatic
 status-pick-shadow = Click the darkest point. That point becomes black.
 status-pick-highlight = Click the lightest point. That point becomes white.
 status-pick-curve = Click the picture to mark its tone on the curve.
+status-bend-curve = Drag up or down on the picture to move the curve at that tone. Press Esc to stop.
 status-pick-hue = Click a color in the picture to correct its hue.
 status-tone-marked = Tone { $value } of 255 marked on the curve.
 # $hue: a color name such as Red.
@@ -2173,6 +2246,8 @@ curves-tab-edited = { $channel }*
 curves-apply = Use the curves
 curves-find-tone = Find tone
 curves-find-tone-tip = Click the picture to mark that tone on the curve
+curves-bend = Bend on picture
+    .tooltip = Drag up or down on the picture to move the curve at that tone. Press Esc to stop.
 curves-add-point = Add point
 curves-add-point-tip = Add a point on the curve at the marked tone
 curves-save = Save
