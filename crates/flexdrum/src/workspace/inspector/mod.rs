@@ -129,6 +129,24 @@ impl Workspace {
         self.save_settings(cx);
     }
 
+    /// Opens a tool that has a section `section` under its own, and brings that into view.
+    pub(in crate::workspace) fn show_section(
+        &mut self,
+        tool: Tool,
+        section: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.collapsed.remove(section);
+        self.show_tool(tool, cx);
+        let in_card = self.settings.open_tools.card(tool).is_some();
+        let mut pins = self.inspector_pins.borrow_mut();
+        if in_card {
+            pins.show_in_card(section);
+        } else {
+            pins.show(section);
+        }
+    }
+
     pub(in crate::workspace) fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
         match fold_key(name, self.mode()) {
             Some(key) => {
@@ -152,18 +170,16 @@ impl Workspace {
     pub(in crate::workspace) fn header(
         &self,
         title: &'static str,
-        icon_name: IconName,
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> (Div, bool) {
-        self.header_with_help(title, icon_name, None, trailing, cx)
+        self.header_with_help(title, None, trailing, cx)
     }
 
     /// A section header with an info card (ⓘ) that carries the section's help text.
     pub(in crate::workspace) fn header_with_help(
         &self,
         title: &'static str,
-        icon_name: IconName,
         help: Option<SharedString>,
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
@@ -192,7 +208,7 @@ impl Workspace {
         let h = section_header(
             SharedString::from(format!("section-{title}")),
             &section_title(title),
-            Some(icon_name),
+            None,
             Some(collapsed),
             cx,
         )
@@ -214,16 +230,30 @@ impl Workspace {
         };
         // The histogram sits above the scroll area and a card is outside it: only the sections
         // in it can pin.
-        let marker = (title != "Histogram" && !self.drawing_card())
-            .then(|| pinned::header_marker(&self.inspector_pins, title, icon_name));
+        let histogram = title == "Histogram";
+        // A thin line above each section but the first.
+        let line = !histogram && self.section_above.replace(true);
+        let marker = (!histogram && !self.drawing_card())
+            .then(|| pinned::header_marker(&self.inspector_pins, title));
+        let in_a_card = self
+            .drawing_card()
+            .then(|| self.card_section_marker(title, cx));
         (
             div()
                 .relative()
                 .h_flex()
                 .items_end()
+                .when(line, |d| {
+                    d.mt_2().border_t_1().border_color(palette(cx).border)
+                })
                 .children(marker)
+                .children(in_a_card)
                 .child(h)
-                .children(trailing)
+                // In line with the buttons that place the tool.
+                .children(trailing.map(|t| {
+                    let row = div().when(tool.is_some(), |d| d.pb_1());
+                    row.child(t)
+                }))
                 .children(tool.map(|t| self.title_buttons(t, cx))),
             !collapsed,
         )
@@ -290,9 +320,19 @@ impl Workspace {
             Some((low, high)) => widgets::Lead::Ends(low, high),
             None => widgets::Lead::Label(short.as_deref().unwrap_or(k.label)),
         };
-        Some(slider_row(
+        let row = slider_row(
             k.test_id, lead, tint, value, s, k.neutral, fill, press, reset, cx,
-        ))
+        );
+        if !self.just_found(id) {
+            return Some(row);
+        }
+        let found = palette(cx).accent_soft;
+        Some(
+            row.relative()
+                .rounded(px(6.))
+                .bg(found)
+                .child(self.row_marker(cx)),
+        )
     }
 
     pub(in crate::workspace) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -300,6 +340,7 @@ impl Workspace {
         // Scan mode shows the scan controls alone; Edit has a rail of tools.
         let mode = self.mode();
         let tab = mode.inspector_tab(self.settings.inspector_tab);
+        self.section_above.set(false);
         let mut panel = div()
             .id("adjust")
             .v_flex()
@@ -411,6 +452,11 @@ impl Workspace {
             .h_full()
             .children(core)
             .children(histogram)
+            .children(
+                (mode == Mode::Edit)
+                    .then(|| self.set_name_field(cx))
+                    .flatten(),
+            )
             .child(panel)
             .when(develop, |d| {
                 d.child(tid(
@@ -465,7 +511,7 @@ impl Workspace {
             )
             .into_any_element()
         });
-        let (head, open) = self.header("Histogram", IconName::ChartColumn, strip, cx);
+        let (head, open) = self.header("Histogram", strip, cx);
         Some(
             section
                 .child(head)

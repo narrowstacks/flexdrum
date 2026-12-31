@@ -398,6 +398,7 @@ impl Workspace {
         }
         self.close_survey(cx);
         self.end_cropping(cx);
+        self.show_all_tools(|_| true, cx);
         let was_scan = self.settings.mode == super::Mode::Scan;
         self.settings.mode = mode;
         let to_scan = mode == super::Mode::Scan;
@@ -1446,7 +1447,7 @@ impl Workspace {
             .child(section_header(
                 "lib-head",
                 &t!("library-title"),
-                Some(IconName::LibraryBig),
+                None,
                 None,
                 cx,
             ))
@@ -1534,7 +1535,7 @@ impl Workspace {
         side = side.child(section_header(
             "lib-rolls",
             &t!("library-rolls"),
-            Some(IconName::Film),
+            None,
             None,
             cx,
         ));
@@ -2455,7 +2456,7 @@ impl Workspace {
             .child(section_header(
                 "lib-detail-head",
                 &t!("library-scan"),
-                Some(IconName::Image),
+                None,
                 None,
                 cx,
             ))

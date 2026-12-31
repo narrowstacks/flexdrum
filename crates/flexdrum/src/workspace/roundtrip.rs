@@ -768,7 +768,7 @@ impl Workspace {
             return panel;
         };
         let p = palette(cx);
-        let (head, open) = self.header("Linked export", IconName::Link, None, cx);
+        let (head, open) = self.header("Linked export", None, cx);
         panel = panel.child(head);
         if open {
             let path = t.path.clone();

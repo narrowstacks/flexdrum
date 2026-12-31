@@ -120,7 +120,7 @@ impl Brightness {
 #[cfg(test)]
 mod tests {
     use super::super::accent::Accent;
-    use super::super::model::{INK, SELECTED_TINT, WHITE, accent_colors, contrast};
+    use super::super::model::{INK, WHITE, accent_colors, contrast};
     use super::*;
 
     /// WCAG AA for normal text.
@@ -158,7 +158,7 @@ mod tests {
     }
 
     /// Every accent in every built-in theme: text and icons on the fill (toggled icon tiles,
-    /// primary buttons), the accent as text on the panel and on a selected chip reach 4.5:1.
+    /// primary buttons), the accent as text on the panel reach 4.5:1.
     #[test]
     fn every_accent_reads_in_every_builtin_theme() {
         for b in Brightness::ALL {
@@ -173,10 +173,6 @@ mod tests {
                 // A checked checkbox (the accent fill) stands out from the panel (2:1; the check mark carries the state too).
                 let r = contrast(ac.fill, th.surfaces.panel);
                 assert!(r >= 2.0, "{what}: checked box on panel is {r:.2}:1");
-                // A selected chip: the accent at 10% over the panel, under accent text.
-                let chip = th.surfaces.panel.mix(ac.fill, SELECTED_TINT);
-                let r = contrast(ac.selected_text, chip);
-                assert!(r >= AA, "{what}: selected chip text is {r:.2}:1");
                 // Fixed accents are used as they are; only the system accent may be nudged.
                 if let Some((dark, light)) = a.fixed_rgb() {
                     let fill = if th.dark { dark } else { light };

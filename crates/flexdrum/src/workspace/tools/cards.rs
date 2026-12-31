@@ -123,19 +123,21 @@ impl Workspace {
         )
         .absolute()
         .size_full();
-        self.tools_ui.in_card.set(true);
         let mut layer = div().relative().size_full().child(area);
         for c in &self.settings.open_tools.cards {
             debug_assert_eq!(self.settings.open_tools.place(c.tool), Place::Card);
             let (x, y) = self.card_at(c);
             let id = format!("tool-card-{}", c.tool.id());
+            self.section_above.set(false);
+            self.tools_ui.in_card.set(Some(c.tool));
             let body = div()
                 .id(SharedString::from(format!("{id}-body")))
                 .v_flex()
                 .max_h_full()
                 .px_3()
                 .pb_3()
-                .overflow_y_scroll();
+                .overflow_y_scroll()
+                .track_scroll(self.card_scroll(c.tool));
             let card = popover_surface(cx).id(SharedString::from(id.clone()));
             let card = over_picture(card, &self.focus)
                 .w(CARD_W)
@@ -151,7 +153,7 @@ impl Workspace {
                 .child(tid(id, card));
             layer = layer.child(place);
         }
-        self.tools_ui.in_card.set(false);
+        self.tools_ui.in_card.set(None);
         if self.tools_ui.drag.is_some() {
             let ws = cx.weak_entity();
             layer = layer.child(follow_pointer(move |what, _, _, cx| {

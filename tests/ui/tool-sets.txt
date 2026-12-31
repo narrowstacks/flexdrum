@@ -1,0 +1,99 @@
+# Sets of open tools: open, save, rename, replace, delete. The picture never changes.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+click-id mode-edit
+idle 30
+expect sets=[Color, Cleanup]
+click-id tool-sets
+shot tool-sets-menu.png
+click-id tool-set-0
+expect current=- kept=[curves balance]
+expect sets=[Color*, Cleanup]
+expect undo=0 redo=0
+click-id tool-sets
+click-id tool-set-1
+expect kept=[dust noise sharpening]
+expect sets=[Color, Cleanup*]
+# A name that is taken, Esc, and a new set with the tool from the rail and a card.
+click-id rail-light
+click-id tool-pop-out-light
+click-id rail-levels
+expect current=levels
+expect sets=[Color, Cleanup]
+click-id tool-sets
+click-id tool-set-save
+expect-visible tool-set-name
+type color
+keys enter
+expect-visible tool-set-bad-name
+shot tool-sets-name.png
+keys escape
+expect-hidden tool-set-name
+# The field goes away with Edit and gives the keyboard back.
+click-id tool-sets
+click-id tool-set-save
+click-id mode-scan
+click-id mode-edit
+expect-hidden tool-set-name
+click-id tool-sets
+click-id tool-set-save
+type Night
+keys enter
+expect-hidden tool-set-name
+expect sets=[Color, Cleanup, Night*]
+click-id tool-sets
+click-id tool-set-0
+expect cards=[]
+expect sets=[Color*, Cleanup, Night]
+# From Info with the inspector scrolled, a set brings its tools into view.
+click-id rail-info
+click-id tool-sets
+click-id tool-set-2
+expect current=- kept=[dust noise sharpening levels]
+expect sets=[Color, Cleanup, Night*]
+expect-visible tool-card-light
+expect undo=0 redo=0
+# The submenus, from the keyboard: Rename, Replace, Delete.
+click-id tool-sets
+keys up up right
+wait 100
+shot tool-sets-rename.png
+click-id tool-set-rename-1
+expect-visible tool-set-name
+type Dusting
+click-id tool-set-ok
+expect status: Saved the set
+shot tool-sets-renamed.png
+click-id rail-film
+click-id tool-sets
+keys up up up right
+wait 100
+click-id tool-set-replace-0
+expect sets=[Color*
+click-id tool-sets
+keys up right
+wait 100
+click-id tool-set-delete-2
+expect status: Deleted the set "Night"
+expect undo=0 redo=0
+# With no tool open there is nothing to save.
+click-id tool-sets
+click-id tool-set-1
+click-id rail-dust
+click-id rail-noise
+click-id rail-sharpening
+expect kept=[] cards=[]
+click-id tool-sets
+click-id tool-set-save
+expect-hidden tool-set-name
+keys escape
+# The last tool can close while the name is typed.
+click-id rail-film
+click-id tool-sets
+click-id tool-set-save
+type Late
+click-id rail-film
+click-id tool-set-ok
+expect-visible tool-set-bad-name
+expect sets=[Color, Dusting]

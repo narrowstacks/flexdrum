@@ -36,6 +36,7 @@ mod export_sheet;
 mod file_default;
 mod file_drop;
 mod filmstrip;
+mod find;
 mod firmware;
 mod focus;
 mod focus_check;
@@ -187,6 +188,8 @@ struct BeforeOf {
 /// window renders and saves for it.
 struct Doc {
     open: OpenDoc,
+    /// The tools whose eye is off.
+    tools_off: tools::ToolsOff,
     rendered: Option<Arc<RenderImage>>,
     histogram: Option<Arc<Histogram>>,
     /// The rendered picture's subsample in the output space, for the histogram of a crop.
@@ -334,6 +337,7 @@ impl Doc {
             clipping: None,
             dust: None,
             dust_for: None,
+            tools_off: Default::default(),
             focus: None,
             measuring_focus: false,
             best_dpi: Default::default(),
@@ -478,7 +482,7 @@ impl Doc {
     /// The render turned back to film orientation, for the holder editor; kept until the next
     /// render.
     fn film_image(&self) -> Option<Arc<RenderImage>> {
-        let rendered = self.rendered.as_ref()?;
+        let rendered = self.whole_picture()?;
         let o = self.orientation();
         if o == Orient::IDENTITY {
             return Some(rendered.clone());
@@ -498,7 +502,7 @@ impl Doc {
     /// A picture of crop `n` as its scan will come out, at most `side` pixels across; cut
     /// from the current render and kept until the render or the crop changes.
     fn crop_thumb(&self, n: usize, side: u32) -> Option<Arc<RenderImage>> {
-        let rendered = self.rendered.as_ref()?;
+        let rendered = self.whole_picture()?;
         let display = self.orientation();
         let c = self.crops().get(n)?;
         let key = ThumbKey {
@@ -616,6 +620,8 @@ enum Gesture {
     },
     /// Dragging on the navigator: the view follows the pointer.
     Navigate,
+    /// Bending the curve at the tone that the press found (its point is in `ToneUi::bend`).
+    Bend,
     /// Painting a dust mask stroke (the points are in `DustUi::stroke`).
     Brush,
 }
@@ -838,6 +844,7 @@ pub struct Workspace {
     view_more_open: bool,
     /// The panel over the picture: Setups or History.
     side: Option<side_panel::SidePanel>,
+    find: find::FindUi,
     /// Where each inspector tab not shown now was scrolled to.
     tab_scroll: std::collections::HashMap<inspector::InspectorTab, Point<Pixels>>,
     inspector_pins: inspector::pinned::Pins,
@@ -917,6 +924,8 @@ pub struct Workspace {
     balance: balance::BalanceUi,
     tools_ui: tools::ToolsUi,
     inspector_width: inspector_width::InspectorWidth,
+    /// The panel of tools drawn now has a section already: the next one gets a line above it.
+    section_above: Cell<bool>,
     tone: tone::ToneUi,
     levels: levels_editor::LevelsUi,
     roll_ui: roll::RollUi,
@@ -1202,6 +1211,7 @@ impl Workspace {
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
             side: None,
+            find: Default::default(),
             tab_scroll: Default::default(),
             inspector_pins: Default::default(),
             clipboard: None,
@@ -1250,6 +1260,7 @@ impl Workspace {
             balance: balance::BalanceUi::new(cx),
             tools_ui: tools::ToolsUi::new(cx),
             inspector_width: inspector_width::InspectorWidth::new(cx),
+            section_above: Cell::new(false),
             neg_ui: Default::default(),
             tone: Default::default(),
             levels: Default::default(),

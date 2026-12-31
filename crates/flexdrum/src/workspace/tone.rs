@@ -19,7 +19,10 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::*;
 
+mod bend;
+
 use super::Workspace;
+use super::help_panel::help_area;
 use super::panels::RIGHT_W;
 use super::prefs::NeutralPreset;
 use super::testid::tid;
@@ -43,6 +46,9 @@ pub(super) enum ToneTool {
     /// FlexColor's gradation point picker: marks the clicked tone on the shown curve. Stays out
     /// until put away, so several tones can be found.
     Curve,
+    /// A drag up or down on the picture moves the shown curve at the tone under the pointer (see
+    /// [`bend`]). Stays out until put away.
+    Bend,
     /// FlexColor's dominant color picker: the clicked color picks the hue region selective color
     /// edits, and shows how the correction changes it.
     Hue,
@@ -144,6 +150,7 @@ pub(super) struct ToneUi {
     pub hue_sample: Option<[u16; 3]>,
     curve_bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<CurveDrag>,
+    bend: Option<bend::Bend>,
     /// The curve point that the arrow keys move: its document, curve and position. A point that
     /// is no longer there (a reset, an undo) is not selected.
     point: Option<(u64, usize, (i64, i64))>,
@@ -327,6 +334,12 @@ impl Workspace {
     pub(super) fn toggle_tone_tool(&mut self, t: ToneTool, cx: &mut Context<Self>) {
         self.tone.tool = (self.tone.tool != Some(t)).then_some(t);
         if self.tone.tool.is_some() {
+            self.show_all_tools(|_| true, cx);
+            if t == ToneTool::Bend {
+                // They use a drag on the picture too.
+                self.put_brush_away();
+                self.end_cropping(cx);
+            }
             self.dens.on = false;
             self.close_target();
             self.neg_ui.picking = false;
@@ -334,12 +347,21 @@ impl Workspace {
                 ToneTool::Shadow => t!("status-pick-shadow"),
                 ToneTool::Highlight => t!("status-pick-highlight"),
                 ToneTool::Curve => t!("status-pick-curve"),
+                ToneTool::Bend => t!("status-bend-curve"),
                 ToneTool::Hue => t!("status-pick-hue"),
             };
         } else {
-            self.tone.marker = None;
+            self.end_picks();
         }
         cx.notify();
+    }
+
+    /// Turns the pickers off, those of the tones and of the neutral point.
+    pub(super) fn end_picks(&mut self) {
+        self.tone.tool = None;
+        self.tone.marker = None;
+        self.tone.bend = None;
+        self.neg_ui.picking = false;
     }
 
     /// Whether a click in the viewer goes to a tone picker.
@@ -361,7 +383,10 @@ impl Workspace {
             return cx.notify();
         };
         match t {
-            ToneTool::Curve => self.mark_on_curve(i, rect),
+            // A press that bends goes to `bend_down`.
+            ToneTool::Curve | ToneTool::Bend => {
+                self.mark_on_curve(i, rect);
+            }
             ToneTool::Hue => {
                 self.tone.tool = None;
                 let patch = tone::patch(self.docs[i].pixels(), rect);
@@ -390,18 +415,24 @@ impl Workspace {
         self.tone.marker.filter(|m| m.0 == id).map(|m| m.1)
     }
 
-    /// Marks the tone of a film-space area of document `i` on the shown curve.
-    pub(super) fn mark_on_curve(&mut self, i: usize, rect: Region) {
-        let s = self.docs[i].setting();
-        let k = if develop::is_gray(&s) {
+    /// The curve that Curves shows for document `i`. A gray picture has one curve.
+    fn shown_curve(&self, i: usize) -> usize {
+        if develop::is_gray(&self.docs[i].setting()) {
             0
         } else {
             self.tone.curve
-        };
+        }
+    }
+
+    /// Marks the tone of a film-space area of document `i` on the shown curve, and returns it.
+    pub(super) fn mark_on_curve(&mut self, i: usize, rect: Region) -> i64 {
+        let s = self.docs[i].setting();
+        let k = self.shown_curve(i);
         let patch = tone::patch(self.docs[i].pixels(), rect);
         let v = tone::curve_input(&s, self.docs[i].doc().dark_std_dev(), &patch, k);
         self.tone.marker = Some((self.docs[i].id, v));
         self.status = t!("status-tone-marked", value = v);
+        v
     }
 
     /// The black and white point pickers of the levels: the tone of a film-space area of
@@ -536,7 +567,9 @@ impl Workspace {
     }
 
     fn reset_curve(&mut self, cx: &mut Context<Self>) {
-        let k = self.tone.curve;
+        let Some(k) = self.selected.map(|i| self.shown_curve(i)) else {
+            return;
+        };
         self.edit_selected(Step::New, cx, |s| {
             tone::set_curve(&mut s.correction, k, &[])
         });
@@ -548,7 +581,7 @@ impl Workspace {
         let (Some(i), Some(v)) = (self.selected, self.curve_marker()) else {
             return;
         };
-        let k = self.tone.curve;
+        let k = self.shown_curve(i);
         let s = self.docs[i].setting();
         // Old files can hold a curve with no points.
         let mut pts = tone::normalize(&tone::curve(&s.correction, k));
@@ -581,7 +614,7 @@ impl Workspace {
     fn curve_down(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let Some(i) = self.selected else { return };
-        let k = self.tone.curve;
+        let k = self.shown_curve(i);
         let setting = self.docs[i].setting();
         let pts = tone::curve(&setting.correction, k);
         let (x, y) = self.curve_point(ev.position);
@@ -658,36 +691,37 @@ impl Workspace {
         let Some(d) = self.tone.drag.clone() else {
             return;
         };
-        // The picture or the curve changed in mid-drag: the points are not this one's.
-        let shown = self.selected.map(|i| self.docs[i].id);
-        if shown != Some(d.doc) || self.tone.curve != d.curve {
+        if !self.drag_curve_point(&d, (x, y), cx) {
             self.tone.drag = None;
-            return;
+        }
+    }
+
+    /// Takes the point of a drag to `to`, or as near as its neighbors let it. False when the
+    /// picture or the curve changed in mid-drag: the points are not this one's.
+    fn drag_curve_point(&mut self, d: &CurveDrag, to: (i64, i64), cx: &mut Context<Self>) -> bool {
+        let shown = (self.selected).map(|i| (self.docs[i].id, self.shown_curve(i)));
+        if shown != Some((d.doc, d.curve)) {
+            return false;
         }
         let mut pts = d.others.clone();
-        pts.insert(d.rank, (x, y));
-        let Some(pts) = move_point(&pts, d.rank, (x, y)) else {
-            return;
-        };
-        let k = self.tone.curve;
-        self.tone.point = Some((d.doc, k, pts[d.rank]));
-        self.edit_selected(Step::Continue, cx, |s| {
-            tone::set_curve(&mut s.correction, k, &pts)
-        });
+        pts.insert(d.rank, to);
+        if let Some(pts) = move_point(&pts, d.rank, to) {
+            self.tone.point = Some((d.doc, d.curve, pts[d.rank]));
+            self.edit_selected(Step::Continue, cx, |s| {
+                tone::set_curve(&mut s.correction, d.curve, &pts)
+            });
+        }
+        true
     }
 
     /// The curve point that the arrow keys move (its place among the shown curve's points), while
     /// the curve editor is on screen.
     fn selected_point(&self) -> Option<usize> {
         let (doc, k, at) = self.tone.point?;
-        let d = &self.docs[self.selected?];
+        let i = self.selected?;
+        let d = &self.docs[i];
         let s = d.setting();
-        let shown = if develop::is_gray(&s) {
-            0
-        } else {
-            self.tone.curve
-        };
-        if d.id != doc || k != shown || !self.tool_shown(Tool::Curves) {
+        if d.id != doc || k != self.shown_curve(i) || !self.tool_shown(Tool::Curves) {
             return None;
         }
         let pts = tone::curve(&s.correction, k);
@@ -775,13 +809,13 @@ impl Workspace {
     }
 
     /// The shown curve at 0..255, from its control points (cached while they stay the same).
-    fn curve_samples(&self, pts: &[(i64, i64)], s: &ImageSetting) -> Rc<Vec<f32>> {
+    fn curve_samples(&self, pts: &[(i64, i64)]) -> Rc<Vec<f32>> {
         if let Some((key, v)) = &*self.tone.samples.borrow()
             && key == pts
         {
             return v.clone();
         }
-        let t = curves::gradation(&s.correction.gradation(self.tone.curve));
+        let t = curves::point_curve(pts);
         let v: Rc<Vec<f32>> = Rc::new(
             (0..=LEVEL_MAX as usize)
                 .map(|x| t[(x << 6).min(curves::MAX as usize)] as f32 / curves::MAX as f32)
@@ -859,13 +893,8 @@ impl Workspace {
             return panel;
         };
         let classic = develop::engine(&setting) == EngineKind::Classic;
-        let (head, open) = self.header_with_help(
-            "Levels",
-            IconName::Contrast,
-            Some(t!("levels-help").into()),
-            None,
-            cx,
-        );
+        let (head, open) =
+            self.header_with_help("Levels", Some(t!("levels-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;
@@ -1064,7 +1093,6 @@ impl Workspace {
         }
         let (head, open) = self.header_with_help(
             "OutputLevels",
-            IconName::SlidersHorizontal,
             Some(t!("output-levels-help").into()),
             None,
             cx,
@@ -1155,13 +1183,8 @@ impl Workspace {
         };
         let setting = self.docs[i].setting();
         let p = palette(cx);
-        let (head, open) = self.header_with_help(
-            "Curves",
-            IconName::Spline,
-            Some(t!("curves-help").into()),
-            None,
-            cx,
-        );
+        let (head, open) =
+            self.header_with_help("Curves", Some(t!("curves-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;
@@ -1195,7 +1218,7 @@ impl Workspace {
             panel = panel.child(div().pb_1().child(seg));
         }
         let pts = tone::curve(&setting.correction, k);
-        let samples = self.curve_samples(&pts, &setting);
+        let samples = self.curve_samples(&pts);
         let color: Hsla = match k {
             1..=6 => rgba(CHANNEL_INK[k - 1]).into(),
             _ => p.fg,
@@ -1355,7 +1378,7 @@ impl Workspace {
                 })),
         ));
         let edited = !tone::is_identity(&pts);
-        let mut row = div().h_flex().gap_1().pt_1().child(tid(
+        let mut row = div().h_flex().flex_wrap().gap_1().pt_1().child(tid(
             "pick-curve",
             self.pick_button(
                 "pick-curve",
@@ -1366,7 +1389,21 @@ impl Workspace {
             )
             .on_click(cx.listener(|this, _, _, cx| this.toggle_tone_tool(ToneTool::Curve, cx))),
         ));
-        if marker.is_some() {
+        row = row.child(tid(
+            "bend-curve",
+            help_area(
+                "bend-curve",
+                button("bend-curve", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .icon(icon(IconName::ArrowUpDown))
+                    .label(t!("curves-bend"))
+                    .tooltip(t!("curves-bend", "tooltip"))
+                    .toggle_on(self.bending(), IconName::ArrowUpDown, cx)
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.toggle_tone_tool(ToneTool::Bend, cx)),
+                    ),
+            ),
+        ));
+        if marker.is_some() && !self.bending() {
             row = row.child(tid(
                 "curve-add-marker",
                 button(
@@ -1381,7 +1418,7 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.add_marker_point(cx))),
             ));
         }
-        row = row.child(tid(
+        let mut edits = div().h_flex().gap_1().child(tid(
             "curve-reset",
             button("curve-reset", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::RotateCcw))
@@ -1391,7 +1428,7 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.reset_curve(cx))),
         ));
         let any = tone::has_curves(&setting.correction);
-        row = row.child(tid(
+        edits = edits.child(tid(
             "curve-save",
             button("curve-save", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::BookmarkPlus))
@@ -1412,7 +1449,7 @@ impl Workspace {
             .text_role(TextRole::Caption, cx)
             .text_color(p.muted)
             .pt_1();
-        panel.child(row).child(match note {
+        panel.child(row).child(edits).child(match note {
             Some(note) => tid("curve-readout", line.child(note)).into_any_element(),
             None => line.into_any_element(),
         })

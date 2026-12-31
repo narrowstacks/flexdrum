@@ -618,6 +618,14 @@ impl Workspace {
             }
             return cx.notify();
         }
+        if !pan && self.bending() {
+            if let Some(p) = self.to_image_coords(ev.position)
+                && self.bend_down(p, ev.position.y, cx)
+            {
+                self.gesture = Some(Gesture::Bend);
+            }
+            return cx.notify();
+        }
         if !pan && self.tone_picking() {
             if let Some(p) = self.to_image_coords(ev.position) {
                 self.tone_pick_at(p, ev.modifiers.alt, cx);
@@ -767,6 +775,9 @@ impl Workspace {
         if matches!(g, Gesture::Navigate) {
             return self.center_on(local, cx);
         }
+        if matches!(g, Gesture::Bend) {
+            return self.bend_move(ev.position.y, cx);
+        }
         let Some(p) = self.to_image_coords(ev.position) else {
             return;
         };
@@ -856,7 +867,7 @@ impl Workspace {
                 self.move_mark(index, (orig.0 + p.0 - grab.0, orig.1 + p.1 - grab.1));
                 return self.notify_viewer(cx);
             }
-            Gesture::Navigate => {}
+            Gesture::Navigate | Gesture::Bend => {}
             Gesture::Brush => {
                 if let Some((_, _, w, h)) = self.selected_rect() {
                     self.brush_move(p, w, h);
@@ -903,6 +914,9 @@ impl Workspace {
         if let (Gesture::Sample { anchor, to }, Some((_, _, w, h))) = (g, self.selected_rect()) {
             let click = is_click(((to.0 - anchor.0) * w, (to.1 - anchor.1) * h));
             self.dens_sample(anchor, to, click);
+        }
+        if let Gesture::Bend = g {
+            self.bend_up();
         }
         if let Gesture::MoveMark { .. } = g {
             self.measure_target(cx);
@@ -1610,6 +1624,10 @@ impl Workspace {
         v = v.children(self.target_overlays((x, y, w, h), cx));
         if self.dens.on || self.neg_ui.picking || self.tone_picking() {
             v = v.cursor_crosshair();
+        }
+        // The curve moves up and down here, which is not what a picker does.
+        if self.bending() {
+            v = v.cursor_ns_resize();
         }
         v = v
             .children(self.preview_resolution_hint(cx))

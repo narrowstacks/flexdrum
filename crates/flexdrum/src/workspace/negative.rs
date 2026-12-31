@@ -196,6 +196,7 @@ impl Workspace {
     pub(super) fn toggle_wb_pick(&mut self, cx: &mut Context<Self>) {
         self.neg_ui.picking = !self.neg_ui.picking;
         if self.neg_ui.picking {
+            self.show_all_tools(|_| true, cx);
             self.dens.on = false;
             self.close_target();
             self.tone.tool = None;
@@ -658,8 +659,7 @@ impl Workspace {
             t!("negative-match-note"),
             t!("negative-lut-note")
         );
-        let (head, open) =
-            self.header_with_help("Negative", IconName::Layers, Some(help.into()), None, cx);
+        let (head, open) = self.header_with_help("Negative", Some(help.into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

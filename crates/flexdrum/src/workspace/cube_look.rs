@@ -103,8 +103,7 @@ impl Workspace {
         if !develop::takes_lut(&setting) {
             return panel;
         }
-        let (head, open) =
-            self.header_with_help("Lut", IconName::Box, Some(t!("lut-help").into()), None, cx);
+        let (head, open) = self.header_with_help("Lut", Some(t!("lut-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

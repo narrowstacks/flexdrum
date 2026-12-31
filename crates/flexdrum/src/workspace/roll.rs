@@ -783,7 +783,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let p = palette(cx);
-        let (head, open) = self.header("Roll", IconName::Film, None, cx);
+        let (head, open) = self.header("Roll", None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

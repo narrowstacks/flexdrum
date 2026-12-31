@@ -6,6 +6,9 @@ mod cards;
 mod changed;
 mod place;
 mod rail;
+mod sets;
+mod sets_menu;
+mod without;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -19,6 +22,8 @@ use gpui_kit::*;
 
 pub(super) use place::OpenTools;
 use place::Place;
+pub(super) use sets::ToolSets;
+pub(super) use without::ToolsOff;
 
 use super::help_panel::help_area;
 use super::inspector::{InspectorTab, section_title};
@@ -163,7 +168,6 @@ impl Tool {
         TOOLS.iter().find(|d| d.section == id).map(|d| d.tool)
     }
 
-    /// Stable id for test ids; never shown.
     /// The tool that shows a slider with this conversion. Print has its Midtone in Levels, where
     /// its own tone sliders are in Light.
     pub fn of_knob(k: &Knob, engine: EngineKind) -> Tool {
@@ -184,6 +188,7 @@ impl Tool {
         }
     }
 
+    /// Stable id for test ids; never shown.
     pub fn id(self) -> String {
         self.def().section.to_lowercase()
     }
@@ -199,6 +204,23 @@ impl Tool {
             "Color" => Tool::Balance,
             "Detail" => Tool::Noise,
             _ => Tool::Film,
+        }
+    }
+
+    /// Other names to find it by, FlexColor's too, with a comma between them.
+    pub fn other_names(self) -> String {
+        match self {
+            Tool::Film => t!("tool-names-film"),
+            Tool::Light => t!("tool-names-light"),
+            Tool::Levels => t!("tool-names-levels"),
+            Tool::Curves => t!("tool-names-curves"),
+            Tool::Balance => t!("tool-names-balance"),
+            Tool::Color => t!("tool-names-color"),
+            Tool::Negative => t!("tool-names-negative"),
+            Tool::Lut => t!("tool-names-lut"),
+            Tool::Noise => t!("tool-names-noise"),
+            Tool::Sharpening => t!("tool-names-sharpening"),
+            Tool::Dust => t!("tool-names-dust"),
         }
     }
 
@@ -275,9 +297,12 @@ pub(super) struct ToolsUi {
     drag: Option<cards::CardDrag>,
     /// The press that just ended moved a card: its click must not fold the tool.
     moved: bool,
-    /// The sections drawn now go in a card, not in the inspector.
-    in_card: Cell<bool>,
+    /// The tool whose card is drawn now. None: the sections go in the inspector.
+    in_card: Cell<Option<Tool>>,
+    /// The scroll of each tool's card, in the order of [`TOOLS`].
+    card_scroll: [ScrollHandle; TOOLS.len()],
     rail: rail::RailUi,
+    naming: Option<sets_menu::Naming>,
 }
 
 impl ToolsUi {
@@ -286,8 +311,10 @@ impl ToolsUi {
             area: Rc::default(),
             drag: None,
             moved: false,
-            in_card: Cell::new(false),
+            in_card: Cell::new(None),
+            card_scroll: Default::default(),
             rail: rail::RailUi::new(cx),
+            naming: None,
         }
     }
 }
@@ -335,7 +362,7 @@ impl Workspace {
         let Some(why) = why_not(tool, setting.as_ref()) else {
             return (def.draw)(self, panel, cx);
         };
-        let (head, open) = self.header(def.section, def.icon, None, cx);
+        let (head, open) = self.header(def.section, None, cx);
         let note = open.then(|| {
             tid(
                 format_args!("tool-unavailable-{}", tool.id()),
@@ -356,9 +383,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let p = palette(cx);
-        let mut any = false;
         for tool in self.settings.open_tools.at_top() {
-            any = true;
             let id = format!("kept-{}", tool.id());
             let block = div().id(SharedString::from(id.clone())).v_flex();
             let block = self
@@ -369,9 +394,6 @@ impl Workspace {
                     this.save_settings(cx);
                 }));
             panel = panel.child(tid(id, block));
-        }
-        if any {
-            panel = panel.child(div().mt_3().h(px(1.)).flex_shrink_0().bg(p.border));
         }
         panel
     }
@@ -399,7 +421,20 @@ impl Workspace {
 
     /// Whether the section title drawn now goes in a card.
     pub(super) fn drawing_card(&self) -> bool {
-        self.tools_ui.in_card.get()
+        self.tools_ui.in_card.get().is_some()
+    }
+
+    fn card_scroll(&self, tool: Tool) -> &ScrollHandle {
+        let n = TOOLS.iter().position(|d| d.tool == tool);
+        &self.tools_ui.card_scroll[n.expect("every tool is in TOOLS")]
+    }
+
+    /// The scroll of the panel that the tool drawn now goes in.
+    pub(super) fn tool_scroll(&self) -> &ScrollHandle {
+        match self.tools_ui.in_card.get() {
+            Some(tool) => self.card_scroll(tool),
+            None => &self.inspector_scroll,
+        }
     }
 
     /// The width of the panel that the tool drawn now goes in.
@@ -410,7 +445,7 @@ impl Workspace {
         }
     }
 
-    /// The buttons at the end of a tool's title: keep it open, and take it out into a card.
+    /// The buttons at the end of a tool's title: leave it out of the view, keep it open, and take it out into a card.
     pub(super) fn title_buttons(&self, tool: Tool, cx: &mut Context<Self>) -> Div {
         let id = tool.id();
         let place = self.settings.open_tools.place(tool);
@@ -460,7 +495,9 @@ impl Workspace {
                     }
                 })),
         );
-        row.children(keep).child(card)
+        row.children(self.eye_button(tool, cx))
+            .children(keep)
+            .child(card)
     }
 
     /// What a drag of a tool's title does: it moves a card, or gives a kept tool a new place.
@@ -501,10 +538,12 @@ impl Workspace {
             .map(|c| format!("{}@{:.0},{:.0}", c.tool.id(), c.x, c.y))
             .collect();
         format!(
-            "tools: current={current} kept=[{}] cards=[{}] curves-shown={}\n",
+            "tools: current={current} kept=[{}] cards=[{}] curves-shown={} off={} sets={}\n",
             kept.join(" "),
             cards.join(" "),
-            self.tool_shown(Tool::Curves)
+            self.tool_shown(Tool::Curves),
+            self.tools_off_state(),
+            self.sets_state()
         )
     }
 }

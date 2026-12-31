@@ -149,9 +149,8 @@ impl Workspace {
                 .id(SharedString::from(format!("value-{test_id}")))
                 .text_role(TextRole::Caption, cx)
                 .numeric()
-                .text_color(p.muted)
+                .text_color(p.fg)
                 .cursor_text()
-                .hover(|d| d.text_color(p.fg))
                 .child(shown)
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.open_value_entry(id, window, cx)),

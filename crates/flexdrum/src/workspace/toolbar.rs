@@ -269,7 +269,7 @@ impl Workspace {
             .children(self.regions.as_ref().map(|r| r.job_pill()))
             .child(self.save_split(doc, cx))
             .when(mode == super::Mode::Edit, |b| {
-                b.child(self.side_buttons(cx))
+                b.child(self.find_button(cx)).child(self.side_buttons(cx))
             })
             .child(control(
                 "export",
@@ -407,6 +407,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = palette(cx);
+        let tools_off = self.tools_off_note(cx);
         let progress = self.progress(cx);
         // The Details link shows when the text is probably cut short; a click on the text
         // opens the same card either way (issue 755).
@@ -466,6 +467,7 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.open_status_details(cx))),
                 ))
             });
+        bar = bar.children(tools_off);
         if let Some((f, msg)) = progress {
             // A batch's percentage is on the Scan button; previews only show it here.
             if self.batch_progress(cx).is_none() {

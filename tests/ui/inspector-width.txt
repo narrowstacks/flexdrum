@@ -49,7 +49,7 @@ double-click-id inspector-edge
 # The keyboard: from the value of Exposure, Shift+Tab goes back over the buttons before it.
 open-tool light
 click-id value-exp
-keys shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab
+keys shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab
 keys left
 expect inspector width: 310 saved=310
 shot inspector-focus.png

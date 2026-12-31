@@ -702,13 +702,8 @@ impl Workspace {
         };
         let p = palette(cx);
         // What the numbers mean goes in the section's info card (issue 721).
-        let (head, open) = self.header_with_help(
-            "Densitometer",
-            IconName::Pipette,
-            Some(t!("dens-frame-note").into()),
-            None,
-            cx,
-        );
+        let (head, open) =
+            self.header_with_help("Densitometer", Some(t!("dens-frame-note").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

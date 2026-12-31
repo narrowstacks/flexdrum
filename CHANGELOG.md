@@ -6,6 +6,11 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- **Sets** below the tools in Edit opens the tools for a job with one click. **Color** and **Cleanup** are there at the start, and you can save your own ([#945](https://github.com/narrowstacks/flexdrum/pull/945)).
+- Click **Bend on picture** in **Curves**, then drag up or down on the picture to move the curve at that tone ([#944](https://github.com/narrowstacks/flexdrum/pull/944)).
+- Click the eye in the title of a tool in Edit to see the picture without that tool. Your files and exports do not change ([#943](https://github.com/narrowstacks/flexdrum/pull/943)).
+- Press **⌘K** (**Ctrl+K** on Windows and Linux) in Edit, or click **Find a tool** in the toolbar, and type a name to go to a tool, a slider or a menu command. FlexColor's names, such as "gradation", work too ([#942](https://github.com/narrowstacks/flexdrum/pull/942)).
+- The panels are quieter, so the picture and the values stand out: section titles have no icon, a selected option is gray and not in the accent color, and the reset button of a slider shows only when you can use it ([#941](https://github.com/narrowstacks/flexdrum/pull/941)).
 - Drag the left edge of the inspector to make it wider or narrower, for longer sliders and a bigger curve. Double-click the edge for the normal width ([#940](https://github.com/narrowstacks/flexdrum/pull/940)).
 - The histogram in Edit is a slim strip, so the tools have more room. Click its bars to show the full histogram ([#939](https://github.com/narrowstacks/flexdrum/pull/939)).
 - **Setups** and **History** are buttons in the toolbar in Edit, and each opens a panel over the picture, so the tools stay in view ([#725](https://github.com/narrowstacks/flexdrum/issues/725), [#938](https://github.com/narrowstacks/flexdrum/pull/938)).

@@ -9,11 +9,12 @@ use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::workspace::testid::{Tagged, tid};
 
 /// A panel section title in sentence case at the header role (13 px semibold): the chevron when
-/// it can collapse, then the section's icon and the title. Callers add an info icon after it.
+/// it can collapse, then the title. `state` is an icon that tells a state (the archive's health); a
+/// title has none for its looks. Callers add an info icon after it.
 pub fn section_header(
     id: impl Into<ElementId>,
     title: &str,
-    icon_name: Option<IconName>,
+    state: Option<IconName>,
     collapsed: Option<bool>,
     cx: &App,
 ) -> Tagged<Stateful<Div>> {
@@ -42,9 +43,7 @@ pub fn section_header(
                     div().child(chevron.xsmall()),
                 ))
             })
-            .when_some(icon_name, |d, n| {
-                d.child(icon(n).xsmall().text_color(p.muted))
-            })
+            .when_some(state, |d, n| d.child(icon(n).xsmall().text_color(p.muted)))
             .child(title.to_string()),
     )
 }

@@ -3,9 +3,11 @@ title: Develop a scan
 description: The tools of Edit, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
+elements: tool-sets, find-tool, bend-curve, tool-eye, tools-off, inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
 ---
 In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
+
+![The Edit window: the picture in the middle, the tools Curves and Color balance at its right, and the rail with all tools at the right edge.](img/edit.webp)
 
 The rail on the right side of the inspector has all tools. Click a tool to open it. It replaces the tool that was open before. Click it again to close it.
 
@@ -23,6 +25,14 @@ A dot next to an icon tells you that the tool has changes on the selected pictur
 
 To use the rail with the keyboard, press Shift+Tab until it has the focus. Press the up and down arrow keys to move, and press Enter to open or close a tool.
 
+### Find a tool by its name
+
+1. Click **Find a tool** in the toolbar, select **View > Find a Tool**, or press **⌘K** (**Ctrl+K** on Windows and Linux).
+2. Type a part of a name. The list shows the tools, the sliders and the menu commands that match.
+3. Press the up or down arrow key to go to a result, and press Enter to open it. You can also click it.
+
+A tool opens in Edit, and the inspector scrolls to a slider and marks it for a moment. The list also knows some names of FlexColor. For example, "gradation" finds **Curves** and "texture" finds **Sharpening**. A dimmed result does nothing now, and the list shows why. Press Esc to close the list.
+
 ### Make the inspector wider
 
 Drag the left edge of the inspector to make it wider or narrower. A wide inspector has longer sliders, and the curve gets larger. Double-click the edge for the normal width. With the keyboard, press Shift+Tab until the edge has the focus, then press the left or right arrow key. Hold Shift for larger steps.
@@ -36,6 +46,8 @@ A tool can stay open when you open a different one. Use the two buttons at the e
 - The pin keeps the tool open at the top of the tools. Click it again to let the tool go. A click on the tool in the rail also closes it. You can pin more than one tool, and you can drag a title to change their order.
 - The card button moves the tool to a card over the picture. Drag the title of the card to move it. To put the tool back in the inspector, click the button in the title of the card.
 
+![Curves and Color balance are pinned in the inspector, and Light is in a card over the picture.](img/edit-cards.webp)
+
 Click the title of a tool to fold it, also when it is pinned or in a card. Flexdrum keeps your pinned tools and cards when you close it. The cards show in Edit only, and **View > Hide Panels** hides them too.
 
 When you scroll the tools, the name of the section at the top stays in view. Click it to go back to the start of that section.
@@ -45,7 +57,29 @@ Under the tools, a shelf stays in view when you scroll:
 - **Reset** sets all adjustments of the selected pictures back to the look of a new scan. The arrow next to it resets one part only, or everything. The section **Reset** below explains each one.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
-Each slider shows its label, its value and a reset button on one row. Click the reset button, or double-click the slider, to set it back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
+Each slider shows its label and its value on one row. A reset button shows at the end of the row when the value is changed, or when the pointer is on the row. Click the reset button, or double-click the slider, to set it back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
+
+### Save sets of tools
+
+A set opens the tools for one job together and closes the others. It changes only which tools show. It never changes the picture.
+
+Click **Sets** below the rail and select a set. Flexdrum has two sets at the start: **Color** has **Curves** and **Color balance**, and **Cleanup** has **Dust**, **Noise reduction** and **Sharpening**. A check mark shows the set that is open now.
+
+To make your own set:
+
+1. Open the tools that you use together. Pin them, or move them to cards.
+2. Click **Sets** and select **Save open tools...**.
+3. Type a name and press Enter.
+
+The menu also has **Replace with open tools**, **Rename** and **Delete** for each set.
+
+### See the picture without one tool
+
+Click the eye in the title of a tool to see what the tool does to the picture. The viewer then shows the picture without that tool. Click the eye again to show the tool. You can turn off more than one tool.
+
+This changes only what you see. The file, the history, exports and thumbnails stay the same. The status bar shows the names of the tools that are off, and a click there shows them all again. The tools also come back when you select another picture or leave Edit. If you change a tool that is off, it comes back at once.
+
+**Levels** and **Curves** also have a switch below the title. That switch is different: it changes the file and your exports.
 
 ## Reset
 
@@ -157,6 +191,8 @@ The FlexColor gradation curves, from 0 to 255. The histogram of the picture befo
 3. Double-click a point to remove it.
 
 The two end points are the black point and the white point. To make the dark tones black, drag the lower left point to the right. To make the bright tones white, drag the upper right point to the left. To make black lighter or white darker, drag an end point up or down. Double-click an end point to put it back in its corner.
+
+To change a tone where you see it in the picture, click **Bend on picture** below the curve. The pointer changes to an arrow that points up and down. Then press on the picture and drag up or down: the curve moves at that tone. If the curve has a point near the tone, that point moves. If not, the curve gets a new point. A click with no drag only marks the tone on the curve. To stop, press Esc or click the button again. While it is on, the mouse wheel still zooms, and a drag with the middle button or with Alt held still moves the picture.
 
 To move a point one level at a time, click it and press an arrow key. Hold Shift to move it 10 levels.
 

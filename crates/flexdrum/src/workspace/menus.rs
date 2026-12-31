@@ -135,6 +135,7 @@ declare_actions! {
     "View" ModeScan crate::t!("action-mode-scan");
     "View" ModeLibrary crate::t!("action-mode-library");
     "View" ModeEdit crate::t!("action-mode-edit");
+    "View" FindTool crate::t!("action-find-tool");
     "View" ZoomIn crate::t!("action-zoom-in");
     "View" ZoomOut crate::t!("action-zoom-out");
     "View" ZoomFit crate::t!("action-zoom-fit");
@@ -312,8 +313,9 @@ impl Workspace {
         self.save_settings(cx);
     }
 
-    /// Rebuilds the menu bar so checkmarks and disabled items follow the window's state.
-    pub(super) fn refresh_menus(&self, cx: &mut App) {
+    /// The window's menus, each with its id. Checkmarks and disabled items follow the window's
+    /// state.
+    fn menu_tree(&self) -> Vec<(&'static str, Menu)> {
         let s = &self.settings;
         let doc = self.selected.is_some();
         let has_crops = self
@@ -499,6 +501,8 @@ impl Workspace {
                 menu_item(ModeLibrary).checked(self.mode() == super::Mode::Library),
                 menu_item(ModeEdit).checked(self.mode() == super::Mode::Edit),
                 MenuItem::separator(),
+                menu_item(FindTool).disabled(self.editor.is_some()),
+                MenuItem::separator(),
                 menu_item(ZoomIn).disabled(!doc && !self.in_library()),
                 menu_item(ZoomOut).disabled(!doc && !self.in_library()),
                 menu_item(ZoomFit).disabled(!doc),
@@ -561,13 +565,50 @@ impl Workspace {
                 dialog_item(ShowWelcomeGuide),
             ],
         );
-        let menus = vec![app, file, edit, scanner, image, view, window, help];
+        vec![app, file, edit, scanner, image, view, window, help]
+    }
+
+    /// Calls `f` with each command of the menus: its menu's title, its name there, the action,
+    /// and whether it is disabled now.
+    pub(super) fn each_command(&self, mut f: impl FnMut(&str, &str, &dyn Action, bool)) {
+        fn walk(m: &Menu, off: bool, f: &mut impl FnMut(&str, &str, &dyn Action, bool)) {
+            let off = off || m.disabled;
+            for it in &m.items {
+                match it {
+                    MenuItem::Submenu(m) => walk(m, off, f),
+                    MenuItem::Action {
+                        name,
+                        action,
+                        disabled,
+                        ..
+                    } => f(&m.name, name, action.as_ref(), off || *disabled),
+                    _ => {}
+                }
+            }
+        }
+        for m in &self.shown_menus() {
+            walk(m, false, &mut f);
+        }
+    }
+
+    /// The menus as this platform lays them out.
+    fn shown_menus(&self) -> Vec<Menu> {
+        let menus = self.menu_tree();
         match &self.menu_bar {
-            None => cx.set_menus(menus.into_iter().map(|(_, m)| m).collect::<Vec<_>>()),
+            None => menus.into_iter().map(|(_, m)| m).collect(),
             // Windows and Linux: the workspace draws the menus above its toolbar.
+            Some(_) => for_windows(menus),
+        }
+    }
+
+    /// Rebuilds the menu bar so checkmarks and disabled items follow the window's state.
+    pub(super) fn refresh_menus(&self, cx: &mut App) {
+        let menus = self.shown_menus();
+        match &self.menu_bar {
+            None => cx.set_menus(menus),
             Some(bar) => {
                 GlobalState::global_mut(cx)
-                    .set_app_menus(for_windows(menus).into_iter().map(Menu::owned).collect());
+                    .set_app_menus(menus.into_iter().map(Menu::owned).collect());
                 bar.update(cx, |bar, cx| bar.reload(cx));
             }
         }
@@ -697,6 +738,7 @@ impl Workspace {
             if !had_sheet
                 && !this.busy
                 && this.gesture.is_none()
+                && !this.bending()
                 && !this.cropping()
                 && this.close_side(window, cx)
             {
@@ -805,6 +847,7 @@ impl Workspace {
             .set_mode(super::Mode::Library, cx));
         let d = on!(d, ModeEdit, |this, window, cx| this
             .set_mode(super::Mode::Edit, cx));
+        let d = on!(d, FindTool, |this, window, cx| this.toggle_find(window, cx));
         let d = on!(d, ToggleSurvey, |this, window, cx| this.toggle_survey(cx));
         let d = on!(d, ToggleCompare, |this, window, cx| this.toggle_compare(cx));
         let d = on!(d, ToggleHistogram, |this, window, cx| this

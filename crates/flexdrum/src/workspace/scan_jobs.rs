@@ -337,6 +337,9 @@ impl Workspace {
 
     pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
         self.put_mark_back();
+        if self.sheet.is_none() && self.end_bend(cx) {
+            return;
+        }
         // An open sheet or crop goes first: Esc there during a scan must not cancel the scan.
         if self.gesture.take().is_some()
             || self.sheet.take().is_some()
