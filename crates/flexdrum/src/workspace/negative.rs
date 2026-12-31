@@ -658,8 +658,7 @@ impl Workspace {
             t!("negative-match-note"),
             t!("negative-lut-note")
         );
-        let (head, open) =
-            self.header_with_help("Negative", IconName::Layers, Some(help.into()), None, cx);
+        let (head, open) = self.header_with_help("Negative", Some(help.into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

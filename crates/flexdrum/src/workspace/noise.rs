@@ -10,7 +10,6 @@ use gpui_kit::*;
 use super::Workspace;
 use super::testid::tid;
 use crate::doc::Step;
-use crate::icons::IconName;
 use crate::t;
 use crate::widgets::info::info_button;
 use crate::widgets::switch;
@@ -40,8 +39,7 @@ impl Workspace {
             Adjustments::Classic { .. } => t!("noise-classic-help"),
             _ => t!("noise-modern-help"),
         };
-        let (head, open) =
-            self.header_with_help("Noise", IconName::Grip, Some(help.into()), None, cx);
+        let (head, open) = self.header_with_help("Noise", Some(help.into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

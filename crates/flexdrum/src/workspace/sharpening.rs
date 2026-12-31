@@ -7,7 +7,6 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::testid::tid;
-use crate::icons::IconName;
 use crate::t;
 use crate::widgets::switch;
 
@@ -28,13 +27,7 @@ impl Workspace {
             Adjustments::Classic { .. } => t!("sharpen-classic-help"),
             _ => t!("sharpen-modern-help"),
         };
-        let (head, open) = self.header_with_help(
-            "Sharpening",
-            IconName::Aperture,
-            Some(help.into()),
-            None,
-            cx,
-        );
+        let (head, open) = self.header_with_help("Sharpening", Some(help.into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

@@ -323,17 +323,12 @@ impl Workspace {
         let line = t!("library-folders", count = ui.folders.len());
         sec.child(help_area(
             "lib-folders",
-            section_header(
-                "lib-folders",
-                &line,
-                Some(IconName::FolderOpen),
-                Some(!open),
-                cx,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.library.files.open = !this.library.files.open;
-                cx.notify();
-            })),
+            section_header("lib-folders", &line, None, Some(!open), cx).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.library.files.open = !this.library.files.open;
+                    cx.notify();
+                },
+            )),
         ))
         .when(open, |sec| {
             let p = palette(cx);

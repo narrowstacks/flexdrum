@@ -14,7 +14,6 @@ use super::menus::{
 use super::testid::tid;
 use super::{Workspace, tone};
 use crate::doc::Step;
-use crate::icons::IconName;
 use crate::t;
 use crate::theme::palette;
 use crate::widgets::{PadEvent, color_pad};
@@ -204,13 +203,8 @@ impl Workspace {
         if develop::is_gray(&setting) {
             return panel;
         }
-        let (head, open) = self.header_with_help(
-            "Balance",
-            IconName::Blend,
-            Some(t!("balance-help").into()),
-            None,
-            cx,
-        );
+        let (head, open) =
+            self.header_with_help("Balance", Some(t!("balance-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

@@ -28,7 +28,7 @@ impl Workspace {
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let (head, open) = self.header("Film", IconName::Film, None, cx);
+        let (head, open) = self.header("Film", None, cx);
         panel = panel.child(head);
         if open {
             let idle = self.edit_has_nothing();
@@ -111,8 +111,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let help = self.engine.description(self.film);
-        let (head, open) =
-            self.header_with_help("Conversion", IconName::Layers, Some(help.into()), None, cx);
+        let (head, open) = self.header_with_help("Conversion", Some(help.into()), None, cx);
         panel = panel.child(head);
         if open {
             let idle = self.edit_has_nothing();
@@ -184,12 +183,7 @@ impl Workspace {
                     cx,
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.auto_adjust(cx)));
-            let (head, open) = self.header(
-                "Light",
-                IconName::Sun,
-                Some(tid("auto", auto).into_any_element()),
-                cx,
-            );
+            let (head, open) = self.header("Light", Some(tid("auto", auto).into_any_element()), cx);
             panel = panel.child(head);
             if open {
                 let setting = self.selected.map(|i| self.docs[i].setting());

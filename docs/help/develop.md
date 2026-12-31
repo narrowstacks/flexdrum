@@ -45,7 +45,7 @@ Under the tools, a shelf stays in view when you scroll:
 - **Reset** sets all adjustments of the selected pictures back to the look of a new scan. The arrow next to it resets one part only, or everything. The section **Reset** below explains each one.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
-Each slider shows its label, its value and a reset button on one row. Click the reset button, or double-click the slider, to set it back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
+Each slider shows its label and its value on one row. A reset button shows at the end of the row when the value is changed, or when the pointer is on the row. Click the reset button, or double-click the slider, to set it back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
 
 ## Reset
 

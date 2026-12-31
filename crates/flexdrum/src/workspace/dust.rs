@@ -17,7 +17,6 @@ use gpui_kit::*;
 use super::testid::tid;
 use super::{Doc, Workspace};
 use crate::doc::Step;
-use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::info::info_button;
@@ -377,13 +376,7 @@ impl Workspace {
             return panel;
         };
         let p = palette(cx);
-        let (head, open) = self.header_with_help(
-            "Dust",
-            IconName::ScanSearch,
-            Some(t!("dust-help").into()),
-            None,
-            cx,
-        );
+        let (head, open) = self.header_with_help("Dust", Some(t!("dust-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

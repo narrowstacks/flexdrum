@@ -335,7 +335,7 @@ impl Workspace {
         let Some(why) = why_not(tool, setting.as_ref()) else {
             return (def.draw)(self, panel, cx);
         };
-        let (head, open) = self.header(def.section, def.icon, None, cx);
+        let (head, open) = self.header(def.section, None, cx);
         let note = open.then(|| {
             tid(
                 format_args!("tool-unavailable-{}", tool.id()),
@@ -356,9 +356,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let p = palette(cx);
-        let mut any = false;
         for tool in self.settings.open_tools.at_top() {
-            any = true;
             let id = format!("kept-{}", tool.id());
             let block = div().id(SharedString::from(id.clone())).v_flex();
             let block = self
@@ -369,9 +367,6 @@ impl Workspace {
                     this.save_settings(cx);
                 }));
             panel = panel.child(tid(id, block));
-        }
-        if any {
-            panel = panel.child(div().mt_3().h(px(1.)).flex_shrink_0().bg(p.border));
         }
         panel
     }

@@ -129,6 +129,7 @@ impl Workspace {
             debug_assert_eq!(self.settings.open_tools.place(c.tool), Place::Card);
             let (x, y) = self.card_at(c);
             let id = format!("tool-card-{}", c.tool.id());
+            self.section_above.set(false);
             let body = div()
                 .id(SharedString::from(format!("{id}-body")))
                 .v_flex()
