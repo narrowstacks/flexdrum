@@ -1,6 +1,6 @@
-//! Tone tools in the Develop tab: the classic engine's Levels section (Shadow and Highlight per
-//! channel, Auto %, cast removal and the black, gray and white point pickers), its Output levels
-//! section and the Curves section (FlexColor's seven gradation curves, for every engine, with a
+//! Tone tools in the Develop tab: the Levels section of the classic and Print engines (Shadow,
+//! Midtone and Highlight per channel and the point pickers, with the classic engine's Auto % and
+//! cast removal; the histogram is `levels_editor`), the classic engine's Output levels section and the Curves section (FlexColor's seven gradation curves, for every engine, with a
 //! picker that marks a tone of the picture on the curve). Auto Adjust re-fits the selected crop. The math and the
 //! FlexColor keys are `flexdrum_imaging::tone`.
 
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use flexdrum_imaging::develop::{self, Adjustments, FitHints};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KnobId, knob};
-use flexdrum_imaging::settings::{ImageCorrection, ImageSetting};
+use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::tone::{self, End, EndPoint, LEVEL_MAX, MAX_POINTS, Pick};
 use flexdrum_imaging::workflow::EngineKind;
 use flexdrum_imaging::{color, curves};
@@ -115,7 +115,7 @@ struct CurveDrag {
 }
 
 /// An area of an image in fractions of it: left, top, width, height.
-type Region = (f32, f32, f32, f32);
+pub(super) type Region = (f32, f32, f32, f32);
 
 #[derive(Default)]
 pub(super) struct ToneUi {
@@ -396,7 +396,7 @@ impl Workspace {
         self.status = t!("status-tone-marked", value = v);
     }
 
-    /// The black and white point pickers of the classic engine: the tone of a film-space area of
+    /// The black and white point pickers of the levels: the tone of a film-space area of
     /// document `i` becomes black or white, as one undo step.
     pub(super) fn level_pick(
         &mut self,
@@ -407,9 +407,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let patch = tone::patch(self.docs[i].pixels(), rect);
+        let dark = self.docs[i].doc().dark_std_dev();
         let changed = self.edit_docs(&[i], Step::New, cx, |s| {
-            develop::engine(s) == EngineKind::Classic
-                && tone::pick(&mut s.correction, which, &patch, per_channel)
+            tone::pick_level(s, dark, which, &patch, per_channel)
         });
         self.status = match (changed, which) {
             (true, Pick::Shadow) => t!("status-shadow-picked"),
@@ -441,10 +441,7 @@ impl Workspace {
     }
 
     fn reset_neutral(&mut self, cx: &mut Context<Self>) {
-        self.edit_selected(Step::New, cx, |s| {
-            tone::set_neutral(&mut s.correction, [128; 3])
-        });
-        self.pending_slider_sync = true;
+        self.edit_levels(Step::New, cx, |c| tone::set_neutral(c, [128; 3]));
         cx.notify();
     }
 
@@ -460,28 +457,22 @@ impl Workspace {
         });
     }
 
-    /// The switch of one of FlexColor's tools, which `flag` finds in the setting (on when the
-    /// setting has none). Off, the tool keeps its values and does nothing.
+    /// The switch of one of FlexColor's tools, which is `on` now and which `set` turns on or off. Off, the tool keeps its values and does nothing.
     fn apply_switch(
         &self,
         id: &'static str,
         label: String,
-        setting: &ImageSetting,
-        flag: fn(&mut ImageCorrection) -> &mut Option<bool>,
+        on: bool,
+        set: fn(&mut ImageSetting, bool) -> bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let on = flag(&mut setting.correction.clone()).unwrap_or(true);
         div().pt_1().pb_2().child(tid(
             id,
             switch(id, cx)
                 .label(label)
                 .checked(on)
                 .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                    this.edit_selected(Step::New, cx, |s| {
-                        let f = flag(&mut s.correction);
-                        *f = Some(!f.unwrap_or(true));
-                        true
-                    });
+                    this.edit_selected(Step::New, cx, |s| set(s, !on));
                 })),
         ))
     }
@@ -496,8 +487,11 @@ impl Workspace {
             self.apply_switch(
                 "sliders-on",
                 t!("adjust-apply-sliders"),
-                setting,
-                |c| &mut c.apply_sliders,
+                setting.correction.apply_sliders(),
+                |s, on| {
+                    s.correction.apply_sliders = Some(on);
+                    true
+                },
                 cx,
             )
             .pt_3()
@@ -819,8 +813,9 @@ impl Workspace {
             .toggle_on(on, IconName::Pipette, cx)
     }
 
-    /// The classic engine's levels: Shadow and Highlight of all channels or one, the pickers,
-    /// and what Auto does at each end.
+    /// The levels of the classic and Print engines: the histogram, Shadow, Highlight and what is
+    /// between them of all channels or one, and the pickers. The classic engine also has its
+    /// neutral presets and what Auto does at each end.
     pub(in crate::workspace) fn levels_section(
         &self,
         mut panel: Stateful<Div>,
@@ -831,7 +826,7 @@ impl Workspace {
         };
         let setting = self.docs[i].setting();
         let p = palette(cx);
-        if develop::engine(&setting) != EngineKind::Classic {
+        let Some(levels) = develop::levels(&setting) else {
             // Say why Levels is not here, where the help says Tone has it (issue 723).
             return panel.child(tid(
                 "levels-unavailable",
@@ -839,9 +834,10 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .pb_1()
-                    .child(t!("levels-flexcolor-only")),
+                    .child(t!("levels-not-on-flat")),
             ));
-        }
+        };
+        let classic = develop::engine(&setting) == EngineKind::Classic;
         let (head, open) = self.header_with_help(
             "Levels",
             IconName::Contrast,
@@ -856,31 +852,37 @@ impl Workspace {
         panel = panel.child(self.apply_switch(
             "levels-on",
             t!("levels-apply"),
-            &setting,
-            |c| &mut c.apply_histogram,
+            levels.apply_histogram(),
+            |s, on| {
+                develop::edit_levels(s, |c| {
+                    c.apply_histogram = Some(on);
+                    true
+                })
+            },
             cx,
         ));
         let gray = develop::is_gray(&setting);
-        let ch = if gray { 0 } else { self.tone.levels_channel };
         if !gray {
             panel = panel
                 .child(self.channel_tabs(["lvl-ch-rgb", "lvl-ch-r", "lvl-ch-g", "lvl-ch-b"], cx));
         }
-        let (sh, hi) = [
-            (KnobId::Shadow, KnobId::Highlight),
-            (KnobId::ShadowRed, KnobId::HighlightRed),
-            (KnobId::ShadowGreen, KnobId::HighlightGreen),
-            (KnobId::ShadowBlue, KnobId::HighlightBlue),
-        ][ch];
-        panel = panel
-            .children(self.knob_row(sh, &setting, cx))
-            .children(self.knob_row(hi, &setting, cx));
-        if let Some(n) = ch.checked_sub(1) {
-            let id = [
-                KnobId::NeutralRed,
+        panel = panel.child(self.levels_editor(&setting, cx));
+        // In the order of the handles, left to right.
+        let rows = [
+            [KnobId::Shadow, KnobId::Midtone, KnobId::Highlight],
+            [KnobId::ShadowRed, KnobId::NeutralRed, KnobId::HighlightRed],
+            [
+                KnobId::ShadowGreen,
                 KnobId::NeutralGreen,
+                KnobId::HighlightGreen,
+            ],
+            [
+                KnobId::ShadowBlue,
                 KnobId::NeutralBlue,
-            ][n];
+                KnobId::HighlightBlue,
+            ],
+        ][self.levels_shown(&setting)];
+        for id in rows {
             panel = panel.children(self.knob_row(id, &setting, cx));
         }
         let tool = self.tone.tool;
@@ -895,7 +897,8 @@ impl Workspace {
             )
             .on_click(cx.listener(|this, _, _, cx| this.toggle_tone_tool(ToneTool::Shadow, cx))),
         ));
-        if !gray {
+        // Print takes the gray of a picture with Sample neutral, in Adjust.
+        if !gray && classic {
             pickers = pickers.child(tid(
                 "pick-neutral",
                 self.pick_button(
@@ -919,11 +922,20 @@ impl Workspace {
             )
             .on_click(cx.listener(|this, _, _, cx| this.toggle_tone_tool(ToneTool::Highlight, cx))),
         ));
+        pickers = pickers.child(tid(
+            "levels-reset",
+            tool_button("levels-reset", IconName::RotateCcw, t!("levels-reset-tip"))
+                .xsmall()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.edit_levels(Step::New, cx, tone::reset_levels);
+                    cx.notify();
+                })),
+        ));
         panel = panel.child(pickers);
-        if !gray {
+        if !gray && classic {
             panel = panel.child(self.neutral_presets_row(true, cx));
         }
-        let neutral = tone::neutral(&setting.correction);
+        let neutral = tone::neutral(&levels);
         if !gray && neutral != [128; 3] {
             panel = panel.child(
                 div()
@@ -953,6 +965,9 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| this.reset_neutral(cx))),
                     )),
             );
+        }
+        if !classic {
+            return panel;
         }
         panel = panel
             .child(
@@ -1136,8 +1151,11 @@ impl Workspace {
         panel = panel.child(self.apply_switch(
             "curves-on",
             t!("curves-apply"),
-            &setting,
-            |c| &mut c.apply_curves,
+            setting.correction.apply_curves(),
+            |s, on| {
+                s.correction.apply_curves = Some(on);
+                true
+            },
             cx,
         ));
         let gray = develop::is_gray(&setting);
@@ -1556,7 +1574,9 @@ impl Workspace {
         };
         let s = self.docs[i].setting();
         let c = &s.correction;
-        let lv = |end| -> Vec<i64> { (0..4).map(|ch| tone::level(c, ch, end)).collect() };
+        let levels = develop::levels(&s);
+        let l = levels.as_deref().unwrap_or(c);
+        let lv = |end| -> Vec<i64> { (0..4).map(|ch| tone::level(l, ch, end)).collect() };
         let out = |end| -> Vec<i64> { (1..4).map(|ch| tone::output(c, ch, end)).collect() };
         let curves: Vec<String> = (0..tone::CURVES)
             .map(|k| {
@@ -1577,9 +1597,9 @@ impl Workspace {
              apply levels={} curves={} sliders={}\ncurves: {}\n",
             lv(tone::End::Shadow),
             lv(tone::End::Highlight),
-            tone::midtone(c),
+            tone::midtone(l),
             c.lightness.unwrap_or(0),
-            tone::neutral(c),
+            tone::neutral(l),
             c.auto_shadow.unwrap_or(0),
             c.auto_highlight.unwrap_or(0),
             c.remove_cast_shadow.unwrap_or(false),
@@ -1588,7 +1608,7 @@ impl Workspace {
             out(End::Shadow),
             out(End::Highlight),
             c.end_points(),
-            c.apply_histogram(),
+            l.apply_histogram(),
             c.apply_curves(),
             c.apply_sliders(),
             curves.join(" | "),
@@ -1617,7 +1637,7 @@ impl PartialEq for CurveHistKey {
 /// curve's axis is the input of all three channels (their mean); a channel curve's axis is after
 /// the master curve (`master`), and C, M and Y show their opposite channel. The two end bins
 /// (clipped black and white) do not set the scale.
-fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f32> {
+pub(super) fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f32> {
     let count = |c: usize, b: usize| {
         let ch = h.channels.get(c).or(h.channels.first());
         ch.map_or(0.0, |ch| ch[b] as f32)

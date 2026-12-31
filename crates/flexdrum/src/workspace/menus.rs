@@ -83,6 +83,7 @@ declare_actions! {
     "Edit" NudgeUpBig crate::t!("action-nudge-up-big");
     "Edit" NudgeDownBig crate::t!("action-nudge-down-big");
     "Edit" CropScan crate::t!("action-crop-scan");
+    "Edit" AcceptCrop crate::t!("action-accept-crop");
     "Edit" CycleAspect crate::t!("action-cycle-aspect");
     "Edit" SwapCropOrientation crate::t!("action-swap-crop-orientation");
     "Scanner" UseSimulator crate::t!("action-use-simulator");
@@ -122,6 +123,7 @@ declare_actions! {
     "Image" RotateRight crate::t!("action-rotate-right");
     "Image" RotateAllLeft crate::t!("action-rotate-all-left");
     "Image" RotateAllRight crate::t!("action-rotate-all-right");
+    "Image" RotateAutomatically crate::t!("action-rotate-automatically");
     "Image" FlipHorizontal crate::t!("action-flip-horizontal");
     "Image" RateNone crate::t!("action-rate-none");
     "Image" Rate1 crate::t!("action-rate", stars = 1);
@@ -470,6 +472,7 @@ impl Workspace {
                 menu_item(RotateAllLeft).disabled(!doc),
                 menu_item(RotateAllRight).disabled(!doc),
                 menu_item(FlipHorizontal).disabled(!doc),
+                menu_item(RotateAutomatically).disabled(!doc || self.in_library()),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: crate::t!("menu-rating").into(),
@@ -742,6 +745,8 @@ impl Workspace {
         let d = on!(d, RotateRight, |this, window, cx| this.orient(1, false, cx));
         let d = on!(d, RotateAllLeft, |this, window, cx| this.orient_all(-1, cx));
         let d = on!(d, RotateAllRight, |this, window, cx| this.orient_all(1, cx));
+        let d = on!(d, RotateAutomatically, |this, window, cx| this
+            .rotate_automatically(cx));
         let d = on!(d, FlipHorizontal, |this, window, cx| this
             .orient(0, true, cx));
         // In the Library, the zoom keys change the size of the grid's cells (issue 756).
@@ -766,6 +771,9 @@ impl Workspace {
         let d = on!(d, ResolutionDown, |this, window, cx| this
             .step_resolution(false, cx));
         let d = on!(d, CropScan, |this, window, cx| this.toggle_cropping(cx));
+        let d = on!(d, AcceptCrop, |this, window, cx| if !this.accept_crop(cx) {
+            cx.propagate()
+        });
         let d = on!(d, CycleAspect, |this, window, cx| this.cycle_aspect(cx));
         let d = on!(d, RateNone, |this, window, cx| this.rate_selection(0, cx));
         let d = on!(d, Rate1, |this, window, cx| this.rate_selection(1, cx));

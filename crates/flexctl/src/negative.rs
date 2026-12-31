@@ -236,6 +236,7 @@ fn pick_neutral(
                 print_contrast,
             },
         );
+        develop::even_print_levels(s);
     }
     Ok(())
 }

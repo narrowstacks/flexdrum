@@ -48,7 +48,7 @@ idle 30
 expect auto=0,-20
 # Output levels start folded. The center of the header is its info button: click the title.
 scroll-to section-outputlevels
-click 1222 485
+click 1222 566
 idle 10
 click-id out-ch-rgb
 scroll-to end-max-force
@@ -57,6 +57,8 @@ keys secondary-a
 type 20
 keys enter
 idle 30
+# The pinned header can cover the channel tabs: scroll them out from under it.
+scroll-id end-max-force -80
 click-id out-ch-b
 click-id value-out-max-b
 keys secondary-a

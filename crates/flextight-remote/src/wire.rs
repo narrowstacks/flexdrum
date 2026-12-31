@@ -14,6 +14,7 @@ use flextight::firmware::import::Role;
 use flextight::focus::Sweep;
 use flextight::frames::Frame;
 use flextight::holders::Detection;
+use flextight::model::Model;
 use flextight::scanner::{ScanInfo, ScanRequest};
 use flextight::usage::Usage;
 use serde::de::DeserializeOwned;
@@ -771,6 +772,9 @@ pub enum WireEvent {
         firmware: String,
         simulated: bool,
         reconnected: bool,
+        /// [`Model::key`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     Disconnected {
         reason: Option<String>,
@@ -986,12 +990,14 @@ pub fn outgoing(e: Event) -> Outgoing {
             firmware,
             simulated,
             reconnected,
+            model,
         } => Outgoing::Event(WireEvent::Connected {
             name,
             serial,
             firmware,
             simulated,
             reconnected,
+            model: model.map(|m| m.key().into()),
         }),
         Event::Disconnected {
             reason,
@@ -1101,12 +1107,14 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Option<Event> {
             firmware,
             simulated,
             reconnected,
+            model,
         } => Event::Connected {
             name,
             serial,
             firmware,
             simulated,
             reconnected,
+            model: model.as_deref().and_then(Model::from_key),
         },
         WireEvent::Disconnected {
             reason,
@@ -1490,6 +1498,7 @@ mod tests {
                 firmware: "R185".into(),
                 simulated: true,
                 reconnected: false,
+                model: Some("848".into()),
             }),
             ToClient::Event(WireEvent::Disconnected {
                 reason: Some("gone".into()),
@@ -1556,7 +1565,7 @@ mod tests {
             r#"{"Rows":{"target":{"Job":4},"width":1000,"total":100,"first":16,"live":true}}"#,
             r#"{"Rows":{"target":"Preview","width":10,"total":10,"first":0,"live":false}}"#,
             r#""Ping""#,
-            r#"{"Event":{"Connected":{"name":"Flextight 848","serial":"SIM0000848","firmware":"R185","simulated":true,"reconnected":false}}}"#,
+            r#"{"Event":{"Connected":{"name":"Flextight 848","serial":"SIM0000848","firmware":"R185","simulated":true,"reconnected":false,"model":"848"}}}"#,
             r#"{"Event":{"Disconnected":{"reason":"gone","watching":true}}}"#,
             r#"{"Event":{"Progress":{"fraction":0.25,"message":"Scanning"}}}"#,
             r#"{"Event":{"HolderChanged":{"message":"m","left":2}}}"#,

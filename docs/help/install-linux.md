@@ -11,17 +11,30 @@ Flexdrum for Linux is in development. The scanner connection on Linux is tested 
 ## AppImage
 
 1. Download `Flexdrum-<version>-linux-<arch>.AppImage` from the [releases page](https://github.com/narrowstacks/flexdrum/releases/latest).
-2. Make the file executable: `chmod +x Flexdrum-*.AppImage`
+2. Make the file executable:
+
+   ```sh
+   chmod +x Flexdrum-*.AppImage
+   ```
+
 3. Open the file.
 
 ## Debian and Ubuntu
 
 1. Download `flexdrum_<version>_<arch>.deb` from the releases page.
-2. Install the package: `sudo apt install ./flexdrum_*.deb`
+2. Install the package:
+
+   ```sh
+   sudo apt install ./flexdrum_*.deb
+   ```
 
 ## Homebrew
 
-With Homebrew 6.0 or later, type `brew install --cask narrowstacks/flexdrum/flexdrum`. Homebrew installs the AppImage.
+With Homebrew 6.0 or later, type this command. Homebrew installs the AppImage.
+
+```sh
+brew install --cask narrowstacks/flexdrum/flexdrum
+```
 
 ## Permission to use the scanner
 

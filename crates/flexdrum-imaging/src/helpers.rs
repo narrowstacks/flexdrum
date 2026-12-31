@@ -409,7 +409,7 @@ pub(crate) fn gaussian_blur_exact(src: &[f32], w: usize, h: usize, sigma: f32) -
     // Tap by tap over a whole row, its ends repeated, so the compiler makes SIMD of it; each
     // output still adds its taps in order.
     let mut along = Pages::zeroed(w * h);
-    par_rows(&mut along, w, band_rows(w, h), |y0, band| {
+    par_rows(&mut along, w, band_rows(w, h), |y0, band: &mut [f32]| {
         let mut row = vec![0.0f32; w + 2 * reach];
         for (y, out) in (y0..).zip(band.chunks_exact_mut(w)) {
             let line = &src[y * w..(y + 1) * w];
@@ -423,7 +423,7 @@ pub(crate) fn gaussian_blur_exact(src: &[f32], w: usize, h: usize, sigma: f32) -
             }
         }
     });
-    Pages::fill(w, h, |y, out| {
+    Pages::fill(w, h, |y, out: &mut [f32]| {
         out.fill(0.0);
         for (i, t) in (-r..=r).zip(&taps) {
             let yy = (y as isize + i).clamp(0, h as isize - 1) as usize;

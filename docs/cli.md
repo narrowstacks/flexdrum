@@ -398,10 +398,11 @@ flexctl firmware import SOURCE [--model MODEL]... [--root DIR] [--check]
 flexctl firmware show [--root DIR]
 ```
 
-`import` copies the scanner firmware out of a FlexColor download (Mac or Windows, a `.zip`, an
-`.exe`, an installed `FlexColor.app` or program folder) after checking it. `--model` names the
-scanner to import for (`848`, the default, or `x1`, `949`, `photo` and so on); repeat it for more
-than one. Scanners that use the same files share one set. `--check` finds and
+`import` copies the firmware of every scanner out of a FlexColor download (Mac or Windows, a
+`.zip`, an `.exe`, an installed `FlexColor.app` or program folder) after checking it. `--model`
+names a scanner whose files must be there (`848`, `x1`, `949`, `photo` and so on), or nothing is
+imported; repeat it for more than one. A stored set of a scanner that you do not name is replaced
+only by files from a known, current release, and the command says which sets it kept or did not find. Scanners that use the same files share one set. `--check` finds and
 verifies the files and writes nothing. `show` prints the imported sets and their folders, or where
 to download FlexColor when there is none. `--root` overrides the firmware folder
 (default: `Firmware` in the config folder). Both print status, source, and for each file its
@@ -742,7 +743,7 @@ the command line side of "Edit in Flexdrum" from Lightroom or Capture One.
 | `--setting library` | Render the scan's current setting in the library, its latest edits (default). |
 | `--setting export` | Render the setting stored in the export, the same picture again. |
 | `--source FILE` | The source 3F, when neither the library nor the recorded path finds it (a moved archive). |
-| `--any-source` | Use the `--source` file even when it is not the scan that the export was made from. |
+| `--any-source` | Use the `--source` file, or the file at the recorded path, even when it is not the scan that the export was made from. |
 | `--force` | Rewrite the file even when its image data was edited in another program, the library has no record of writing it, or there is no library to check against. |
 
 ```
@@ -751,9 +752,12 @@ updated web.jpg (976 x 1200 px) from /Users/me/scans/neg.fff
 ```
 
 When the source cannot be found it exits 1 and suggests connecting the drive, `library relink`
-or `--source`. When `--source` names a different scan, or the same scan with settings saved since, it
-exits 1 and leaves the export as it is; `--any-source` uses the file anyway. The file that the command finds without `--source`
-is not compared, so naming it gives the same result as leaving `--source` out.
+or `--source`. When `--source` names a different scan, it exits 1 and leaves the export as it is;
+`--any-source` uses the file anyway. The command compares the scan data, so a scan that you saved
+again with new settings is still the same scan. If you saved it in the other flavor, the command
+cannot compare it and also stops. It also stops when another scan was saved over the
+source file. Exports from Flexdrum 0.1.2 and earlier do not record the scan data: for them, the command
+compares the full file, or the record in the library.
 
 ## Rolls and names
 

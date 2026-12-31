@@ -50,6 +50,12 @@ pub(in crate::workspace) struct InUse {
     path: PathBuf,
 }
 
+impl InUse {
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
 impl FileUse {
     fn map(&self) -> MutexGuard<'_, HashMap<PathBuf, Use>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())

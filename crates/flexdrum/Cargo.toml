@@ -62,6 +62,9 @@ image = { version = "0.25", default-features = false, features = ["png", "webp"]
 i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
 i18n-embed-fl = "0.10"
 rust-embed = "8"
+# The help topics (src/help.rs), read as the website reads them; already in the lockfile through
+# gpui-component.
+markdown = "1.0"
 
 # Physical memory and CPU clocks (src/platform/posix.rs); already in the lockfile via the transport.
 [target.'cfg(unix)'.dependencies]

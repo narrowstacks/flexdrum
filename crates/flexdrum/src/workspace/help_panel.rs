@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -19,7 +19,7 @@ use super::Workspace;
 use super::help_window::{self, HelpWindow};
 use super::shortcuts;
 use super::testid::tid;
-use crate::help::{self, Block, Inline, Target, Topic};
+use crate::help::{self, Block, Run, Target, Topic};
 use crate::icons::IconName;
 use crate::theme::{self, TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, SelectionExt, button, card, tool_button};
@@ -29,6 +29,19 @@ pub(super) const HELP_W: Pixels = px(300.);
 pub(super) const SIDEBAR_W: Pixels = px(232.);
 /// The widest the help window lets a topic's text grow, so lines stay easy to read.
 const PAGE_MAX_W: Pixels = px(640.);
+
+/// The size of a heading for body text of `body` pixels: 0 is the topic title, then the Markdown
+/// levels. Size, not only weight, sets a heading apart, because some Linux fonts have no bold.
+fn heading_size(level: u8, body: f32) -> Pixels {
+    let times = match level {
+        0 => 1.7,
+        1 => 1.5,
+        2 => 1.35,
+        3 => 1.15,
+        _ => 1.,
+    };
+    px(body * times)
+}
 
 actions!(help_nav, [HelpBack, HelpForward, FindInHelp]);
 
@@ -118,6 +131,9 @@ pub(super) struct HelpState {
     scroll: ScrollHandle,
     /// The help window, while it is open (`Settings::help_window`).
     window: Option<(AnyWindowHandle, WeakEntity<HelpWindow>)>,
+    /// The code box that was copied last, by its place in the shown topic: its button shows a
+    /// check mark until another copy or another topic.
+    copied: Option<String>,
 }
 
 /// The tagged elements under the pointer, outermost first.
@@ -424,6 +440,7 @@ impl Workspace {
     /// Shows the place `to`, scrolled as it says.
     fn arrive(&mut self, to: Visit, cx: &mut Context<Self>) {
         self.help.topic = to.topic;
+        self.help.copied = None;
         self.help.scroll.set_offset(point(px(0.), px(to.scroll)));
         self.help_changed(cx);
     }
@@ -833,10 +850,6 @@ impl Workspace {
     fn topic_page(&self, t: &'static Topic, place: Place, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let section = help::sections().iter().find(|s| s.id == t.section);
-        let title_role = match place {
-            Place::Docked => TextRole::Header,
-            Place::Window => TextRole::Title,
-        };
         let mut page = div()
             .v_flex()
             .gap_2()
@@ -854,15 +867,13 @@ impl Workspace {
                     "help-title",
                     div()
                         .pb_1()
-                        .text_role(title_role, cx)
+                        .text_size(heading_size(0, p.type_scale.body))
                         .font_semibold()
                         .text_color(p.fg)
                         .child(t.title),
                 ))
             });
-        for (n, block) in t.blocks().iter().enumerate() {
-            page = page.child(self.help_block(n, block, cx));
-        }
+        page = page.children(self.help_blocks("", t.blocks(), cx));
         let url = t.web_url();
         page.child(
             div()
@@ -898,62 +909,56 @@ impl Workspace {
         )
     }
 
-    /// Text with bold, code and link runs. Links follow on click.
-    fn rich_text(&self, n: usize, runs: &[Inline], cx: &mut Context<Self>) -> AnyElement {
+    /// Text with its marks and links. Links follow on click. `key` is the text's place in the topic.
+    fn rich_text(&self, key: &str, runs: &[Run], cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
+        let mono = cx.theme().mono_font_family.clone();
         let mut text = String::new();
         let mut marks = Vec::new();
+        let mut fonts = Vec::new();
         let mut links = Vec::new();
         let mut targets = Vec::new();
         for run in runs {
             let start = text.len();
-            match run {
-                Inline::Text(s) => text.push_str(s),
-                Inline::Bold(s) => {
-                    text.push_str(s);
-                    marks.push((
-                        start..text.len(),
-                        HighlightStyle {
-                            font_weight: Some(FontWeight::SEMIBOLD),
-                            ..Default::default()
-                        },
-                    ));
-                }
-                Inline::Code(s) => {
-                    text.push_str(s);
-                    marks.push((
-                        start..text.len(),
-                        HighlightStyle {
-                            background_color: Some(p.raised),
-                            ..Default::default()
-                        },
-                    ));
-                }
-                Inline::Link { label, target } => {
-                    text.push_str(label);
-                    marks.push((
-                        start..text.len(),
-                        HighlightStyle {
-                            color: Some(p.accent_text),
-                            underline: Some(UnderlineStyle {
-                                thickness: px(1.),
-                                color: Some(p.accent_text),
-                                wavy: false,
-                            }),
-                            ..Default::default()
-                        },
-                    ));
-                    links.push(start..text.len());
-                    targets.push(target.clone());
-                }
+            text.push_str(&run.text);
+            let range = start..text.len();
+            let mut look = HighlightStyle::default();
+            if run.marks.bold {
+                look.font_weight = Some(FontWeight::SEMIBOLD);
             }
+            if run.marks.italic {
+                look.font_style = Some(FontStyle::Italic);
+            }
+            if run.marks.strike {
+                look.strikethrough = Some(StrikethroughStyle {
+                    thickness: px(1.),
+                    color: None,
+                });
+            }
+            if run.marks.code {
+                look.background_color = Some(p.raised);
+                fonts.push((range.clone(), mono.clone()));
+            }
+            if let Some(target) = &run.link {
+                look.color = Some(p.accent_text);
+                look.underline = Some(UnderlineStyle {
+                    thickness: px(1.),
+                    color: Some(p.accent_text),
+                    wavy: false,
+                });
+                links.push(range.clone());
+                targets.push(target.clone());
+            }
+            marks.push((range, look));
         }
-        let styled = StyledText::new(text).with_highlights(marks);
+        let styled = StyledText::new(text)
+            .with_highlights(marks)
+            .with_font_family_overrides(fonts);
         if links.is_empty() {
             return styled.into_any_element();
         }
         let this = cx.entity().downgrade();
-        InteractiveText::new(ElementId::Name(format!("help-text-{n}").into()), styled)
+        InteractiveText::new(ElementId::Name(format!("help-text{key}").into()), styled)
             .on_click(links, move |ix, _, cx| {
                 if let Some(target) = targets.get(ix) {
                     this.update(cx, |this, cx| this.follow(target, cx)).ok();
@@ -962,37 +967,134 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn help_block(&self, n: usize, block: &Block, cx: &mut Context<Self>) -> AnyElement {
+    /// `blocks` in order. `key` is the place of what holds them, so each gets an id of its own.
+    fn help_blocks(&self, key: &str, blocks: &[Block], cx: &mut Context<Self>) -> Vec<AnyElement> {
+        blocks
+            .iter()
+            .enumerate()
+            .map(|(n, block)| self.help_block(&format!("{key}-{n}"), n == 0, block, cx))
+            .collect()
+    }
+
+    fn help_block(
+        &self,
+        key: &str,
+        first: bool,
+        block: &Block,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let p = palette(cx);
         let text = div().text_role(TextRole::Body, cx).text_color(p.fg);
         match block {
-            Block::Heading(h) => text
+            Block::Heading(level, runs) => text
+                .text_size(heading_size(*level, p.type_scale.body))
                 .font_semibold()
-                .pt_1()
-                .child(h.clone())
+                // More space above than below ties a heading to the text it starts.
+                .when(!first, |d| d.pt(px(if *level <= 2 { 12. } else { 6. })))
+                .child(self.rich_text(key, runs, cx))
                 .into_any_element(),
-            Block::Paragraph(runs) => text.child(self.rich_text(n, runs, cx)).into_any_element(),
-            Block::Bullet(runs) => text
-                .h_flex()
-                .items_start()
-                .gap_1p5()
-                .pl_1()
-                .child(div().flex_shrink_0().child("\u{2022}"))
-                .child(div().flex_1().min_w_0().child(self.rich_text(n, runs, cx)))
-                .into_any_element(),
-            Block::Step(num, runs) => text
-                .h_flex()
-                .items_start()
-                .gap_1p5()
-                .child(
+            Block::Paragraph(runs) => text.child(self.rich_text(key, runs, cx)).into_any_element(),
+            Block::List { start, items } => div()
+                .v_flex()
+                .gap_2()
+                .children(items.iter().enumerate().map(|(n, item)| {
+                    let blocks = self.help_blocks(&format!("{key}-{n}"), item, cx);
+                    // An item that is only a link is a row of its own, with no bullet.
+                    if start.is_none()
+                        && matches!(item.as_slice(), [Block::Topic { .. } | Block::Link { .. }])
+                    {
+                        return div().v_flex().children(blocks);
+                    }
+                    let marker = match start {
+                        Some(start) => div()
+                            .min_w(px(16.))
+                            .font_semibold()
+                            .text_color(p.muted)
+                            .child(format!("{}.", *start as usize + n)),
+                        None => div().pl_1().child("\u{2022}"),
+                    };
                     div()
-                        .flex_shrink_0()
-                        .min_w(px(16.))
-                        .font_semibold()
-                        .text_color(p.muted)
-                        .child(format!("{num}.")),
+                        .text_role(TextRole::Body, cx)
+                        .text_color(p.fg)
+                        .h_flex()
+                        .items_start()
+                        .gap_1p5()
+                        .child(marker.flex_shrink_0())
+                        .child(div().v_flex().gap_2().flex_1().min_w_0().children(blocks))
+                }))
+                .into_any_element(),
+            Block::Quote(blocks) => div()
+                .v_flex()
+                .gap_2()
+                .pl_3()
+                .border_l_2()
+                .border_color(p.border)
+                .children(self.help_blocks(key, blocks, cx))
+                .into_any_element(),
+            Block::Code(code) => {
+                let group = SharedString::from(format!("help-code{key}"));
+                tid(
+                    group.clone(),
+                    text.relative()
+                        .group(group.clone())
+                        .rounded(px(p.radius.control))
+                        .bg(p.raised)
+                        .child(
+                            div()
+                                .px_2()
+                                .py_1p5()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .child(code.clone()),
+                        )
+                        // Only under the pointer, so it does not cover the end of the first line.
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .right_0()
+                                .p(px(3.))
+                                .rounded(px(p.radius.control))
+                                .bg(p.raised)
+                                .opacity(0.)
+                                .group_hover(group, |d| d.opacity(1.))
+                                // A gray tile sets the button apart from the code it covers.
+                                .child(
+                                    div()
+                                        .rounded(px(p.radius.control))
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .bg(p.raised.blend(p.fg.opacity(0.14)))
+                                        .child(self.copy_code_button(key, code, cx)),
+                                ),
+                        ),
                 )
-                .child(div().flex_1().min_w_0().child(self.rich_text(n, runs, cx)))
+                .into_any_element()
+            }
+            Block::Rule => div()
+                .my_1()
+                .h(px(1.))
+                .w_full()
+                .bg(p.border)
+                .into_any_element(),
+            Block::Table(rows) => text
+                .v_flex()
+                .children(rows.iter().enumerate().map(|(r, cells)| {
+                    div()
+                        .h_flex()
+                        .items_start()
+                        .gap_2()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(p.border)
+                        .when(r == 0, |d| d.font_semibold())
+                        .children(cells.iter().enumerate().map(|(c, runs)| {
+                            div().flex_1().min_w_0().child(self.rich_text(
+                                &format!("{key}-{r}-{c}"),
+                                runs,
+                                cx,
+                            ))
+                        }))
+                }))
                 .into_any_element(),
             Block::Image { alt, src } => match picture(src) {
                 Some(pic) => div()
@@ -1010,24 +1112,46 @@ impl Workspace {
                     .into_any_element(),
             },
             Block::Topic { label, id } => match help::topic(id) {
-                Some(t) if !t.web_only => self.help_topic_link(n, label, t.id, cx),
+                Some(t) if !t.web_only => self.help_topic_link(key, label, t.id, cx),
                 // A web-only topic opens on the website.
-                Some(t) => self.help_web_link(n, label, t.web_url(), cx),
+                Some(t) => self.help_web_link(key, label, t.web_url(), cx),
                 None => text.child(label.clone()).into_any_element(),
             },
-            Block::Link { label, url } => self.help_web_link(n, label, url.clone(), cx),
+            Block::Link { label, url } => self.help_web_link(key, label, url.clone(), cx),
         }
+    }
+
+    /// The button that puts a code box on the clipboard.
+    fn copy_code_button(&self, key: &str, code: &str, cx: &mut Context<Self>) -> AnyElement {
+        let id = SharedString::from(format!("help-copy{key}"));
+        let (mark, tip) = match self.help.copied.as_deref() == Some(key) {
+            true => (IconName::Check, crate::t!("help-code-copied")),
+            false => (IconName::Copy, crate::t!("help-code-copy")),
+        };
+        let (key, code) = (key.to_string(), code.to_string());
+        tid(
+            id.clone(),
+            tool_button(id, mark, tip)
+                // Hidden away from the pointer, so Tab must not stop on it.
+                .tab_stop(false)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                    this.help.copied = Some(key.clone());
+                    this.help_changed(cx);
+                })),
+        )
+        .into_any_element()
     }
 
     /// A line that is only a link to another topic: a row with an arrow, as in the topic list.
     fn help_topic_link(
         &self,
-        n: usize,
+        key: &str,
         label: &str,
         id: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.link_row(n, label, IconName::ChevronRight, None, cx)
+        self.link_row(key, label, IconName::ChevronRight, None, cx)
             .on_click(cx.listener(move |this, _, _, cx| this.go_to_topic(Some(id), cx)))
             .into_any_element()
     }
@@ -1035,29 +1159,28 @@ impl Workspace {
     /// A line that is only a link to a web page: a row with the open-in-browser mark.
     fn help_web_link(
         &self,
-        n: usize,
+        key: &str,
         label: &str,
         url: String,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = url.clone();
-        self.link_row(n, label, IconName::SquareArrowOutUpRight, Some(url), cx)
+        self.link_row(key, label, IconName::SquareArrowOutUpRight, Some(url), cx)
             .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&open)))
             .into_any_element()
     }
 
     fn link_row(
         &self,
-        n: usize,
+        key: &str,
         label: &str,
         mark: IconName,
         tooltip: Option<String>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let p = palette(cx);
-        let key = SharedString::from(format!("help-link-{n}"));
         div()
-            .id(key)
+            .id(SharedString::from(format!("help-link{key}")))
             .h_flex()
             .justify_between()
             .gap_2()

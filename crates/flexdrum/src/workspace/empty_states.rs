@@ -2,13 +2,15 @@
 //! viewer's start card is showing (so the toolbar need not repeat its actions).
 
 use gpui_kit::component::StyledExt;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::pick::{PickKind, files_or_folders, mixes_files_and_folders};
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button};
+use crate::widgets::{ButtonKind, ButtonSize, Unavailable as _, button};
 
 impl Workspace {
     /// The viewer shows the scanner's start card (Scan, no document, nothing scanning), which
@@ -66,19 +68,46 @@ impl Workspace {
                             .child(crate::t!("library-empty-body")),
                     )
                     .child(
-                        div().pt_2().child(tid(
-                            "lib-empty-import",
-                            button(
+                        div()
+                            .h_flex()
+                            .gap_2()
+                            .pt_2()
+                            .child(tid(
                                 "lib-empty-import",
-                                ButtonKind::Primary,
-                                ButtonSize::Small,
-                                cx,
-                            )
-                            .icon(icon(IconName::FolderInput))
-                            .label(crate::t!("library-import-scans"))
-                            .loading(busy.is_some())
-                            .on_click(cx.listener(|this, _, _, cx| this.choose_library_import(cx))),
-                        )),
+                                button(
+                                    "lib-empty-import",
+                                    ButtonKind::Primary,
+                                    ButtonSize::Small,
+                                    cx,
+                                )
+                                .icon(icon(IconName::FolderInput))
+                                .label(crate::t!("library-import-scans"))
+                                .loading(busy.is_some())
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.choose_library_import(files_or_folders(cx), cx)
+                                    },
+                                )),
+                            ))
+                            .when(!mixes_files_and_folders(cx), |d| {
+                                d.child(tid(
+                                    "lib-empty-import-folder",
+                                    button(
+                                        "lib-empty-import-folder",
+                                        ButtonKind::Secondary,
+                                        ButtonSize::Small,
+                                        cx,
+                                    )
+                                    .icon(icon(IconName::Folder))
+                                    .label(crate::t!("library-import-folder"))
+                                    .unavailable(busy.is_some())
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.choose_library_import(PickKind::Folders, cx)
+                                        },
+                                    )),
+                                ))
+                            }),
                     )
                     .children(busy.map(|b| {
                         div()
