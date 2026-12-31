@@ -95,6 +95,8 @@
 //!                                 others; `MODEL:loader` one that still waits for its firmware
 //!   scanner-access missing|ok     as if Linux has no udev rule for the scanner, or has one (the
 //!                                 start: ok, on every OS)
+//!   host-access search|use        as if a connection failed because Linux does not let the
+//!                                 scanner host search for its scanner, or use it
 //!   scanner-driver missing|refused|fails|ok  as if Windows has no driver for the scanner (what
 //!                                 it does with one the app adds: takes it, gets no permission,
 //!                                 or fails), or has one
@@ -1658,6 +1660,19 @@ impl Harness {
                 self.cx.update(|cx| {
                     self.entity
                         .update(cx, |w, cx| w.pin_scanner_access(missing, cx))
+                });
+                self.pump(50);
+            }
+            "host-access" => {
+                use flexdrum_app::session::StepError;
+                let error = match rest.trim() {
+                    "search" => StepError::HostMayNotSearch,
+                    "use" => StepError::HostMayNotUse,
+                    _ => return Err("host-access search|use".into()),
+                };
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.refuse_host_access(error, cx))
                 });
                 self.pump(50);
             }

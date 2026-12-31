@@ -67,6 +67,11 @@ It installs a udev rule, and a small script with its polkit policy (the file lis
 `/usr` is read-only (Fedora Silverblue, SteamOS) it installs only the rule, and the search asks for a
 password.
 
+Both work only for the person at the computer. For `flexctl` over SSH or as a service (a scanner host
+that runs `serve`), end the command with `sudo sh -s -- --host`, also with the `.deb`, then restart
+the computer. It adds you (or the user of `--user NAME`) to the group `flexdrum`, which may use the
+scanner and search for it without a password, also where `/usr` is read-only.
+
 A Photo, Precision or Progression forgets its firmware when it is turned off. `--microcode FILE`
 names the firmware file from the `Firmware` folder of your own FlexColor (`microcod.dtp` for the
 Photo, `MICROCOD.3XX` for the Precisions, `Microcod.a3` for the Progressions). It takes only a file that
@@ -470,6 +475,9 @@ reconnects and collects it: for `--hold-hours` (default 12), in memory up to `--
 (default 256) and in files past that, for up to `--hold-clients` apps at once (default 4; one
 more replaces the one kept longest). Meanwhile the app keeps the rows it received, so it can
 save them as a partial scan if the host never comes back. Runs until stopped. See `docs/roadmap/network-scanning.md`.
+
+The host looks for the scanner each time an app connects. It never asks for a password and never
+takes one from the app: on Linux, set up access once (Scanner access on Linux, above).
 
 The app and the host only need the same major protocol version, not the same release. When they
 differ, the app says which one to update and how. For a standalone `flexctl` (the install script
@@ -1087,7 +1095,7 @@ settings" below for the list.
 | `--long-edge PX` | app | Longest side of `--export`; never enlarges. Replaces the app's size setting (pixels or percent). |
 | `--ppi N` | app, else the scan's | Pixels per inch written in `--export` (a print size). Without it, the app's print size, else the scan's resolution scaled with any resize. |
 | `--output-sharpening` | app (`off`) | `off`, `low`, `standard`, `high`, applied after resizing. |
-| `--flat` | off | Make `--export` a flat positive for grading elsewhere: the Flat engine with its ranges widened until nothing clips, no curves or sharpening, in ProPhoto RGB. A setting on the classic engine is fitted for Flat first. Use a 16-bit TIFF. |
+| `--flat` | off | Make `--export` a flat positive for grading elsewhere: the Flat engine with its ranges widened until nothing clips (on color negatives, nothing of the film: the holder and open light can), no curves or sharpening, in ProPhoto RGB. A setting on the classic engine is fitted for Flat first. Use a 16-bit TIFF. |
 | `--link`, `--no-link` | app | Link `--export` to its source scan for [round-trip editing](#round-trip-editing), or not. |
 | `--byline`, `--copyright` | app | Written into exports whose roll has none. |
 | `--keywords` | app | Added to every export, comma separated. |

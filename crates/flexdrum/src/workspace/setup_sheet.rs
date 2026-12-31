@@ -737,7 +737,7 @@ impl Workspace {
                 cx,
             ))
             .when(self.setup.flow.link() == Some(Link::Local), |d| {
-                d.children(self.access_card("setup-access", cx))
+                d.children(self.access_card("setup-access", false, cx))
                     .child(self.find_scanners_row("setup-find-scanners", cx))
             })
             .child(self.scanner_model_list(&self.settings.named_scanners(), cx))
@@ -870,7 +870,7 @@ impl Workspace {
                     )),
             );
         }
-        list.children(self.access_card("setup-look-access", cx))
+        list.children(self.access_card("setup-look-access", false, cx))
             .child(self.find_scanners_row("setup-look", cx))
     }
 

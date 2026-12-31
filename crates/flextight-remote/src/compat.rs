@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 /// The additions to the current major version this build has. Empty at a major version's start;
 /// a new command or event adds its name here, and the end that sends it checks the peer has it.
-pub const FEATURES: &[&str] = &[FIRMWARE, JOB_SCANNING, FIRMWARE_KITS];
+pub const FEATURES: &[&str] = &[FIRMWARE, JOB_SCANNING, FIRMWARE_KITS, HOST_ACCESS];
 
 /// The host reports its scanner firmware (`Welcome.firmware`, `ToClient::Firmware`) and takes
 /// a set from the app (`ToHost::SendFirmware`).
@@ -41,6 +41,15 @@ pub const FIRMWARE_KITS: &str = "firmware-kits";
 /// (`Event::JobScanning`), so the app can offer the rows it received when the host never comes
 /// back (#307).
 pub const JOB_SCANNING: &str = "job-scanning";
+
+/// The host says when Linux does not let it search for its scanner or use it
+/// ([`StepError::HostMayNotSearch`], [`StepError::HostMayNotUse`]). An older app gets
+/// [`StepError::NoScannerOnHost`].
+///
+/// [`StepError::HostMayNotSearch`]: crate::StepError::HostMayNotSearch
+/// [`StepError::HostMayNotUse`]: crate::StepError::HostMayNotUse
+/// [`StepError::NoScannerOnHost`]: crate::StepError::NoScannerOnHost
+pub const HOST_ACCESS: &str = "host-access";
 
 /// This build's [`FEATURES`], as a message carries them.
 pub fn features() -> Vec<String> {
