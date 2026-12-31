@@ -61,8 +61,8 @@ pub(in crate::workspace) type Pins = Rc<RefCell<PinState>>;
 pub(in crate::workspace) fn pinned(headers: &[PinHeader], scroll_y: f32) -> Option<usize> {
     let i = headers.iter().rposition(|h| h.y <= scroll_y)?;
     let h = &headers[i];
-    // Its own header still shows at the top (one point of slack for rounding).
-    if scroll_y <= h.y + 1.0 {
+    // A part of its own header still shows at the top: a copy over it would look like a double image.
+    if scroll_y < h.y + h.h {
         return None;
     }
     // The next header comes up under the copy: let it scroll in rather than hide it.
@@ -323,6 +323,8 @@ mod tests {
     #[test]
     fn the_section_above_pins_once_its_header_is_gone() {
         let hs = [h(0.0), h(200.0), h(500.0)];
+        assert_eq!(pinned(&hs, 6.0), None);
+        assert_eq!(pinned(&hs, 29.0), None);
         assert_eq!(pinned(&hs, 40.0), Some(0));
         assert_eq!(pinned(&hs, 250.0), Some(1));
         assert_eq!(pinned(&hs, 900.0), Some(2));

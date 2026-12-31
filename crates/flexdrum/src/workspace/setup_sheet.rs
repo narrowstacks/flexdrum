@@ -10,16 +10,19 @@ use gpui_kit::*;
 use super::appearance_preview::{AppearancePreview, ScanLook};
 use super::downloads::Extra;
 use super::help_panel::help_area;
-use super::network::{HostAction, found_label, host_action};
+use super::network::{HostAction, found_label, found_model, host_action};
 use super::onboarding::{Link, Question, Segment, SetupFlow};
 use super::prefs::live_effect_name;
+use super::scanner_models::{model_list, unproven};
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::platform;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, UserThemes, icon, palette};
-use crate::widgets::{BusySpinner, ButtonKind, ButtonSize, Unavailable, button, checkbox, switch};
+use crate::widgets::{
+    BusySpinner, ButtonKind, ButtonSize, Status, Unavailable, button, checkbox, status_line, switch,
+};
 use flexdrum_session::remote::discovery::FoundHost;
 
 /// Where people report problems.
@@ -41,6 +44,8 @@ pub(super) struct SetupUi {
     extras_declined: bool,
     /// The user went on from the Appearance question.
     look_set: bool,
+    /// The user went on from the log question.
+    log_set: bool,
     /// The busy note's spinner, a view of its own so its frames draw only it.
     spinner: Option<Entity<BusySpinner>>,
     /// The Appearance question's preview, a view of its own for the same reason.
@@ -91,11 +96,16 @@ impl Workspace {
     /// The debug state line: the question and its step number on this path.
     pub(super) fn setup_state(&self) -> String {
         let f = &self.setup.flow;
+        let log = &self.settings.dev.log;
         format!(
-            "setup: q={:?} step={:?} of {}\n",
+            "setup: q={:?} step={:?} of {} agreed={:?}\nlog: level={:?} transport={} scsi={}\n",
             f.question(),
             f.number(),
-            f.steps()
+            f.steps(),
+            self.setup.agreed,
+            log.level,
+            log.transport,
+            log.scsi_trace
         )
     }
 
@@ -165,26 +175,24 @@ impl Workspace {
             return Some(t!("setup-busy-sending"));
         }
         match self.setup.flow.question() {
-            Question::Scanners | Question::Firmware if self.search.looking => {
-                Some(t!("setup-busy-looking"))
-            }
             Question::Pairing if self.network_pairing() => Some(t!("setup-busy-pairing")),
             Question::Files if self.scan_default.busy() => Some(t!("setup-busy-files")),
             _ => None,
         }
     }
 
-    fn setup_facts(&self, cx: &App) -> [Fact; 7] {
+    fn setup_facts(&self, cx: &App) -> [Fact; 8] {
         let link = self.setup.flow.link();
         let none = link == Some(Link::NoScanner);
         let chosen = self.settings.named_scanners();
         let models = Fact {
             label: t!("setup-fact-models"),
-            note: if chosen.is_empty() {
-                t!("setup-fact-not-set")
+            note: if !chosen.is_empty() {
+                model_list(&chosen)
+            } else if link == Some(Link::Network) {
+                t!("setup-fact-models-host")
             } else {
-                let names: Vec<&str> = chosen.iter().map(|m| m.name()).collect();
-                names.join(", ")
+                t!("setup-fact-not-set")
             },
             ok: !chosen.is_empty(),
             skip: chosen.is_empty() && none,
@@ -268,7 +276,18 @@ impl Workspace {
             ok: self.setup.look_set,
             skip: false,
         };
-        [models, firmware, scanner, output, files, extras, look]
+        let recorded = self.settings.dev.log.records_scanner();
+        let log = Fact {
+            label: t!("prefs-dev-group-log"),
+            note: if recorded {
+                t!("setup-fact-log-scanner")
+            } else {
+                t!("setup-fact-log-short")
+            },
+            ok: recorded || self.setup.log_set,
+            skip: none && !recorded,
+        };
+        [models, firmware, scanner, output, files, extras, look, log]
     }
 
     /// The welcome guide sheet's body.
@@ -333,6 +352,7 @@ impl Workspace {
             Question::Files => self.setup_files(cx),
             Question::Extras => self.setup_extras(cx),
             Question::Appearance => self.setup_appearance(cx),
+            Question::Logging => self.setup_logging(cx),
             Question::Done => self.setup_done(cx),
         };
         // Continue shows once the question has its answer; Output has Use This Folder in its
@@ -346,7 +366,7 @@ impl Workspace {
             Question::Files => self.scan_default.opens_here() == Some(true),
             Question::Extras => self.extras_wanted(),
             // Each control has a value from the start.
-            Question::Appearance => true,
+            Question::Appearance | Question::Logging => true,
             _ => false,
         };
         let footer = div()
@@ -422,6 +442,10 @@ impl Workspace {
             // Outside the scrolled text, so a small window never hides what Continue waits for.
             .when(q == Question::Notice, |d| {
                 d.child(self.setup_agree_boxes(cx))
+            })
+            // The same for the warning, which a click in the scrolled list shows.
+            .when(q == Question::Scanners, |d| {
+                d.children(self.unproven_note(&self.settings.named_scanners(), cx))
             })
             .child(footer);
         div()
@@ -757,10 +781,8 @@ impl Workspace {
                 Some(t!("setup-scanners-body")),
                 cx,
             ))
-            .when(self.setup.flow.link() == Some(Link::Local), |d| {
-                d.children(self.access_card("setup-access", false, cx))
-                    .child(self.find_scanners_row("setup-find-scanners", cx))
-            })
+            .children(self.access_card("setup-access", false, cx))
+            .child(self.find_scanners_row("setup-find-scanners", cx))
             .child(self.scanner_model_list(&self.settings.named_scanners(), cx))
     }
 
@@ -769,6 +791,7 @@ impl Workspace {
         let network = self.setup.flow.link() == Some(Link::Network);
         let ready = self.firmware_ready();
         let importing = self.fw.importing.is_some();
+        let known = !self.settings.named_scanners().is_empty();
         let buttons = div()
             .h_flex()
             .flex_wrap()
@@ -809,12 +832,18 @@ impl Workspace {
                 cx,
             ))
             .child(buttons)
-            .child(
-                div()
-                    .p_3()
-                    .rounded(px(8.))
-                    .bg(p.raised)
-                    .child(self.firmware_status(cx)),
+            // Until a scanner host tells its model, nobody knows which firmware is missing.
+            .when(
+                !network || importing || self.fw.error.is_some() || known,
+                |d| {
+                    d.child(
+                        div()
+                            .p_3()
+                            .rounded(px(8.))
+                            .bg(p.raised)
+                            .child(self.firmware_status(cx)),
+                    )
+                },
             );
         // A network scanner: what the host has, and Send to Host when it has none.
         if network {
@@ -828,12 +857,7 @@ impl Workspace {
                                 .child(self.send_to_host_button("setup-fw-send", cx)),
                         )
                     }),
-                None if self.connected.is_none() => page.child(
-                    div()
-                        .text_role(TextRole::Body, cx)
-                        .text_color(p.muted)
-                        .child(t!("setup-fw-host-not-connected")),
-                ),
+                None if self.connected.is_none() => page.child(self.setup_host_state(cx)),
                 None => page,
             };
         }
@@ -850,20 +874,53 @@ impl Workspace {
         page
     }
 
+    /// Why the scanner host's scanner is not there, on the Firmware question.
+    fn setup_host_state(&self, cx: &mut Context<Self>) -> Div {
+        let note = div().v_flex().items_start().gap_2();
+        if self.settings.network.current_scanner().is_none() {
+            return note.child(status_line(
+                Status::Off,
+                t!("setup-fw-host-not-connected"),
+                cx,
+            ));
+        }
+        if self.search.connecting {
+            return note.child(status_line(
+                Status::Busy,
+                t!("setup-fw-host-connecting"),
+                cx,
+            ));
+        }
+        let (status, text) = match &self.access.failed {
+            None => (Status::Off, t!("setup-fw-host-idle")),
+            Some(why) if self.access.no_scanner => {
+                (Status::Warn, t!("setup-fw-host-failed", why = why.as_str()))
+            }
+            Some(why) => (Status::Warn, super::job_failure::full_sentence(why)),
+        };
+        let line = status_line(status, text, cx);
+        // Linux on the host: the command that lets it use its scanner.
+        let setup = (self.access.failed.as_ref()).and_then(|_| self.host_access_card(cx));
+        note.child(tid("setup-host-failed", line))
+            .children(setup)
+            .child(tid(
+                "setup-host-again",
+                button(
+                    "setup-host-again",
+                    ButtonKind::Secondary,
+                    ButtonSize::Small,
+                    cx,
+                )
+                .label(t!("setup-fw-host-again"))
+                .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
+            ))
+    }
+
     /// The scanners found on this computer, each with Connect, and Find Scanners.
     fn setup_local_scanner(&mut self, cx: &mut Context<Self>) -> Div {
-        let p = palette(cx);
         if let Some((name, _)) = &self.connected {
-            return div()
-                .h_flex()
-                .gap_2()
-                .items_center()
-                .child(icon(IconName::CircleCheck).small().text_color(p.ok))
-                .child(
-                    div()
-                        .text_role(TextRole::Body, cx)
-                        .child(t!("setup-scanner-connected", name = name.as_str())),
-                );
+            let text = t!("setup-scanner-connected", name = name.as_str());
+            return status_line(Status::Ok, text, cx);
         }
         let mut list = div().v_flex().gap_2();
         let real: Vec<_> = self
@@ -901,8 +958,10 @@ impl Workspace {
             button("setup-continue", ButtonKind::Primary, ButtonSize::Small, cx)
                 .label(t!("setup-continue"))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if this.setup.flow.question() == Question::Appearance {
-                        this.setup.look_set = true;
+                    match this.setup.flow.question() {
+                        Question::Appearance => this.setup.look_set = true,
+                        Question::Logging => this.setup.log_set = true,
+                        _ => {}
                     }
                     this.setup_next(cx)
                 })),
@@ -1064,7 +1123,13 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .text_role(TextRole::Body, cx)
-                            .child(found_label(&h)),
+                            .child(found_label(&h))
+                            .children(found_model(&h, &self.settings.network).map(|model| {
+                                tid(format!("setup-host-model-{i}"), div())
+                                    .text_role(TextRole::Caption, cx)
+                                    .text_color(p.muted)
+                                    .child(model)
+                            })),
                     )
                     .child(tid(
                         id.clone(),
@@ -1209,8 +1274,6 @@ impl Workspace {
             (Extra::Dust, "setup-dust-get", t!("setup-extras-dust")),
             (Extra::Rotate, "setup-rotate-get", t!("setup-extras-rotate")),
         ] {
-            let state = self.extra(extra);
-            let status = state.note().filter(|_| state.installed);
             list = list.child(
                 div()
                     .v_flex()
@@ -1218,14 +1281,13 @@ impl Workspace {
                     .gap_1p5()
                     .child(div().text_role(TextRole::Label, cx).child(extra.name()))
                     .child(Self::note(note, cx))
-                    .children(self.extra_error(extra).map(|e| Self::note(e, cx)))
-                    .child(match status {
-                        Some(s) => div()
-                            .text_role(TextRole::Body, cx)
-                            .child(s)
-                            .into_any_element(),
-                        None => self.extra_get_button(extra, id, ButtonKind::Secondary, cx),
-                    }),
+                    .children(
+                        self.extra_error(extra)
+                            .map(|e| status_line(Status::Error, e, cx)),
+                    )
+                    .child(self.extra_installed_line(extra, cx).unwrap_or_else(|| {
+                        self.extra_get_button(extra, id, ButtonKind::Secondary, cx)
+                    })),
             );
         }
         div()
@@ -1255,6 +1317,111 @@ impl Workspace {
                     )),
                 )
             })
+    }
+
+    /// What the log keeps. Nobody has scanned with most models yet, and a report about one of them
+    /// is of use only with the commands that the scanner got.
+    fn setup_logging(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let on = self.settings.dev.log.records_scanner();
+        let models = match (&self.connected, self.search.model) {
+            (Some(_), Some(model)) if !self.simulated => vec![model],
+            _ => self.settings.named_scanners(),
+        };
+        let untested = unproven(&models);
+        let (status, text) = if on {
+            (Status::Ok, t!("setup-log-is-on"))
+        } else if !untested.is_empty() {
+            (
+                Status::Warn,
+                t!(
+                    "setup-log-unproven",
+                    count = untested.len(),
+                    names = model_list(&untested)
+                ),
+            )
+        } else if !models.is_empty()
+            && models
+                .iter()
+                .all(|m| m.support() == flextight::model::Support::Tested)
+        {
+            (Status::Off, t!("setup-log-proven"))
+        } else {
+            (Status::Off, t!("setup-log-unknown"))
+        };
+        let advice = div()
+            .v_flex()
+            .items_start()
+            .gap_2()
+            .p_3()
+            .rounded(px(8.))
+            .bg(p.raised)
+            .child(tid(
+                match status {
+                    Status::Ok => "setup-log-ok",
+                    Status::Warn => "setup-log-warning",
+                    _ => "setup-log-note",
+                },
+                status_line(status, text, cx),
+            ))
+            .when(!on, |d| {
+                let kind = match status {
+                    Status::Warn => ButtonKind::Primary,
+                    _ => ButtonKind::Secondary,
+                };
+                d.child(tid(
+                    "setup-log-on",
+                    button("setup-log-on", kind, ButtonSize::Small, cx)
+                        .label(t!("setup-log-turn-on"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.settings.dev.log.record_scanner();
+                            this.save_settings(cx);
+                        })),
+                ))
+            });
+        let log = self.settings.dev.log.clone();
+        let options = div()
+            .v_flex()
+            .child(Self::pref_row(
+                &t!("prefs-dev-level"),
+                self.log_level_control("setup-log-level", cx),
+                None,
+                cx,
+            ))
+            .child(Self::pref_row(
+                &t!("prefs-dev-detail-for"),
+                Self::pref_check(
+                    "setup-log-transport",
+                    t!("prefs-dev-log-transport"),
+                    log.transport,
+                    |s| s.dev.log.transport = !s.dev.log.transport,
+                    cx,
+                ),
+                None,
+                cx,
+            ))
+            .child(Self::pref_row(
+                &t!("prefs-dev-scsi"),
+                Self::pref_check(
+                    "setup-log-scsi",
+                    t!("prefs-dev-scsi-check"),
+                    log.scsi_trace,
+                    |s| s.dev.log.scsi_trace = !s.dev.log.scsi_trace,
+                    cx,
+                ),
+                None,
+                cx,
+            ));
+        div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-log-title"),
+                Some(t!("setup-log-body")),
+                cx,
+            ))
+            .child(advice)
+            .child(options)
     }
 
     fn setup_done(&mut self, cx: &mut Context<Self>) -> Div {

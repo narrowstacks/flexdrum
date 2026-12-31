@@ -22,7 +22,7 @@ use super::prefs::config_dir;
 use super::testid::tid;
 use crate::t;
 use crate::theme::TextRoleExt;
-use crate::widgets::{ButtonKind, progress_bar};
+use crate::widgets::{ButtonKind, Status, progress_bar, status_caption};
 
 #[derive(Default)]
 pub(super) struct AiDust {
@@ -281,15 +281,15 @@ impl Workspace {
     /// The row in Settings > Application > Optional downloads.
     pub(super) fn ai_dust_row(&self, cx: &mut Context<Self>) -> Div {
         let note = match self.extra_error(Extra::Dust) {
-            Some(e) => e,
-            None if self.ai_dust.download.installed => t!("ai-dust-use"),
-            None => t!("ai-dust-size"),
+            Some(e) => status_caption(Status::Error, e, cx).into_any_element(),
+            None if self.ai_dust.download.installed => Self::note(t!("ai-dust-use"), cx),
+            None => Self::note(t!("ai-dust-size"), cx),
         };
         div().child(Self::pref_row_info(
             &t!("prefs-ai-dust"),
             Some(t!("prefs-ai-dust", "info")),
             self.extra_control(Extra::Dust, t!("ai-dust-about"), cx),
-            Some(Self::note(note, cx)),
+            Some(note),
             cx,
         ))
     }

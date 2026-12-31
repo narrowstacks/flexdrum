@@ -31,11 +31,11 @@ Flexdrum cannot scan with the Flextight RF yet.
 
 If you have one of these scanners, you can help. Tell us what works on the [issue tracker](https://github.com/narrowstacks/flexdrum/issues).
 
-Tell Flexdrum which scanners you plan to use in **Settings > Connect**. Flexdrum selects a scanner that it finds on this computer. If you clear that scanner in the list, Flexdrum does not select it again until you connect it. The note below each scanner there tells you if the scanner works:
+Tell Flexdrum which scanners you plan to use in **Settings > Connect**. Flexdrum selects a scanner that it finds on this computer. If you clear that scanner in the list, Flexdrum does not select it again until you connect it. If you select a scanner that nobody tested, a warning asks you to turn on the scanner log. The note below each scanner tells you if the scanner works:
 
 - **Tested**: The scanner scans with Flexdrum.
 - **Not tested on a real scanner yet**: Flexdrum has the commands for the scanner, but nobody tested them.
-- **Flexdrum cannot scan with it yet**: You can select the scanner and import its firmware, but you cannot scan.
+- **Flexdrum cannot scan with it yet**: You cannot select the scanner.
 
 ## No scanner
 

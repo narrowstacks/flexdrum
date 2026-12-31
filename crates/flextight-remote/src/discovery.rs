@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 
+use flextight::model::Model;
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 
 use super::wire::VERSION;
@@ -25,6 +26,10 @@ pub struct FoundHost {
     pub version: Option<u16>,
     /// It is in pairing mode now.
     pub pairing: bool,
+    /// The scanner it has. None when it found none yet, and from an older host.
+    pub model: Option<Model>,
+    /// It serves the simulator of that scanner.
+    pub simulated: bool,
 }
 
 impl FoundHost {
@@ -82,6 +87,8 @@ impl Found {
                     address,
                     version: get("v").and_then(|v| v.parse().ok()),
                     pairing: get("pair").is_some_and(|v| v == "1"),
+                    model: get("model").and_then(|m| Model::from_key(m)),
+                    simulated: get("sim").is_some_and(|v| v == "1"),
                 };
                 if self.hosts.get(&fullname) != Some(&host) {
                     self.hosts.insert(fullname, host);
@@ -207,6 +214,9 @@ pub struct Advertiser {
     name: String,
     port: u16,
     fullname: String,
+    pairing: bool,
+    /// The scanner, and whether it is a simulator.
+    scanner: Option<(Model, bool)>,
 }
 
 impl Advertiser {
@@ -218,13 +228,26 @@ impl Advertiser {
             name: name.chars().take(60).collect(),
             port,
             fullname: String::new(),
+            pairing,
+            scanner: None,
         };
-        a.set_pairing(pairing)?;
+        a.register()?;
         Ok(a)
     }
 
     /// Says whether the host is in pairing mode (registers the record again).
     pub fn set_pairing(&mut self, pairing: bool) -> Result<(), String> {
+        self.pairing = pairing;
+        self.register()
+    }
+
+    /// Says which scanner the host has, and whether it is a simulator (registers the record again).
+    pub fn set_scanner(&mut self, scanner: Option<(Model, bool)>) -> Result<(), String> {
+        self.scanner = scanner;
+        self.register()
+    }
+
+    fn register(&mut self) -> Result<(), String> {
         let label: String = self
             .name
             .chars()
@@ -238,11 +261,15 @@ impl Advertiser {
             .collect();
         let host_name = format!("flexdrum-{}.local.", label.trim_matches('-'));
         let version = VERSION.to_string();
-        let txt = [
+        let mut txt = vec![
             ("v", version.as_str()),
             ("name", self.name.as_str()),
-            ("pair", if pairing { "1" } else { "0" }),
+            ("pair", if self.pairing { "1" } else { "0" }),
         ];
+        if let Some((model, simulated)) = self.scanner {
+            txt.push(("model", model.key()));
+            txt.push(("sim", if simulated { "1" } else { "0" }));
+        }
         let info = ServiceInfo::new(SERVICE, &self.name, &host_name, "", self.port, &txt[..])
             .map_err(|e| e.to_string())?
             .enable_addr_auto();
@@ -299,6 +326,8 @@ mod tests {
                 address: "[2001:db8::5]:48848".into(),
                 version: Some(1),
                 pairing: false,
+                model: None,
+                simulated: false,
             }
         );
         assert!(!hosts[0].compatible());
@@ -321,6 +350,15 @@ mod tests {
         ));
         assert_eq!(f.changes(), before + 1);
         assert!(!f.hosts()[1].pairing);
+        // The host found its scanner; a model that this version does not know stays out.
+        for (key, model) in [("x5", Some(Model::X5)), ("x9", None)] {
+            f.apply(resolved(
+                "SCANPC._flexdrum._tcp.local.",
+                &["192.168.1.20"],
+                &[("v", &v), ("name", "Scan PC"), ("model", key)],
+            ));
+            assert_eq!(f.hosts()[1].model, model);
+        }
 
         f.apply(Seen::Removed {
             fullname: "SCANPC._flexdrum._tcp.local.".into(),
@@ -345,14 +383,15 @@ mod tests {
     #[test]
     #[ignore]
     fn a_browser_finds_an_advertised_host() {
-        let ad = Advertiser::start("Discovery Test Host", 48999, true).unwrap();
+        let mut ad = Advertiser::start("Discovery Test Host", 48999, true).unwrap();
+        ad.set_scanner(Some((Model::X5, true))).unwrap();
         let b = Browser::start().unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
         let found = loop {
             if let Some(h) = b
                 .hosts()
                 .into_iter()
-                .find(|h| h.name == "Discovery Test Host")
+                .find(|h| h.name == "Discovery Test Host" && h.model.is_some())
             {
                 break h;
             }
@@ -361,6 +400,7 @@ mod tests {
         };
         assert!(found.address.ends_with(":48999"), "{found:?}");
         assert!(found.pairing && found.compatible());
+        assert!(found.model == Some(Model::X5) && found.simulated);
         drop(ad);
     }
 }

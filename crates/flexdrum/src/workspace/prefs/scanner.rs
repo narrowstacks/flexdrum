@@ -112,15 +112,20 @@ impl Workspace {
                 None,
                 cx,
             ))
+            // Above the list, which is long: a scanner that it finds is then already selected there.
             .child(
                 div()
                     .pt_2()
-                    .child(self.scanner_model_list(&self.settings.scanner_models(), cx)),
+                    .child(self.find_scanners_row("pref-find-scanners", cx)),
             )
             .child(
                 div()
                     .pt_3()
-                    .child(self.find_scanners_row("pref-find-scanners", cx)),
+                    .child(self.scanner_model_list(&self.settings.scanner_models(), cx)),
+            )
+            .children(
+                self.unproven_note(&self.settings.scanner_models(), cx)
+                    .map(|n| div().pt_2().child(n)),
             )
     }
 

@@ -1,0 +1,16 @@
+# A short scroll in Edit moves the first title a little: no copy of the title shows over it, which
+# would look like a double image.
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id mode-edit
+idle 30
+click-id rail-levels
+click-id section-outputlevels-fold
+idle 10
+scroll 1220 500 6
+idle 5
+expect inspector pinned: none
+shot pinned-fits.png
+scroll 1220 500 100
+idle 5
+expect inspector pinned: Levels

@@ -72,5 +72,5 @@ See [pair with a scanner host](help:pair-network-scanner).
 
 ## Report a problem
 
-1. Go to **Settings > Developer** and click **Copy diagnostics**.
+1. Go to **Settings > Developer** and click **Copy Diagnostics**.
 2. Open an issue on the [issue tracker](https://github.com/narrowstacks/flexdrum/issues). Write what you did, what you expected and what occurred. Add the diagnostics, and the text from **Copy details** if a scan failed.
