@@ -53,9 +53,9 @@ pub fn segment(
         .whitespace_nowrap()
         .border_1();
     if selected && disabled {
-        // The choice of a group that is off: a neutral ring, not the accent, so it does not
-        // look on (issue 724).
-        chip = chip.border_color(p.disabled).text_color(p.disabled);
+        // The choice of a group that is off: a faint ring and no fill, so it does not look on
+        // (issue 724).
+        chip = chip.border_color(p.border).text_color(p.disabled);
     } else if selected {
         chip = chip
             .border_color(selected_ring(&p))
@@ -103,6 +103,8 @@ mod tests {
                 for ground in [p.panel, p.app, effects::inspector_ground(&p)] {
                     let r = effects::contrast(selected_ring(&p), ground);
                     assert!(r >= 3., "{} {style:?}: {r:.2}:1", brightness.label());
+                    // The ring of a group that is off is no stronger.
+                    assert!(effects::contrast(p.border, ground) <= r);
                 }
                 assert!(effects::contrast(p.fg, p.raised) >= 4.5);
             }
