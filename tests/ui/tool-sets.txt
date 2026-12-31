@@ -30,6 +30,12 @@ expect-visible tool-set-bad-name
 shot tool-sets-name.png
 keys escape
 expect-hidden tool-set-name
+# The field goes away with Edit and gives the keyboard back.
+click-id tool-sets
+click-id tool-set-save
+click-id mode-scan
+click-id mode-edit
+expect-hidden tool-set-name
 click-id tool-sets
 click-id tool-set-save
 type Night
@@ -81,3 +87,13 @@ expect kept=[] cards=[]
 click-id tool-sets
 click-id tool-set-save
 expect-hidden tool-set-name
+keys escape
+# The last tool can close while the name is typed.
+click-id rail-film
+click-id tool-sets
+click-id tool-set-save
+type Late
+click-id rail-film
+click-id tool-set-ok
+expect-visible tool-set-bad-name
+expect sets=[Color, Dusting]

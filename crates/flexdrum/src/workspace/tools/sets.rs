@@ -65,11 +65,13 @@ impl ToolSet {
     }
 }
 
-/// Why a set can't have a name.
+/// Why a set can't be saved under a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BadName {
     Empty,
     Taken,
+    /// The tools were closed while the name was typed.
+    NoTools,
 }
 
 /// The sets, in the order of the menu.
@@ -120,7 +122,8 @@ impl ToolSets {
     /// Adds what is open as a set at the end.
     pub fn add(&mut self, typed: &str, open: &OpenTools) -> Result<(), BadName> {
         let name = self.name(typed, None)?;
-        self.0.extend(ToolSet::of(name, open));
+        self.0
+            .push(ToolSet::of(name, open).ok_or(BadName::NoTools)?);
         Ok(())
     }
 
@@ -210,7 +213,11 @@ mod tests {
 
     #[test]
     fn no_open_tool_is_no_set() {
-        assert_eq!(ToolSet::of(SetName::Color, &open(None, &[])), None);
+        let none = open(None, &[]);
+        assert_eq!(ToolSet::of(SetName::Color, &none), None);
+        let mut sets = ToolSets::default();
+        assert_eq!(sets.add("Night", &none), Err(BadName::NoTools));
+        assert_eq!(sets, ToolSets::default());
     }
 
     #[test]

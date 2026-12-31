@@ -290,6 +290,7 @@ tool-set-ok = Save
 tool-set-cancel = Cancel
 tool-set-name-empty = Type a name.
 tool-set-name-taken = A different set has this name. Type a new name.
+tool-set-no-tools = No tool is open. Open one or more tools first.
 # $name: the name of a set of tools.
 status-tool-set-saved = Saved the set "{ $name }"
 status-tool-set-deleted = Deleted the set "{ $name }"

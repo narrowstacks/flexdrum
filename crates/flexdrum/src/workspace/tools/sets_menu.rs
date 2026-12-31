@@ -10,10 +10,10 @@ use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, RAIL_W, button};
-use crate::workspace::Workspace;
 use crate::workspace::help_panel::help_area;
 use crate::workspace::inspector::InspectorTab;
 use crate::workspace::testid::tid;
+use crate::workspace::{Mode, Workspace};
 
 /// The widest name in the menu.
 const NAME_W: Pixels = px(220.);
@@ -32,6 +32,7 @@ impl BadName {
         match self {
             BadName::Empty => t!("tool-set-name-empty"),
             BadName::Taken => t!("tool-set-name-taken"),
+            BadName::NoTools => t!("tool-set-no-tools"),
         }
     }
 }
@@ -198,7 +199,10 @@ impl Workspace {
         // The menu gives the focus back to its button when it closes.
         let field = input.clone();
         window.defer(cx, move |window, cx| {
-            field.update(cx, |st, cx| st.focus(window, cx));
+            field.update(cx, |st, cx| {
+                st.focus(window, cx);
+                st.select_all(window, cx);
+            });
         });
         self.tools_ui.naming = Some(Naming {
             of,
@@ -229,6 +233,17 @@ impl Workspace {
                 field.bad = Some(bad);
                 cx.notify();
             }
+        }
+    }
+
+    /// Closes the name field when it is not on the screen any more, so that it does not keep the
+    /// keyboard.
+    pub(in crate::workspace) fn settle_naming(&mut self, window: &mut Window, cx: &mut App) {
+        if self.tools_ui.naming.is_some()
+            && !(self.mode() == Mode::Edit && self.settings.show_right)
+        {
+            self.tools_ui.naming = None;
+            window.focus(&self.focus, cx);
         }
     }
 
