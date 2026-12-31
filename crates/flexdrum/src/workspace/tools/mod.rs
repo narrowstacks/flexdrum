@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use flexdrum_imaging::develop;
+use flexdrum_imaging::knobs::{Knob, KnobId, Section};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow::EngineKind;
 use gpui_kit::component::{Sizable, StyledExt};
@@ -163,6 +164,26 @@ impl Tool {
     }
 
     /// Stable id for test ids; never shown.
+    /// The tool that shows a slider with this conversion. Print has its Midtone in Levels, where
+    /// its own tone sliders are in Light.
+    pub fn of_knob(k: &Knob, engine: EngineKind) -> Tool {
+        match k.section {
+            Section::Light if k.id == KnobId::Midtone && engine != EngineKind::Classic => {
+                Tool::Levels
+            }
+            Section::Conversion => Tool::Film,
+            Section::Light => Tool::Light,
+            Section::Balance => Tool::Balance,
+            Section::Levels | Section::OutputLevels => Tool::Levels,
+            Section::Color => Tool::Color,
+            Section::Negative => Tool::Negative,
+            Section::Lut => Tool::Lut,
+            Section::Noise => Tool::Noise,
+            Section::Sharpening => Tool::Sharpening,
+            Section::Dust => Tool::Dust,
+        }
+    }
+
     pub fn id(self) -> String {
         self.def().section.to_lowercase()
     }

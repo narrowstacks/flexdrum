@@ -2,77 +2,78 @@
 
 use flexdrum_imaging::develop::{self, Adjustments, Sharpening};
 use flexdrum_imaging::knobs::{KNOBS, Knob, Section};
-use flexdrum_imaging::settings::ImageSetting;
+use flexdrum_imaging::settings::{ImageCorrection, ImageSetting};
 use flexdrum_imaging::tone;
 use flexdrum_imaging::workflow::{self, EngineKind};
 
 use super::Tool;
 
-/// The knobs of `section` that do not have the value `at` gives for them.
-fn moved(s: &ImageSetting, section: Section, at: impl Fn(&Knob, f32) -> f32) -> bool {
+/// Whether a slider of `tool` does not have the value that `at` gives for it. `None` from `at`
+/// leaves a slider out.
+fn moved(s: &ImageSetting, tool: Tool, at: impl Fn(&Knob) -> Option<f32>) -> bool {
+    let engine = develop::engine(s);
     KNOBS
         .iter()
-        .filter(|k| k.section == section && k.shows(s))
+        .filter(|k| Tool::of_knob(k, engine) == tool && k.shows(s))
         .any(|k| {
-            k.get(s)
-                .is_some_and(|v| (v - at(k, v)).abs() > k.step.max(0.001) * 0.01)
+            (k.get(s).zip(at(k))).is_some_and(|(v, at)| (v - at).abs() > k.step.max(0.001) * 0.01)
         })
 }
 
 /// Whether `tool` has changes on a picture with setting `s`: a value that is not where the
-/// tool's Reset puts it. The film type, the conversion and FlexColor's levels have no such value,
-/// because Flexdrum sets them itself: they count when they differ from `start`, the picture's
-/// first setting.
+/// tool's Reset puts it. The film type, the conversion, FlexColor's levels and its switches have no
+/// such value, because Flexdrum or the scan's file sets them: they count when they differ from
+/// `start`, the picture's first setting.
 pub(super) fn changed(tool: Tool, s: &ImageSetting, start: &ImageSetting) -> bool {
     let classic = develop::engine(s) == EngineKind::Classic;
     // FlexColor's own settings for a film type are not all at neutral: a color negative starts
     // with some saturation.
     let first = classic.then(|| workflow::default_setting(develop::film(s)));
-    let from_neutral = |section| {
-        moved(s, section, |k, _| {
-            first.as_ref().and_then(|f| k.get(f)).unwrap_or(k.neutral)
-        })
-    };
+    let reset = |k: &Knob| first.as_ref().and_then(|f| k.get(f)).unwrap_or(k.neutral);
+    let sliders = || moved(s, tool, |k| Some(reset(k)));
+    // Another film type or conversion makes a new fit, and nobody knows what its first levels and
+    // switches were.
+    let kind = |s| (develop::film(s), develop::engine(s));
+    let same_fit = classic && kind(s) == kind(start);
+    let switched =
+        |f: fn(&ImageCorrection) -> bool| same_fit && f(&s.correction) != f(&start.correction);
     let sharpen = match develop::adjustments(s) {
         Adjustments::Classic { sharpen, .. } => sharpen,
         Adjustments::Negative { .. } => Sharpening::NEUTRAL,
     };
     match tool {
-        Tool::Film => {
-            (develop::film(s), develop::engine(s)) != (develop::film(start), develop::engine(start))
-                || develop::gray_mix(s) != Default::default()
-                || from_neutral(Section::Conversion)
+        Tool::Film => kind(s) != kind(start) || sliders(),
+        Tool::Light => {
+            let mix = !classic && develop::is_gray(s) && develop::gray_mix(s) != Default::default();
+            mix || sliders() || switched(ImageCorrection::apply_sliders)
         }
-        Tool::Light => from_neutral(Section::Light),
-        Tool::Balance => from_neutral(Section::Balance),
+        Tool::Balance => sliders(),
         Tool::Levels => {
             let off = develop::levels(s).is_some_and(|c| !c.apply_histogram());
-            let levels = if classic {
-                // With another first conversion, nobody knows what the first levels were.
-                develop::engine(start) == EngineKind::Classic
-                    && moved(s, Section::Levels, |k, now| k.get(start).unwrap_or(now))
-            } else {
-                from_neutral(Section::Levels)
-            };
-            off || levels || from_neutral(Section::OutputLevels)
+            let levels = moved(s, tool, |k| match k.section {
+                Section::Levels if classic => same_fit.then(|| k.get(start)).flatten(),
+                _ => Some(reset(k)),
+            });
+            off || levels
+                || (classic && s.correction.end_points() != [1, 1])
+                || switched(|c| c.enhanced_shadow.unwrap_or(false))
+                || switched(|c| c.remove_cast_shadow.unwrap_or(false))
+                || switched(|c| c.remove_cast_highlight.unwrap_or(false))
         }
         Tool::Curves => {
             (0..tone::CURVES).any(|i| !tone::is_identity(&tone::curve(&s.correction, i)))
         }
-        Tool::Color => from_neutral(Section::Color),
+        Tool::Color => sliders() || switched(ImageCorrection::apply_cc),
         Tool::Negative => {
-            from_neutral(Section::Negative)
-                || develop::negative_params(s).is_some_and(|p| p.reference_match.is_some())
+            sliders() || develop::negative_params(s).is_some_and(|p| p.reference_match.is_some())
         }
         Tool::Lut => develop::creative_lut(s).is_some(),
         Tool::Noise => {
             sharpen.color_noise != Sharpening::NEUTRAL.color_noise
                 || develop::dust(s).grain
-                || from_neutral(Section::Noise)
+                || sliders()
         }
-        Tool::Sharpening => {
-            sharpen.usm != Sharpening::NEUTRAL.usm || from_neutral(Section::Sharpening)
-        }
+        Tool::Sharpening => sharpen.usm != Sharpening::NEUTRAL.usm || sliders(),
         Tool::Dust => develop::dust(s).on || develop::dust_edits(s).is_some(),
     }
 }
@@ -80,7 +81,7 @@ pub(super) fn changed(tool: Tool, s: &ImageSetting, start: &ImageSetting) -> boo
 #[cfg(test)]
 mod tests {
     use super::super::{TOOLS, Tool};
-    use super::{EngineKind, ImageSetting, KNOBS, Section, changed, develop};
+    use super::{EngineKind, ImageCorrection, ImageSetting, KNOBS, Section, changed, develop};
     use flexdrum_imaging::image::Image;
     use flexdrum_imaging::knobs::{KnobId, knob};
     use flexdrum_imaging::workflow::{self, Film};
@@ -130,21 +131,59 @@ mod tests {
                 if !k.set(&mut s, to) || k.get(&s) == k.get(&start) {
                     continue;
                 }
-                let tool = match k.section {
-                    Section::Conversion => Tool::Film,
-                    Section::Light => Tool::Light,
-                    Section::Balance => Tool::Balance,
-                    Section::Levels | Section::OutputLevels => Tool::Levels,
-                    Section::Noise => Tool::Noise,
-                    Section::Sharpening => Tool::Sharpening,
-                    Section::Negative => Tool::Negative,
-                    Section::Lut => Tool::Lut,
-                    Section::Dust => Tool::Dust,
-                    Section::Color => Tool::Color,
-                };
+                let tool = Tool::of_knob(k, engine);
                 assert_eq!(dots(&s, &start), [tool], "{:?} on {engine:?}", k.id);
             }
         }
+    }
+
+    /// The controls that are not sliders.
+    #[test]
+    fn a_switch_marks_its_tool() {
+        let start = fitted(Film::ColorNegative, EngineKind::Classic);
+        let after = |set: fn(&mut ImageSetting)| {
+            let mut s = start.clone();
+            set(&mut s);
+            dots(&s, &start)
+        };
+        assert_eq!(
+            after(|s| s.correction.apply_sliders = Some(false)),
+            [Tool::Light]
+        );
+        assert_eq!(
+            after(|s| s.correction.apply_cc = Some(false)),
+            [Tool::Color]
+        );
+        let switches: [fn(&mut ImageCorrection) -> &mut Option<bool>; 3] = [
+            |c| &mut c.remove_cast_shadow,
+            |c| &mut c.remove_cast_highlight,
+            |c| &mut c.enhanced_shadow,
+        ];
+        for flip in switches {
+            let mut s = start.clone();
+            let on = flip(&mut s.correction);
+            *on = Some(!on.unwrap_or(false));
+            assert_eq!(dots(&s, &start), [Tool::Levels]);
+        }
+    }
+
+    #[test]
+    fn the_gray_mix_marks_light_and_only_on_a_gray_picture() {
+        let start = fitted(Film::BwNegative, EngineKind::Print);
+        let mut s = start.clone();
+        develop::set_gray_mix(&mut s, develop::GrayMix::Red);
+        assert_eq!(dots(&s, &start), [Tool::Light]);
+        let start = fitted(Film::ColorNegative, EngineKind::Print);
+        let mut s = start.clone();
+        develop::set_gray_mix(&mut s, develop::GrayMix::Red);
+        assert_eq!(dots(&s, &start), []);
+    }
+
+    #[test]
+    fn a_new_film_type_marks_film_and_not_the_levels_of_its_new_fit() {
+        let start = fitted(Film::Positive, EngineKind::Classic);
+        let s = fitted(Film::ColorNegative, EngineKind::Classic);
+        assert_eq!(dots(&s, &start), [Tool::Film]);
     }
 
     #[test]

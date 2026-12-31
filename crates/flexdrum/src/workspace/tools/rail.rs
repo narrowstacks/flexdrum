@@ -147,7 +147,13 @@ impl Workspace {
                 line: starts_group(n),
                 focus: ui.focus[n].clone(),
             };
-            let click = cx.listener(move |this, _: &ClickEvent, _, cx| this.press_rail(entry, cx));
+            let click = cx.listener(move |this, e: &ClickEvent, window, cx| {
+                // A value that is being typed is set, as with a click anywhere else.
+                if !e.is_keyboard() {
+                    window.focus(&this.focus, cx);
+                }
+                this.press_rail(entry, cx)
+            });
             rail_entry(e, click, cx)
         });
         let entries: Vec<_> = entries.collect();

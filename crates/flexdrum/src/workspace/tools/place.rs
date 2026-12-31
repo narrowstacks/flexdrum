@@ -123,7 +123,9 @@ impl OpenTools {
     pub fn toggle_kept(&mut self, t: Tool) {
         if self.kept.contains(&t) {
             self.kept.retain(|&k| k != t);
-            self.current.get_or_insert(t);
+            if self.current.is_none_or(|c| self.place(c) != Place::Rail) {
+                self.current = Some(t);
+            }
         } else {
             self.kept.push(t);
         }
@@ -242,6 +244,26 @@ mod tests {
         o.close(Tool::Film);
         o.toggle_kept(Tool::Curves);
         assert_eq!(o.current, Some(Tool::Curves));
+    }
+
+    #[test]
+    fn a_tool_that_is_let_go_stays_when_the_current_one_is_kept_or_a_card() {
+        let mut o = OpenTools::default();
+        for t in [Tool::Curves, Tool::Levels] {
+            o.open(t);
+            o.toggle_kept(t);
+        }
+        o.toggle_kept(Tool::Curves);
+        assert_eq!(
+            o.in_inspector().collect::<Vec<_>>(),
+            [Tool::Levels, Tool::Curves]
+        );
+        let mut o = OpenTools::default();
+        o.toggle_kept(Tool::Curves);
+        o.open(Tool::Film);
+        o.pop_out(Tool::Film, 300., 900.);
+        o.toggle_kept(Tool::Curves);
+        assert_eq!(o.in_inspector().collect::<Vec<_>>(), [Tool::Curves]);
     }
 
     #[test]

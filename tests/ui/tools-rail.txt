@@ -17,6 +17,17 @@ expect-hidden rail-balance-dot
 click-id reset-exp
 idle 30
 expect-hidden rail-light-dot
+# A click on the rail sets a value that is being typed in a tool that stays open.
+click-id tool-pin-light
+click-id value-exp
+keys secondary-a
+type 0.5
+click-id rail-curves
+idle 30
+expect-visible rail-light-dot
+click-id reset-exp
+click-id rail-curves
+click-id tool-pin-light
 # A click on the open tool closes it, and the inspector says what to do.
 click-id rail-light
 expect tools: current=- kept=[]

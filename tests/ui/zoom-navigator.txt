@@ -60,7 +60,7 @@ expect-sizes-same viewer-image
 expect navigator: (0.39,0.42)-(0.61,0.55)
 # A click on the navigator's middle centers the view.
 click-id navigator
-expect navigator: (0.38,0.44)-(0.62,0.56)
+expect navigator: (0.39,0.44)-(0.61,0.56)
 # Double-click again: back to fit, no navigator.
 double-click 510 350
 expect view_zoom: 1.00

@@ -1,7 +1,7 @@
 //! Develop: film, conversion and the adjustment sliders.
 
 use flexdrum_imaging::develop::{self, GrayMix};
-use flexdrum_imaging::knobs::{KNOBS, KnobId, Section};
+use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::component::{Disableable, StyledExt};
@@ -19,6 +19,7 @@ use crate::workspace::menus::{
 use crate::workspace::reset::Reset;
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
+use crate::workspace::tools::Tool;
 
 impl Workspace {
     /// Film type.
@@ -194,10 +195,8 @@ impl Workspace {
                 let setting = self.selected.map(|i| self.docs[i].setting());
                 let gray = setting.as_ref().is_some_and(develop::is_gray);
                 if let Some(setting) = &setting {
-                    // Print has its Midtone in Levels only: here are its own tone sliders.
-                    let here = |id| id != KnobId::Midtone || self.engine == EngineKind::Classic;
-                    let light = KNOBS.iter().filter(|k| k.section == Section::Light);
-                    for k in light.filter(|k| here(k.id)) {
+                    let here = |k: &&Knob| Tool::of_knob(k, self.engine) == Tool::Light;
+                    for k in KNOBS.iter().filter(here) {
                         panel = panel.children(self.knob_row(k.id, setting, cx));
                     }
                     panel = panel.children(self.apply_sliders_row(setting, cx));
