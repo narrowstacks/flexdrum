@@ -153,7 +153,13 @@ impl Workspace {
         let targets: Vec<usize> = (self.apply_targets().into_iter())
             .filter(|&i| self.in_strip(i))
             .collect();
-        if self.waits_for_view("reset", &targets, move |w, cx| w.reset(what, cx)) {
+        let measures = match what {
+            Reset::Crops | Reset::Rotation | Reset::DustMarks => false,
+            Reset::Edits | Reset::Film | Reset::Conversion | Reset::RollFit | Reset::Everything => {
+                true
+            }
+        };
+        if measures && self.lacks_full_view(&targets, cx) {
             return;
         }
         let sources: Vec<Source> = (targets.into_iter())

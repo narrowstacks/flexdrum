@@ -145,5 +145,5 @@ The decoded pixels are identical before and after.
 | Read, and make the view | 651 to 670 ms | **100 to 108 ms** | 280 ms | **46 ms** |
 
 Two files are read at once at most, and what they will hold counts in the memory budget. **Auto**
-and the other fits wait for the full view (`workspace/full_view.rs`), so they give the same result
-at any time.
+and the other fits do nothing until the full view is there (`workspace/full_view.rs`), so they
+always measure the same picture.

@@ -1681,23 +1681,28 @@ impl Workspace {
         let tip = SharedString::from(t!("viewer-loading-failed", error = error));
         tid(
             "viewer-loading-failed",
-            button(
-                "viewer-loading-failed",
-                ButtonKind::Secondary,
-                ButtonSize::Small,
-                cx,
-            )
-            .icon(icon(IconName::TriangleAlert))
-            .label(t!("viewer-loading-retry"))
-            .absolute()
-            .top(px(12.))
-            .left(px(self.dens_inset() + 12.))
-            .tooltip(tip)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(i) = this.docs.iter().position(|d| d.id == id) {
-                    this.retry_pixels(i, cx);
-                }
-            })),
+            div()
+                .absolute()
+                .top(px(12.))
+                .left(px(self.dens_inset() + 12.))
+                // A press is for the button, not for the tool on the picture behind it.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    button(
+                        "viewer-loading-failed",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .icon(icon(IconName::TriangleAlert))
+                    .label(t!("viewer-loading-retry"))
+                    .tooltip(tip)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(i) = this.docs.iter().position(|d| d.id == id) {
+                            this.retry_pixels(i, cx);
+                        }
+                    })),
+                ),
         )
     }
 

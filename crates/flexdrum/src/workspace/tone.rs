@@ -228,7 +228,7 @@ impl Workspace {
     /// Flat) to the selected crop, or the whole image, keeping every other adjustment.
     pub(super) fn auto_adjust(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        if self.waits_for_view("auto", &[i], |w, cx| w.auto_adjust(cx)) {
+        if self.lacks_full_view(&[i], cx) {
             return;
         }
         let s = self.auto_corrected(i, &self.docs[i].setting());
@@ -291,9 +291,7 @@ impl Workspace {
     /// slide's white balance) are fitted again with it, in the same undo step.
     pub(super) fn apply_auto_knob(&mut self, id: KnobId, step: Step, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        if self.waits_for_view("auto knob", &[i], move |w, cx| {
-            w.apply_auto_knob(id, Step::New, cx);
-        }) {
+        if self.lacks_full_view(&[i], cx) {
             return;
         }
         let v = self.sliders[&id].read(cx).value().start();
@@ -311,12 +309,7 @@ impl Workspace {
 
     fn set_remove_cast(&mut self, highlight: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let key = if highlight {
-            "cast highlight"
-        } else {
-            "cast shadow"
-        };
-        if self.waits_for_view(key, &[i], move |w, cx| w.set_remove_cast(highlight, cx)) {
+        if self.lacks_full_view(&[i], cx) {
             return;
         }
         let mut s = self.docs[i].setting();

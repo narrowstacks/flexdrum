@@ -380,7 +380,7 @@ impl Workspace {
                 self.status = t!("status-roll-fit-mark");
                 return cx.notify();
             }
-            if self.waits_for_view("roll", &members, |w, cx| w.fit_roll(cx)) {
+            if self.lacks_full_view(&members, cx) {
                 return;
             }
             let views: Vec<(Arc<Image>, (f32, f32))> = members
@@ -431,7 +431,7 @@ impl Workspace {
     /// Opts the selected frame in or out of its roll's fit.
     fn follow_roll(&mut self, follow: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        if self.waits_for_view("follow roll", &[i], move |w, cx| w.follow_roll(follow, cx)) {
+        if self.lacks_full_view(&[i], cx) {
             return;
         }
         let sample = self.film_sample(i);
@@ -466,8 +466,7 @@ impl Workspace {
     /// "Apply to roll").
     pub(super) fn match_reference(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let again = path.clone();
-        if self.waits_for_view("match", &[i], |w, cx| w.match_reference(again, cx)) {
+        if self.lacks_full_view(&[i], cx) {
             return;
         }
         let d = &self.docs[i];

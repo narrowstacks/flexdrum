@@ -806,8 +806,6 @@ pub struct Workspace {
     scan_glow: Option<Entity<crate::widgets::ScanGlow>>,
     /// The spinner on a picture that is not at its full quality yet.
     load_spinner: Option<Entity<crate::widgets::BusySpinner>>,
-    /// Fits asked for before the full view was there.
-    waiting: Vec<full_view::Waiting>,
     /// The Scan button's spinner while a scan runs, a view of its own for the same reason.
     scan_spinner: Option<Entity<crate::widgets::ScanSpinner>>,
     /// A clipping overlay switched on after a render is being made (`ensure_clip_overlays`).
@@ -1199,7 +1197,6 @@ impl Workspace {
             perf_ticker: None,
             scan_glow: None,
             load_spinner: None,
-            waiting: Vec::new(),
             scan_spinner: None,
             making_clip_overlays: false,
             collapsed,

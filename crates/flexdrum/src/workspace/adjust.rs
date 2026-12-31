@@ -99,9 +99,7 @@ impl Workspace {
         if id == KnobId::DarkDetail
             && let Some(i) = self.selected
             && develop::needs_shadow_noise(&self.docs[i].setting())
-            && self.waits_for_view("dark detail", &[i], move |w, cx| {
-                w.apply_knob(id, Step::New, cx);
-            })
+            && self.lacks_full_view(&[i], cx)
         {
             return;
         }
@@ -182,6 +180,9 @@ impl Workspace {
 
     /// Picks a film type by hand: this also ends film type Auto.
     pub(super) fn set_film(&mut self, f: Film, cx: &mut Context<Self>) {
+        if self.film != f && self.selection_lacks_full_view(cx) {
+            return;
+        }
         let was_auto = self.film_auto;
         self.film_auto = false;
         self.film_guess = None;
@@ -281,7 +282,7 @@ impl Workspace {
     }
 
     pub(super) fn set_engine(&mut self, e: EngineKind, cx: &mut Context<Self>) {
-        if self.engine == e {
+        if self.engine == e || self.selection_lacks_full_view(cx) {
             return;
         }
         self.engine = e;
@@ -305,9 +306,6 @@ impl Workspace {
             cx.notify();
             return;
         };
-        if self.waits_for_view("refit", &[i], |w, cx| w.refit(cx)) {
-            return cx.notify();
-        }
         // Keep the orientation and gray mix the user chose.
         let old = self.docs[i].setting();
         let mut s = develop::keep_orientation(

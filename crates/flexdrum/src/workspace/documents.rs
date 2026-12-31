@@ -73,6 +73,9 @@ impl Workspace {
         self.pan = (0.0, 0.0);
         if let Some(i) = self.selected {
             self.docs[i].seen = std::time::Instant::now();
+            if self.docs[i].sharpens() {
+                self.spin_when_slow(self.docs[i].id, cx);
+            }
             self.trim_pixels(cx);
             self.marked.insert(self.docs[i].id);
             let s = self.docs[i].setting();
@@ -251,9 +254,6 @@ impl Workspace {
         let d = &mut self.docs[i];
         d.pixels = super::PixelLoad::Loading;
         let (id, pixels, quick) = (d.id, d.doc().image.clone(), d.quick);
-        if quick {
-            self.spin_when_slow(id, cx);
-        }
         // Its pixels count from now on.
         self.trim_pixels(cx);
         cx.spawn(async move |this, cx| {
@@ -297,7 +297,6 @@ impl Workspace {
                         d.pixels = super::PixelLoad::Failed(e.to_string());
                     }
                 }
-                w.run_waiting(cx);
                 cx.notify();
             });
         })
@@ -367,6 +366,8 @@ impl Workspace {
         let d = &mut self.docs[i];
         d.pixels = super::PixelLoad::Idle;
         d.slow = false;
+        let id = d.id;
+        self.spin_when_slow(id, cx);
         cx.notify();
     }
 
