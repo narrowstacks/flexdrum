@@ -78,11 +78,14 @@ impl Workspace {
         self.open_sheet(Sheet::Setup, window, cx);
     }
 
+    /// The guide is open at the beta notice.
+    pub(super) fn setup_at_notice(&self) -> bool {
+        self.sheet == Some(Sheet::Setup) && self.setup.flow.question() == Question::Notice
+    }
+
     /// The beta notice shows and waits for the user's agreement.
     pub(super) fn setup_needs_answer(&self) -> bool {
-        self.sheet == Some(Sheet::Setup)
-            && self.setup.flow.question() == Question::Notice
-            && !self.settings.beta_notice_agreed
+        self.setup_at_notice() && !self.settings.beta_notice_agreed
     }
 
     /// The debug state line: the question and its step number on this path.

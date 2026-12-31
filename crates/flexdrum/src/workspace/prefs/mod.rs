@@ -357,10 +357,10 @@ impl Workspace {
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .when(sheet == Sheet::Export, |d| d.h(px(560.)))
-            // The notice alone is as tall as its text; the guide keeps one size for all questions,
-            // tall enough for its notice.
+            // The notice alone is as tall as its text; the guide keeps one size for its questions,
+            // and is a little taller for its notice, which has more text.
             .when(sheet == Sheet::Setup && !self.setup.notice_alone(), |d| {
-                d.h(px(600.))
+                d.h(px(if self.setup_at_notice() { 600. } else { 580. }))
             })
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
