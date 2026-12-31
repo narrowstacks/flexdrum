@@ -351,11 +351,25 @@ fn when(secs: i64, now: Now) -> String {
     }
 }
 
+/// The mark of a file's check result.
+fn fixity_mark(status: FixityStatus) -> Status {
+    match status {
+        FixityStatus::Ok => Status::Ok,
+        FixityStatus::MetadataChanged | FixityStatus::ChangedOutside => Status::Warn,
+        FixityStatus::Damaged | FixityStatus::Missing => Status::Error,
+    }
+}
+
+/// The files that a check left out.
+fn skipped(r: &FixityReport) -> usize {
+    r.skipped_cloud.len() + r.skipped_offline + r.skipped_busy
+}
+
 /// The mark of [`archive_status`]: a check only for a complete run that found no problem.
 fn archive_mark(backups: &BackupReport, checked: Option<&FixityReport>) -> Status {
     if checked.is_some_and(|r| !r.problems.is_empty()) {
         Status::Error
-    } else if !backups.unavailable.is_empty() {
+    } else if !backups.unavailable.is_empty() || checked.is_some_and(|r| skipped(r) > 0) {
         Status::Warn
     } else if backups.cancelled || checked.is_some_and(|r| r.cancelled) {
         Status::Off
@@ -374,12 +388,11 @@ fn archive_status(backups: &BackupReport, checked: Option<&FixityReport>) -> Str
             remaining = r.remaining
         ),
         Some(r) => {
-            let skipped = r.skipped_cloud.len() + r.skipped_offline + r.skipped_busy;
             t!(
                 "status-library-checked",
                 ok = r.ok,
                 problems = r.problems.len(),
-                skipped = skipped
+                skipped = skipped(r)
             )
         }
         None if backups.cancelled => t!("status-library-backups-stopped"),
@@ -1872,7 +1885,6 @@ impl Workspace {
             let accepted = pr.path.clone();
             let file = pr.file_id;
             let accept = !matches!(pr.status, FixityStatus::Missing);
-            let danger = matches!(pr.status, FixityStatus::Damaged | FixityStatus::Missing);
             sec = sec.child(
                 div()
                     .h_flex()
@@ -1885,12 +1897,11 @@ impl Workspace {
                             .min_w_0()
                             .text_role(TextRole::Caption, cx)
                             .child(div().truncate().child(name))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_color(if danger { p.danger } else { p.warn })
-                                    .child(crate::labels::fixity(pr.status)),
-                            ),
+                            .child(status_caption(
+                                fixity_mark(pr.status),
+                                crate::labels::fixity(pr.status),
+                                cx,
+                            )),
                     )
                     .child(tid(
                         format_args!("fix-reveal-{k}"),
@@ -2488,6 +2499,17 @@ impl Workspace {
                 .child(div().w(px(70.)).text_color(p.muted).child(k))
                 .child(div().flex_1().min_w_0().truncate().child(v))
         };
+        let marked = |k: String, v: String, mark: Option<Status>| match mark {
+            None => line(k, v),
+            Some(m) => div()
+                .h_flex()
+                .items_start()
+                .gap_2()
+                .text_role(TextRole::Caption, cx)
+                .numeric()
+                .child(div().w(px(70.)).text_color(p.muted).child(k))
+                .child(status_caption(m, v, cx).flex_1().min_w_0()),
+        };
         let fields = [
             (t!("library-field-roll"), r.roll_label.clone()),
             (t!("library-field-frame"), r.frame_no.clone()),
@@ -2522,13 +2544,17 @@ impl Workspace {
         }
         let status = r.fixity.as_deref().and_then(FixityStatus::parse);
         panel = panel
-            .child(line(
+            .child(marked(
                 t!("library-field-verified"),
                 match (r.verified_at, status) {
                     (Some(t), Some(FixityStatus::Ok) | None) => when(t, clock::now()),
                     (_, Some(st)) => crate::labels::fixity(st),
                     (None, _) => t!("library-not-yet"),
                 },
+                // No mark for a file that nobody checked yet.
+                status
+                    .filter(|_| r.verified_at.is_some() || r.missing)
+                    .map(fixity_mark),
             ))
             .child(line(
                 t!("library-field-backups"),
@@ -2818,7 +2844,7 @@ fn archive_line(files: i64, never_checked: i64, bad: i64) -> ArchiveLine {
 
 #[cfg(test)]
 mod archive_tests {
-    use super::{ArchiveLine, archive_line};
+    use super::{ArchiveLine, Status, archive_line};
 
     #[test]
     fn the_archive_line_puts_problems_first() {
@@ -2828,6 +2854,8 @@ mod archive_tests {
         assert_eq!(archive_line(6, 0, 0), ArchiveLine::Ok);
         // A missing file counts, also when no file was read back.
         assert_eq!(archive_line(6, 6, 1), ArchiveLine::Problems);
+        // A check that is not complete is not green.
+        assert_eq!(archive_line(6, 2, 0).mark(), Status::Off);
     }
 }
 
@@ -2840,7 +2868,7 @@ mod tests {
     use flexdrum_imaging::workflow;
     use flexdrum_library::{BackupReport, FixityReport, Library, ScanHistory};
 
-    use super::{archive_status, drain_events, when};
+    use super::{Status, archive_mark, archive_status, drain_events, when};
 
     #[test]
     fn the_archive_status_names_missing_folders_and_a_stop() {
@@ -2875,6 +2903,17 @@ mod tests {
         assert!(both.starts_with("Archive checked: 3 files correct"));
         assert!(both.ends_with("not available: /Volumes/A, /Volumes/B"));
         assert!(!archive_status(&done, Some(&checked)).contains("available"));
+
+        // Green only for a complete run that found nothing wrong and left nothing out.
+        assert_eq!(archive_mark(&done, None), Status::Ok);
+        assert_eq!(archive_mark(&done, Some(&checked)), Status::Ok);
+        assert_eq!(archive_mark(&stopped, None), Status::Off);
+        assert_eq!(archive_mark(&away, Some(&checked)), Status::Warn);
+        let left_out = FixityReport {
+            skipped_offline: 1,
+            ..Default::default()
+        };
+        assert_eq!(archive_mark(&done, Some(&left_out)), Status::Warn);
     }
 
     #[test]

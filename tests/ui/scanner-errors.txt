@@ -31,6 +31,7 @@ expect status: Connection to the scanner lost. Crop 1 (60x60-60x45
 expect not scanned. Turn the scanner off and on. If it happens again, the scanner needs service. FPGA - hardware error (scanner error 0400).
 expect Flexdrum connects again when the scanner is available.
 expect reconnect: watching
+expect status mark: Some(Error)
 expect task: Reconnecting | Waiting for the scanner (no quit warning)
 expect-visible reconnect
 # The lost scanner stays in the device list, greyed, with a note.
@@ -50,6 +51,7 @@ wait 600
 sim-fault replug
 wait-for connected: Imacon Flextight 848
 expect status: Reconnected to Imacon Flextight 848
+expect status mark: Some(Ok)
 expect Retry the failed jobs from the queue.
 expect reconnect: none
 expect lost device: none

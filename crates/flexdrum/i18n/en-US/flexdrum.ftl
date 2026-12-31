@@ -1345,7 +1345,13 @@ status-library-check-stopped = Archive check stopped after { $checked ->
 status-library-checked = Archive checked: { $ok ->
     [one] { $ok } file correct
    *[other] { $ok } files correct
-}, { $problems } with problems, { $skipped } skipped
+}, { $problems ->
+    [0] no problems
+   *[other] { $problems } with problems
+}{ $skipped ->
+    [0] {""}
+   *[other] , { $skipped } skipped
+}
 status-library-backups-looked = Search for backup copies complete
 status-library-backups-stopped = Search for backup copies stopped before the end
 status-library-backups-partly = Search for backup copies not complete

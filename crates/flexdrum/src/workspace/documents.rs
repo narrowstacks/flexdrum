@@ -233,12 +233,9 @@ impl Workspace {
                         }
                     }
                     Err(e) => {
-                        w.tell_failed(t!(
-                            "docs-read-failed",
-                            name = d.name.as_str(),
-                            error = e.to_string()
-                        ));
                         d.pixels = super::PixelLoad::Failed(e.to_string());
+                        let name = d.name.clone();
+                        w.tell_failed(t!("docs-read-failed", name = name, error = e.to_string()));
                     }
                 }
                 cx.notify();

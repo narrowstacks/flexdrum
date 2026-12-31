@@ -120,11 +120,11 @@ impl Workspace {
 
     fn show_loaded(&mut self, lib: &Library, loaded: Loaded, cx: &mut Context<Self>) {
         let survey_before = (self.in_survey(), self.survey_offered());
-        let ui = &mut self.library;
         match loaded.scans {
-            Ok(r) => ui.results = r,
+            Ok(r) => self.library.results = r,
             Err(e) => self.tell_failed(t!("status-library-error", error = e.to_string())),
         }
+        let ui = &mut self.library;
         ui.restack();
         ui.loaded = true;
         ui.counts = loaded.counts;

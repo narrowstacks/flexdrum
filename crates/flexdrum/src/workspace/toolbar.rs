@@ -1,7 +1,7 @@
 //! The toolbar above the workspace and the status bar below it.
 
 use gpui_kit::component::menu::DropdownMenu;
-use gpui_kit::component::{Disableable, StyledExt, TitleBar};
+use gpui_kit::component::{Disableable, Sizable, StyledExt, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 

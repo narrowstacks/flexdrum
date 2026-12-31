@@ -290,7 +290,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Details, copy_text, status_cut};
+    use super::{Details, Status, copy_text, status_cut};
 
     fn details() -> Details {
         Details {
