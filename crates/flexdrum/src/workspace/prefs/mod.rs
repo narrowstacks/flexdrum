@@ -59,6 +59,23 @@ pub(super) fn bind_pane_keys(cx: &mut App) {
     ]);
 }
 
+/// The height of one title bar row (gpui-kit's `TITLE_BAR_HEIGHT`, which it does not export).
+const TITLE_ROW: Pixels = px(34.);
+/// How close to the window's edge a press can start a resize in a window that draws its own frame
+/// (Linux).
+const EDGE: Pixels = px(8.);
+
+/// A click beside the sheet closes it. A drag of the window's edge or title bar starts with a press
+/// there too, and must not: the window's bounds then differ from those at the press. Nor does it
+/// close a sheet that needs an answer.
+fn closes_on_scrim(
+    press: Option<Bounds<Pixels>>,
+    release: Bounds<Pixels>,
+    needs_answer: bool,
+) -> bool {
+    press == Some(release) && !needs_answer
+}
+
 impl Workspace {
     pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
         if sheet == Sheet::Preferences {
@@ -340,12 +357,10 @@ impl Workspace {
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .when(sheet == Sheet::Export, |d| d.h(px(560.)))
-            .when(sheet == Sheet::Setup, |d| {
-                d.h(px(if self.setup.notice_alone() {
-                    500.
-                } else {
-                    580.
-                }))
+            // The notice alone is as tall as its text; the guide keeps one size for its questions,
+            // and is a little taller for its notice, which has more text.
+            .when(sheet == Sheet::Setup && !self.setup.notice_alone(), |d| {
+                d.h(px(if self.setup_at_notice() { 600. } else { 580. }))
             })
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -366,10 +381,18 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .bg(gpui_kit::black().opacity(0.5))
+                // Any new press forgets an earlier one whose release the system took (a window move).
+                .capture_any_mouse_down(cx.listener(|this, _, _, _| this.scrim_press = None))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
+                    cx.listener(|this, ev, window, cx| this.press_scrim(ev, window, cx)),
                 )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let press = this.scrim_press.take();
+                    if closes_on_scrim(press, window.bounds(), this.setup_needs_answer()) {
+                        this.close_sheet(window, cx);
+                    }
+                }))
                 // Esc closes the sheet even while one of its text fields has focus, but not when
                 // it only stopped a shortcut recording (GPUI still calls this listener then).
                 .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
@@ -381,6 +404,26 @@ impl Workspace {
                 .child(card)
                 .into_any_element(),
         )
+    }
+
+    /// A press beside the open sheet. It stops here, so that the controls behind the sheet do not
+    /// react, but not on the title bar and the window's edges: those move and resize the window.
+    fn press_scrim(&mut self, ev: &MouseDownEvent, window: &Window, cx: &mut Context<Self>) {
+        // The second press of a double-click on the button that opened the sheet does not close it.
+        self.scrim_press = (ev.click_count == 1).then(|| window.bounds());
+        let rows = if self.menu_bar.is_some() { 2. } else { 1. };
+        let edge = match window.window_decorations() {
+            Decorations::Client { .. } => EDGE,
+            Decorations::Server => px(0.),
+        };
+        let size = window.viewport_size();
+        let inside = Bounds::from_corners(
+            point(edge, TITLE_ROW * rows),
+            point(size.width - edge, size.height - edge),
+        );
+        if inside.contains(&ev.position) {
+            cx.stop_propagation();
+        }
     }
 
     /// Settings: the pane list on the left, the chosen pane on the right.
@@ -595,5 +638,22 @@ fn shows_usage(pane: SettingsPane) -> bool {
 fn clear_hit(cx: &mut App) {
     if cx.has_global::<SearchHit>() {
         cx.remove_global::<SearchHit>();
+    }
+}
+
+#[cfg(test)]
+mod scrim_tests {
+    use gpui_kit::{Bounds, point, px, size};
+
+    use super::closes_on_scrim;
+
+    #[test]
+    fn a_window_resize_or_move_does_not_close_the_sheet() {
+        let at = |x: f32, w: f32| Bounds::new(point(px(x), px(0.)), size(px(w), px(900.)));
+        assert!(closes_on_scrim(Some(at(0., 1440.)), at(0., 1440.), false));
+        assert!(!closes_on_scrim(Some(at(0., 1440.)), at(0., 1200.), false));
+        assert!(!closes_on_scrim(Some(at(0., 1440.)), at(50., 1440.), false));
+        assert!(!closes_on_scrim(None, at(0., 1440.), false));
+        assert!(!closes_on_scrim(Some(at(0., 1440.)), at(0., 1440.), true));
     }
 }
