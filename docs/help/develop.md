@@ -7,6 +7,8 @@ elements: tool-sets, find-tool, bend-curve, tool-eye, tools-off, inspector, insp
 ---
 In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
+![The Edit window: the picture in the middle, the tools Curves and Color balance at its right, and the rail with all tools at the right edge.](img/edit.webp)
+
 The rail on the right side of the inspector has all tools. Click a tool to open it. It replaces the tool that was open before. Click it again to close it.
 
 - **Film** has the film type and the conversion.
@@ -43,6 +45,8 @@ A tool can stay open when you open a different one. Use the two buttons at the e
 
 - The pin keeps the tool open at the top of the tools. Click it again to let the tool go. A click on the tool in the rail also closes it. You can pin more than one tool, and you can drag a title to change their order.
 - The card button moves the tool to a card over the picture. Drag the title of the card to move it. To put the tool back in the inspector, click the button in the title of the card.
+
+![Curves and Color balance are pinned in the inspector, and Light is in a card over the picture.](img/edit-cards.webp)
 
 Click the title of a tool to fold it, also when it is pinned or in a card. Flexdrum keeps your pinned tools and cards when you close it. The cards show in Edit only, and **View > Hide Panels** hides them too.
 
