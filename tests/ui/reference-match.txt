@@ -13,6 +13,7 @@ click-id mode-edit
 click-id tab-develop
 drag-id slider-exp 26 0
 idle 30
+click-id devgroup-color
 drag-id slider-red 20 0
 idle 30
 expect-not exposure=+0.00

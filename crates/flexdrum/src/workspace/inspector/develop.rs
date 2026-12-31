@@ -162,8 +162,8 @@ impl Workspace {
         ))
     }
 
-    /// The engine's sliders, copy and paste.
-    pub(in crate::workspace) fn adjust_section(
+    /// The engine's exposure, contrast and tone sliders, and Auto.
+    pub(in crate::workspace) fn light_section(
         &self,
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
@@ -185,58 +185,51 @@ impl Workspace {
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.auto_adjust(cx)));
             let (head, open) = self.header(
-                "Adjust",
-                IconName::SlidersHorizontal,
+                "Light",
+                IconName::Sun,
                 Some(tid("auto", auto).into_any_element()),
                 cx,
             );
             panel = panel.child(head);
             if open {
-                // Gray documents have no color to adjust: saturation and balance are hidden.
                 let setting = self.selected.map(|i| self.docs[i].setting());
                 let gray = setting.as_ref().is_some_and(develop::is_gray);
                 if let Some(setting) = &setting {
                     // Print has its Midtone in Levels only: here are its own tone sliders.
                     let here = |id| id != KnobId::Midtone || self.engine == EngineKind::Classic;
-                    let adjust = KNOBS.iter().filter(|k| k.section == Section::Adjust);
-                    for k in adjust.filter(|k| here(k.id)) {
+                    let light = KNOBS.iter().filter(|k| k.section == Section::Light);
+                    for k in light.filter(|k| here(k.id)) {
                         panel = panel.children(self.knob_row(k.id, setting, cx));
                     }
                     panel = panel.children(self.apply_sliders_row(setting, cx));
                 }
-                if self.engine != EngineKind::Classic {
-                    if gray {
-                        let mix = setting.as_ref().map(develop::gray_mix).unwrap_or_default();
-                        let mut seg = segmented(cx);
-                        for (id, label, m) in [
-                            (
-                                "mix-lum",
-                                crate::t!("gray-mix-luminance"),
-                                GrayMix::Luminance,
-                            ),
-                            ("mix-red", crate::t!("gray-mix-red"), GrayMix::Red),
-                            ("mix-green", crate::t!("gray-mix-green"), GrayMix::Green),
-                            ("mix-blue", crate::t!("gray-mix-blue"), GrayMix::Blue),
-                        ] {
-                            seg =
-                                seg.child(segment(id, &label, None, mix == m, false, cx).on_click(
-                                    cx.listener(move |this, _, _, cx| this.set_gray_mix(m, cx)),
-                                ));
-                        }
-                        panel = panel
-                            .child(
-                                div()
-                                    .text_role(TextRole::Caption, cx)
-                                    .text_color(p.muted)
-                                    .pt_1()
-                                    .child(crate::t!("gray-mix-title")),
-                            )
-                            .child(seg);
-                    } else {
-                        panel = panel
-                            .child(div().pt_1().child(self.wb_pick_button(cx)))
-                            .child(self.neutral_presets_row(false, cx));
+                if gray && self.engine != EngineKind::Classic {
+                    let mix = setting.as_ref().map(develop::gray_mix).unwrap_or_default();
+                    let mut seg = segmented(cx);
+                    for (id, label, m) in [
+                        (
+                            "mix-lum",
+                            crate::t!("gray-mix-luminance"),
+                            GrayMix::Luminance,
+                        ),
+                        ("mix-red", crate::t!("gray-mix-red"), GrayMix::Red),
+                        ("mix-green", crate::t!("gray-mix-green"), GrayMix::Green),
+                        ("mix-blue", crate::t!("gray-mix-blue"), GrayMix::Blue),
+                    ] {
+                        seg =
+                            seg.child(segment(id, &label, None, mix == m, false, cx).on_click(
+                                cx.listener(move |this, _, _, cx| this.set_gray_mix(m, cx)),
+                            ));
                     }
+                    panel = panel
+                        .child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.muted)
+                                .pt_1()
+                                .child(crate::t!("gray-mix-title")),
+                        )
+                        .child(seg);
                 }
                 panel = panel.children(self.auto_on_crop_row(cx));
             }

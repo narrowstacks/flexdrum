@@ -5,6 +5,7 @@ idle 60
 click-id mode-edit
 click-id tab-develop
 click-id devgroup-color
+scroll-to help-negative
 expect-visible help-negative
 shot info-cards-color.png
 click-id help-negative
@@ -12,7 +13,9 @@ wait 300
 shot info-cards-negative-card.png
 keys escape
 click-id devgroup-detail
+scroll-to help-noise
 expect-visible help-noise
+scroll-to help-sharpening
 expect-visible help-sharpening
 shot info-cards-detail.png
 open tests/ui/fixtures/dusty.tif

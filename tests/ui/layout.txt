@@ -14,7 +14,7 @@ expect-visible scan-caption
 click-id mode-edit
 click-id tab-develop
 expect layout: tab=Develop
-expect-visible section-adjust
+expect-visible section-light
 click-id devgroup-detail
 scroll-to section-sharpening
 expect-visible section-sharpening

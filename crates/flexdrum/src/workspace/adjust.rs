@@ -134,18 +134,32 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(i) = self.selected else { return };
-        let now = (self.docs[i].id, self.docs[i].history_len().0);
-        if clicks < 2 {
-            self.slider_press = Some(now);
+        if self.selected.is_none() {
             return;
         }
+        if clicks < 2 {
+            return self.note_press();
+        }
+        self.take_back_press(cx);
+        self.reset_knob(id, window, cx);
+        cx.notify();
+    }
+
+    /// Remembers where the history was at the first press on a slider or the color pad.
+    pub(super) fn note_press(&mut self) {
+        if let Some(i) = self.selected {
+            self.slider_press = Some((self.docs[i].id, self.docs[i].history_len().0));
+        }
+    }
+
+    /// Takes back what the first click of a double-click changed, when it changed something.
+    pub(super) fn take_back_press(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let now = (self.docs[i].id, self.docs[i].history_len().0);
         if self.slider_press == Some((now.0, now.1.wrapping_sub(1))) && self.docs[i].undo() {
             self.pending_slider_sync = true;
             self.ensure_render(i, cx);
         }
-        self.reset_knob(id, window, cx);
-        cx.notify();
     }
 
     /// Picks a film type by hand: this also ends film type Auto.

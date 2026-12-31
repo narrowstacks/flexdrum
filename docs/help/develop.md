@@ -3,15 +3,15 @@ title: Develop a scan
 description: The sections of the Develop tab, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, section-film, section-conversion, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, section-setups, develop-shelf, history
+elements: inspector, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, section-setups, develop-shelf, history
 ---
 In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
 The tools are in four groups. Click a group above the tools to show it:
 
-- **Basic**: Film, Conversion and Adjust.
+- **Basic**: Film, Conversion and Light.
 - **Tone**: Levels (with the **FlexColor** and **Print** conversions), Output levels (only with **FlexColor**) and Curves.
-- **Color**: Color and, for negatives, Negative and LUT.
+- **Color**: Color balance, Color (only with **FlexColor**) and, for negatives, Negative and LUT.
 - **Detail**: Noise reduction, Sharpening and Dust.
 
 When you scroll the tools, the name of the section at the top stays in view. Click it to go back to the start of that section.
@@ -57,9 +57,9 @@ After a match, **Strength** sets how much of it applies. Changes that you make a
 
 **Export look as LUT** saves the color and tone of this develop as a .cube 3D LUT, for Resolve, Photoshop, darktable and other applications. A LUT does not contain sharpening or dust repair.
 
-## Adjust
+## Light
 
-**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. A new preview already has this fit, so **Auto** does not change it. With **Print** and **Flat**, if a preview of one negative has only one crop, its scan keeps the fit of the preview. The colors then match the preview. Click **Auto** or **Reset** to fit that scan again on its own. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast, tone and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
+**Exposure** and **Contrast** change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. A new preview already has this fit, so **Auto** does not change it. With **Print** and **Flat**, if a preview of one negative has only one crop, its scan keeps the fit of the preview. The colors then match the preview. Click **Auto** or **Reset** to fit that scan again on its own. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast, tone and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
 
 With **Print**, on negatives and on positives, four more sliders change one part of the tones each. At 0 a slider changes nothing. A positive value makes its tones brighter, and a negative value makes them darker.
 
@@ -70,16 +70,26 @@ With **Print**, on negatives and on positives, four more sliders change one part
 
 For positives with **Print**, **Dark detail** makes the detail in the darkest parts of a slide easier to see. It does not change the bright and middle tones. It measures the noise of the scan and starts above it, so it changes a scan with much noise less. To make the noise weaker, use **Noise reduction** in Detail. At 0 % it changes nothing.
 
-With **Print** and **Flat**, these sliders also change the color:
+With **FlexColor**, the sliders are the ones of the original application. The switch **Contrast, brightness, shadow depth** turns these three sliders off and keeps their values, so that you can compare. When you move one of the sliders, the switch turns on again.
+
+## Color balance
+
+Color balance shows for pictures with color. It is the first tool in the **Color** group.
+
+With **Print** and **Flat**, a pad shows above the sliders. Drag its point to the left to make the picture cooler, or to the right to make it warmer. Drag it up to add magenta, or down to add green. Double-click the pad to reset it. After a click on the pad, press an arrow key to move the point one step. Hold Shift to move it ten steps.
+
+The pad changes **Temperature** and **Tint** together. These are the sliders:
 
 - **Saturation** makes the colors stronger or weaker. At 100 % you get the colors of the film. At 0 % the picture is gray. Grays and whites do not change.
 - **Temperature** is the color of the light, in kelvin. The fit starts at 5500 K, the daylight that color film is made for. If the light was warm, for example a tungsten lamp at about 3200 K, set a lower value to make the picture cooler. Set a higher value to make the picture warmer.
 - **Tint** corrects a green or magenta cast. If the light was green, for example from fluorescent tubes, set a positive value to add magenta. Set a negative value to add green.
 - The three color sliders (**Red** to **Cyan**, **Green** to **Magenta** and **Blue** to **Yellow**) set the balance of each color. The two colors show at the two ends of each slider, and the slider shows the colors from one end to the other. Move it toward the color that you want more of. The **Temperature** slider goes from blue to amber and the **Tint** slider from green to magenta. They change the same balance as Temperature and Tint, so all five sliders move together. Use them for a cast that Temperature and Tint do not correct.
 
-With **FlexColor**, the sliders are the ones of the original application. The switch **Contrast, brightness, shadow depth** turns these three sliders off and keeps their values, so that you can compare. When you move one of the sliders, the switch turns on again.
-
 The fit already balances the colors of each frame, so a fitted picture shows 5500 K, whatever the light was. Temperature and Tint are corrections from the fit, not measurements of the light. **Sample neutral** also moves Temperature and Tint.
+
+To remove a color cast, click **Sample neutral** and then click a gray or a white in the picture. **Save neutral** keeps this balance as a preset for other pictures.
+
+With **FlexColor**, Color balance has **Saturation**, **Sample neutral** and the presets. The levels of each channel are in Levels.
 
 ## Levels
 

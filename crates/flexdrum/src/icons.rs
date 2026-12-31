@@ -12,6 +12,7 @@ gpui_kit::assets::icon_assets!(
     [
         Aperture,
         Bell,
+        Blend,
         Bookmark,
         BookmarkPlus,
         Bug,
@@ -86,6 +87,7 @@ gpui_kit::assets::icon_assets!(
         Settings,
         SlidersHorizontal,
         Spline,
+        Sun,
         SquareArrowOutUpRight,
         SquareDashed,
         Trash,

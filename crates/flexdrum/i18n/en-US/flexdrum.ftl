@@ -252,7 +252,8 @@ section-linked-export = Linked export
 section-output = Output
 section-film = Film
 section-conversion = Conversion
-section-adjust = Adjust
+section-light = Light
+section-balance = Color balance
 section-levels = Levels
 section-output-levels = Output levels
 section-curves = Curves
@@ -408,6 +409,14 @@ gray-mix-luminance = Luminance
 gray-mix-red = Red
 gray-mix-green = Green
 gray-mix-blue = Blue
+
+## Develop tab: color balance
+
+balance-pad = Color balance pad
+    .tooltip = Drag across to change the temperature, and up or down to change the tint. Double-click to reset the two.
+balance-help = Drag the point on the pad: to the left for a cooler picture, to the right for a warmer one, up for magenta and down for green. The pad and the sliders change the same balance.
+
+    To remove a cast, click Sample neutral and then a gray or white in the picture. With FlexColor, the sliders for each channel are in Levels.
 
 # Faded-dye restoration. $percent: whole number (60).
 fade-none = No faded dye found.

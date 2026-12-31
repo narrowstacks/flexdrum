@@ -11,6 +11,7 @@ mod ai_dust;
 mod appearance;
 mod appearance_preview;
 mod auto_rotate;
+mod balance;
 mod batch_export;
 mod batch_roll;
 mod batch_start;
@@ -909,6 +910,7 @@ pub struct Workspace {
     dust_ui: dust::DustUi,
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
+    balance: balance::BalanceUi,
     tone: tone::ToneUi,
     levels: levels_editor::LevelsUi,
     roll_ui: roll::RollUi,
@@ -1033,6 +1035,11 @@ impl Workspace {
         if !settings.section_defaults_v4 {
             settings.section_defaults_v4 = true;
             settings.collapsed.push(inspector::SCAN_HISTOGRAM.into());
+        }
+        // Adjust became Light and Color balance: a fold it had stays on both.
+        if let Some(n) = settings.collapsed.iter().position(|c| c == "Adjust") {
+            settings.collapsed[n] = "Light".into();
+            settings.collapsed.push("Balance".into());
         }
         flexdrum_imaging::cube_look::use_dir(&config_dir().luts());
         let (session, events) = Session::start();
@@ -1234,6 +1241,7 @@ impl Workspace {
             target: Default::default(),
             dust_ui: Default::default(),
             focus_ui: Default::default(),
+            balance: balance::BalanceUi::new(cx),
             neg_ui: Default::default(),
             tone: Default::default(),
             levels: Default::default(),
