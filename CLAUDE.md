@@ -44,13 +44,6 @@ A PR that changes what a person sees or does:
 - Updates its row in `docs/flexcolor-feature-parity.md` when a FlexColor feature lands. Do not hand-edit the Summary counts beyond your own rows; they are recounted when PRs land.
 - Shows the change in the PR body when it changes how the app looks: before and after for a change, after for something new. If you cannot make a screenshot, say why. `docs/agents/screenshots.md` says how to make them, and the `uploading-attachments` skill how to attach them.
 
-The changelog section of every major and minor release (x.0.0 and x.y.0) must open with two parts, before Added, Changed and Fixed:
-
-- `### Before you update`: each change that can break something or that needs action, such as files that an older version cannot open, moved shortcuts, `flexctl` options that work differently, and existing pictures or exports that change. If there is none, say so in one line.
-- `### Highlights`: the big new features.
-
-Move entries there and do not copy them, so that each change is listed once. A patch release needs `### Before you update` only when it breaks something.
-
 An issue about a visual bug or a visual proposal shows how it looks now. Label every issue and PR (`docs/agents/labels.md`, `docs/agents/triage-labels.md`). `REVIEW.md` says what a review reports; review in a fresh session, not the one that wrote the change.
 
 Several agents work at once in separate worktrees. Keep edits to shared files (`menus.rs`, `shortcuts.rs`, `prefs/model.rs`, `workspace/mod.rs`) small and additive. Commit WIP instead of using `git stash`, because stashes are shared across worktrees. Claim your work and look for an existing or planned equivalent first (`docs/agents/parallel-work.md`).
