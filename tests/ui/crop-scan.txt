@@ -3,7 +3,6 @@
 open tests/ui/fixtures/dusty.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
 click-id film-pos
 idle 30
 expect undo=1 redo=0
@@ -62,7 +61,21 @@ expect undo=4 redo=0
 # A click on a slider leaves the focus there, and Enter still accepts the crop.
 click-id crop-scan
 idle 20
+open-tool balance
 drag-id slider-sat 30 0
+idle 10
+expect cropping
+keys enter
+idle 20
+expect-not cropping
+# So does Enter after a click on the color pad.
+open-tool film
+click-id eng-print
+idle 20
+click-id crop-scan
+idle 20
+open-tool balance
+drag-id balance-pad 20 0
 idle 10
 expect cropping
 keys enter

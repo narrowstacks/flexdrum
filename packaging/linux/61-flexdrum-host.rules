@@ -1,0 +1,9 @@
+# Flexdrum: lets the group "flexdrum" use Flextight scanners, and search for a SCSI scanner that was
+# turned on after the computer. For a scanner host (flexctl serve) that runs over SSH or as a
+# service: 60-flexdrum.rules and the polkit policy serve only the person at the computer.
+# Installed to /etc/udev/rules.d by scanner-access.sh --host, which makes the group.
+SUBSYSTEM=="scsi_generic", ATTRS{vendor}=="Imacon*", GROUP="flexdrum", MODE="0660"
+SUBSYSTEM=="scsi_generic", ATTRS{vendor}=="Hasselbl*", GROUP="flexdrum", MODE="0660"
+# The adapters that linux_rescan.rs and rescan-scsi.sh search: parallel SCSI, and PCI SCSI cards.
+ACTION!="remove", SUBSYSTEM=="scsi_host", ATTRS{class}=="0x0100*", RUN+="/bin/sh -c 'chgrp flexdrum /sys/class/scsi_host/%k/scan && chmod g+w /sys/class/scsi_host/%k/scan'"
+ACTION!="remove", SUBSYSTEM=="spi_host", RUN+="/bin/sh -c 'chgrp flexdrum /sys/class/scsi_host/%k/scan && chmod g+w /sys/class/scsi_host/%k/scan'"

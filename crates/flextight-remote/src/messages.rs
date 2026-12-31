@@ -459,6 +459,12 @@ pub enum StepError<E = flextight::Error> {
     NothingToReconnect,
     /// The scanner host has no scanner to connect.
     NoScannerOnHost,
+    /// The scanner host found no scanner, and its user may not search the SCSI bus for one that
+    /// was turned on after the computer (Linux). Only to a client with
+    /// [`crate::compat::HOST_ACCESS`], as the next one.
+    HostMayNotSearch,
+    /// The scanner host has a scanner that its user may not use (Linux).
+    HostMayNotUse,
     /// The scanner host at `address` could not be reached: `why`.
     Unreachable { address: String, why: String },
     /// The scanner host's image did not arrive whole.
@@ -475,6 +481,8 @@ impl<E> StepError<E> {
             StepError::NoScanner { why, lost } => StepError::NoScanner { why, lost },
             StepError::NothingToReconnect => StepError::NothingToReconnect,
             StepError::NoScannerOnHost => StepError::NoScannerOnHost,
+            StepError::HostMayNotSearch => StepError::HostMayNotSearch,
+            StepError::HostMayNotUse => StepError::HostMayNotUse,
             StepError::Unreachable { address, why } => StepError::Unreachable { address, why },
             StepError::Incomplete => StepError::Incomplete,
             StepError::Incompatible(m) => StepError::Incompatible(m),
@@ -492,6 +500,13 @@ impl<E: std::fmt::Display> StepError<E> {
             StepError::NoScanner { why: Some(w), .. } => format!("No scanner connected. {w}"),
             StepError::NothingToReconnect => "No scanner to reconnect to".into(),
             StepError::NoScannerOnHost => format!("{failed}: the host has no scanner"),
+            StepError::HostMayNotSearch => format!(
+                "{failed}: the host found no scanner, and Linux does not let it search for one that \
+                 was turned on after the computer"
+            ),
+            StepError::HostMayNotUse => {
+                format!("{failed}: Linux does not let the host use its scanner")
+            }
             StepError::Unreachable { address, why } => format!("{failed} to {address}: {why}"),
             StepError::Incomplete => format!("{failed}: {INCOMPLETE}"),
             StepError::Incompatible(m) => format!("{failed}: {m}"),

@@ -12,9 +12,10 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::help_panel::{help_area, help_id};
+use super::help_panel::help_id;
 use super::shortcuts;
 use super::testid::tid;
+use super::tools::Tool;
 use super::viewer::histogram_plot;
 use super::{Mode, Workspace};
 use crate::batch::OutputFormat;
@@ -22,7 +23,7 @@ use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
-    self, ButtonKind, ButtonSize, Fill, button, info_button, section_header, slider_row, tabs,
+    self, ButtonKind, ButtonSize, Fill, button, info_button, section_header, slider_row,
     tool_button,
 };
 
@@ -30,7 +31,7 @@ use crate::widgets::{
 pub(in crate::workspace) const SCAN_HISTOGRAM: &str = "Scan histogram";
 
 /// The warm end of the Temperature slider's track, as RGBA: amber light.
-const WARM_INK: u32 = 0xe8a33dff;
+pub(in crate::workspace) const WARM_INK: u32 = 0xe8a33dff;
 
 /// The inspector's tabs: capture, develop, and what is known about the picture.
 #[derive(
@@ -39,101 +40,10 @@ const WARM_INK: u32 = 0xe8a33dff;
 pub enum InspectorTab {
     #[default]
     Scan,
+    /// An older file can say History, which has its own panel now.
+    #[serde(alias = "History")]
     Develop,
     Info,
-    /// The steps, snapshots and virtual copies of the picture (issue 725).
-    History,
-}
-
-impl InspectorTab {
-    pub const ALL: [InspectorTab; 4] = [
-        InspectorTab::Scan,
-        InspectorTab::Develop,
-        InspectorTab::Info,
-        InspectorTab::History,
-    ];
-
-    /// Stable id for test ids; never shown.
-    pub fn id(self) -> &'static str {
-        match self {
-            InspectorTab::Scan => "Scan",
-            InspectorTab::Develop => "Develop",
-            InspectorTab::Info => "Info",
-            InspectorTab::History => "History",
-        }
-    }
-
-    pub fn label(self) -> String {
-        match self {
-            InspectorTab::Scan => crate::t!("inspector-tab-scan"),
-            InspectorTab::Develop => crate::t!("inspector-tab-develop"),
-            InspectorTab::Info => crate::t!("inspector-tab-info"),
-            InspectorTab::History => crate::t!("section-history"),
-        }
-    }
-}
-
-/// What the History toggle goes back to.
-#[derive(Clone, Copy)]
-pub(in crate::workspace) struct BeforeHistory {
-    pub tab: InspectorTab,
-    /// The inspector was open.
-    pub inspector: bool,
-    /// The panels that Hide Panels kept: opening History can end that state.
-    pub hidden: Option<super::hide_panels::Panels>,
-}
-
-impl Default for BeforeHistory {
-    fn default() -> Self {
-        BeforeHistory {
-            tab: InspectorTab::Develop,
-            inspector: true,
-            hidden: None,
-        }
-    }
-}
-
-/// The Develop tab's groups of tools: one shows at a time, under a row of chips, so each fits
-/// without a long scroll.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum DevelopGroup {
-    /// Film, conversion and the Adjust sliders.
-    #[default]
-    Basic,
-    /// Levels and Curves.
-    Tone,
-    /// Selective color and the negative's film base.
-    Color,
-    /// Sharpening and dust.
-    Detail,
-}
-
-impl DevelopGroup {
-    pub const ALL: [DevelopGroup; 4] = [
-        DevelopGroup::Basic,
-        DevelopGroup::Tone,
-        DevelopGroup::Color,
-        DevelopGroup::Detail,
-    ];
-
-    /// Stable id for test ids; never shown.
-    pub fn id(self) -> &'static str {
-        match self {
-            DevelopGroup::Basic => "basic",
-            DevelopGroup::Tone => "tone",
-            DevelopGroup::Color => "color",
-            DevelopGroup::Detail => "detail",
-        }
-    }
-
-    pub fn label(self) -> String {
-        match self {
-            DevelopGroup::Basic => crate::t!("develop-group-basic"),
-            DevelopGroup::Tone => crate::t!("develop-group-tone"),
-            DevelopGroup::Color => crate::t!("develop-group-color"),
-            DevelopGroup::Detail => crate::t!("develop-group-detail"),
-        }
-    }
 }
 
 /// A button's tooltip with the reason it is not available now, when there is one (issue 713):
@@ -156,7 +66,8 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Output" => crate::t!("section-output"),
         "Film" => crate::t!("section-film"),
         "Conversion" => crate::t!("section-conversion"),
-        "Adjust" => crate::t!("section-adjust"),
+        "Light" => crate::t!("section-light"),
+        "Balance" => crate::t!("section-balance"),
         "Levels" => crate::t!("section-levels"),
         "OutputLevels" => crate::t!("section-output-levels"),
         "Curves" => crate::t!("section-curves"),
@@ -166,8 +77,6 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Noise" => crate::t!("section-noise"),
         "Sharpening" => crate::t!("section-sharpening"),
         "Dust" => crate::t!("section-dust"),
-        "History" => crate::t!("section-history"),
-        "Setups" => crate::t!("section-setups"),
         "Densitometer" => crate::t!("section-densitometer"),
         "Info" => crate::t!("section-info"),
         "Roll" => crate::t!("section-roll"),
@@ -176,12 +85,15 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
     }
 }
 
-/// The key a section's fold is kept under. The histogram has its own in Scan, where it starts as
-/// one line, so opening it there does not change Edit (issue 712).
-fn fold_key(title: &str, mode: Mode) -> &str {
+/// The key a section's fold is kept under in the list of folded sections. The histogram has its
+/// own in Scan, where it starts as one line, so opening it there does not change Edit (issue
+/// 712). In Edit it folds to a slim strip, which is not in the list: see
+/// `AppSettings::histogram_full`.
+fn fold_key(title: &str, mode: Mode) -> Option<&str> {
     match (title, mode) {
-        ("Histogram", Mode::Scan) => SCAN_HISTOGRAM,
-        _ => title,
+        ("Histogram", Mode::Scan) => Some(SCAN_HISTOGRAM),
+        ("Histogram", _) => None,
+        _ => Some(title),
     }
 }
 
@@ -193,13 +105,6 @@ impl Workspace {
     ) {
         let from = self.settings.inspector_tab;
         if from != t {
-            if t == InspectorTab::History {
-                self.before_history = BeforeHistory {
-                    tab: from,
-                    inspector: true,
-                    hidden: None,
-                };
-            }
             // Each tab keeps its own scroll position.
             let at = self.tab_scroll.insert(t, Default::default());
             self.tab_scroll.insert(from, self.inspector_scroll.offset());
@@ -209,53 +114,38 @@ impl Workspace {
         self.save_settings(cx);
     }
 
-    pub(in crate::workspace) fn set_develop_group(
-        &mut self,
-        g: DevelopGroup,
-        cx: &mut Context<Self>,
-    ) {
-        self.settings.develop_group = g;
-        self.close_setups_shelf();
-        self.save_settings(cx);
-    }
-
-    /// The History tab shows: Edit, with the inspector open on it.
-    pub(in crate::workspace) fn history_shows(&self) -> bool {
-        let mode = self.mode();
-        mode.shows_history()
-            && self.settings.show_right
-            && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::History
-    }
-
-    /// Shows the History tab, or goes back to what showed before it: the earlier tab, or no
-    /// inspector. Only Edit has it.
-    pub(in crate::workspace) fn toggle_history(&mut self, cx: &mut Context<Self>) {
-        if !self.mode().shows_history() {
-            return;
-        }
-        if self.history_shows() {
-            if !self.before_history.inspector {
-                self.settings.show_right = false;
-                let hidden = self.before_history.hidden.take();
-                let kept = &mut self.settings.hidden_panels;
-                *kept = kept.take().or(hidden);
-            }
-            self.set_inspector_tab(self.before_history.tab, cx);
+    /// Opens a tool, in its card or in the inspector, and brings it into view.
+    pub(in crate::workspace) fn show_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        let section = tool.def().section;
+        self.collapsed.remove(section);
+        self.settings.open_tools.open(tool);
+        if self.settings.open_tools.card(tool).is_some() {
+            self.settings.show_cards = true;
         } else {
-            let inspector = std::mem::replace(&mut self.settings.show_right, true);
-            let hidden = self.settings.hidden_panels;
-            self.set_inspector_tab(InspectorTab::History, cx);
-            self.before_history.inspector = inspector;
-            self.before_history.hidden = hidden;
+            self.settings.show_right = true;
+            self.set_inspector_tab(InspectorTab::Develop, cx);
+            self.inspector_pins.borrow_mut().show(section);
         }
+        self.save_settings(cx);
     }
 
     pub(in crate::workspace) fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
-        let key = fold_key(name, self.mode());
-        if !self.collapsed.remove(key) {
-            self.collapsed.insert(key.to_string());
+        match fold_key(name, self.mode()) {
+            Some(key) => {
+                if !self.collapsed.remove(key) {
+                    self.collapsed.insert(key.to_string());
+                }
+            }
+            None => self.settings.histogram_full = !self.settings.histogram_full,
         }
         self.save_settings(cx);
+    }
+
+    fn folded(&self, title: &str) -> bool {
+        match fold_key(title, self.mode()) {
+            Some(key) => self.collapsed.contains(key),
+            None => !self.settings.histogram_full,
+        }
     }
 
     /// A collapsible section header; returns whether the body should be drawn.
@@ -278,7 +168,7 @@ impl Workspace {
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> (Div, bool) {
-        let collapsed = self.collapsed.contains(fold_key(title, self.mode()));
+        let collapsed = self.folded(title);
         let info = help.map(|help| {
             tid(
                 format_args!("help-{title}"),
@@ -296,6 +186,9 @@ impl Workspace {
                     .on_click(|_, _, cx| cx.stop_propagation()),
             )
         });
+        // In Edit, the title of a tool also places the tool.
+        let tool = Tool::of_section(title).filter(|_| self.mode() == Mode::Edit);
+        let in_card = tool.is_some_and(|t| self.settings.open_tools.card(t).is_some());
         let h = section_header(
             SharedString::from(format!("section-{title}")),
             &section_title(title),
@@ -305,14 +198,23 @@ impl Workspace {
         )
         .flex_1()
         .children(info)
-        .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(title, cx)));
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !(in_card && this.title_click_was_a_move()) {
+                this.toggle_section(title, cx);
+            }
+        }));
+        let h = match tool {
+            Some(t) => self.title_drag(t, h, cx),
+            None => h,
+        };
         // F1 over the header opens the topic that claims the section.
         let h = match crate::help::claimed(&format!("section-{}", title.to_lowercase())) {
             Some(id) => help_id(id, h),
             None => h,
         };
-        // The histogram sits above the scroll area: only the sections in it can pin.
-        let marker = (title != "Histogram")
+        // The histogram sits above the scroll area and a card is outside it: only the sections
+        // in it can pin.
+        let marker = (title != "Histogram" && !self.drawing_card())
             .then(|| pinned::header_marker(&self.inspector_pins, title, icon_name));
         (
             div()
@@ -321,7 +223,8 @@ impl Workspace {
                 .items_end()
                 .children(marker)
                 .child(h)
-                .children(trailing),
+                .children(trailing)
+                .children(tool.map(|t| self.title_buttons(t, cx))),
             !collapsed,
         )
     }
@@ -394,22 +297,9 @@ impl Workspace {
 
     pub(in crate::workspace) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
-        // Scan mode shows the scan controls alone; Edit mode tabs Develop and Info.
+        // Scan mode shows the scan controls alone; Edit has a rail of tools.
         let mode = self.mode();
         let tab = mode.inspector_tab(self.settings.inspector_tab);
-        let mut row = tabs(cx);
-        for &t in mode.inspector_tabs() {
-            row = row.child(
-                widgets::tab(
-                    SharedString::from(format!("tab-{}", t.id())),
-                    &t.label(),
-                    None,
-                    tab == t,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.set_inspector_tab(t, cx))),
-            );
-        }
         let mut panel = div()
             .id("adjust")
             .v_flex()
@@ -486,32 +376,10 @@ impl Workspace {
                 let panel = self.scan_section(panel, cx);
                 self.output_section(panel, cx)
             }
-            InspectorTab::Develop if self.setups_shelf_open() => self.setups_shelf_list(panel, cx),
-            InspectorTab::Develop => match self.settings.develop_group {
-                DevelopGroup::Basic => {
-                    let panel = self.film_section(panel, cx);
-                    let panel = panel.children(
-                        (self.auto_rotate_notice(cx)).map(|n| help_area("auto-rotate", n)),
-                    );
-                    let panel = self.conversion_section(panel, cx);
-                    self.adjust_section(panel, cx)
-                }
-                DevelopGroup::Tone => {
-                    let panel = self.levels_section(panel, cx);
-                    let panel = self.output_levels_section(panel, cx);
-                    self.curves_section(panel, cx)
-                }
-                DevelopGroup::Color => {
-                    let panel = self.color_section(panel, cx);
-                    let panel = self.negative_section(panel, cx);
-                    self.lut_section(panel, cx)
-                }
-                DevelopGroup::Detail => {
-                    let panel = self.noise_section(panel, cx);
-                    let panel = self.sharpening_section(panel, cx);
-                    self.dust_section(panel, cx)
-                }
-            },
+            InspectorTab::Develop => {
+                let panel = self.kept_tools(panel, cx);
+                self.current_tool(panel, cx)
+            }
             InspectorTab::Info => {
                 // An opened export's round trip: a file of Edit's, not of a scan.
                 let panel = self.linked_export_section(panel, cx);
@@ -520,15 +388,11 @@ impl Workspace {
                 let panel = self.best_dpi_section(panel, cx);
                 self.roll_section(panel, cx)
             }
-            InspectorTab::History => panel.child(tid(
-                "history",
-                help_id("history", self.history_tab(cx).id("history-help")),
-            )),
         };
         let panel = panel.child(self.end_marker(cx));
         let pinned = self.pinned_header(cx);
         // A pinned header has its own line under it: then the histogram needs none.
-        let edge = mode.inspector_tabs().is_empty() && pinned.is_none();
+        let edge = pinned.is_none();
         let histogram = self.histogram_section(edge, cx);
         let core =
             (tab == InspectorTab::Scan).then(|| self.scan_core(edge && histogram.is_none(), cx));
@@ -540,35 +404,25 @@ impl Workspace {
             .child(panel)
             .children(pinned);
         let develop = tab == InspectorTab::Develop;
-        div()
+        let column = div()
             .v_flex()
-            .w(px(300.))
+            .w(self.controls_w())
             .flex_shrink_0()
             .h_full()
             .children(core)
             .children(histogram)
-            .when(!mode.inspector_tabs().is_empty(), |d| {
-                d.child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
-            })
-            .when(develop, |d| d.child(self.develop_groups(cx)))
             .child(panel)
             .when(develop, |d| {
                 d.child(tid(
                     "develop-shelf",
                     help_id("develop-shelf", self.develop_shelf(cx)),
                 ))
-            })
-    }
-
-    /// Whether the Tone group's curve editor is in the inspector now (it can be scrolled away).
-    pub(in crate::workspace) fn curves_shown(&self) -> bool {
-        let mode = self.mode();
-        self.settings.show_right
-            && !mode.inspector_tabs().is_empty()
-            && mode.inspector_tab(self.settings.inspector_tab) == InspectorTab::Develop
-            && !self.setups_shelf_open()
-            && self.settings.develop_group == DevelopGroup::Tone
-            && !self.collapsed.contains(fold_key("Curves", mode))
+            });
+        div()
+            .h_flex()
+            .h_full()
+            .child(column)
+            .when(mode == Mode::Edit, |d| d.child(self.tools_rail(cx)))
     }
 
     /// The selected document's histogram, pinned above the tabs so every tab shows it. With
@@ -580,8 +434,20 @@ impl Workspace {
             return None;
         }
         let hist = self.histogram_data()?;
+        let line = palette(cx).border;
+        let section = div().flex_shrink_0().px_3();
+        let end = |space: Pixels| div().mt(space).mb_1().h(px(1.)).bg(line);
+        let folded = self.folded("Histogram");
+        if folded && self.mode() == Mode::Edit {
+            let strip = self.histogram_slim(&hist, cx);
+            return Some(
+                section
+                    .pt_3()
+                    .child(strip)
+                    .when(edge, |d| d.child(end(px(6.)))),
+            );
+        }
         // Folded, the header line shows the bars small, so it still tells something.
-        let folded = self.collapsed.contains(fold_key("Histogram", self.mode()));
         let strip = folded.then(|| {
             tid(
                 "histogram-strip",
@@ -600,11 +466,8 @@ impl Workspace {
             .into_any_element()
         });
         let (head, open) = self.header("Histogram", IconName::ChartColumn, strip, cx);
-        let line = palette(cx).border;
         Some(
-            div()
-                .flex_shrink_0()
-                .px_3()
+            section
                 .child(head)
                 .when(open, |d| {
                     d.child(tid(
@@ -612,7 +475,7 @@ impl Workspace {
                         div().child(self.histogram_view(hist, cx)),
                     ))
                 })
-                .when(edge, |d| d.child(div().mt_2().mb_1().h(px(1.)).bg(line))),
+                .when(edge, |d| d.child(end(px(8.)))),
         )
     }
 
@@ -635,8 +498,8 @@ mod tests {
 
     #[test]
     fn the_histogram_folds_apart_in_scan() {
-        assert_eq!(fold_key("Histogram", Mode::Scan), SCAN_HISTOGRAM);
-        assert_eq!(fold_key("Histogram", Mode::Edit), "Histogram");
-        assert_eq!(fold_key("Film", Mode::Scan), "Film");
+        assert_eq!(fold_key("Histogram", Mode::Scan), Some(SCAN_HISTOGRAM));
+        assert_eq!(fold_key("Histogram", Mode::Edit), None);
+        assert_eq!(fold_key("Film", Mode::Scan), Some("Film"));
     }
 }

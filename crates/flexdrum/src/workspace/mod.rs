@@ -11,6 +11,7 @@ mod ai_dust;
 mod appearance;
 mod appearance_preview;
 mod auto_rotate;
+mod balance;
 mod batch_export;
 mod batch_roll;
 mod batch_start;
@@ -51,6 +52,7 @@ mod holders;
 mod host_compat;
 mod info;
 mod inspector;
+mod inspector_width;
 mod job_failure;
 mod job_log;
 mod job_pill;
@@ -109,6 +111,7 @@ mod setups;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
+mod side_panel;
 mod stats;
 mod strip_menu;
 mod strip_view;
@@ -120,6 +123,7 @@ mod tile_view;
 pub use mode::Mode;
 mod tone;
 mod toolbar;
+pub(crate) mod tools;
 mod updates;
 mod value_entry;
 mod view_more;
@@ -835,7 +839,8 @@ pub struct Workspace {
     inspector_scroll: ScrollHandle,
     /// The viewer bar's More menu is open.
     view_more_open: bool,
-    before_history: inspector::BeforeHistory,
+    /// The panel over the picture: Setups or History.
+    side: Option<side_panel::SidePanel>,
     /// Where each inspector tab not shown now was scrolled to.
     tab_scroll: std::collections::HashMap<inspector::InspectorTab, Point<Pixels>>,
     inspector_pins: inspector::pinned::Pins,
@@ -912,13 +917,16 @@ pub struct Workspace {
     dust_ui: dust::DustUi,
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
+    balance: balance::BalanceUi,
+    tools_ui: tools::ToolsUi,
+    inspector_width: inspector_width::InspectorWidth,
     tone: tone::ToneUi,
     levels: levels_editor::LevelsUi,
     roll_ui: roll::RollUi,
     crop_entry: crop_entry::CropEntry,
     open_app: open_in_app::OpenState,
     library: library::LibraryUi,
-    /// Named settings: the Setups section of the Develop tab.
+    /// Named settings: the setups of Edit.
     setups: setups::SetupsUi,
     setup_preview: setup_preview::SetupPreview,
     /// The imported scanner firmware.
@@ -1036,6 +1044,11 @@ impl Workspace {
         if !settings.section_defaults_v4 {
             settings.section_defaults_v4 = true;
             settings.collapsed.push(inspector::SCAN_HISTOGRAM.into());
+        }
+        // Adjust became Light and Color balance: a fold it had stays on both.
+        if let Some(n) = settings.collapsed.iter().position(|c| c == "Adjust") {
+            settings.collapsed[n] = "Light".into();
+            settings.collapsed.push("Balance".into());
         }
         flexdrum_imaging::cube_look::use_dir(&config_dir().luts());
         let (session, events) = Session::start();
@@ -1191,7 +1204,7 @@ impl Workspace {
             preview_status: None,
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
-            before_history: Default::default(),
+            side: None,
             tab_scroll: Default::default(),
             inspector_pins: Default::default(),
             clipboard: None,
@@ -1237,6 +1250,9 @@ impl Workspace {
             target: Default::default(),
             dust_ui: Default::default(),
             focus_ui: Default::default(),
+            balance: balance::BalanceUi::new(cx),
+            tools_ui: tools::ToolsUi::new(cx),
+            inspector_width: inspector_width::InspectorWidth::new(cx),
             neg_ui: Default::default(),
             tone: Default::default(),
             levels: Default::default(),

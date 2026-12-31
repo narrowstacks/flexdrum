@@ -4,12 +4,12 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 click-id film-pos
 idle 30
 expect engine: Classic
 expect output: min=[0, 0, 0] max=[255, 255, 255] ends=[1, 1] apply levels=true curves=true sliders=true
 # Basic: the switch keeps the values, and an edit turns it on again.
+open-tool light
 drag-id slider-con 30 0
 idle 30
 scroll-to sliders-on
@@ -21,7 +21,7 @@ drag-id slider-bri 20 0
 idle 30
 expect sliders=true
 # Levels: a level of all channels also moves the sliders of each channel.
-click-id devgroup-tone
+open-tool levels
 click-id lvl-ch-r
 idle 30
 drag-id slider-lvl-neutral-r 20 0
@@ -33,12 +33,12 @@ click-id levels-on
 idle 30
 expect levels=false
 # Auto, like any edit of the levels, turns them on again.
-click-id devgroup-basic
+open-tool light
 click-id auto
 idle 30
 expect levels=true
-click-id devgroup-tone
 # Auto % takes a typed value past its slider.
+open-tool levels
 scroll-to slider-auto-highlight
 click-id value-auto-highlight
 keys secondary-a
@@ -46,9 +46,8 @@ type -20%
 keys enter
 idle 30
 expect auto=0,-20
-# Output levels start folded. The center of the header is its info button: click the title.
-scroll-to section-outputlevels
-click 1222 566
+# Output levels start folded.
+click-id section-outputlevels-fold
 idle 10
 click-id out-ch-rgb
 scroll-to end-max-force
@@ -76,13 +75,14 @@ click-id output-reset
 idle 30
 expect output: min=[0, 0, 0] max=[255, 255, 255] ends=[1, 1]
 expect undo=
+open-tool curves
 scroll-to curves-on
 click-id curves-on
 idle 30
 expect curves=false
 shot flexcolor-curves.png
 # Selective color takes FlexColor's -500 to 500.
-click-id devgroup-color
+open-tool color
 click-id value-cc-r-g
 keys secondary-a
 type 300

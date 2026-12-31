@@ -233,9 +233,6 @@ scan-crops-again = { $count ->
 
 ## Inspector (the panel on the right)
 
-inspector-tab-scan = Scan
-inspector-tab-develop = Develop
-inspector-tab-info = Info
 # $count: documents picked in the filmstrip, always 2 or more.
 inspector-documents-selected = { $count ->
     [one] { $count } document selected
@@ -252,7 +249,8 @@ section-linked-export = Linked export
 section-output = Output
 section-film = Film
 section-conversion = Conversion
-section-adjust = Adjust
+section-light = Light
+section-balance = Color balance
 section-levels = Levels
 section-output-levels = Output levels
 section-curves = Curves
@@ -268,11 +266,26 @@ section-densitometer = Densitometer
 section-info = Scan details
 section-roll = Roll
 section-resolution = Best resolution
-develop-group-basic = Basic
-develop-group-tone = Tone
-develop-group-color = Color
-develop-group-detail = Detail
-develop-setups-tip = Show or hide the list of setups
+# The rail of tools in Edit. The words are under small icons: at most 9 letters fit.
+rail-name = Tools
+rail-balance = Balance
+rail-noise = Noise
+rail-sharpening = Sharpen
+rail-info = Info
+    .tooltip = Scan details, densitometer, roll and linked export
+rail-changed-tip = This tool has changes.
+# $tool: a tool's name. A screen reader says it.
+rail-changed-name = { $tool }, changed
+no-tool-open = Select a tool on the right.
+tool-pin-tip = Keep this tool open at the top. Drag its title to change the order.
+tool-unpin-tip = Do not keep this tool open at the top
+tool-pop-out-tip = Move this tool to a card over the picture
+tool-put-back-tip = Put this tool back in the inspector
+tool-needs-picture = Open a picture to use this tool.
+tool-needs-color = This tool is for color pictures.
+tool-only-flexcolor = This tool is only for the { -flexcolor } conversion.
+tool-not-flexcolor = This tool is for the Print and Flat conversions.
+tool-only-negatives = This tool is for negatives.
 history-not-in-library = Only pictures in the library have a history.
 
 ## Preview and Scan buttons under the inspector
@@ -298,7 +311,7 @@ footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
 
 status-canceling = Canceling...
 
-## Develop tab: film, conversion, adjust
+## Edit: film, conversion, adjust
 
 # Film type buttons (short).
 film-short-positive = Positive
@@ -350,6 +363,9 @@ step-error-no-scanner = No scanner connected
 step-error-no-scanner-why = No scanner connected. { $why }
 step-error-nothing-to-reconnect = No scanner to reconnect to
 step-error-no-scanner-on-host = { $failed }: the host has no scanner
+# Linux on the scanner host refuses the search, or the use of the scanner.
+step-error-host-may-not-search = { $failed }: the host found no scanner, and Linux does not let it search for one that was turned on after the computer
+step-error-host-may-not-use = { $failed }: Linux does not let the host use its scanner
 step-error-unreachable = { $failed } to { $address }: { $why }
 # Why a batch job was not scanned, in the queue and the status line.
 failure-canceled = canceled
@@ -405,6 +421,14 @@ gray-mix-luminance = Luminance
 gray-mix-red = Red
 gray-mix-green = Green
 gray-mix-blue = Blue
+
+## Edit: color balance
+
+balance-pad = Color balance pad
+    .tooltip = Drag across to change the temperature, and up or down to change the tint. Double-click to reset the two.
+balance-help = Drag the point on the pad: to the left for a cooler picture, to the right for a warmer one, up for magenta and down for green. The pad and the sliders change the same balance.
+
+    To remove a cast, click Sample neutral and then a gray or white in the picture. With FlexColor, the sliders for each channel are in Levels.
 
 # Faded-dye restoration. $percent: whole number (60).
 fade-none = No faded dye found.
@@ -543,9 +567,11 @@ toolbar-export = Export
 toolbar-export-tooltip = Export...
 toolbar-histogram = Histogram
 toolbar-filmstrip = Filmstrip
-toolbar-history = History
-# Why the History button is gray in Scan.
-toolbar-history-in-edit = Go to Edit to see the history.
+side-setups-tip = Show or hide the list of setups over the picture
+side-history-tip = Show or hide the steps of the picture
+side-close = Close
+inspector-edge = Inspector width
+    .tooltip = Drag to change the width. Double-click for the normal width.
 toolbar-adjustments-panel = Adjustments panel
 toolbar-settings = Settings
 toolbar-help = Help
@@ -2112,6 +2138,7 @@ viewer-before-defaults = Defaults
 viewer-before-reference = Reference
 viewer-before = Before
 viewer-hist-output = Output
+viewer-hist-open = Show the full histogram
 viewer-hist-raw = Raw
 viewer-hist-linear-saturated = Linear scan data, saturated
 viewer-hist-linear = Linear scan data
@@ -2994,6 +3021,9 @@ scanner-access-body = Linux does not let your user account use a scanner that is
 scanner-access-hide = Hide
     .tooltip = Settings > Connect continues to show this command.
 scanner-access-done = Scanner access is set up. Click Find Scanners.
+# The same for a scanner host: another computer, that runs flexctl serve on Linux. A title and a button.
+scanner-access-host-title = Set up the scanner host
+scanner-access-host-body = Linux does not let flexctl find or use a scanner on the scanner host. To change this, run this command one time in a terminal on that computer. The command asks for your password. If a different user runs flexctl serve, add --user and the name of that user. Then restart that computer, start flexctl serve again, and connect.
 # Windows, while it has no driver for the scanner.
 scanner-none-driver = No scanner found. If a scanner is connected, add its driver in Settings > Connect.
 # Windows needs a driver before it can use a scanner. The driver is from Hasselblad. A title and a button.

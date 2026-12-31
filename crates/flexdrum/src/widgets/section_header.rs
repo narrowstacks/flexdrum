@@ -31,14 +31,16 @@ pub fn section_header(
             .text_color(p.fg)
             .when(collapsed.is_some(), |d| d.cursor_pointer())
             .when_some(collapsed, |d, c| {
-                d.child(
-                    icon(if c {
-                        IconName::ChevronRight
-                    } else {
-                        IconName::ChevronDown
-                    })
-                    .xsmall(),
-                )
+                let chevron = icon(if c {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                });
+                // Its own tag for UI scripts: the header's center can be an info button.
+                d.child(tid(
+                    format_args!("{id}-fold"),
+                    div().child(chevron.xsmall()),
+                ))
             })
             .when_some(icon_name, |d, n| {
                 d.child(icon(n).xsmall().text_color(p.muted))

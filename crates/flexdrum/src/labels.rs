@@ -235,6 +235,8 @@ pub fn step_error<E: std::fmt::Display>(step: Step, e: &StepError<E>) -> String 
         }
         StepError::NothingToReconnect => t!("step-error-nothing-to-reconnect"),
         StepError::NoScannerOnHost => t!("step-error-no-scanner-on-host", failed = failed),
+        StepError::HostMayNotSearch => t!("step-error-host-may-not-search", failed = failed),
+        StepError::HostMayNotUse => t!("step-error-host-may-not-use", failed = failed),
         StepError::Unreachable { address, why } => t!(
             "step-error-unreachable",
             failed = failed,
@@ -527,7 +529,7 @@ mod tests {
             Step::CheckFocus,
             Step::Detail,
         ];
-        let errors: [StepError<String>; 7] = [
+        let errors: [StepError<String>; 9] = [
             StepError::Scanner("x".into()),
             StepError::NoScanner {
                 why: None,
@@ -539,6 +541,8 @@ mod tests {
             },
             StepError::NothingToReconnect,
             StepError::NoScannerOnHost,
+            StepError::HostMayNotSearch,
+            StepError::HostMayNotUse,
             StepError::Unreachable {
                 address: "10.0.0.2".into(),
                 why: "z".into(),

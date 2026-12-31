@@ -46,6 +46,7 @@ impl Workspace {
             } => {
                 self.simulated = simulated;
                 self.search.connecting = false;
+                self.host_access(None);
                 self.search.remote = self.session.is_remote();
                 self.search.model = model;
                 self.stats_connected(&name, &serial, &firmware, simulated, now);
@@ -395,6 +396,9 @@ impl Workspace {
                 let e = crate::labels::step_error(during, &error);
                 self.stats_error(during, &error, &e, now);
                 self.search.connecting = false;
+                if during == crate::session::Step::Connect {
+                    self.host_access(Some(&error));
+                }
                 self.scan_after_preview = None;
                 self.live = None;
                 self.busy = false;

@@ -34,6 +34,25 @@ This is useful when a new computer has no FireWire. An old Mac with FireWire can
 
 `flexctl serve` shows a code for pairing. The host stays in pairing mode for five minutes, or until one computer pairs.
 
+## A Linux host that you use over SSH or as a service
+
+Linux lets only the person at the computer use the scanner. If you start `flexctl serve` over SSH or as a service, Linux can refuse the use of the scanner. It can also refuse the search for a SCSI scanner that you turned on after the computer. Flexdrum then shows **Set up the scanner host**.
+
+Do this one time on the scanner host:
+
+1. Type this command in a terminal. It asks for your password:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh -s -- --host
+   ```
+
+2. Restart the computer.
+3. Start `flexctl serve` again as the same user.
+
+If a different user runs the service, add `--user` and the name of that user after `--host`.
+
+Then you can turn the scanner on at any time. Each time Flexdrum connects, the host looks for the scanner. The host never asks for a password, and Flexdrum never sends one.
+
 ## On your computer
 
 [Pair with the scanner host](help:pair-network-scanner).

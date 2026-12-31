@@ -5,8 +5,8 @@ idle 60
 expect engine: Print
 expect exposure=+0.00
 click-id mode-edit
-click-id tab-develop
 expect value entry: none
+open-tool light
 click-id value-exp
 expect value entry: exp "+0.00"
 expect-visible value-entry-exp

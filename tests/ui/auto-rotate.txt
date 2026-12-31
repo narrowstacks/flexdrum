@@ -13,7 +13,6 @@ keys secondary-r
 idle 60
 expect auto rotate: installed=false error=false on=true hidden=false
 click-id mode-edit
-click-id tab-develop
 # A preview has no offer.
 expect-hidden auto-rotate-offer
 keys secondary-right

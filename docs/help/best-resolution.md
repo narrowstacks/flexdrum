@@ -10,7 +10,7 @@ Film has a limit. Above a certain resolution, a scan shows more grain, but no mo
 ## Measure a scan
 
 1. Scan one frame at the highest resolution. Use a sharp picture that has fine detail and also a plain area, such as sky or a wall. The plain area must be about as light as the detail.
-2. Open the scan in **Edit** and select the **Info** tab.
+2. Open the scan in **Edit** and click **Info** on the rail of tools.
 3. In **Best resolution**, click **Find Best Resolution**.
 
 Flexdrum shows the lowest dpi that keeps all the detail. Use this resolution for the other frames of the same film. If the scan is not in focus, the result is too low. If the scan has a crop, Flexdrum measures only the crop. The measurement does not change the scan.

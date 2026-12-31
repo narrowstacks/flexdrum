@@ -1,4 +1,4 @@
-//! Setups in the Develop tab: a searchable list of named settings (Flexdrum's own, the user's,
+//! Setups in Edit: a searchable list of named settings (Flexdrum's own, the user's,
 //! and FlexColor's imported from its install or a folder), applied to the selected pictures,
 //! saved from a picture, renamed, deleted, exported, and chosen as the defaults new positive and
 //! negative pictures and those of a film stock start from. The rules live in
@@ -22,6 +22,7 @@ use super::Workspace;
 use super::pick::{PickKind, files_or_folders, mixes_files_and_folders, pick_new_path, pick_paths};
 use super::prefs::config_dir;
 use super::setup_preview::Pointed;
+use super::side_panel::SidePanel;
 use super::testid::tid;
 use crate::batch::CropLook;
 use crate::icons::IconName;
@@ -46,8 +47,6 @@ pub(super) struct SetupsUi {
     notice: Option<String>,
     /// The list's scroll, so a wheel over the list scrolls only the list.
     scroll: ScrollHandle,
-    /// The list is open above the Develop shelf. Closed at start.
-    shelf_open: bool,
 }
 
 impl SetupsUi {
@@ -63,7 +62,6 @@ impl SetupsUi {
             renaming: None,
             notice: err.map(|e| t!("setups-read-failed", error = e.to_string())),
             scroll: ScrollHandle::new(),
-            shelf_open: false,
         }
     }
 
@@ -194,7 +192,7 @@ impl Workspace {
             search.update(cx, |st, cx| st.set_value("", window, cx));
         }
         self.setups.query.clear();
-        self.setups.shelf_open = true;
+        self.open_side(SidePanel::Setups, cx);
         self.name_saved_setup(id, window, cx);
     }
 
@@ -370,63 +368,45 @@ impl Workspace {
 
     // ---- drawing ---------------------------------------------------------------------------
 
-    /// Whether the setups list is open above the Develop shelf.
-    pub(in crate::workspace) fn setups_shelf_open(&self) -> bool {
-        self.setups.shelf_open
-    }
-
     pub(super) fn setup(&self, id: &str) -> Option<&Setup> {
         self.setups.store.get(id)
     }
 
-    pub(in crate::workspace) fn close_setups_shelf(&mut self) {
-        self.setups.shelf_open = false;
-        self.end_setup_preview();
+    /// Closes the name field without a new name.
+    pub(super) fn stop_naming_setup(&mut self) {
+        self.setups.renaming = None;
     }
 
-    pub(in crate::workspace) fn toggle_setups_shelf(&mut self, cx: &mut Context<Self>) {
-        self.setups.shelf_open = !self.setups.shelf_open;
-        self.end_setup_preview();
-        cx.notify();
-    }
-
-    /// The setups, shown in place of the Develop tools while Setups in the shelf is on: a title
-    /// row with Save and the info card, the search, the list, the selected setup's actions and
-    /// the imports.
-    pub(in crate::workspace) fn setups_shelf_list(
-        &self,
-        mut panel: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    /// Save and the info card, in the title of the setups panel.
+    pub(super) fn setups_title_buttons(&self, cx: &mut Context<Self>) -> Div {
         let save = button("setup-save", ButtonKind::Ghost, ButtonSize::XSmall, cx)
             .icon(icon(IconName::BookmarkPlus))
             .label(t!("export-save"))
             .tooltip(t!("setups-save-tip"))
             .disabled(self.selected.is_none())
             .on_click(cx.listener(|this, _, window, cx| this.save_setup(window, cx)));
-        panel = panel.child(
-            div()
-                .h_flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .flex_1()
-                        .text_role(TextRole::Header, cx)
-                        .child(t!("section-setups")),
-                )
-                .child(tid(
-                    "help-Setups",
-                    info_button(
-                        "help-card-Setups",
-                        &t!("section-setups"),
-                        SharedString::from(t!("setups-help")),
-                        crate::help::for_element("section-setups").map(|t| t.id),
-                        cx,
-                    ),
-                ))
-                .child(tid("setup-save", save)),
+        let info = info_button(
+            "help-card-Setups",
+            &t!("section-setups"),
+            SharedString::from(t!("setups-help")),
+            crate::help::for_element("setups").map(|t| t.id),
+            cx,
         );
+        div()
+            .h_flex()
+            .items_center()
+            .gap_1()
+            .child(tid("help-Setups", info))
+            .child(tid("setup-save", save))
+    }
+
+    /// The content of the setups panel: the search, the list, the selected setup's actions and
+    /// the imports.
+    pub(super) fn setups_list(
+        &self,
+        mut panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let p = palette(cx);
         let ui = &self.setups;
         if let Some(search) = &ui.search {
@@ -486,7 +466,8 @@ impl Workspace {
             "setup-list",
             div()
                 .id("setup-list")
-                .flex_shrink_0()
+                // In a low window the list gives way, so the selected setup's buttons stay in view.
+                .min_h(px(110.))
                 .max_h(px(260.))
                 .overflow_y_scroll()
                 .track_scroll(&ui.scroll)

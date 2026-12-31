@@ -6,11 +6,10 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 click-id film-neg
 click-id eng-print
 idle 30
-click-id devgroup-tone
+open-tool curves
 scroll-to curve-editor
 expect point=None
 drag-id curve-editor 0 -40
@@ -39,24 +38,21 @@ expect point=None
 keys right
 idle 30
 expect curves: 0,0;128,
-# Another group: the keys leave the curve alone.
-click-id devgroup-basic
+# Another tool: the keys leave the curve alone.
 expect point=None
 keys right
 idle 30
 expect curves: 0,0;128,
-click-id devgroup-tone
 scroll-to curve-save
 click-id curve-save
 expect setups: stored=1 selected=mine/1 renaming=mine/1
 shot curve-saved.png
 click-id setup-rename-ok
-click-id devgroup-tone
+open-tool curves
 scroll-to curve-reset
 click-id curve-reset
 idle 30
 expect curves: - | -
-click-id setups-toggle
 click-id setup-mine-1
 click-id setup-apply
 idle 30

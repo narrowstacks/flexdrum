@@ -14,14 +14,14 @@ idle 600
 click-id doc-1
 idle 30
 click-id mode-edit
-click-id tab-develop
+open-tool light
 drag-id slider-exp 30 0
 idle 30
 export reference.tif
 wait-for Exported
 keys secondary-z
 idle 30
-click-id devgroup-color
+open-tool negative
 scroll-to ref-match
 click-id ref-match-roll
 expect match_roll=true

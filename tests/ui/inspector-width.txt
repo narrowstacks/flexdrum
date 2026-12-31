@@ -1,0 +1,57 @@
+# The left edge of the inspector: a drag, the arrow keys and a double-click set its width, within
+# its limits, and the picture is not developed again during a drag.
+sim
+idle 60
+drag 530 80 830 330
+keys secondary-r
+idle 300
+click-id doc-1
+idle 60
+click-id mode-edit
+click-id drawer-toggle
+open-tool curves
+idle 60
+save-bounds curve-editor inspector-edge
+# Zoomed in, the viewer shows tiles, which follow its size: they wait for the release.
+double-click 510 350
+idle 60
+expect tiles: all
+work-mark
+hold-id inspector-edge 100 0
+expect inspector width: 280 saved=280
+expect-work tile-develops 0
+release
+# The two ends.
+drag-id inspector-edge -60 0
+idle 60
+expect inspector width: 340 saved=340
+expect tiles: all
+expect-moved inspector-edge curve-editor
+drag-id inspector-edge -400 0
+expect inspector width: 440 saved=440
+shot inspector-440.png
+# A press alone changes nothing, and a double-click goes back.
+click-id inspector-edge
+expect inspector width: 440
+double-click-id inspector-edge
+idle 60
+expect inspector width: 300 saved=300
+expect-bounds-same inspector-edge curve-editor
+# The keyboard.
+# An edge that is hidden during its drag does not keep the picture's tiles back.
+hold-id inspector-edge -30 0
+keys tab
+release
+idle 60
+expect tiles: all
+keys tab
+double-click-id inspector-edge
+# The keyboard: from the value of Exposure, Shift+Tab goes back over the buttons before it.
+open-tool light
+click-id value-exp
+keys shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab
+keys left
+expect inspector width: 310 saved=310
+shot inspector-focus.png
+keys shift-right
+expect inspector width: 280 saved=280

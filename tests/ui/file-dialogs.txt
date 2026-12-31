@@ -21,8 +21,7 @@ open out:scans/2026-041/2026-041 01.fff
 wait-for doc 0:
 idle 30
 click-id mode-edit
-click-id tab-develop
-click-id setups-toggle
+click-id toggle-setups
 scroll-to setup-import-folder
 expect-whole setup-import
 expect-whole setup-import-folder

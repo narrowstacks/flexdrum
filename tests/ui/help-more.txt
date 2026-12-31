@@ -5,7 +5,6 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 click-id help-conversion
 wait 100
 click-id help-card-conversion-more

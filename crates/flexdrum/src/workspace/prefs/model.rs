@@ -294,6 +294,12 @@ pub struct AppSettings {
     pub help_open: bool,
     pub show_filmstrip: bool,
     pub show_histogram: bool,
+    /// Edit shows the full histogram, not the slim strip.
+    #[serde(default)]
+    pub histogram_full: bool,
+    /// The width of the inspector's controls. A small window shows less of it.
+    #[serde(default = "inspector_width")]
+    pub inspector_width: f32,
     pub show_crop_labels: bool,
     /// Show the preview of a film strip lying down, first frame on the left (issue 751).
     pub strip_across: bool,
@@ -407,9 +413,15 @@ pub struct AppSettings {
     /// The inspector tab shown last.
     #[serde(default)]
     pub inspector_tab: crate::workspace::inspector::InspectorTab,
-    /// The Develop tab's group of tools shown last (Basic, Tone, Color, Detail).
+    /// Before the rail, Edit showed a group of tools ("Tone"): read from an older file only.
+    #[serde(default, skip_serializing)]
+    pub develop_group: Option<String>,
+    /// The tools of Edit that are open.
     #[serde(default)]
-    pub develop_group: crate::workspace::inspector::DevelopGroup,
+    pub open_tools: crate::workspace::tools::OpenTools,
+    /// The cards of `open_tools` show; Hide Panels hides them.
+    #[serde(default = "yes")]
+    pub show_cards: bool,
     /// File > Open Recent: the 3F files last opened or saved, newest first (issue 754).
     #[serde(default)]
     pub recent_files: Vec<std::path::PathBuf>,
@@ -765,6 +777,8 @@ impl Default for AppSettings {
             help_open: false,
             show_filmstrip: true,
             show_histogram: true,
+            histogram_full: false,
+            inspector_width: inspector_width(),
             show_crop_labels: true,
             strip_across: true,
             units: Units::default(),
@@ -817,6 +831,8 @@ impl Default for AppSettings {
             mode: Default::default(),
             inspector_tab: Default::default(),
             develop_group: Default::default(),
+            open_tools: Default::default(),
+            show_cards: true,
             recent_files: Vec::new(),
             library_cell: crate::workspace::library_cell_default(),
             library_sort: Default::default(),
@@ -857,11 +873,20 @@ impl AppSettings {
         if unprofiled {
             crate::performance::migrate(&mut s);
         }
+        s.open_old_group();
         // The presets (and the migration of a pre-preset file) come from the shared reader.
         s.name_presets = flexdrum_library::settings::name_presets(bytes.as_deref().unwrap_or(&[]));
         (s.output_space, s.gray_output) =
             super::profiles::resolve_output_profiles(s.output_space, s.gray_output);
         s
+    }
+
+    /// The group of tools that a file from before the rail names opens its first tool.
+    fn open_old_group(&mut self) {
+        if let Some(group) = self.develop_group.take() {
+            self.open_tools.current =
+                Some(crate::workspace::tools::Tool::first_of_old_group(&group));
+        }
     }
 
     pub fn save(&self) {
@@ -880,6 +905,10 @@ fn before_scanner_question(file: &serde_json::Value) -> bool {
 
 /// Cache sizes offered in Settings, GB.
 pub const CACHE_GB: [u32; 5] = [1, 2, 5, 10, 20];
+
+fn inspector_width() -> f32 {
+    crate::workspace::panels::RIGHT_W.into()
+}
 
 fn default_cache_gb() -> u32 {
     (flexdrum_library::cache::DEFAULT_CAP_BYTES >> 30) as u32
@@ -1030,6 +1059,24 @@ mod tests {
         assert_eq!(SettingsPane::Connect.step(-1), SettingsPane::Connect);
         assert_eq!(SettingsPane::Shortcuts.step(1), SettingsPane::Developer);
         assert_eq!(SettingsPane::Developer.step(1), SettingsPane::Developer);
+    }
+
+    #[test]
+    fn a_group_of_tools_from_an_older_file_opens_its_first_tool() {
+        use crate::workspace::tools::Tool;
+        let read = |json: &str| {
+            let mut s: AppSettings = serde_json::from_str(json).unwrap();
+            s.open_old_group();
+            s.open_tools.current
+        };
+        assert_eq!(read(r#"{"develop_group": "Tone"}"#), Some(Tool::Levels));
+        assert_eq!(read(r#"{"develop_group": "Color"}"#), Some(Tool::Balance));
+        assert_eq!(read("{}"), Some(Tool::Film));
+        // Nothing open is a choice too, and a tool that this version does not know is none.
+        assert_eq!(read(r#"{"open_tools": {"current": null}}"#), None);
+        assert_eq!(read(r#"{"open_tools": {"current": "Glow"}}"#), None);
+        let s = serde_json::to_string(&AppSettings::default()).unwrap();
+        assert!(!s.contains("develop_group"));
     }
 
     #[test]

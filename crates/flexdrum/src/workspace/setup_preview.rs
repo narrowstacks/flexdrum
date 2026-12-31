@@ -9,9 +9,9 @@ use flexdrum_imaging::develop;
 use flexdrum_imaging::settings::ImageSetting;
 use gpui_kit::*;
 
-use super::inspector::InspectorTab;
+use super::side_panel::SidePanel;
 use super::testid::tid;
-use super::{Doc, Mode, Workspace, view_scale};
+use super::{Doc, Workspace, view_scale};
 use crate::render;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt};
@@ -140,10 +140,7 @@ impl Workspace {
     /// Whether the list of setups is on screen: a list that closes under the pointer does not
     /// tell that the pointer left.
     fn setups_on_screen(&self) -> bool {
-        self.mode() == Mode::Edit
-            && self.settings.show_right
-            && self.mode().inspector_tab(self.settings.inspector_tab) == InspectorTab::Develop
-            && self.setups_shelf_open()
+        self.side_shown() == Some(SidePanel::Setups)
     }
 
     /// Renders, in the background, the selected document with the setup under the pointer. One

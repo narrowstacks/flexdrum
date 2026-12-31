@@ -7,7 +7,7 @@ expect roll: none
 drag 400 120 650 370
 drag 700 418 980 708
 click-id mode-edit
-click-id tab-info
+open-tool info
 # Roll starts collapsed.
 click-id section-roll
 click-id roll-new
@@ -43,7 +43,7 @@ click-id doc-1
 idle 30
 expect selected: Some(1)
 click-id mode-edit
-click-id tab-info
+open-tool info
 scroll-to frame-caption
 click-id frame-caption
 type Tram 28

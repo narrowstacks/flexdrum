@@ -1,4 +1,4 @@
-//! The Color section of the Develop tab: FlexColor's selective color correction for the classic
+//! The Color tool of Edit: FlexColor's selective color correction for the classic
 //! engine (`TColorCorrWindow`). Pick a hue region, by hand or with the dominant color picker, and
 //! add or remove each of six colors in it. The values are FlexColor's ColorCorr key, the math is
 //! `flexdrum_imaging::color` (docs/re/image-pipeline.md §I.5.1).

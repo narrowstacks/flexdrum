@@ -1,4 +1,4 @@
-//! Tone tools in the Develop tab: the Levels section of the classic and Print engines (Shadow,
+//! Tone tools in Edit: the Levels section of the classic and Print engines (Shadow,
 //! Midtone and Highlight per channel and the point pickers, with the classic engine's Auto % and
 //! cast removal; the histogram is `levels_editor`), the classic engine's Output levels section and the Curves section (FlexColor's seven gradation curves, for every engine, with a
 //! picker that marks a tone of the picture on the curve). Auto Adjust re-fits the selected crop. The math and the
@@ -20,8 +20,10 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::*;
 
 use super::Workspace;
+use super::panels::RIGHT_W;
 use super::prefs::NeutralPreset;
 use super::testid::tid;
+use super::tools::Tool;
 use crate::doc::Step;
 use crate::icons::IconName;
 use crate::render::{BINS, Histogram};
@@ -57,15 +59,21 @@ const CURVE_TABS: [(&str, &str); 7] = [
     ("curve-y", "Y"),
 ];
 
-/// Arrow key presses on a curve point closer together than this are one undo step.
+/// Arrow key presses on a curve point or the color pad closer together than this are one undo step.
 const NUDGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
 /// Pointer distance (points) that grabs a curve point.
 const GRAB: f32 = 8.0;
 /// A curve's points and the plot sampled from them.
 type CurveSamples = (Vec<(i64, i64)>, Rc<Vec<f32>>);
 
-/// Height of the curve editor.
-const CURVE_H: f32 = 196.0;
+/// Height of the curve editor in a panel of the normal width, and in the widest.
+const CURVE_H: (f32, f32) = (196.0, 280.0);
+
+/// The curve grows with the panel, so that a wide one is not all width.
+fn curve_h(panel: f32) -> f32 {
+    let normal = f32::from(RIGHT_W);
+    (CURVE_H.0 + (panel - normal) * 0.6).clamp(CURVE_H.0, CURVE_H.1)
+}
 /// Room around the curve's square so its end points show whole.
 const PAD: f32 = 6.0;
 
@@ -139,8 +147,8 @@ pub(super) struct ToneUi {
     /// The curve point that the arrow keys move: its document, curve and position. A point that
     /// is no longer there (a reset, an undo) is not selected.
     point: Option<(u64, usize, (i64, i64))>,
-    /// Ends the undo step of a run of arrow key presses after a pause.
-    nudge_end: Option<Task<()>>,
+    /// Ends the undo step of a run of arrow key presses on a document after a pause.
+    nudge_end: Option<(u64, Task<()>)>,
     /// The curve input (0..255) under the pointer, for the readout under the curve.
     pub hover: Option<i64>,
     /// The histogram drawn behind the curve, for what it was made from.
@@ -595,6 +603,7 @@ impl Workspace {
             .filter(|&(_, d)| d <= GRAB)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(n, _)| n);
+        self.end_nudge(cx);
         self.docs[i].end_step();
         let doc = self.docs[i].id;
         self.tone.point = None;
@@ -678,7 +687,7 @@ impl Workspace {
         } else {
             self.tone.curve
         };
-        if d.id != doc || k != shown || !self.curves_shown() {
+        if d.id != doc || k != shown || !self.tool_shown(Tool::Curves) {
             return None;
         }
         let pts = tone::curve(&s.correction, k);
@@ -703,17 +712,37 @@ impl Workspace {
             self.edit_selected(Step::Continue, cx, |s| {
                 tone::set_curve(&mut s.correction, k, &pts)
             });
-            self.tone.nudge_end = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(NUDGE_PAUSE).await;
-                let _ = this.update(cx, |w, cx| {
-                    if let Some(i) = w.docs.iter().position(|d| d.id == doc) {
-                        w.docs[i].end_step();
-                        w.ensure_render(i, cx);
-                    }
-                });
-            }));
+            self.end_nudge_after_pause(doc, cx);
         }
         true
+    }
+
+    /// Ends the undo step of a run of arrow key presses on document `doc`, once they pause.
+    pub(super) fn end_nudge_after_pause(&mut self, doc: u64, cx: &mut Context<Self>) {
+        if self.tone.nudge_end.as_ref().is_some_and(|n| n.0 != doc) {
+            self.end_nudge(cx);
+        }
+        let end = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NUDGE_PAUSE).await;
+            let _ = this.update(cx, |w, cx| w.end_nudge(cx));
+        });
+        self.tone.nudge_end = Some((doc, end));
+    }
+
+    /// Ends the undo step of a run of arrow key presses now: another edit begins, or the run
+    /// paused.
+    pub(super) fn end_nudge(&mut self, cx: &mut Context<Self>) {
+        if let Some((doc, _)) = self.tone.nudge_end.take() {
+            self.end_step_of(doc, cx);
+        }
+    }
+
+    /// Ends the undo step under way on document `doc`, also when another picture shows now.
+    pub(super) fn end_step_of(&mut self, doc: u64, cx: &mut Context<Self>) {
+        if let Some(i) = self.docs.iter().position(|d| d.id == doc) {
+            self.docs[i].end_step();
+            self.ensure_render(i, cx);
+        }
     }
 
     fn curve_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -814,8 +843,8 @@ impl Workspace {
     }
 
     /// The levels of the classic and Print engines: the histogram, Shadow, Highlight and what is
-    /// between them of all channels or one, and the pickers. The classic engine also has its
-    /// neutral presets and what Auto does at each end.
+    /// between them of all channels or one, and the pickers. The classic engine also has what
+    /// Auto does at each end.
     pub(in crate::workspace) fn levels_section(
         &self,
         mut panel: Stateful<Div>,
@@ -827,15 +856,7 @@ impl Workspace {
         let setting = self.docs[i].setting();
         let p = palette(cx);
         let Some(levels) = develop::levels(&setting) else {
-            // Say why Levels is not here, where the help says Tone has it (issue 723).
-            return panel.child(tid(
-                "levels-unavailable",
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .pb_1()
-                    .child(t!("levels-not-on-flat")),
-            ));
+            return panel;
         };
         let classic = develop::engine(&setting) == EngineKind::Classic;
         let (head, open) = self.header_with_help(
@@ -897,7 +918,7 @@ impl Workspace {
             )
             .on_click(cx.listener(|this, _, _, cx| this.toggle_tone_tool(ToneTool::Shadow, cx))),
         ));
-        // Print takes the gray of a picture with Sample neutral, in Adjust.
+        // Print takes the gray of a picture with Sample neutral, in Color balance.
         if !gray && classic {
             pickers = pickers.child(tid(
                 "pick-neutral",
@@ -932,9 +953,6 @@ impl Workspace {
                 })),
         ));
         panel = panel.child(pickers);
-        if !gray && classic {
-            panel = panel.child(self.neutral_presets_row(true, cx));
-        }
         let neutral = tone::neutral(&levels);
         if !gray && neutral != [128; 3] {
             panel = panel.child(
@@ -1304,7 +1322,7 @@ impl Workspace {
                 .id("curve-editor")
                 .w_full()
                 .flex_shrink_0()
-                .h(px(CURVE_H))
+                .h(px(curve_h(self.tool_w().into())))
                 .rounded(px(4.))
                 .border_1()
                 .border_color(p.border)
@@ -1678,7 +1696,7 @@ pub(super) fn curve_histogram(h: &Histogram, k: usize, master: &[i32]) -> Vec<f3
 
 #[cfg(test)]
 mod tests {
-    use super::{BINS, Histogram, curve_histogram, end_corner, move_point};
+    use super::{BINS, Histogram, curve_h, curve_histogram, end_corner, move_point};
     use flexdrum_imaging::curves;
 
     fn hist() -> Histogram {
@@ -1690,6 +1708,13 @@ mod tests {
             channels: vec![c; 3],
             gray: false,
         }
+    }
+
+    #[test]
+    fn the_curve_grows_with_the_panel() {
+        assert_eq!(curve_h(280.), 196.);
+        assert_eq!(curve_h(300.), 196.);
+        assert_eq!(curve_h(440.), 280.);
     }
 
     #[test]

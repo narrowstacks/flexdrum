@@ -519,7 +519,8 @@ impl Workspace {
         if self.nudge_mark(dx, dy, cx)
             || self.step_survey(dx, dy, cx)
             || self.move_library_selection(Move::By(dx, dy), shift, cx)
-            || self.nudge_curve_point(dx, dy, cx)
+            // While a crop is open, the keys are the crop's.
+            || (!self.cropping() && self.nudge_curve_point(dx, dy, cx))
         {
             return;
         }
@@ -1681,7 +1682,7 @@ impl Workspace {
                 v.child(
                     div()
                         .absolute()
-                        .right(px(12.))
+                        .right(px(12.) + self.side_reach())
                         .top(px(12.))
                         .w(px(216.))
                         .child(tid(
@@ -2064,13 +2065,11 @@ impl Workspace {
             .child(seg)
     }
 
-    /// RGB histogram; its corner buttons warn of clipping and toggle each overlay, as in Lightroom.
-    pub(super) fn histogram_view(
-        &self,
-        (hist, scope): (std::sync::Arc<Histogram>, String),
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    /// Under the histogram: the two corner buttons that warn of clipping and toggle each overlay,
+    /// as in Lightroom, or what the raw data is.
+    fn clipping_row(&self, hist: &Histogram, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
+        let raw = self.hist_source == HistSource::Raw;
         let corner = |id: &'static str,
                       label: String,
                       clipped: bool,
@@ -2109,7 +2108,105 @@ impl Workspace {
         let (lo, hi) = hist.clipped();
         let (share_lo, share_hi) = (clip_share(&lo), clip_share(&hi));
         let (clip_lo, clip_hi) = (share_lo.is_some(), share_hi.is_some());
-        let raw = self.hist_source == HistSource::Raw;
+        div()
+            .h_flex()
+            .flex_wrap()
+            .gap_x_2()
+            .gap_y_0p5()
+            .justify_between()
+            .text_role(TextRole::Caption, cx)
+            .numeric()
+            .when(raw, |d| {
+                d.child(tid(
+                    "hist-raw-note",
+                    div()
+                        .text_color(if clip_hi { p.warn } else { p.muted })
+                        .child(if clip_hi {
+                            t!("viewer-hist-linear-saturated")
+                        } else {
+                            t!("viewer-hist-linear")
+                        }),
+                ))
+            })
+            .when(!raw, |d| {
+                d.child(corner(
+                    "hist-lo",
+                    if let Some(share) = share_lo {
+                        t!("viewer-hist-shadows-clipped", percent = clip_percent(share))
+                    } else {
+                        t!("viewer-hist-shadows")
+                    },
+                    clip_lo,
+                    self.settings.clip_shadows,
+                    false,
+                    cx,
+                ))
+                .child(corner(
+                    "hist-hi",
+                    if let Some(share) = share_hi {
+                        t!(
+                            "viewer-hist-highlights-clipped",
+                            percent = clip_percent(share)
+                        )
+                    } else {
+                        t!("viewer-hist-highlights")
+                    },
+                    clip_hi,
+                    self.settings.clip_highlights,
+                    true,
+                    cx,
+                ))
+            })
+    }
+
+    /// The histogram as a strip in Edit: the bars and the clipping values. A click on the bars
+    /// opens the full one.
+    pub(super) fn histogram_slim(
+        &self,
+        (hist, _): &(std::sync::Arc<Histogram>, String),
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let bars = tid(
+            "histogram-slim",
+            div()
+                .id("histogram-slim")
+                .role(Role::Button)
+                .aria_label(t!("section-histogram"))
+                .aria_description(t!("viewer-hist-open"))
+                .tab_index(0)
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .w_full()
+                .h(px(26.))
+                .rounded(px(3.))
+                .overflow_hidden()
+                .border_1()
+                .border_color(transparent_black())
+                .focus_visible(|s| s.border_color(palette(cx).fg))
+                .cursor_pointer()
+                .hover(|d| d.bg(palette(cx).hover))
+                .child(histogram_plot(hist.clone(), cx).size_full())
+                .tooltip(|window, cx| Tooltip::new(t!("viewer-hist-open")).build(window, cx))
+                .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
+                    this.clicked_elsewhere(e, window, cx);
+                    this.toggle_section("Histogram", cx)
+                })),
+        );
+        div()
+            .v_flex()
+            .h(px(HISTOGRAM_SLIM_H))
+            .justify_between()
+            .child(bars)
+            .child(self.clipping_row(hist, cx))
+    }
+
+    /// The full RGB histogram, with the choice of the output or the raw data.
+    pub(super) fn histogram_view(
+        &self,
+        (hist, scope): (std::sync::Arc<Histogram>, String),
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let p = palette(cx);
+        let clipping = self.clipping_row(&hist, cx);
         let mut source_chips = segmented(cx).w(px(112.));
         for (id, label, source) in [
             ("hist-output", t!("viewer-hist-output"), HistSource::Output),
@@ -2145,57 +2242,7 @@ impl Workspace {
                     .child(source_chips),
             )
             .child(histogram_plot(hist, cx).w_full().h(px(72.)))
-            .child(
-                div()
-                    .h_flex()
-                    .flex_wrap()
-                    .gap_x_2()
-                    .gap_y_0p5()
-                    .justify_between()
-                    .text_role(TextRole::Caption, cx)
-                    .numeric()
-                    .when(raw, |d| {
-                        d.child(tid(
-                            "hist-raw-note",
-                            div()
-                                .text_color(if clip_hi { p.warn } else { p.muted })
-                                .child(if clip_hi {
-                                    t!("viewer-hist-linear-saturated")
-                                } else {
-                                    t!("viewer-hist-linear")
-                                }),
-                        ))
-                    })
-                    .when(!raw, |d| {
-                        d.child(corner(
-                            "hist-lo",
-                            if let Some(share) = share_lo {
-                                t!("viewer-hist-shadows-clipped", percent = clip_percent(share))
-                            } else {
-                                t!("viewer-hist-shadows")
-                            },
-                            clip_lo,
-                            self.settings.clip_shadows,
-                            false,
-                            cx,
-                        ))
-                        .child(corner(
-                            "hist-hi",
-                            if let Some(share) = share_hi {
-                                t!(
-                                    "viewer-hist-highlights-clipped",
-                                    percent = clip_percent(share)
-                                )
-                            } else {
-                                t!("viewer-hist-highlights")
-                            },
-                            clip_hi,
-                            self.settings.clip_highlights,
-                            true,
-                            cx,
-                        ))
-                    }),
-            )
+            .child(clipping)
     }
 }
 
@@ -2259,6 +2306,9 @@ fn clip_share(per_channel: &[f32]) -> Option<f32> {
 fn clip_percent(share: f32) -> String {
     crate::i18n::decimal(f64::from(share) * 100.0, 1)
 }
+
+/// The height of the histogram strip in Edit: the bars and the line under them.
+const HISTOGRAM_SLIM_H: f32 = 44.;
 
 /// Average advance of the small label font, in points, measured at about 5.1 and kept generous so a chosen
 /// label never clips.
