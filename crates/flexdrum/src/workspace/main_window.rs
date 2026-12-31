@@ -9,6 +9,10 @@ use gpui_kit::*;
 
 use super::Workspace;
 
+/// The smallest size of the main window, points. On macOS the toolbar also has the traffic lights and
+/// the name of the app.
+const MIN_SIZE: (f32, f32) = (if crate::platform::MAC { 860. } else { 800. }, 560.);
+
 /// Requests to open the main window while one is already opening (it opens asynchronously):
 /// files that arrive meanwhile wait for it, so a launch with Open With never makes two windows.
 #[derive(Debug, Default)]
@@ -75,6 +79,8 @@ pub fn open_main_window(files: Vec<PathBuf>, simulator: bool, cx: &mut App) {
     // A transparent title bar: the toolbar is drawn in it, beside the traffic lights.
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        // Smaller, and the toolbar's last buttons do not fit.
+        window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
         app_id: Some(crate::platform::APP_ID.into()),
         titlebar: Some(TitlebarOptions {
             title: Some("Flexdrum".into()),

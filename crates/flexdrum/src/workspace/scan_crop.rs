@@ -11,24 +11,21 @@ use gpui_kit::*;
 use super::inspector::scan::aspect_label;
 use super::testid::tid;
 use super::{Aspect, Doc, Mode, Workspace, shortcuts};
-use crate::batch::Crop;
+use crate::batch::{Crop, LabelParts};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::units::Units;
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
-/// The size of a scan's crop `c` (film coordinates) as it is exported: cm, and pixels when asked.
-pub(super) fn crop_label_parts(d: &Doc, c: Crop, pixels: bool) -> Vec<String> {
+/// What the label of a scan's crop `c` (film coordinates) says: its size as it is exported.
+pub(super) fn crop_label_parts(d: &Doc, c: Crop, units: Units) -> LabelParts {
     let img = &d.doc().image;
     let px = |part: f32, n: usize| ((f64::from(part) * n as f64).round() as usize).max(1);
     let size = straighten::straightened_size(px(c.w, img.width()), px(c.h, img.height()), c.skew);
     let (w, h) = c.orient.size(size);
-    let cm = |px: usize| crate::i18n::decimal(px as f64 * 2.54 / d.doc().dpi.max(1.0), 1);
-    let mut parts = vec![format!("{} x {} cm", cm(w), cm(h))];
-    if pixels {
-        parts.push(format!("{w} x {h}"));
-    }
-    parts
+    let ppm = (d.doc().dpi.max(1.0) / 25.4) as f32;
+    LabelParts::new(units, (w as f32 / ppm, h as f32 / ppm), (w, h), ppm)
 }
 
 impl Workspace {
@@ -65,7 +62,7 @@ impl Workspace {
         self.put_brush_away();
         self.close_compare(cx);
         self.crop_sel = self.docs[i].scan_crop().map(|_| 0);
-        self.status = t!("status-crop-scan");
+        self.tell_here(t!("status-crop-scan"));
         self.view_turned(i, cx);
         self.refresh_menus(cx);
     }
@@ -93,11 +90,11 @@ impl Workspace {
             if self.selected == Some(i) {
                 self.crop_sel = None;
                 let d = &self.docs[i];
-                self.status = match d.scan_crop() {
+                self.tell_here(match d.scan_crop() {
                     Some(_) if d.is_dirty() => t!("status-crop-scan-done"),
                     Some(_) => t!("status-crop-scan-shown"),
                     None => t!("status-crop-scan-none"),
-                };
+                });
                 self.view_turned(i, cx);
             }
         }

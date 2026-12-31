@@ -861,6 +861,8 @@ impl Workspace {
                     moved,
                 });
                 self.move_point(index, (orig.0 + dx, orig.1 + dy));
+                // The readings are in the densitometer's card.
+                self.notify_cards(cx);
                 return self.notify_viewer(cx);
             }
             Gesture::MoveMark { index, grab, orig } => {
@@ -936,10 +938,12 @@ impl Workspace {
                     }
                 }
             } else if (c.w > 0.005 || c.h > 0.005) && self.docs[i].is_preview() {
-                self.status = t!(
+                let (ppm, units) = self.crop_units(&self.docs[i], c);
+                self.tell_here(t!(
                     "status-crop-too-small",
-                    size = crate::i18n::decimal(f64::from(MIN_CROP_CM), 2)
-                );
+                    size = units.show(MIN_CROP_CM * 10.0, ppm),
+                    unit = units.label()
+                ));
             }
         }
         self.end_gesture(cx);
@@ -980,26 +984,18 @@ impl Workspace {
         }
     }
 
-    /// The size, resolution and pixel count a crop (in film space) would scan at, in the
-    /// orientation of the finished scan, wrapped onto lines that fit `max_w` points.
-    fn crop_label(&self, d: &Doc, c: Crop, n: Option<usize>, max_w: f32) -> String {
-        self.crop_label_with(d, c, n, max_w, true)
-    }
-
-    /// [`Self::crop_label`], with the pixel count only when `pixels`.
-    fn crop_label_with(
+    /// What the label of a crop (in film space) says: its number on a preview, and what it would
+    /// scan at, in the orientation of the finished scan.
+    fn crop_label_parts(
         &self,
         d: &Doc,
         c: Crop,
         n: Option<usize>,
-        max_w: f32,
-        pixels: bool,
-    ) -> String {
+    ) -> (Option<String>, batch::LabelParts) {
+        let units = self.settings.units;
         let frame = match d.kind() {
             Kind::Preview { frame, .. } => *frame,
-            Kind::Scan { .. } => {
-                return fit_label(None, &scan_crop::crop_label_parts(d, c, pixels), max_w);
-            }
+            Kind::Scan { .. } => return (None, scan_crop::crop_label_parts(d, c, units)),
         };
         let job = batch::plan_crop(
             frame,
@@ -1008,8 +1004,7 @@ impl Workspace {
             &self.scan_options(),
             &self.calibration(),
         );
-        let num = n.map(|n| format!("#{}", n + 1));
-        fit_label(num.as_deref(), &job.label_parts_with(pixels), max_w)
+        (n.map(|n| format!("#{}", n + 1)), job.label_parts(units))
     }
 
     // ---- drawing -------------------------------------------------------------------------
@@ -1213,20 +1208,27 @@ impl Workspace {
                         .bg(p.accent)
                         .cursor_ew_resize(),
                 )
-                .child(
+                .child({
+                    // "After" is next to the line, or next to the menu where that goes over the
+                    // line, and in the picture. The densitometer's card is at the left.
+                    let left = (x + 8.0).max(self.dens_inset() + 8.0);
+                    let room = (x + w - 8.0 - left).max(0.0);
                     div()
                         .absolute()
-                        .left(px(x + 8.0))
+                        .left(px(left))
                         .top(px(y + 8.0))
-                        .child(before_menu),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(x + w - 48.0))
-                        .top(px(y + 8.0))
-                        .child(tag(&t!("viewer-after"))),
-                );
+                        .w(px(room))
+                        .h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .min_w(px((lx - left).min(room - AFTER_W).max(0.0)))
+                                .h_flex()
+                                .child(before_menu),
+                        )
+                        .child(tag(&t!("viewer-after")))
+                });
         }
 
         if d.is_preview() && !scan_mode {
@@ -1263,39 +1265,20 @@ impl Workspace {
             let display = d.orientation();
             // A crop's label goes outside it, on one line, where it covers no other crop, handle
             // or "up" tab and stays in the viewer, so it hides nothing of the picture (issues
-            // 718, 719). The selected crop's label is in full; the others leave out the pixel
-            // count, and a small crop shows only its number. None when labels are off.
+            // 718, 719). Where there is no room, the labels get shorter: `arrange_labels`.
             let shown = d.view_crops();
             let rect = |c: &Crop| (x + c.x * w, y + c.y * h, c.w * w, c.h * h);
-            let labels: Vec<String> = shown
+            let texts: Vec<Vec<String>> = shown
                 .iter()
                 .enumerate()
                 .map(|(n, c)| {
                     let selected = self.crop_sel == Some(n);
-                    let r = rect(c);
-                    if selected {
-                        self.crop_label(d, c.from_view(display), Some(n), f32::MAX)
-                            .replace('\n', "  ")
-                    } else if self.settings.show_crop_labels && small_on_screen(r.2, r.3) {
-                        format!("#{}", n + 1)
-                    } else if self.settings.show_crop_labels {
-                        self.crop_label_with(d, c.from_view(display), Some(n), f32::MAX, false)
-                            .replace('\n', "  ")
-                    } else {
-                        String::new()
+                    if !selected && !self.settings.show_crop_labels {
+                        return Vec::new();
                     }
-                })
-                .collect();
-            let small_labels: Vec<Option<SmallLabel>> = shown
-                .iter()
-                .zip(&labels)
-                .map(|(c, text)| {
+                    let (num, parts) = self.crop_label_parts(d, c.from_view(display), Some(n));
                     let r = rect(c);
-                    (!text.is_empty()).then(|| SmallLabel {
-                        crop: r,
-                        w: text.chars().count() as f32 * LABEL_CHAR_W + LABEL_PAD,
-                        small: small_on_screen(r.2, r.3),
-                    })
+                    label_texts(num, &parts, selected, small_on_screen(r.2, r.3))
                 })
                 .collect();
             let grown: Vec<Rect> = shown
@@ -1331,7 +1314,9 @@ impl Workspace {
             }
             let (vw, vh) = self.viewer_size();
             let view = (0.0, 0.0, vw + 2.0 * MARGIN, vh + 2.0 * MARGIN);
-            let sides = label_sides(&small_labels, &grown, &fixed, view);
+            fixed.extend(self.dens_card_rect());
+            let rects: Vec<Rect> = shown.iter().map(rect).collect();
+            let labels = arrange_labels(&texts, self.crop_sel, &rects, &grown, &fixed, view);
             // `c` is the crop as shown, with the orientation of its scan.
             let draw = |c: Crop, idx: Option<usize>, cx: &mut Context<Self>| {
                 let selected = idx.is_some() && idx == self.crop_sel;
@@ -1380,22 +1365,26 @@ impl Workspace {
                     ));
                 }
                 let label_w = (cw - 30.0 - GRAB).max(18.0);
-                // A crop too small on screen for its label inside gets only its number, above
-                // its top edge, so the label covers nothing of the frame (issue 718).
                 let small = small_on_screen(cw, ch) && idx.is_some();
-                let side = idx
-                    .and_then(|n| sides.get(n).copied())
-                    .unwrap_or(LabelSide::Inside);
-                let outside = idx.is_some() && side != LabelSide::Inside;
-                let label = if (small || outside) && idx.is_some() {
-                    labels
-                        .get(idx.unwrap_or_default())
-                        .cloned()
+                let (text, side) = idx
+                    .and_then(|n| labels.get(n).cloned())
+                    .unwrap_or((String::new(), LabelSide::Inside));
+                let label = if side != LabelSide::Inside {
+                    text
+                } else if small {
+                    // Inside a small crop there is room for its number at most, clear of the
+                    // button that removes it.
+                    let num = idx.map(|n| format!("#{}", n + 1));
+                    let labeled = self.settings.show_crop_labels || selected;
+                    num.filter(|t| labeled && label_width(t) <= cw - 30.0 - GRAB)
                         .unwrap_or_default()
                 } else if self.settings.show_crop_labels || selected || idx.is_none() {
                     // The pixel count only on the selected crop, or the one being drawn.
-                    let pixels = selected || idx.is_none();
-                    self.crop_label_with(d, c.from_view(display), idx, label_w, pixels)
+                    let (num, mut parts) = self.crop_label_parts(d, c.from_view(display), idx);
+                    if !selected && idx.is_some() {
+                        parts.pixels = None;
+                    }
+                    fit_label(num.as_deref(), &parts.all(), label_w)
                 } else {
                     String::new()
                 };
@@ -1426,6 +1415,7 @@ impl Workspace {
                                 LabelSide::Above => l.top(px(-SMALL_LABEL_RISE)).left(px(-1.)),
                                 LabelSide::Below => l.top(px(ch + LABEL_DROP)).left(px(-1.)),
                                 LabelSide::Left => l.top(px(-1.)).right(px(cw + HANDLE)),
+                                LabelSide::Right => l.top(px(-1.)).left(px(cw + HANDLE)),
                                 LabelSide::Inside if small => l.top(px(3.)).left(px(3.)),
                                 LabelSide::Inside => l.top(px(3.)).left(px(3.)).max_w(px(label_w)),
                             })
@@ -1693,7 +1683,7 @@ impl Workspace {
             }));
         v.child(self.view_controls(cx)).when_some(
             // With the adjustments panel open the histogram lives at its top instead.
-            (self.settings.show_histogram && !self.settings.show_right)
+            self.histogram_floats()
                 .then(|| self.histogram_data())
                 .flatten(),
             |v, hist| {
@@ -1710,6 +1700,11 @@ impl Workspace {
                 )
             },
         )
+    }
+
+    /// The histogram is over the picture, not in the closed inspector.
+    pub(super) fn histogram_floats(&self) -> bool {
+        self.settings.show_histogram && !self.settings.show_right
     }
 
     /// Fit and 100%, next to the zoom steps. 100% is off when it would be smaller than the fit,
@@ -2071,7 +2066,7 @@ impl Workspace {
             .items_center()
             .p_1()
             .rounded(px(8.))
-            .bg(p.panel.opacity(0.9))
+            .bg(p.panel)
             .border_1()
             .border_color(p.border)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -2325,6 +2320,9 @@ fn clip_percent(share: f32) -> String {
     crate::i18n::decimal(f64::from(share) * 100.0, 1)
 }
 
+/// The room for the "After" tag at the picture's right edge, points.
+const AFTER_W: f32 = 48.;
+
 /// The height of the histogram strip in Edit: the bars and the line under them.
 const HISTOGRAM_SLIM_H: f32 = 44.;
 
@@ -2344,13 +2342,14 @@ const LABEL_DROP: f32 = HANDLE / 2.0 + 2.0;
 const TOOLS_RISE: f32 = 44.0;
 
 /// Where a crop's label goes: inside its top-left corner, above its top edge, under its bottom
-/// edge, or left of it.
+/// edge, or beside it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum LabelSide {
     Inside,
     Above,
     Below,
     Left,
+    Right,
 }
 
 type Rect = (f32, f32, f32, f32);
@@ -2363,22 +2362,120 @@ struct SmallLabel {
     small: bool,
 }
 
+/// The width of a label with this text, in points.
+fn label_width(text: &str) -> f32 {
+    text.chars().count() as f32 * LABEL_CHAR_W + LABEL_PAD
+}
+
+/// The texts that a crop's label can have outside the crop, from the longest to only its number.
+/// The selected crop's says the pixel count too, and a small crop's is only its number until it is
+/// selected.
+fn label_texts(
+    num: Option<String>,
+    parts: &batch::LabelParts,
+    selected: bool,
+    small: bool,
+) -> Vec<String> {
+    let short = batch::LabelParts {
+        pixels: None,
+        ..parts.clone()
+    };
+    let mut lists = Vec::new();
+    if selected {
+        lists.push(parts.all());
+    }
+    if selected || !small || num.is_none() {
+        lists.push(short.all());
+        lists.push(vec![parts.size.clone()]);
+    }
+    if num.is_some() {
+        lists.push(Vec::new());
+    }
+    let mut texts: Vec<String> = lists
+        .iter()
+        .map(|l| fit_label(num.as_deref(), l, f32::MAX))
+        .collect();
+    texts.dedup();
+    texts
+}
+
+/// Each crop's label and its side: the longest `texts` with which every label has a place outside
+/// its crop, or the ones with which most have. The crops that are not selected have labels of one
+/// kind, and they get shorter before the label of the `selected` one does. `rects` are the crops
+/// on screen; for the rest see [`label_sides`].
+fn arrange_labels(
+    texts: &[Vec<String>],
+    selected: Option<usize>,
+    rects: &[Rect],
+    crops: &[Rect],
+    fixed: &[Rect],
+    view: Rect,
+) -> Vec<(String, LabelSide)> {
+    // How many kinds of label the selected crop has, and the others.
+    let kinds = |own: bool| {
+        let of = texts.iter().enumerate();
+        of.filter(|(n, _)| (Some(*n) == selected) == own)
+            .map(|(_, t)| t.len())
+            .max()
+            .unwrap_or(0)
+            .max(1)
+    };
+    let mut best: Option<(usize, Vec<(String, LabelSide)>)> = None;
+    for own in 0..kinds(true) {
+        for other in 0..kinds(false) {
+            let chosen: Vec<String> = texts
+                .iter()
+                .enumerate()
+                .map(|(n, t)| {
+                    let kind = if Some(n) == selected { own } else { other };
+                    t.get(kind).or(t.last()).cloned().unwrap_or_default()
+                })
+                .collect();
+            let labels: Vec<Option<SmallLabel>> = chosen
+                .iter()
+                .zip(rects)
+                .map(|(text, &crop)| {
+                    (!text.is_empty()).then(|| SmallLabel {
+                        crop,
+                        w: label_width(text),
+                        small: small_on_screen(crop.2, crop.3),
+                    })
+                })
+                .collect();
+            let sides = label_sides(&labels, crops, fixed, view);
+            let inside = labels
+                .iter()
+                .zip(&sides)
+                .filter(|(l, s)| l.is_some() && **s == LabelSide::Inside)
+                .count();
+            if best.as_ref().is_none_or(|(least, _)| inside < *least) {
+                best = Some((inside, chosen.into_iter().zip(sides).collect()));
+            }
+            if inside == 0 {
+                return best.map(|b| b.1).unwrap_or_default();
+            }
+        }
+    }
+    best.map(|b| b.1).unwrap_or_default()
+}
+
 /// The place a label of width `lw` takes on `side` of the crop `me`, where it draws; the crop
 /// itself for Inside.
 fn label_spot(me: Rect, lw: f32, side: LabelSide) -> Rect {
-    let (x, y, _, h) = me;
+    let (x, y, w, h) = me;
     let lh = SMALL_LABEL_RISE;
     match side {
         LabelSide::Above => (x, y - lh, lw, lh),
         LabelSide::Below => (x, y + h + LABEL_DROP, lw, lh),
         LabelSide::Left => (x - lw - HANDLE, y, lw, lh),
+        LabelSide::Right => (x + w + HANDLE, y, lw, lh),
         LabelSide::Inside => me,
     }
 }
 
 /// Where a crop's label of width `lw` goes: above the crop, else under it (when `below`), else
-/// left of it, wherever it stays in `view` and covers none of the `obstacles`; inside when none
-/// does.
+/// left of it, else right of it, wherever it stays in `view` and covers none of the `obstacles`;
+/// inside when none does.
 fn small_label_side(me: Rect, lw: f32, obstacles: &[Rect], view: Rect, below: bool) -> LabelSide {
     let fits = |spot: Rect| {
         spot.0 >= view.0
@@ -2394,6 +2491,8 @@ fn small_label_side(me: Rect, lw: f32, obstacles: &[Rect], view: Rect, below: bo
         LabelSide::Below
     } else if fits(spot(LabelSide::Left)) {
         LabelSide::Left
+    } else if fits(spot(LabelSide::Right)) {
+        LabelSide::Right
     } else {
         LabelSide::Inside
     }
@@ -2520,7 +2619,7 @@ const LABEL_PAD: f32 = 8.0;
 /// on a line with two spaces. A piece too wide for any line is left out, so the label never
 /// clips; the result is empty when not even the number fits.
 fn fit_label(num: Option<&str>, parts: &[String], max_w: f32) -> String {
-    let width = |t: &str| t.chars().count() as f32 * LABEL_CHAR_W + LABEL_PAD;
+    let width = label_width;
     let mut lines: Vec<String> = Vec::new();
     for piece in num
         .into_iter()
@@ -2648,9 +2747,9 @@ mod label_tests {
 
     fn parts() -> Vec<String> {
         vec![
-            "2.6 x 4.2 cm".into(),
+            "2.6 × 4.2 cm".into(),
             "3200 dpi".into(),
-            "3238 x 5265".into(),
+            "3238 × 5265".into(),
         ]
     }
 
@@ -2658,7 +2757,7 @@ mod label_tests {
     fn wide_crops_get_one_line() {
         assert_eq!(
             fit_label(Some("#1"), &parts(), 400.0),
-            "#1  2.6 x 4.2 cm  3200 dpi  3238 x 5265"
+            "#1  2.6 × 4.2 cm  3200 dpi  3238 × 5265"
         );
     }
 
@@ -2666,7 +2765,7 @@ mod label_tests {
     fn narrow_crops_wrap_instead_of_clipping() {
         assert_eq!(
             fit_label(Some("#1"), &parts(), 120.0),
-            "#1  2.6 x 4.2 cm\n3200 dpi\n3238 x 5265"
+            "#1  2.6 × 4.2 cm\n3200 dpi\n3238 × 5265"
         );
         assert_eq!(fit_label(Some("#1"), &parts(), 60.0), "#1\n3200 dpi");
         assert_eq!(fit_label(Some("#12"), &parts(), 16.0), "");
@@ -2696,17 +2795,67 @@ mod label_tests {
             small_label_side(me, 20.0, &[above], view, false),
             LabelSide::Left
         );
-        // A frame above and one to the left: inside.
+        // A frame above and one to the left: right. One there too: inside.
         let left = (8.0, 100.0, 90.0, 60.0);
         assert_eq!(
             small_label_side(me, 20.0, &[above, left], view, false),
+            LabelSide::Right
+        );
+        let right = (195.0, 100.0, 90.0, 60.0);
+        assert_eq!(
+            small_label_side(me, 20.0, &[above, left, right], view, false),
             LabelSide::Inside
         );
-        // At the top-left corner of the viewer: neither outside spot is on screen.
+        // At the top-left corner of the viewer: no other outside spot is on screen.
         assert_eq!(
             small_label_side((4.0, 4.0, 90.0, 60.0), 20.0, &[], view, false),
-            LabelSide::Inside
+            LabelSide::Right
         );
+    }
+
+    fn texts(n: usize, selected: bool, small: bool) -> Vec<String> {
+        let parts = crate::batch::LabelParts {
+            size: "24.0 × 36.0 mm".into(),
+            dpi: Some("3200 dpi".into()),
+            pixels: Some("3024 × 4535".into()),
+            turn: None,
+        };
+        super::label_texts(Some(format!("#{n}")), &parts, selected, small)
+    }
+
+    #[test]
+    fn a_label_gets_shorter_down_to_its_number() {
+        assert_eq!(
+            texts(1, true, true),
+            [
+                "#1  24.0 × 36.0 mm  3200 dpi  3024 × 4535",
+                "#1  24.0 × 36.0 mm  3200 dpi",
+                "#1  24.0 × 36.0 mm",
+                "#1"
+            ]
+        );
+        assert_eq!(texts(2, false, false)[0], "#2  24.0 × 36.0 mm  3200 dpi");
+        assert_eq!(texts(2, false, true), ["#2"]);
+    }
+
+    #[test]
+    fn labels_get_shorter_until_none_covers_a_crop() {
+        use super::{LabelSide, arrange_labels};
+        let view = (0.0, 0.0, 700.0, 400.0);
+        // Three tall frames next to each other, with room above and under them.
+        let crops: Vec<_> = (0..3)
+            .map(|n| (60.0 + 200.0 * n as f32, 60.0, 180.0, 280.0))
+            .collect();
+        let all: Vec<_> = (0..3).map(|n| texts(n + 1, n == 1, false)).collect();
+        let put = arrange_labels(&all, Some(1), &crops, &crops, &[], view);
+        assert!(put.iter().all(|(_, side)| *side != LabelSide::Inside));
+        // The selected one says all.
+        assert_eq!(put[1].0, all[1][0]);
+        // Room for a number only, at the left.
+        let view = (30.0, 60.0, 600.0, 280.0);
+        let one = &crops[..1];
+        let put = arrange_labels(&all[..1], None, one, one, &crops[1..], view);
+        assert_eq!(put, [("#1".to_string(), LabelSide::Left)]);
     }
 
     #[test]

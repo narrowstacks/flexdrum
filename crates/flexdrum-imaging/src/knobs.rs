@@ -1255,7 +1255,7 @@ pub const KNOBS: &[Knob] = &[
     color(row(
         KnobId::FadeRestore,
         "fade-restore",
-        "Restore faded dyes",
+        "Restore dyes",
         Section::Conversion,
         (0.0, 100.0, 5.0, 0.0),
         Format::Percent,

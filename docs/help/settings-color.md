@@ -14,8 +14,8 @@ Go to **Settings > Color**.
 
 ## Exports
 
-- **Color space**: Flexdrum converts each export to this color space and attaches the profile. The FlexColor engine and all slides start from the scanner profile. Negatives on Print and Flat start from sRGB.
+- **Color space**: Flexdrum converts each export to this color space and attaches the profile. The FlexColor conversion and all slides start from the scanner profile. Negatives on Print and Flat start from sRGB.
 - **RGB profile**
 - **Gray images**
 - **Gray profile**
-- **Scanner profile**: This profile describes the colors that the scanner sees. The FlexColor engine and all slides use it. You can make a profile from a target scan, or select an ICC file.
+- **Scanner profile**: This profile describes the colors that the scanner sees. The FlexColor conversion and all slides use it. You can make a profile from a target scan, or select an ICC file.

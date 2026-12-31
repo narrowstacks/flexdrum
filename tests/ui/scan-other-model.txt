@@ -6,7 +6,7 @@ idle 60
 expect preview 24x36x6
 drag 200 340 300 370
 expect crops=[(
-expect-not 7992 x 57544 px
+expect-not 7992 × 57544 px
 keys secondary-,
 click-id pref-pane-connect
 scroll-to scanner-model-precision
@@ -17,4 +17,4 @@ keys escape
 sim-hold
 sim
 wait-for model=precision
-expect readout=4800 dpi · 5984 x 43843 px
+expect readout=4800 dpi · 5984 × 43843 px

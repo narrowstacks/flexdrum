@@ -320,7 +320,7 @@ impl Workspace {
                             .label(t!("extra-hide"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 *hidden(&mut this.settings) = true;
-                                this.status = t!("extra-hidden", name = extra.name());
+                                this.tell_here(t!("extra-hidden", name = extra.name()));
                                 this.save_settings(cx);
                             })),
                     )),

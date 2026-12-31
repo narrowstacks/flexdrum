@@ -139,6 +139,17 @@ impl Workspace {
         (ppm, self.settings.units.usable(ppm))
     }
 
+    /// [`Workspace::unit_scale`] for a crop of `d`, a preview or a scan.
+    pub(super) fn crop_units(&self, d: &doc::OpenDoc, c: Crop) -> (Option<f32>, Units) {
+        match d.kind() {
+            Kind::Preview { frame, .. } => self.unit_scale(c, *frame, d.size_cm()),
+            Kind::Scan { .. } => (
+                Some((d.doc().dpi.max(1.0) / 25.4) as f32),
+                self.settings.units,
+            ),
+        }
+    }
+
     /// The selected crop of the selected preview: document id, index, crop, frame, size in cm.
     fn entry_target(&self) -> Option<Target> {
         self.crop_target(self.docs[self.selected?].id, self.crop_sel?)

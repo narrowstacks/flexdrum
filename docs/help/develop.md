@@ -100,7 +100,7 @@ Select the film type: **Positive**, **Color negative**, **B&W negative** or **B&
 
 ## Conversion
 
-The conversion engine turns the scan data into a positive picture.
+The conversion turns the scan data into a positive picture.
 
 - **FlexColor**: the correction of FlexColor 4.8, as in the original app.
 - **Print**: on negatives, removes the film base in density space and gives contrast like a print. A color negative with low contrast stays a little soft, so its colors do not become too strong. On positives, it sets the white balance in linear light and keeps the hue of soft highlights. Nothing clips.
@@ -248,7 +248,7 @@ When **Remove dust** is off, the **Detector** and **Fill** choices show in gray,
 The AI detector is an optional 12 MB download for negatives. It finds hairs and lint that the other detectors can miss, and it adds the scratches that **Auto** finds. To get it, click **Download** in the **Dust** section, in the Welcome Guide or in **Settings > Application**. If you click **Hide** in the **Dust** section, the detector is still available in **Settings > Application**. You can also remove it there.
 
 1. Open the scan of a negative and turn on **Remove dust**.
-2. Set **Detector** to **AI**. Flexdrum reads the scan in the background and shows how far it is. This can take some minutes for a large scan. Until then, you see the marks from **Auto**. You also see them for a short time after you change **Level**.
+2. Set **Detector** to **AI**. Flexdrum reads the scan in the background, and a bar shows how far it is. This can take some minutes for a large scan. Until then, you see the marks from **Auto**. You also see them for a short time after you change **Level**.
 3. To see what the detector found, select **Show dust mask**. Click a spot to reject it.
 
 Flexdrum keeps the result, so a change of **Level** or a brush stroke does not start the detector again. An export waits for the detector if the scan has no result yet. The detector works on your computer and sends nothing.
@@ -269,11 +269,11 @@ Click **History** in the toolbar or select **View > History** to show it in a pa
 
 ## Setups
 
-A setup is a named group of settings that you apply to the selected pictures. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
+A setup is a named group of settings that you apply to the selected pictures. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor conversion.
 
 Click **Setups** in the toolbar to show the list in a panel over the picture. It opens in the same place as **History**, and only one of them is open at a time. To close it, click **Setups** again or press Esc.
 
-A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, the saturation becomes the saturation of the engine, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
+A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. With the Print and Flat conversions, Flexdrum changes these values into the values of the conversion: the contrast becomes the Print contrast, the saturation becomes the saturation of the conversion, and the unsharp mask becomes the sharpening of the conversion. Curves apply to all conversions. The Print and Flat conversions do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the conversion of the picture does not use.
 
 To see a setup on the selected picture before you apply it, put the pointer on the setup in the list or on **Apply**. The viewer shows the picture with the setup and the name of the setup. The histogram does not change. When you move the pointer away, the picture shows as before. Click **Apply** to keep the setup.
 

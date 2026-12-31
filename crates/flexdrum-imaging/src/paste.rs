@@ -46,7 +46,7 @@ impl PasteGroup {
         match self {
             PasteGroup::Tone => "Tone",
             PasteGroup::Color => "Color",
-            PasteGroup::Engine => "Film and engine",
+            PasteGroup::Engine => "Film and conversion",
             PasteGroup::Sharpening => "Sharpening and noise",
             PasteGroup::Dust => "Dust and grain",
             PasteGroup::Crop => "Crops",
@@ -59,7 +59,7 @@ impl PasteGroup {
         match self {
             PasteGroup::Tone => "Brightness, contrast, curves, levels, gamma",
             PasteGroup::Color => "Saturation, color correction and LUT",
-            PasteGroup::Engine => "Film type, negative engine, exposure and balance",
+            PasteGroup::Engine => "Film type, conversion, exposure and balance",
             PasteGroup::Sharpening => "Unsharp mask, modern sharpener and noise reduction",
             PasteGroup::Dust => "Dust repair and the grain filter",
             PasteGroup::Crop => "The crops drawn on a preview, as fractions of the frame",
@@ -347,7 +347,7 @@ mod tests {
         assert!(!g.contains(PasteGroup::Crop) && !g.contains(PasteGroup::Orientation));
         assert_eq!(
             g.summary(),
-            "tone, color, film and engine, sharpening and noise, dust and grain"
+            "tone, color, film and conversion, sharpening and noise, dust and grain"
         );
     }
 }

@@ -13,6 +13,10 @@ use crate::widgets::{Follow, follow_pointer, over_picture, popover_surface};
 
 /// The width of a card. The inspector's width does not change it.
 pub(super) const CARD_W: Pixels = px(300.);
+/// The room at the lower edge of the viewer for the bar with the zoom.
+const BAR_H: f32 = 44.;
+/// The width of the histogram over the picture, and the space at its side.
+const HISTOGRAM_W: f32 = 216. + 12.;
 /// The pointer must move this far before a press on a title moves the card.
 const START: f32 = 3.;
 
@@ -37,7 +41,10 @@ impl Workspace {
     /// The part of the viewer that the cards have.
     fn card_area(&self) -> (f32, f32) {
         let s = self.tools_ui.area.get().size;
-        ((s.width - self.side_reach()).into(), s.height.into())
+        (
+            (s.width - self.side_reach()).into(),
+            f32::from(s.height) - BAR_H,
+        )
     }
 
     fn card_at(&self, c: &ToolCard) -> (f32, f32) {
@@ -45,9 +52,16 @@ impl Workspace {
     }
 
     pub(super) fn pop_tool_out(&mut self, tool: Tool, cx: &mut Context<Self>) {
-        // No card shows yet, so the area is not known: the viewer fills it.
+        // No card shows yet, so the area is not known: the viewer fills it. New cards keep clear
+        // of the densitometer's card at its left and the histogram at its right.
         let w = f32::from(self.viewer_bounds.get().size.width - self.side_reach());
-        self.settings.open_tools.pop_out(tool, CARD_W.into(), w);
+        let right = if self.histogram_floats() {
+            w - HISTOGRAM_W
+        } else {
+            w
+        };
+        let room = (self.dens_inset(), right);
+        self.settings.open_tools.pop_out(tool, CARD_W.into(), room);
         self.show_tool(tool, cx);
     }
 
@@ -71,6 +85,16 @@ impl Workspace {
             moving: false,
         });
         self.notify_cards(cx);
+    }
+
+    /// A press anywhere on a card brings it to the front.
+    fn raise_card(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        let last = self.settings.open_tools.cards.last();
+        if self.dens.front || last.is_none_or(|c| c.tool != tool) {
+            self.dens.front = false;
+            self.settings.open_tools.raise(tool);
+            self.notify_cards(cx);
+        }
     }
 
     fn follow_card(&mut self, what: Follow, cx: &mut Context<Self>) {
@@ -124,6 +148,13 @@ impl Workspace {
         .absolute()
         .size_full();
         let mut layer = div().relative().size_full().child(area);
+        let dens = self.densitometer_card(cx);
+        let (behind, front) = if self.dens.front {
+            (None, dens)
+        } else {
+            (dens, None)
+        };
+        layer = layer.children(behind);
         for c in &self.settings.open_tools.cards {
             debug_assert_eq!(self.settings.open_tools.place(c.tool), Place::Card);
             let (x, y) = self.card_at(c);
@@ -139,7 +170,10 @@ impl Workspace {
                 .overflow_y_scroll()
                 .track_scroll(self.card_scroll(c.tool));
             let card = popover_surface(cx).id(SharedString::from(id.clone()));
+            let tool = c.tool;
+            let raise = cx.listener(move |this, _, _, cx| this.raise_card(tool, cx));
             let card = over_picture(card, &self.focus)
+                .capture_any_mouse_down(raise)
                 .w(CARD_W)
                 .max_h_full()
                 .v_flex()
@@ -149,11 +183,12 @@ impl Workspace {
                 .absolute()
                 .left(px(x))
                 .top(px(y))
-                .bottom(px(12.))
+                .bottom(px(BAR_H + 12.))
                 .child(tid(id, card));
             layer = layer.child(place);
         }
         self.tools_ui.in_card.set(None);
+        layer = layer.children(front);
         if self.tools_ui.drag.is_some() {
             let ws = cx.weak_entity();
             layer = layer.child(follow_pointer(move |what, _, _, cx| {

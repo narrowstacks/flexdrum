@@ -126,7 +126,7 @@ impl Workspace {
             panel = panel.children(self.knob_row(knob_id(hue, added), &setting, cx));
         }
         let picking = self.tone.tool == Some(ToneTool::Hue);
-        let mut row = div()
+        let row = div()
             .h_flex()
             .gap_1()
             .pt_1()
@@ -150,6 +150,7 @@ impl Workspace {
                     .tooltip(t!("color-reset-hue-tip"))
                     .on_click(cx.listener(|this, _, _, cx| this.reset_hue(cx))),
             ));
+        let mut chips = None;
         if let Some(sample) = self.tone.hue_sample {
             let corrected = color::corrected_color(c, sample);
             let chip = |id: &'static str, label: String, v: [u16; 3]| {
@@ -172,12 +173,18 @@ impl Workspace {
                         .child(label),
                 )
             };
-            row = row
-                .child(div().flex_1())
-                .child(chip("cc-sample", t!("color-picked"), sample))
-                .child(chip("cc-corrected", t!("color-corrected"), corrected));
+            // On a line of their own: beside the buttons they are wider than the inspector.
+            chips = Some(
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .gap_x_3()
+                    .pt_1()
+                    .child(chip("cc-sample", t!("color-picked"), sample))
+                    .child(chip("cc-corrected", t!("color-corrected"), corrected)),
+            );
         }
-        panel.child(row)
+        panel.child(row).children(chips)
     }
 
     /// Lines for the UI test harness's `state`.

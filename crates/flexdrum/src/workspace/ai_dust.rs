@@ -21,7 +21,8 @@ use super::downloads::{Download, Extra, caption};
 use super::prefs::config_dir;
 use super::testid::tid;
 use crate::t;
-use crate::widgets::ButtonKind;
+use crate::theme::TextRoleExt;
+use crate::widgets::{ButtonKind, progress_bar};
 
 #[derive(Default)]
 pub(super) struct AiDust {
@@ -64,6 +65,22 @@ fn stand_in(rgb: &[f32]) -> Result<Vec<f32>, String> {
         .iter()
         .map(|v| if *v < mean * 0.7 { 0.9 } else { 0.0 })
         .collect())
+}
+
+/// How far the network is, with a bar, and whose marks show until it ends. Each of the two texts
+/// starts a line of its own.
+fn ai_dust_progress(line: String, fraction: f32, cx: &App) -> AnyElement {
+    tid(
+        "ai-dust-note",
+        div()
+            .v_flex()
+            .gap_1()
+            .py_1()
+            .child(caption(line, cx).numeric())
+            .child(progress_bar(fraction, cx))
+            .child(caption(t!("ai-dust-auto-now"), cx)),
+    )
+    .into_any_element()
 }
 
 impl Workspace {
@@ -182,7 +199,9 @@ impl Workspace {
                     let now = run.percent.load(Ordering::Relaxed);
                     if now != shown {
                         shown = now;
+                        // Dust can be in a card too.
                         w.notify_right(cx);
+                        w.notify_cards(cx);
                     }
                     true
                 });
@@ -211,7 +230,8 @@ impl Workspace {
                 return None;
             } else if let Some(run) = self.ai_dust.run.as_ref().filter(|r| r.doc == d.id) {
                 let percent = run.percent.load(Ordering::Relaxed);
-                t!("ai-dust-runs", percent = percent)
+                let line = t!("ai-dust-runs", percent = percent);
+                return Some(ai_dust_progress(line, percent as f32 / 100.0, cx));
             } else if let Some(e) = d
                 .ai_dust_failed
                 .as_ref()
@@ -219,7 +239,7 @@ impl Workspace {
             {
                 t!("ai-dust-failed", error = e.to_string())
             } else if installed {
-                t!("ai-dust-waits")
+                return Some(ai_dust_progress(t!("ai-dust-waits"), 0.0, cx));
             } else {
                 t!("ai-dust-missing")
             };

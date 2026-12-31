@@ -22,6 +22,18 @@ use crate::widgets::{
 /// The room that gpui-kit's title bar keeps at its left end: for the traffic lights on macOS.
 const TITLE_BAR_INSET: Pixels = px(if crate::platform::MAC { 80. } else { 12. });
 
+/// The buttons with an icon and a name lose the name in a window narrower than this, so that all
+/// controls stay in the bar. A tooltip has the name too.
+const NAMES_FROM: Pixels = px(1180. + LEFT_END);
+/// The room that the bar's left end takes on macOS over other systems: more inset, and the name of
+/// the app.
+const LEFT_END: f32 = if crate::platform::MAC { 150. } else { 0. };
+
+/// Whether the toolbar has room for the names on its buttons.
+pub(super) fn has_names(window: &Window) -> bool {
+    window.viewport_size().width >= NAMES_FROM
+}
+
 /// A clickable control in the toolbar, tagged like [`tid`]. The toolbar is the window's drag
 /// area, and on Windows GPUI reports every point of it to the OS as the caption, buttons
 /// included: a press there starts the OS move loop, which swallows the release, so clicks went
@@ -96,6 +108,7 @@ impl Workspace {
     ) -> AnyElement {
         let p = palette(cx);
         let doc = self.selected.is_some();
+        let names = has_names(window);
         // Without the word mark, the tabs keep the same inset from the window edge as its padding.
         let mut bar = div()
             .h_flex()
@@ -269,7 +282,8 @@ impl Workspace {
             .children(self.regions.as_ref().map(|r| r.job_pill()))
             .child(self.save_split(doc, cx))
             .when(mode == super::Mode::Edit, |b| {
-                b.child(self.find_button(cx)).child(self.side_buttons(cx))
+                b.child(self.find_button(names, cx))
+                    .child(self.side_buttons(names, cx))
             })
             .child(control(
                 "export",
@@ -277,7 +291,7 @@ impl Workspace {
                     "export",
                     button("export", ButtonKind::Secondary, ButtonSize::Small, cx)
                         .icon(icon(IconName::ImageDown))
-                        .label(t!("toolbar-export"))
+                        .when(names, |b| b.label(t!("toolbar-export")))
                         .tooltip(shortcuts::with_hint(
                             &t!("toolbar-export-tooltip"),
                             "ExportTiff",
@@ -382,6 +396,9 @@ impl Workspace {
     /// has crops, it names the Scan button instead, until another message takes the line
     /// (issue 714).
     pub(in crate::workspace) fn status_line(&self) -> String {
+        if self.status_is_elsewhere() {
+            return String::new();
+        }
         // The sentence the preview set, still first: detection or any other message that
         // replaced the line does not start with it.
         let Some(notes) = self

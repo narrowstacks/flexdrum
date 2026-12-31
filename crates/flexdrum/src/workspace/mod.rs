@@ -114,6 +114,7 @@ mod shortcut_editor;
 mod shortcuts;
 mod side_panel;
 mod stats;
+mod status;
 mod strip_menu;
 mod strip_view;
 mod survey;
@@ -841,6 +842,8 @@ pub struct Workspace {
     filmstrip_scroll: ScrollHandle,
     /// The status line a preview left, while it may still follow the crops (issue 714).
     preview_status: Option<PreviewStatus>,
+    /// The last message about one place in the app, which only that place shows.
+    here: Option<status::Here>,
     /// The inspector's scroll area, and where its section headers were drawn (issue 727).
     inspector_scroll: ScrollHandle,
     /// The viewer bar's More menu is open.
@@ -1213,6 +1216,7 @@ impl Workspace {
             marked: BTreeSet::new(),
             filmstrip_scroll: ScrollHandle::new(),
             preview_status: None,
+            here: None,
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
             side: None,

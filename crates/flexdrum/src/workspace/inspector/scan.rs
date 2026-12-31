@@ -30,7 +30,7 @@ const SIZE_LIMITS_MB: [Option<u32>; 7] = [
 
 /// The line under the resolution control: what a scan makes now, and a hint or warning.
 pub(in crate::workspace) struct Readout {
-    /// "3200 dpi · 7992 x 14364 px · 689 MB · ~8 min".
+    /// "3200 dpi · 7992 × 14364 px · 689 MB · ~8 min".
     pub line: String,
     /// The scan does not get the dpi asked for, or zoom falls back.
     pub warn: bool,
@@ -783,16 +783,14 @@ impl Workspace {
                                         .flatten()
                                         .collect::<Vec<_>>()
                                         .join(", ");
-                                        let tenth = |v: f32| crate::i18n::decimal(v.into(), 1);
-                                        let (crop, x, y) =
-                                            (n + 1, tenth(c.x * wcm), tenth(c.y * hcm));
+                                        let (ppm, units) = self.crop_units(&self.docs[i], *c);
+                                        let crop = n + 1;
                                         let place = t!(
                                             "crop-row-place",
                                             crop = crop,
-                                            width = tenth(ow),
-                                            height = tenth(oh),
-                                            x = x,
-                                            y = y
+                                            size = units.show_size((ow * 10.0, oh * 10.0), ppm),
+                                            x = units.show(c.x * wcm * 10.0, ppm),
+                                            y = units.show(c.y * hcm * 10.0, ppm)
                                         );
                                         format!(
                                             "{place}{}{}{}",
@@ -965,7 +963,7 @@ pub(in crate::workspace) fn aspect_label(id: &str) -> String {
 
 /// The readout line with non-breaking spaces inside each value, so it wraps only at the "·"
 /// between values and never splits "6 min 25 s" (issue 716).
-fn break_at_separators(line: &str) -> String {
+pub(super) fn break_at_separators(line: &str) -> String {
     let chars: Vec<char> = line.chars().collect();
     chars
         .iter()
@@ -981,14 +979,14 @@ fn break_at_separators(line: &str) -> String {
 mod readout_tests {
     #[test]
     fn readout_breaks_only_between_values() {
-        let line = super::break_at_separators("3200 dpi · 7992 x 14364 px · about 6 min 25 s");
+        let line = super::break_at_separators("3200 dpi · 7992 × 14364 px · about 6 min 25 s");
         let parts: Vec<&str> = line.split(' ').collect();
         assert_eq!(
             parts,
             [
                 "3200\u{a0}dpi",
                 "·",
-                "7992\u{a0}x\u{a0}14364\u{a0}px",
+                "7992\u{a0}×\u{a0}14364\u{a0}px",
                 "·",
                 "about\u{a0}6\u{a0}min\u{a0}25\u{a0}s"
             ]

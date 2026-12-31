@@ -20,13 +20,26 @@ fn moved(s: &ImageSetting, tool: Tool, at: impl Fn(&Knob) -> Option<f32>) -> boo
         })
 }
 
-/// Where a slider is on a new picture like `s`.
-pub(super) fn reset_value(k: &Knob, s: &ImageSetting) -> f32 {
-    // FlexColor's own settings for a film type are not all at neutral: a color negative starts
-    // with some saturation.
-    let classic = develop::engine(s) == EngineKind::Classic;
-    let first = classic.then(|| workflow::default_setting(develop::film(s)));
-    first.and_then(|f| k.get(&f)).unwrap_or(k.neutral)
+/// Whether the FlexColor levels that the fit of `start` made are still those of `s`. Another film
+/// type or conversion makes a new fit, and nobody knows what its first levels and switches were.
+fn same_fit(s: &ImageSetting, start: &ImageSetting) -> bool {
+    let kind = |s| (develop::film(s), develop::engine(s));
+    develop::engine(s) == EngineKind::Classic && kind(s) == kind(start)
+}
+
+/// Where Reset and a double-click put a slider on a picture with setting `s`, whose first setting
+/// was `start`.
+pub(in crate::workspace) fn reset_value(k: &Knob, s: &ImageSetting, start: &ImageSetting) -> f32 {
+    let first = if develop::engine(s) != EngineKind::Classic {
+        None
+    } else if k.section == Section::Levels {
+        same_fit(s, start).then(|| k.get(start)).flatten()
+    } else {
+        // FlexColor's own settings for a film type are not all at neutral: a color negative starts
+        // with some saturation.
+        k.get(&workflow::default_setting(develop::film(s)))
+    };
+    first.unwrap_or(k.neutral)
 }
 
 /// Whether `tool` has changes on a picture with setting `s`: a value that is not where the
@@ -35,12 +48,10 @@ pub(super) fn reset_value(k: &Knob, s: &ImageSetting) -> f32 {
 /// `start`, the picture's first setting.
 pub(super) fn changed(tool: Tool, s: &ImageSetting, start: &ImageSetting) -> bool {
     let classic = develop::engine(s) == EngineKind::Classic;
-    let reset = |k: &Knob| reset_value(k, s);
+    let reset = |k: &Knob| reset_value(k, s, start);
     let sliders = || moved(s, tool, |k| Some(reset(k)));
-    // Another film type or conversion makes a new fit, and nobody knows what its first levels and
-    // switches were.
     let kind = |s| (develop::film(s), develop::engine(s));
-    let same_fit = classic && kind(s) == kind(start);
+    let same_fit = same_fit(s, start);
     let switched =
         |f: fn(&ImageCorrection) -> bool| same_fit && f(&s.correction) != f(&start.correction);
     let sharpen = match develop::adjustments(s) {
@@ -57,7 +68,7 @@ pub(super) fn changed(tool: Tool, s: &ImageSetting, start: &ImageSetting) -> boo
         Tool::Levels => {
             let off = develop::levels(s).is_some_and(|c| !c.apply_histogram());
             let levels = moved(s, tool, |k| match k.section {
-                Section::Levels if classic => same_fit.then(|| k.get(start)).flatten(),
+                Section::Levels if classic => same_fit.then(|| reset(k)),
                 _ => Some(reset(k)),
             });
             off || levels
@@ -87,7 +98,9 @@ pub(super) fn changed(tool: Tool, s: &ImageSetting, start: &ImageSetting) -> boo
 #[cfg(test)]
 mod tests {
     use super::super::{TOOLS, Tool};
-    use super::{EngineKind, ImageCorrection, ImageSetting, KNOBS, Section, changed, develop};
+    use super::{
+        EngineKind, ImageCorrection, ImageSetting, KNOBS, Section, changed, develop, reset_value,
+    };
     use flexdrum_imaging::image::Image;
     use flexdrum_imaging::knobs::{KnobId, knob};
     use flexdrum_imaging::workflow::{self, Film};
@@ -139,6 +152,32 @@ mod tests {
                 }
                 let tool = Tool::of_knob(k, engine);
                 assert_eq!(dots(&s, &start), [tool], "{:?} on {engine:?}", k.id);
+            }
+        }
+    }
+
+    /// The dot, the reset button of each slider and the double-click agree: after a reset of
+    /// every slider the picture has no changes.
+    #[test]
+    fn a_reset_of_every_slider_leaves_no_mark() {
+        for engine in [EngineKind::Classic, EngineKind::Print] {
+            let start = fitted(Film::ColorNegative, engine);
+            let mut s = start.clone();
+            let shown = || KNOBS.iter().filter(|k| k.shows(&start));
+            for k in shown() {
+                k.set(&mut s, k.max);
+            }
+            for k in shown() {
+                let to = reset_value(k, &s, &start);
+                k.set(&mut s, to);
+            }
+            for k in shown() {
+                let (now, first) = (k.get(&s).unwrap(), k.get(&start).unwrap());
+                assert!(
+                    (now - first).abs() <= k.step.max(0.001),
+                    "{:?} on {engine:?}: {now} is not {first}",
+                    k.id
+                );
             }
         }
     }

@@ -20,6 +20,7 @@ use flexdrum_imaging::workflow::EngineKind;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
+pub(super) use changed::reset_value;
 pub(super) use place::OpenTools;
 use place::Place;
 pub(super) use sets::ToolSets;
@@ -449,7 +450,7 @@ impl Workspace {
     pub(super) fn title_buttons(&self, tool: Tool, cx: &mut Context<Self>) -> Div {
         let id = tool.id();
         let place = self.settings.open_tools.place(tool);
-        let row = div().h_flex().flex_shrink_0().pb_0p5();
+        let row = div().h_flex().flex_shrink_0();
         let on = place == Place::Kept;
         let keep = (place != Place::Card).then(|| {
             let id = format!("tool-pin-{id}");

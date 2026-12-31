@@ -85,6 +85,28 @@ impl Units {
         format!("{:.*}", u.decimals(), u.from_mm(mm, px_per_mm))
     }
 
+    /// A length of `mm` for a label, without the unit's name: about 0.1 mm exact, so that it is
+    /// short. A field shows more ([`Self::format`]).
+    pub fn show(self, mm: f32, px_per_mm: Option<f32>) -> String {
+        let u = self.usable(px_per_mm);
+        let places = match u {
+            Units::Inch | Units::Cm => 2,
+            Units::Mm => 1,
+            Units::Pixels => 0,
+        };
+        crate::i18n::decimal(u.from_mm(mm, px_per_mm).into(), places)
+    }
+
+    /// A width and a height in millimetres, for the screen: "24.0 × 36.0 mm".
+    pub fn show_size(self, (w, h): (f32, f32), px_per_mm: Option<f32>) -> String {
+        crate::t!(
+            "units-size",
+            width = self.show(w, px_per_mm),
+            height = self.show(h, px_per_mm),
+            unit = self.usable(px_per_mm).label()
+        )
+    }
+
     /// Text typed in a length field, in millimetres. A bare number is in this unit; a suffix
     /// (mm, cm, in, ", px) names another. The decimal mark can be a comma (`4,5`), except for
     /// pixels, where a comma can only be a thousands separator.
@@ -135,6 +157,16 @@ mod tests {
         // 6350 dpi: 250 px per mm.
         assert_eq!(Units::Pixels.format(2.0, Some(250.0)), "500");
         assert_eq!(Units::Pixels.format(2.0, None), "2.0");
+    }
+
+    #[test]
+    fn a_size_names_its_unit() {
+        let size = |u: Units, ppm| u.show_size((24.0, 36.0), ppm);
+        assert_eq!(size(Units::Mm, None), "24.0 × 36.0 mm");
+        assert_eq!(size(Units::Inch, None), "0.94 × 1.42 in");
+        assert_eq!(size(Units::Pixels, Some(100.0)), "2400 × 3600 px");
+        // Without a resolution there are no pixels to count.
+        assert_eq!(size(Units::Pixels, None), "24.0 × 36.0 mm");
     }
 
     #[test]

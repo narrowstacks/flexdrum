@@ -352,8 +352,8 @@ impl SummaryPart {
     pub fn english(&self) -> String {
         match *self {
             SummaryPart::Film(f) => film_label(f).into(),
-            SummaryPart::Engine(develop::EngineKind::Classic) => "FlexColor engine".into(),
-            SummaryPart::Engine(e) => format!("{e:?} engine"),
+            SummaryPart::Engine(develop::EngineKind::Classic) => "FlexColor conversion".into(),
+            SummaryPart::Engine(e) => format!("{e:?} conversion"),
             SummaryPart::Slider(slider, v) => {
                 let label = match slider {
                     Slider::Brightness => "brightness",
@@ -1203,7 +1203,7 @@ mod tests {
         assert_eq!(win.film(), Some(Film::ColorNegative));
         assert_eq!(
             by_name("Maker Test 400").summary(),
-            "Color negative, FlexColor engine, saturation +12, levels"
+            "Color negative, FlexColor conversion, saturation +12, levels"
         );
     }
 
