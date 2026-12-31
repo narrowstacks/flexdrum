@@ -13,6 +13,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::help_panel::help_area;
 use super::pick::{PickKind, files_or_folders, mixes_files_and_folders, pick_path};
 use super::prefs::config_dir;
 use super::testid::tid;
@@ -163,7 +164,8 @@ impl FirmwareUi {
 
 enum Msg {
     Progress(String),
-    Done(Result<(), String>),
+    /// With why the scanner driver was not kept.
+    Done(Result<Option<String>, String>),
 }
 
 impl Workspace {
@@ -403,12 +405,13 @@ impl Workspace {
         let (tx, rx) = async_channel::unbounded();
         let root = firmware_root();
         let models = self.settings.scanner_models();
+        let driver = self.imports_driver();
         cx.background_executor()
             .spawn(async move {
-                let done = import::import(&path, &root, &models, &mut |m: &str| {
+                let done = import::import_with(&path, &root, &models, driver, &mut |m: &str| {
                     let _ = tx.send_blocking(Msg::Progress(m.into()));
                 })
-                .map(|_| ())
+                .map(|done| done.driver_error.map(|e| e.to_string()))
                 .map_err(|e| e.to_string());
                 let _ = tx.send_blocking(Msg::Done(done));
             })
@@ -422,7 +425,9 @@ impl Workspace {
                             w.fw.importing = None;
                             w.fw.reload();
                             match result {
-                                Ok(()) => {
+                                Ok(driver_error) => {
+                                    w.driver.problem = driver_error
+                                        .map(|e| t!("scanner-driver-not-kept", error = e));
                                     let models = w.settings.scanner_models();
                                     w.status = match w.fw.status(&models) {
                                         Some(status) => t!("status-firmware", status = status),
@@ -432,6 +437,7 @@ impl Workspace {
                                 Err(e) => w.fw.error = Some(e),
                             }
                             w.setup_firmware_imported(cx);
+                            w.check_scanner_driver(cx).detach();
                         }
                     }
                     cx.notify();
@@ -674,6 +680,10 @@ impl Workspace {
                     .gap_2()
                     .child(self.firmware_status(cx))
                     .when_some(host_status, |d, s| d.child(s)),
+            )
+            .children(
+                self.driver_card("fw-driver", cx)
+                    .map(|c| help_area("fw-driver", c)),
             )
             .child(
                 div()

@@ -73,6 +73,11 @@ pub enum Command {
     /// power-on. None (the default) has none. Applies to this machine's own scanner only: never
     /// sent to a scanner host, which has its own.
     SetFirmwareRoot(Option<std::path::PathBuf>),
+    /// Records every command sent to the scanner, from the next connection on: each connection
+    /// into its own folder in this one (`trace.jsonl` and `trace.bin`, with the serial number).
+    /// None (the default) stops at the next connection. Applies to this machine's own scanner
+    /// only: never sent to a scanner host.
+    SetRecordings(Option<std::path::PathBuf>),
 }
 
 /// What a band of live rows belongs to.
