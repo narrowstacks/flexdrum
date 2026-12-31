@@ -8,6 +8,7 @@ mod view;
 use std::time::Duration;
 
 use flexdrum_imaging::knobs::{KnobId, Section, knob};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::help_panel::help_area;
@@ -163,14 +164,14 @@ impl Workspace {
     }
 
     /// The toolbar's button.
-    pub(super) fn find_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn find_button(&self, name: bool, cx: &mut Context<Self>) -> impl IntoElement {
         super::toolbar::control(
             "find-tool",
             help_area(
                 "find-tool",
                 button("find-tool", ButtonKind::Ghost, ButtonSize::Small, cx)
                     .icon(icon(IconName::Search))
-                    .label(t!("find-button"))
+                    .when(name, |b| b.label(t!("find-button")))
                     .tooltip(with_hint(&t!("find-button", "tooltip"), "FindTool", cx))
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_find(window, cx))),
             ),

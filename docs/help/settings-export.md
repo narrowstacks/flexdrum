@@ -23,7 +23,7 @@ Go to **Settings > Export**.
 ## Export
 
 - **Format**
-- **Negatives**: Scan writes the raw negative, for you to invert in a raw editor. Linear positive writes the inversion of the Print or Flat engine, before its tone curve. Slides always use Scan.
+- **Negatives**: Scan writes the raw negative, for you to invert in a raw editor. Linear positive writes the inversion of the Print or Flat conversion, before its tone curve. Slides always use Scan.
 - **Bit depth**
 - **Quality**
 - **Size by**: Flexdrum never makes a small image larger.

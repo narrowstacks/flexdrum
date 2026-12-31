@@ -255,7 +255,7 @@ impl Workspace {
                     Some(i) => self.selected = Some(i),
                     None => self.select(Some(0), cx),
                 }
-                self.status = t!("status-preview-ready");
+                self.tell_for(t!("status-preview-ready"), super::Mode::Scan);
                 // Until something else takes the line, it follows the crops (issue 714). Notes
                 // added after it (film guess, lost connection, DX code) stay.
                 self.preview_status = Some(PreviewStatus {

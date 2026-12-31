@@ -54,7 +54,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   luminance (FlexColor's `RGBToGray` weights, the default) or a single red, green or blue channel.
   Stored in Flexdrum's `FlexdrumGrayMix` key. The classic engine always uses luminance.
 - **Engine**: what renders a setting: Classic (FlexColor 4.8, shown as "FlexColor" in the UI and
-  `classic` in file names), Flat or Print (density-based, for negatives and positives).
+  `classic` in file names), Flat or Print (density-based, for negatives and positives). The UI and
+  the help call it the **conversion**.
 - **Levels**: the classic engine's Shadow and Highlight (black and white points), per channel or
   for all three, in FlexColor's 8-bit units (the stored 14-bit value over 64).
 - **Midtone**: FlexColor's gamma control, shown as (Gamma - 1) x 100, so 100 is neutral.

@@ -67,7 +67,7 @@ pub(super) use selection::Move;
 const STRIP_SHOWN: usize = 200;
 /// Width of a cell of the filmstrip's Library part and height of its picture, points.
 const STRIP_CELL_W: f32 = 148.0;
-const STRIP_PIC_H: f32 = 78.0;
+pub(super) const STRIP_PIC_H: f32 = 70.0;
 /// Between the cells of the grid; a stack's paper edges show in it.
 const GRID_GAP: Pixels = px(12.);
 /// History steps listed in the History section (newest first).
@@ -551,14 +551,18 @@ impl Workspace {
                         for id in &r.scans {
                             w.library.forget_thumb(*id);
                         }
-                        t!(
+                        let done = t!(
                             "status-library-imported",
                             added = r.added,
                             updated = r.updated,
                             unchanged = r.unchanged,
                             relinked = r.relinked,
                             skipped = r.skipped.len()
-                        )
+                        );
+                        if w.in_library() {
+                            w.tell_here(done.clone());
+                        }
+                        done
                     }
                     Err(e) => t!("status-library-import-failed", error = e.to_string()),
                 };
@@ -1256,7 +1260,11 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(t!("history-not-in-library")),
+                    .child(if self.selected.is_some() {
+                        t!("history-not-in-library")
+                    } else {
+                        t!("history-no-picture")
+                    }),
             ));
         };
         let mut list = div().v_flex().gap(px(1.));
@@ -2012,24 +2020,7 @@ impl Workspace {
         out.push(
             tid(
                 "strip-library",
-                div()
-                    .flex_shrink_0()
-                    .v_flex()
-                    .items_center()
-                    .gap_1()
-                    .h(px(104.))
-                    .max_w(px(96.))
-                    .px_1()
-                    .child(div().w(px(1.)).flex_1().bg(p.border))
-                    .child(icon(IconName::LibraryBig).small().text_color(p.muted))
-                    .child(
-                        div()
-                            .text_role(TextRole::Caption, cx)
-                            .text_color(p.muted)
-                            .text_center()
-                            .child(set),
-                    )
-                    .child(div().w(px(1.)).flex_1().bg(p.border)),
+                super::filmstrip::separator(IconName::LibraryBig, set, cx),
             )
             .into_any_element(),
         );

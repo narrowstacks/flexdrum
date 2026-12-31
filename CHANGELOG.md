@@ -4,7 +4,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-23
+## [0.2.0] - 2026-12-31
 
 ### Before you update
 
@@ -121,6 +121,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - Switches are easier to read in every theme, and panel buttons that are on are quieter, so **Scan** is the brightest button ([#744](https://github.com/narrowstacks/flexdrum/issues/744), [#747](https://github.com/narrowstacks/flexdrum/issues/747)).
 - When **Check focus**, **Scan detail**, **Preview and scan** or **Paste** is not available, it is clearly dimmer, and its tooltip tells you why ([#713](https://github.com/narrowstacks/flexdrum/issues/713)).
 - The smaller, less sharp picture that shows while you move a slider has no dust repair now, so fine detail no longer goes away and comes back. You can see dust in it until you release the slider ([#823](https://github.com/narrowstacks/flexdrum/pull/823)).
+- **Conversion** is now the only name for what makes a picture from the scan (**FlexColor**, **Print** or **Flat**). Some places said "engine" ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- In a narrow window, all buttons stay in the toolbar: some show only their icon. The main window has a minimum size ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - Text across the app is shorter and clearer. Warnings about files, exports and linked scans say what you can lose, and errors say what to do next ([#858](https://github.com/narrowstacks/flexdrum/pull/858)).
 - `flexctl inspect` reads only the file information and the previews it needs, so it checks large 3F files faster ([#577](https://github.com/narrowstacks/flexdrum/issues/577), [#852](https://github.com/narrowstacks/flexdrum/pull/852) by [@AngelaDMerkel](https://github.com/AngelaDMerkel)).
 
@@ -157,6 +159,9 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - In light themes, the gray histogram of B&W film is dark enough to see ([#746](https://github.com/narrowstacks/flexdrum/issues/746)).
 - When **Remove dust** is off, its choices show in gray, not in the accent color ([#724](https://github.com/narrowstacks/flexdrum/issues/724)).
 - The Library details show the conversion as **FlexColor**, not "Classic" ([#729](https://github.com/narrowstacks/flexdrum/issues/729)).
+- The unit in **Settings > View > Units** now applies to all crop sizes: also the labels on the picture, the crop list, the filmstrip and **Info**, which always showed centimeters ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- With the **FlexColor** conversion, the reset button of a slider goes back to the value that a new picture starts with, and it shows only when the value is different ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- A message about one mode or picture, such as "Preview ready", goes away from the status bar when you go to another mode or picture ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - The **Scan** button no longer changes width while the scan percent counts up ([#669](https://github.com/narrowstacks/flexdrum/pull/669)).
 - **Settings > Notifications** shows the **Dock icon** switch only on macOS. On Windows and Linux it did nothing ([#891](https://github.com/narrowstacks/flexdrum/issues/891)).
 - On Windows and Linux, the firmware import lets you select a file: the FlexColor .zip, the installer or one firmware file. Before, it showed only folders. A new button, **Select folder...**, selects a folder. In a folder, Flexdrum uses the firmware files that are there before it opens a .zip or an installer ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).

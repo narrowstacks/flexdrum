@@ -184,11 +184,11 @@ impl Workspace {
             .iter()
             .filter_map(|j| j.plan.as_ref().ok().map(|p| p.dpi))
             .fold(0.0, f32::max);
-        crate::t!(
+        super::scan::break_at_separators(&crate::t!(
             "footer-scan-caption",
             frame = self.frame.name,
             dpi = dpi.round(),
             size = batch::format_bytes(total.bytes_3f)
-        )
+        ))
     }
 }

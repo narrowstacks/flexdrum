@@ -3,7 +3,7 @@
 sim
 idle 60
 expect preview 60x60
-expect resolution: Native zoom=false readout=3200 dpi · 7992 x 14364 px
+expect resolution: Native zoom=false readout=3200 dpi · 7992 × 14364 px
 expect-visible res-dropdown
 # The Holder and Resolution dropdowns share one look and size.
 expect-same-size holder-pill res-dropdown
