@@ -30,7 +30,7 @@ The bar at the bottom left of the viewer has the zoom, the rotate and flip butto
 
 The button has the accent color while the focus map, the grid or the densitometer is on.
 
-Use the **View** menu to show the histogram and the clipping overlays. In Scan mode, the histogram starts as one line with a small plot. Click the line to open the histogram, and click its title to close it again. The corners under the histogram show **Shadows** and **Highlights**. When more than 0.5 % of the pixels are clipped at one end, its corner shows a warning sign and the percentage of clipped pixels. Click a corner to show or hide its clipping overlay.
+Use the **View** menu to show the histogram and the clipping overlays. In Edit, the histogram is a strip at the top of the inspector. Click its bars to show the full histogram, where you can select **Output** or **Raw**. Click its title to go back to the strip. In Scan mode, the histogram starts as one line with a small plot. Click the plot to open the histogram, and click its title to close it again. The corners under the histogram show **Shadows** and **Highlights**. When more than 0.5 % of the pixels are clipped at one end, its corner shows a warning sign and the percentage of clipped pixels. Click a corner to show or hide its clipping overlay.
 
 To see the picture at full size, press Tab or select **View > Hide Panels**. The inspector, the filmstrip, the help panel and the histogram close. In Scan mode, Preview and Scan float at the bottom right of the picture. Press Tab again to show the same panels. When a field or a control has the keyboard focus, Tab moves the focus as usual.
 

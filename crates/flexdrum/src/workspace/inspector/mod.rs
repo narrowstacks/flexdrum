@@ -86,12 +86,15 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
     }
 }
 
-/// The key a section's fold is kept under. The histogram has its own in Scan, where it starts as
-/// one line, so opening it there does not change Edit (issue 712).
-fn fold_key(title: &str, mode: Mode) -> &str {
+/// The key a section's fold is kept under in the list of folded sections. The histogram has its
+/// own in Scan, where it starts as one line, so opening it there does not change Edit (issue
+/// 712). In Edit it folds to a slim strip, which is not in the list: see
+/// `AppSettings::histogram_full`.
+fn fold_key(title: &str, mode: Mode) -> Option<&str> {
     match (title, mode) {
-        ("Histogram", Mode::Scan) => SCAN_HISTOGRAM,
-        _ => title,
+        ("Histogram", Mode::Scan) => Some(SCAN_HISTOGRAM),
+        ("Histogram", _) => None,
+        _ => Some(title),
     }
 }
 
@@ -128,11 +131,22 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
-        let key = fold_key(name, self.mode());
-        if !self.collapsed.remove(key) {
-            self.collapsed.insert(key.to_string());
+        match fold_key(name, self.mode()) {
+            Some(key) => {
+                if !self.collapsed.remove(key) {
+                    self.collapsed.insert(key.to_string());
+                }
+            }
+            None => self.settings.histogram_full = !self.settings.histogram_full,
         }
         self.save_settings(cx);
+    }
+
+    fn folded(&self, title: &str) -> bool {
+        match fold_key(title, self.mode()) {
+            Some(key) => self.collapsed.contains(key),
+            None => !self.settings.histogram_full,
+        }
     }
 
     /// A collapsible section header; returns whether the body should be drawn.
@@ -155,7 +169,7 @@ impl Workspace {
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> (Div, bool) {
-        let collapsed = self.collapsed.contains(fold_key(title, self.mode()));
+        let collapsed = self.folded(title);
         let info = help.map(|help| {
             tid(
                 format_args!("help-{title}"),
@@ -421,8 +435,20 @@ impl Workspace {
             return None;
         }
         let hist = self.histogram_data()?;
+        let line = palette(cx).border;
+        let section = div().flex_shrink_0().px_3();
+        let end = |space: Pixels| div().mt(space).mb_1().h(px(1.)).bg(line);
+        let folded = self.folded("Histogram");
+        if folded && self.mode() == Mode::Edit {
+            let strip = self.histogram_slim(&hist, cx);
+            return Some(
+                section
+                    .pt_3()
+                    .child(strip)
+                    .when(edge, |d| d.child(end(px(6.)))),
+            );
+        }
         // Folded, the header line shows the bars small, so it still tells something.
-        let folded = self.collapsed.contains(fold_key("Histogram", self.mode()));
         let strip = folded.then(|| {
             tid(
                 "histogram-strip",
@@ -441,11 +467,8 @@ impl Workspace {
             .into_any_element()
         });
         let (head, open) = self.header("Histogram", IconName::ChartColumn, strip, cx);
-        let line = palette(cx).border;
         Some(
-            div()
-                .flex_shrink_0()
-                .px_3()
+            section
                 .child(head)
                 .when(open, |d| {
                     d.child(tid(
@@ -453,7 +476,7 @@ impl Workspace {
                         div().child(self.histogram_view(hist, cx)),
                     ))
                 })
-                .when(edge, |d| d.child(div().mt_2().mb_1().h(px(1.)).bg(line))),
+                .when(edge, |d| d.child(end(px(8.)))),
         )
     }
 
@@ -476,8 +499,8 @@ mod tests {
 
     #[test]
     fn the_histogram_folds_apart_in_scan() {
-        assert_eq!(fold_key("Histogram", Mode::Scan), SCAN_HISTOGRAM);
-        assert_eq!(fold_key("Histogram", Mode::Edit), "Histogram");
-        assert_eq!(fold_key("Film", Mode::Scan), "Film");
+        assert_eq!(fold_key("Histogram", Mode::Scan), Some(SCAN_HISTOGRAM));
+        assert_eq!(fold_key("Histogram", Mode::Edit), None);
+        assert_eq!(fold_key("Film", Mode::Scan), Some("Film"));
     }
 }

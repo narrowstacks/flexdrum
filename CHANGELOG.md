@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- The histogram in Edit is a slim strip, so the tools have more room. Click its bars to show the full histogram ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
 - **Setups** and **History** are buttons in the toolbar in Edit, and each opens a panel over the picture, so the tools stay in view ([#938](https://github.com/narrowstacks/flexdrum/pull/938)).
 - Edit has one rail with all tools and a dot at each tool that changed the picture, in place of its tabs and groups ([#936](https://github.com/narrowstacks/flexdrum/pull/936)).
 - **Color balance** is now a tool of its own in Edit. It has a pad to set the temperature and the tint together. **Exposure**, **Contrast** and the other tone sliders are in **Light** ([#933](https://github.com/narrowstacks/flexdrum/pull/933)).
