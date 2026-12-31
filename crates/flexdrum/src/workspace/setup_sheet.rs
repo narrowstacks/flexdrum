@@ -80,7 +80,9 @@ impl Workspace {
 
     /// The beta notice shows and waits for the user's agreement.
     pub(super) fn setup_needs_answer(&self) -> bool {
-        self.sheet == Some(Sheet::Setup) && self.setup.flow.question() == Question::Notice
+        self.sheet == Some(Sheet::Setup)
+            && self.setup.flow.question() == Question::Notice
+            && !self.settings.beta_notice_agreed
     }
 
     /// The debug state line: the question and its step number on this path.

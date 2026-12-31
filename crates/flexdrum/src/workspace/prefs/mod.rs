@@ -62,7 +62,7 @@ pub(super) fn bind_pane_keys(cx: &mut App) {
 /// The height of one title bar row (gpui-kit's `TITLE_BAR_HEIGHT`, which it does not export).
 const TITLE_ROW: Pixels = px(34.);
 /// How close to the window's edge a press can start a resize in a window that draws its own frame
-/// (Linux). No control is that close to an edge.
+/// (Linux).
 const EDGE: Pixels = px(8.);
 
 /// A click beside the sheet closes it. A drag of the window's edge or title bar starts with a press
@@ -78,10 +78,6 @@ fn closes_on_scrim(
 
 impl Workspace {
     pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
-        // The toolbar and the shortcuts still work beside the notice, but do not replace it.
-        if self.setup_needs_answer() && sheet != Sheet::Setup {
-            return;
-        }
         if sheet == Sheet::Preferences {
             self.ensure_name_inputs(window, cx);
             self.ensure_credit_inputs(window, cx);
@@ -416,10 +412,14 @@ impl Workspace {
         // The second press of a double-click on the button that opened the sheet does not close it.
         self.scrim_press = (ev.click_count == 1).then(|| window.bounds());
         let rows = if self.menu_bar.is_some() { 2. } else { 1. };
+        let edge = match window.window_decorations() {
+            Decorations::Client { .. } => EDGE,
+            Decorations::Server => px(0.),
+        };
         let size = window.viewport_size();
         let inside = Bounds::from_corners(
-            point(EDGE, TITLE_ROW * rows),
-            point(size.width - EDGE, size.height - EDGE),
+            point(edge, TITLE_ROW * rows),
+            point(size.width - edge, size.height - edge),
         );
         if inside.contains(&ev.position) {
             cx.stop_propagation();

@@ -17,8 +17,6 @@ expect sheet: Some(Setup)
 # The controls behind the notice do not react.
 click-id section-film-fold
 expect-visible film-neg
-click-id settings
-keys secondary-,
 expect sheet: Some(Setup)
 keys escape
 expect sheet: None
@@ -43,3 +41,10 @@ expect sheet: Some(Setup)
 expect-visible setup-status
 click-id setup-notice-continue
 expect-visible setup-choice-local
+keys escape
+# After the user agreed, the guide opened from Settings closes like other sheets.
+keys secondary-,
+click-id pref-welcome-guide
+expect sheet: Some(Setup)
+click 200 450
+expect sheet: None
