@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in Flexdrum or flexctl does not work as it should.
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Before you send logs, pictures or files, remove serial numbers and all other data that you want to keep private.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What occurred?
+      description: Tell us what you did, what you expected and what occurred. If you can make the problem occur again, list the steps.
+      placeholder: |
+        1. Open a 3F file.
+        2. Click ...
+
+        I expected ...
+        Flexdrum ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Flexdrum version
+      description: The diagnostics show the version. For flexctl, type `flexctl --version`.
+      placeholder: "0.1.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: system-details
+    attributes:
+      label: System version and installation
+      description: The version of the system, and how you installed Flexdrum.
+      placeholder: "Ubuntu 24.04, .deb package"
+  - type: input
+    id: scanner
+    attributes:
+      label: Scanner and connection
+      description: If the problem occurs with a scanner, write the model and how it connects. If you used the simulator, write "simulator".
+      placeholder: "Flextight 848, FireWire"
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In Flexdrum, go to **Settings > Developer** and click **Copy diagnostics**. If a scan failed, also click **Details** on the scan in the queue, then **Copy details**. For flexctl, paste the command and its output.
+      render: text
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Screenshots or files
+      description: If you can see the problem on the screen, add a screenshot. To attach a 3F file, put it in a .zip file first.
