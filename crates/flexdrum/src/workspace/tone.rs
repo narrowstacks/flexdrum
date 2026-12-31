@@ -859,13 +859,8 @@ impl Workspace {
             return panel;
         };
         let classic = develop::engine(&setting) == EngineKind::Classic;
-        let (head, open) = self.header_with_help(
-            "Levels",
-            IconName::Contrast,
-            Some(t!("levels-help").into()),
-            None,
-            cx,
-        );
+        let (head, open) =
+            self.header_with_help("Levels", Some(t!("levels-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;
@@ -1064,7 +1059,6 @@ impl Workspace {
         }
         let (head, open) = self.header_with_help(
             "OutputLevels",
-            IconName::SlidersHorizontal,
             Some(t!("output-levels-help").into()),
             None,
             cx,
@@ -1155,13 +1149,8 @@ impl Workspace {
         };
         let setting = self.docs[i].setting();
         let p = palette(cx);
-        let (head, open) = self.header_with_help(
-            "Curves",
-            IconName::Spline,
-            Some(t!("curves-help").into()),
-            None,
-            cx,
-        );
+        let (head, open) =
+            self.header_with_help("Curves", Some(t!("curves-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

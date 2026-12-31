@@ -1,4 +1,5 @@
-//! Segmented controls: mutually exclusive options drawn as separate outlined chips (resolution,
+//! Segmented controls: mutually exclusive options drawn as separate chips, the selected one in a
+//! ring (resolution,
 //! film type, engine, aspect, and the Settings choices).
 
 use gpui_kit::component::{Sizable, StyledExt};
@@ -7,8 +8,7 @@ use gpui_kit::*;
 
 use super::density::density;
 use crate::icons::IconName;
-use crate::theme::model::SELECTED_TINT;
-use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::theme::{Palette, TextRole, TextRoleExt, effects, icon, palette};
 use crate::workspace::testid::{Tagged, tid};
 
 /// Corner radius of a chip.
@@ -19,8 +19,16 @@ pub fn segmented(_cx: &App) -> Div {
     div().h_flex().gap(px(4.))
 }
 
-/// One option of a [`segmented`] control: a 1 px border ring and muted text; selected, a 1.5 px
-/// accent ring, accent text (4.5:1 on the tint) and a 10% accent fill; disabled, a fainter ring and disabled text.
+/// The ring of a selected chip: the border color, taken away from what is around the chip until
+/// it reads at 3:1. The raised fill alone is too close to the panel to tell what is selected.
+fn selected_ring(p: &Palette) -> Hsla {
+    let around = [p.panel, p.app, effects::inspector_ground(p)];
+    effects::readable_icon(p.border, &around, p.dark)
+}
+
+/// One option of a [`segmented`] control: muted text; selected, the main text color on a raised
+/// gray in a gray ring; disabled, disabled text. No accent, so that the picture and the values
+/// stand out.
 /// `disabled` changes only the look: give a disabled option no `on_click`.
 pub fn segment(
     id: impl Into<ElementId>,
@@ -49,23 +57,17 @@ pub fn segment(
         // look on (issue 724).
         chip = chip.border_color(p.disabled).text_color(p.disabled);
     } else if selected {
-        chip.style().border_widths = EdgesRefinement {
-            top: Some(px(1.5).into()),
-            right: Some(px(1.5).into()),
-            bottom: Some(px(1.5).into()),
-            left: Some(px(1.5).into()),
-        };
         chip = chip
-            .border_color(p.accent)
-            .bg(p.accent.opacity(SELECTED_TINT))
-            .text_color(p.accent_selected_text);
+            .border_color(selected_ring(&p))
+            .bg(p.raised)
+            .text_color(p.fg);
     } else if disabled {
         chip = chip
-            .border_color(p.border.opacity(0.5))
+            .border_color(transparent_black())
             .text_color(p.disabled);
     } else {
         chip = chip
-            .border_color(p.border)
+            .border_color(transparent_black())
             .text_color(p.muted)
             .cursor_pointer()
             .hover(|d| d.bg(p.hover).text_color(p.fg));
@@ -75,4 +77,35 @@ pub fn segment(
         chip.when_some(icon_name, |d, n| d.child(icon(n).xsmall()))
             .child(label.to_string()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{effects, selected_ring};
+    use crate::theme::{Accent, Brightness, Look, Palette, Style, TextSize, ViewerSurround};
+
+    /// The ring tells the selected chip from the others (non-text 3:1), and its text reads, in
+    /// every built-in theme.
+    #[test]
+    fn a_selected_chip_stands_out_in_every_theme() {
+        for brightness in Brightness::ALL {
+            for style in Style::ALL {
+                let look = Look {
+                    brightness,
+                    follow_system: false,
+                    user_theme: None,
+                    accent: Accent::Amber,
+                    text_size: TextSize::Normal,
+                    surround: ViewerSurround::default(),
+                    style,
+                };
+                let p = Palette::new(&brightness.spec(), &look);
+                for ground in [p.panel, p.app, effects::inspector_ground(&p)] {
+                    let r = effects::contrast(selected_ring(&p), ground);
+                    assert!(r >= 3., "{} {style:?}: {r:.2}:1", brightness.label());
+                }
+                assert!(effects::contrast(p.fg, p.raised) >= 4.5);
+            }
+        }
+    }
 }
