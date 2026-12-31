@@ -6,6 +6,7 @@ mod cards;
 mod changed;
 mod place;
 mod rail;
+mod without;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -19,6 +20,7 @@ use gpui_kit::*;
 
 pub(super) use place::OpenTools;
 use place::Place;
+pub(super) use without::ToolsOff;
 
 use super::help_panel::help_area;
 use super::inspector::{InspectorTab, section_title};
@@ -438,7 +440,7 @@ impl Workspace {
         }
     }
 
-    /// The buttons at the end of a tool's title: keep it open, and take it out into a card.
+    /// The buttons at the end of a tool's title: leave it out of the view, keep it open, and take it out into a card.
     pub(super) fn title_buttons(&self, tool: Tool, cx: &mut Context<Self>) -> Div {
         let id = tool.id();
         let place = self.settings.open_tools.place(tool);
@@ -488,7 +490,9 @@ impl Workspace {
                     }
                 })),
         );
-        row.children(keep).child(card)
+        row.children(self.eye_button(tool, cx))
+            .children(keep)
+            .child(card)
     }
 
     /// What a drag of a tool's title does: it moves a card, or gives a kept tool a new place.
@@ -529,10 +533,11 @@ impl Workspace {
             .map(|c| format!("{}@{:.0},{:.0}", c.tool.id(), c.x, c.y))
             .collect();
         format!(
-            "tools: current={current} kept=[{}] cards=[{}] curves-shown={}\n",
+            "tools: current={current} kept=[{}] cards=[{}] curves-shown={} off={}\n",
             kept.join(" "),
             cards.join(" "),
-            self.tool_shown(Tool::Curves)
+            self.tool_shown(Tool::Curves),
+            self.tools_off_state()
         )
     }
 }

@@ -373,7 +373,7 @@ impl Workspace {
         let scan = r.id;
         let on = k == s.at;
         let image = (self.doc_of_scan(scan))
-            .and_then(|i| self.docs[i].rendered.clone())
+            .and_then(|i| self.docs[i].whole_picture().cloned())
             .or_else(|| s.images.get(&scan).cloned())
             .or_else(|| self.library.thumb(scan));
         let stars = r.rating.filter(|n| *n > 0).map(|n| "★".repeat(n.into()));

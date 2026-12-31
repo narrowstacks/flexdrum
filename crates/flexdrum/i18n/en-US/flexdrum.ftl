@@ -280,6 +280,11 @@ rail-changed-name = { $tool }, changed
 no-tool-open = Select a tool on the right.
 tool-pin-tip = Keep this tool open at the top. Drag its title to change the order.
 tool-unpin-tip = Do not keep this tool open at the top
+tool-eye-tip = Show the picture without this tool. The file does not change.
+tool-eye-switch-tip = Show the picture without this tool. The file does not change, but the switch below changes the file.
+tool-eye-off-tip = Show the picture with this tool again
+tools-off = Not shown: { $tools }
+    .tooltip = The viewer shows the picture without these tools. The file does not change. Click to show them again.
 tool-pop-out-tip = Move this tool to a card over the picture
 tool-put-back-tip = Put this tool back in the inspector
 # Other names that Find a Tool also accepts, FlexColor's too. Not shown.

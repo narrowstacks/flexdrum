@@ -327,6 +327,7 @@ impl Workspace {
     pub(super) fn toggle_tone_tool(&mut self, t: ToneTool, cx: &mut Context<Self>) {
         self.tone.tool = (self.tone.tool != Some(t)).then_some(t);
         if self.tone.tool.is_some() {
+            self.show_all_tools(|_| true, cx);
             self.dens.on = false;
             self.close_target();
             self.neg_ui.picking = false;
@@ -340,6 +341,13 @@ impl Workspace {
             self.tone.marker = None;
         }
         cx.notify();
+    }
+
+    /// Turns the pickers off, those of the tones and of the neutral point.
+    pub(super) fn end_picks(&mut self) {
+        self.tone.tool = None;
+        self.tone.marker = None;
+        self.neg_ui.picking = false;
     }
 
     /// Whether a click in the viewer goes to a tone picker.
