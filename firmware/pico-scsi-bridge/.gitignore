@@ -1,0 +1,7 @@
+build/
+test/bridge_sim
+test/bridge_sim_address
+test/bridge_sim_thread
+test/test_scsi
+__pycache__/
+.pytest_cache/
