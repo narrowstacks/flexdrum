@@ -383,7 +383,8 @@ fn fit_negative(
         (p, &sample.pictures[..])
     };
     p.rebate_base = sample.base.is_some();
-    if given.is_some() {
+    // A roll's base that is passed in can be an estimate, so its frames stay as the roll is.
+    if base.is_none() && sample.base.is_some() {
         p.keep_rebate();
     }
     if film == Film::ColorNegative {
