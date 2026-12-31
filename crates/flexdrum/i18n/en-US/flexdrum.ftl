@@ -2190,6 +2190,7 @@ status-auto-unchanged = Auto on { $what }: the picture already has the automatic
 status-pick-shadow = Click the darkest point. That point becomes black.
 status-pick-highlight = Click the lightest point. That point becomes white.
 status-pick-curve = Click the picture to mark its tone on the curve.
+status-bend-curve = Drag up or down on the picture to move the curve at that tone. Press Esc to stop.
 status-pick-hue = Click a color in the picture to correct its hue.
 status-tone-marked = Tone { $value } of 255 marked on the curve.
 # $hue: a color name such as Red.
@@ -2228,6 +2229,8 @@ curves-tab-edited = { $channel }*
 curves-apply = Use the curves
 curves-find-tone = Find tone
 curves-find-tone-tip = Click the picture to mark that tone on the curve
+curves-bend = Bend on picture
+    .tooltip = Drag up or down on the picture to move the curve at that tone. Press Esc to stop.
 curves-add-point = Add point
 curves-add-point-tip = Add a point on the curve at the marked tone
 curves-save = Save

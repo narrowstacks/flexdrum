@@ -586,10 +586,24 @@ pub fn point_on_curve(c: &ImageCorrection, i: usize, v: i64) -> (i64, i64) {
     (x, i64::from(y).clamp(0, LEVEL_MAX))
 }
 
+/// What a gradation curve with `points` makes of the tone `x` while its point `n` is at the bottom
+/// and at the top. The curve does not go through its points, so a point must move further than the
+/// tone near it. In between, the output follows the point in a straight line.
+pub fn outputs_at(points: &[(i64, i64)], n: usize, x: i64) -> (f32, f32) {
+    let at = |y| {
+        let mut p = points.to_vec();
+        p[n].1 = y;
+        let t = curves::point_curve(&p);
+        t[((x.clamp(0, LEVEL_MAX) << 6) as usize).min(curves::MAX as usize)] as f32 / 64.0
+    };
+    (at(0), at(LEVEL_MAX))
+}
+
 /// Where linear scan pixels enter gradation curve `k` (0..255, their mean over `patch`), for the
 /// gradation picker. Classic: after the negative inversion, the levels stretch and Midtone, and
 /// for a channel's curves after the master curve and negative shaping (§I.4.0). Print and Flat:
-/// the engine's output after the levels, before the curves. The master curve reads the mean of the channels.
+/// the engine's output after the levels, and for a channel's curves after the master curve. The
+/// master curve reads the mean of the channels.
 pub fn curve_input(s: &ImageSetting, dark_std_dev: f32, patch: &[[u16; 3]], k: usize) -> i64 {
     let c = &s.correction;
     let n = patch.len().max(1) as i64;
@@ -638,7 +652,13 @@ pub fn curve_input(s: &ImageSetting, dark_std_dev: f32, patch: &[[u16; 3]], k: u
         }
         _ => {
             let e = output_engine(s, develop::print_levels(s), dark_std_dev);
-            mean(&e.render(&patch_image(patch)))
+            let v = mean(&e.render(&patch_image(patch)));
+            if k == 0 {
+                v
+            } else {
+                let master = curves::gradation(&c.gradation(0));
+                v.map(|v| i64::from(master[v.clamp(0, i64::from(curves::MAX)) as usize]))
+            }
         }
     };
     let v = match k {

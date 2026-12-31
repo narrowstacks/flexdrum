@@ -133,6 +133,7 @@ impl Workspace {
         // The marks are what the brush edits: show them while it is out.
         if self.dust_ui.brush != Brush::Off {
             self.dust_ui.show = true;
+            self.end_bend(cx);
         }
         cx.notify();
     }

@@ -48,6 +48,7 @@ impl Render for Workspace {
         self.settle_hidden_panels(cx);
         self.end_unseen_setup_preview();
         self.settle_find(window, cx);
+        self.settle_bend();
         if self.in_library() {
             // The viewer's More menu goes away with the viewer and sends no close event.
             self.view_more_open = false;

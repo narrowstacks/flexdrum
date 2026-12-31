@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- Click **Bend on picture** in **Curves**, then drag up or down on the picture to move the curve at that tone ([#944](https://github.com/narrowstacks/flexdrum/pull/944)).
 - Click the eye in the title of a tool in Edit to see the picture without that tool. Your files and exports do not change ([#943](https://github.com/narrowstacks/flexdrum/pull/943)).
 - Press **⌘K** (**Ctrl+K** on Windows and Linux) in Edit, or click **Find a tool** in the toolbar, and type a name to go to a tool, a slider or a menu command. FlexColor's names, such as "gradation", work too ([#942](https://github.com/narrowstacks/flexdrum/pull/942)).
 - The panels are quieter, so the picture and the values stand out: section titles have no icon, a selected option is gray and not in the accent color, and the reset button of a slider shows only when you can use it ([#941](https://github.com/narrowstacks/flexdrum/pull/941)).
