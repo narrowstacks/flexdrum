@@ -6,7 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- When you open a large scan for the first time, a smaller picture shows at once while the full scan loads. Loading is also several times faster, and Flexdrum keeps a working copy, so the scan opens quickly the next time ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- When you open a large scan for the first time, a smaller picture shows at once while the full scan loads. Loading is also several times faster, and Flexdrum keeps a working copy, so the scan opens quickly the next time ([#957](https://github.com/narrowstacks/flexdrum/pull/957)).
 - **Conversion** is now the only name for what makes a picture from the scan (**FlexColor**, **Print** or **Flat**). Some places said "engine" ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - **Sets** below the tools in Edit opens the tools for a job with one click. **Color** and **Cleanup** are there at the start, and you can save your own ([#945](https://github.com/narrowstacks/flexdrum/pull/945)).
 - Click **Bend on picture** in **Curves**, then drag up or down on the picture to move the curve at that tone ([#944](https://github.com/narrowstacks/flexdrum/pull/944)).
