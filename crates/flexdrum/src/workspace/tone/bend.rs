@@ -42,17 +42,41 @@ fn hold(points: &[(i64, i64)], x: i64, y: i64) -> Option<Hold> {
     (points.len() < MAX_POINTS).then_some(Hold { others, rank, at })
 }
 
-/// The output level of a point that started at `y`, after the pointer went `up` points up. One
-/// point is one level.
-fn bent(y: i64, up: f32) -> i64 {
-    (y + up.round() as i64).clamp(0, LEVEL_MAX)
+/// How the picture's tone under the pointer follows the held point: its outputs with the point at
+/// the bottom and at the top (see [`tone::outputs_at`]), and its output at the press.
+#[derive(Clone, Copy, Debug)]
+struct Lever {
+    ends: (f32, f32),
+    start: f32,
+}
+
+impl Lever {
+    fn new(points: &[(i64, i64)], h: &Hold, x: i64, start: i64) -> Lever {
+        let mut points = points.to_vec();
+        if points.len() == h.others.len() {
+            points.insert(h.rank, h.at);
+        }
+        Lever {
+            ends: tone::outputs_at(&points, h.rank, x),
+            start: start as f32,
+        }
+    }
+
+    /// The level of the point that puts the tone `up` levels over where it was, or as near as the
+    /// curve lets it.
+    fn level(&self, up: f32) -> i64 {
+        let (lo, hi) = self.ends;
+        let part = (self.start + up - lo) / (hi - lo).max(0.01);
+        (part.clamp(0.0, 1.0) * LEVEL_MAX as f32).round() as i64
+    }
 }
 
 /// A press on the picture, and the point of the curve that its drag moves.
 #[derive(Clone, Debug)]
 pub(super) struct Bend {
     drag: CurveDrag,
-    at: (i64, i64),
+    x: i64,
+    lever: Lever,
     /// Where the pointer went down, in the window.
     from: Pixels,
     moved: bool,
@@ -73,7 +97,9 @@ impl Workspace {
         if self.gesture.take().is_some() {
             self.end_gesture(cx);
         }
-        self.status.clear();
+        if !self.busy {
+            self.status.clear();
+        }
         cx.notify();
         true
     }
@@ -104,18 +130,20 @@ impl Workspace {
         let curve = self.shown_curve(i);
         // Old files can hold a curve with no points.
         let points = tone::normalize(&tone::curve(&c, curve));
-        let Some(h) = hold(&points, x, tone::point_on_curve(&c, curve, x).1) else {
+        let out = tone::point_on_curve(&c, curve, x).1;
+        let Some(h) = hold(&points, x, out) else {
             self.status = t!("status-curve-full", max = MAX_POINTS);
             return false;
         };
         self.tone.bend = Some(Bend {
+            x: h.at.0,
+            lever: Lever::new(&points, &h, x, out),
             drag: CurveDrag {
                 doc: self.docs[i].id,
                 curve,
                 others: h.others,
                 rank: h.rank,
             },
-            at: h.at,
             from,
             moved: false,
         });
@@ -130,7 +158,7 @@ impl Workspace {
         if !b.moved {
             return;
         }
-        let (drag, at) = (b.drag.clone(), (b.at.0, bent(b.at.1, up)));
+        let (drag, at) = (b.drag.clone(), (b.x, b.lever.level(up)));
         if self.drag_curve_point(&drag, at, cx) {
             cx.notify();
         } else {
@@ -146,7 +174,8 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Hold, bent, hold};
+    use super::{Hold, Lever, hold};
+    use flexdrum_imaging::curves;
 
     const LINE: [(i64, i64); 2] = [(0, 0), (255, 255)];
 
@@ -191,10 +220,33 @@ mod tests {
         assert_eq!(hold(&[], 30, 30), None);
     }
 
+    /// One point of the pointer is one level of the tone under it, on a straight curve, on a bent
+    /// one and at an end.
     #[test]
-    fn up_is_more_and_the_ends_hold() {
-        assert_eq!(bent(100, 20.4), 120);
-        assert_eq!(bent(100, -20.0), 80);
-        assert_eq!((bent(250, 40.0), bent(5, -40.0)), (255, 0));
+    fn the_tone_follows_the_pointer() {
+        let bent = vec![(0, 0), (70, 110), (180, 160), (255, 255)];
+        for points in [LINE.to_vec(), bent] {
+            for x in [3, 40, 75, 128, 200, 250] {
+                let out = output(&points, x);
+                let h = hold(&points, x, out).unwrap();
+                let lever = Lever::new(&points, &h, x, out);
+                for up in [-4.0, 0.0, 3.0, 20.0] {
+                    let mut p = h.others.clone();
+                    p.insert(h.rank, (h.at.0, lever.level(up)));
+                    let want = (out + up as i64).min(255);
+                    let got = output(&p, x);
+                    // Only as far as the point can go.
+                    let end = matches!(lever.level(up), 0 | 255);
+                    assert!(
+                        end || (got - want).abs() <= 1,
+                        "{x} {up}: {got}, not {want}"
+                    );
+                }
+            }
+        }
+    }
+
+    fn output(points: &[(i64, i64)], x: i64) -> i64 {
+        i64::from(curves::point_curve(points)[(x << 6) as usize] >> 6)
     }
 }

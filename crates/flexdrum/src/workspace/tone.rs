@@ -335,6 +335,11 @@ impl Workspace {
         self.tone.tool = (self.tone.tool != Some(t)).then_some(t);
         if self.tone.tool.is_some() {
             self.show_all_tools(|_| true, cx);
+            if t == ToneTool::Bend {
+                // They use a drag on the picture too.
+                self.put_brush_away();
+                self.end_cropping(cx);
+            }
             self.dens.on = false;
             self.close_target();
             self.neg_ui.picking = false;
@@ -562,7 +567,9 @@ impl Workspace {
     }
 
     fn reset_curve(&mut self, cx: &mut Context<Self>) {
-        let k = self.tone.curve;
+        let Some(k) = self.selected.map(|i| self.shown_curve(i)) else {
+            return;
+        };
         self.edit_selected(Step::New, cx, |s| {
             tone::set_curve(&mut s.correction, k, &[])
         });
@@ -574,7 +581,7 @@ impl Workspace {
         let (Some(i), Some(v)) = (self.selected, self.curve_marker()) else {
             return;
         };
-        let k = self.tone.curve;
+        let k = self.shown_curve(i);
         let s = self.docs[i].setting();
         // Old files can hold a curve with no points.
         let mut pts = tone::normalize(&tone::curve(&s.correction, k));
@@ -607,7 +614,7 @@ impl Workspace {
     fn curve_down(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let Some(i) = self.selected else { return };
-        let k = self.tone.curve;
+        let k = self.shown_curve(i);
         let setting = self.docs[i].setting();
         let pts = tone::curve(&setting.correction, k);
         let (x, y) = self.curve_point(ev.position);
@@ -802,13 +809,13 @@ impl Workspace {
     }
 
     /// The shown curve at 0..255, from its control points (cached while they stay the same).
-    fn curve_samples(&self, pts: &[(i64, i64)], s: &ImageSetting) -> Rc<Vec<f32>> {
+    fn curve_samples(&self, pts: &[(i64, i64)]) -> Rc<Vec<f32>> {
         if let Some((key, v)) = &*self.tone.samples.borrow()
             && key == pts
         {
             return v.clone();
         }
-        let t = curves::gradation(&s.correction.gradation(self.tone.curve));
+        let t = curves::point_curve(pts);
         let v: Rc<Vec<f32>> = Rc::new(
             (0..=LEVEL_MAX as usize)
                 .map(|x| t[(x << 6).min(curves::MAX as usize)] as f32 / curves::MAX as f32)
@@ -1211,7 +1218,7 @@ impl Workspace {
             panel = panel.child(div().pb_1().child(seg));
         }
         let pts = tone::curve(&setting.correction, k);
-        let samples = self.curve_samples(&pts, &setting);
+        let samples = self.curve_samples(&pts);
         let color: Hsla = match k {
             1..=6 => rgba(CHANNEL_INK[k - 1]).into(),
             _ => p.fg,
