@@ -7,7 +7,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Changed
 
 - The panels are quieter, so the picture and the values stand out: section titles have no icon, a selected option is gray and not in the accent color, and the reset button of a slider shows only when you can use it ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
-- Drag the left edge of the inspector to make it wider or narrower, for longer sliders and a bigger curve. Double-click the edge for the normal width ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- Drag the left edge of the inspector to make it wider or narrower, for longer sliders and a bigger curve. Double-click the edge for the normal width ([#940](https://github.com/narrowstacks/flexdrum/pull/940)).
 - The histogram in Edit is a slim strip, so the tools have more room. Click its bars to show the full histogram ([#939](https://github.com/narrowstacks/flexdrum/pull/939)).
 - **Setups** and **History** are buttons in the toolbar in Edit, and each opens a panel over the picture, so the tools stay in view ([#725](https://github.com/narrowstacks/flexdrum/issues/725), [#938](https://github.com/narrowstacks/flexdrum/pull/938)).
 - Edit has one rail with all tools and a dot at each tool that changed the picture, in place of its tabs and groups ([#936](https://github.com/narrowstacks/flexdrum/pull/936)).
