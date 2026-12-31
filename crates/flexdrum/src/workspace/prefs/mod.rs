@@ -2,6 +2,7 @@
 //! The settings file is in `model`, each Settings pane in a file of its own, and the rows they
 //! are built from in `rows`.
 
+mod credits;
 mod developer;
 mod model;
 mod notifications;
@@ -618,14 +619,7 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(t!("about-license")),
             )
-            // jpeg-encoder's IJG license asks for this notice.
-            .child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_center()
-                    .text_color(p.muted)
-                    .child(t!("about-ijg")),
-            )
+            .child(self.credits_section(cx))
     }
 }
 
