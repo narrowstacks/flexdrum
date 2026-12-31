@@ -20,13 +20,32 @@ const VIEWER_MIN: f32 = 600.;
 const STEP: f32 = 10.;
 const BIG_STEP: f32 = 50.;
 
+/// The pointer must move this far before a press on the edge moves it.
+const START: f32 = 3.;
+
+/// A press on the edge: where it was, and the widths then.
+#[derive(Clone, Copy)]
+struct EdgeDrag {
+    from: f32,
+    shown: f32,
+    saved: f32,
+}
+
+impl EdgeDrag {
+    /// The width to save with the pointer at `x`. Back at the start, that is the width from before.
+    fn width(self, x: f32, room: f32) -> f32 {
+        let by = self.from - x;
+        let by = if by.abs() < START { 0. } else { by };
+        resized(self.saved, self.shown + by, room)
+    }
+}
+
 pub(super) struct InspectorWidth {
     /// The controls' width in the frame drawn now, without the rail.
     shown: Pixels,
     /// The room that width was made for: the viewer and the controls together.
     room: f32,
-    /// Where a drag began, and the width there.
-    drag: Option<(f32, f32)>,
+    drag: Option<EdgeDrag>,
     focus: FocusHandle,
 }
 
@@ -72,6 +91,12 @@ fn rail_w(mode: Mode) -> Pixels {
 impl Workspace {
     /// Sets the width for the frame drawn now, before the regions draw.
     pub(super) fn fit_inspector(&mut self, window: &Window) {
+        let showing =
+            self.settings.show_right && self.mode().shows_viewer() && self.editor.is_none();
+        if !showing {
+            // An edge that went away under the pointer hears no release.
+            self.inspector_width.drag = None;
+        }
         let help = self.help_docked().then_some(super::help_panel::HELP_W);
         let room = room(window.viewport_size().width.into(), self.mode(), help);
         self.inspector_width.room = room;
@@ -98,29 +123,33 @@ impl Workspace {
         self.inspector_width.drag.is_some()
     }
 
-    fn set_inspector_width(&mut self, wanted: f32, cx: &mut Context<Self>) {
-        let saved = self.settings.inspector_width;
-        let to = resized(saved, wanted, self.inspector_width.room);
-        if to != saved {
+    fn set_inspector_width(&mut self, to: f32, cx: &mut Context<Self>) {
+        if to != self.settings.inspector_width {
             self.settings.inspector_width = to;
             cx.notify();
         }
     }
 
     fn step_inspector_width(&mut self, by: f32, cx: &mut Context<Self>) {
-        self.set_inspector_width(f32::from(self.controls_w()) + by, cx);
+        let wanted = f32::from(self.controls_w()) + by;
+        let saved = self.settings.inspector_width;
+        self.set_inspector_width(resized(saved, wanted, self.inspector_width.room), cx);
         self.save_settings(cx);
     }
 
     fn on_inspector_edge(&mut self, ev: EdgeEvent, cx: &mut Context<Self>) {
         match ev {
             EdgeEvent::Press(x) => {
-                self.inspector_width.drag = Some((x, self.controls_w().into()));
+                self.inspector_width.drag = Some(EdgeDrag {
+                    from: x,
+                    shown: self.controls_w().into(),
+                    saved: self.settings.inspector_width,
+                });
                 cx.notify();
             }
             EdgeEvent::Drag(x) => {
-                if let Some((from, width)) = self.inspector_width.drag {
-                    self.set_inspector_width(width + from - x, cx);
+                if let Some(d) = self.inspector_width.drag {
+                    self.set_inspector_width(d.width(x, self.inspector_width.room), cx);
                 }
             }
             EdgeEvent::Release => {
@@ -185,7 +214,7 @@ impl Workspace {
 mod tests {
     use gpui_kit::px;
 
-    use super::{Mode, RANGE, VIEWER_MIN, fitted, resized, room};
+    use super::{EdgeDrag, Mode, RANGE, VIEWER_MIN, fitted, resized, room};
 
     #[test]
     fn the_width_stays_in_its_limits() {
@@ -208,6 +237,19 @@ mod tests {
         assert_eq!(resized(440., 350., room), 440.);
         assert_eq!(resized(440., 400., room), 440.);
         assert_eq!(resized(440., 320., room), 320.);
+    }
+
+    #[test]
+    fn a_drag_back_to_its_start_keeps_the_saved_width() {
+        let room = VIEWER_MIN + 350.;
+        let drag = EdgeDrag {
+            from: 900.,
+            shown: 350.,
+            saved: 440.,
+        };
+        assert_eq!(drag.width(901., room), 440.);
+        assert_eq!(drag.width(930., room), 320.);
+        assert_eq!(drag.width(900., room), 440.);
     }
 
     #[test]

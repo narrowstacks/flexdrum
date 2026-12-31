@@ -38,6 +38,14 @@ idle 60
 expect inspector width: 300 saved=300
 expect-bounds-same inspector-edge curve-editor
 # The keyboard.
+# An edge that is hidden during its drag does not keep the picture's tiles back.
+hold-id inspector-edge -30 0
+keys tab
+release
+idle 60
+expect tiles: all
+keys tab
+double-click-id inspector-edge
 # The keyboard: from the value of Exposure, Shift+Tab goes back over the buttons before it.
 open-tool light
 click-id value-exp

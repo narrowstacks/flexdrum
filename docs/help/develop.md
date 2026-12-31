@@ -25,7 +25,7 @@ To use the rail with the keyboard, press Shift+Tab until it has the focus. Press
 
 ### Make the inspector wider
 
-Drag the left edge of the inspector to make it wider or narrower. A wide inspector has longer sliders, and the curve gets larger. Double-click the edge for the normal width. With the keyboard, press Tab until the edge has the focus, then press the left or right arrow key. Hold Shift for larger steps.
+Drag the left edge of the inspector to make it wider or narrower. A wide inspector has longer sliders, and the curve gets larger. Double-click the edge for the normal width. With the keyboard, press Shift+Tab until the edge has the focus, then press the left or right arrow key. Hold Shift for larger steps.
 
 In a small window, the inspector becomes narrower so that the picture has more room. When you make the window larger, your width comes back.
 
