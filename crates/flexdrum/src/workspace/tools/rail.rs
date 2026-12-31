@@ -150,6 +150,7 @@ impl Workspace {
             let click = cx.listener(move |this, e: &ClickEvent, window, cx| {
                 // A value that is being typed is set, as with a click anywhere else.
                 if !e.is_keyboard() {
+                    this.commit_value_entry(window, cx);
                     window.focus(&this.focus, cx);
                 }
                 this.press_rail(entry, cx)
