@@ -7,8 +7,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Changed
 
 - Drag the left edge of the inspector to make it wider or narrower, for longer sliders and a bigger curve. Double-click the edge for the normal width ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
-- The histogram in Edit is a slim strip, so the tools have more room. Click its bars to show the full histogram ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
-- **Setups** and **History** are buttons in the toolbar in Edit, and each opens a panel over the picture, so the tools stay in view ([#938](https://github.com/narrowstacks/flexdrum/pull/938)).
+- The histogram in Edit is a slim strip, so the tools have more room. Click its bars to show the full histogram ([#939](https://github.com/narrowstacks/flexdrum/pull/939)).
+- **Setups** and **History** are buttons in the toolbar in Edit, and each opens a panel over the picture, so the tools stay in view ([#725](https://github.com/narrowstacks/flexdrum/issues/725), [#938](https://github.com/narrowstacks/flexdrum/pull/938)).
 - Edit has one rail with all tools and a dot at each tool that changed the picture, in place of its tabs and groups ([#936](https://github.com/narrowstacks/flexdrum/pull/936)).
 - **Color balance** is now a tool of its own in Edit. It has a pad to set the temperature and the tint together. **Exposure**, **Contrast** and the other tone sliders are in **Light** ([#933](https://github.com/narrowstacks/flexdrum/pull/933)).
 - **Autofocus before each scan** is on for new installs. On a real Flextight 848 it made scans sharper or left them the same. If you used an earlier version, your setting stays as it was ([#558](https://github.com/narrowstacks/flexdrum/issues/558)).
@@ -32,7 +32,6 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - **Print** and **Flat** give color negatives more neutral grays: a blue sky or a brown shadow no longer tints the whole picture as much. Pictures that you already have keep their look until you click **Auto** ([#578](https://github.com/narrowstacks/flexdrum/issues/578)).
 - Buttons that show a panel or a view tool, such as the four at the top right, are quieter when they are on: the icon has the accent color on a gray tile, so **Scan** is the brightest button. The filmstrip and inspector buttons show their keys in the tooltip ([#747](https://github.com/narrowstacks/flexdrum/issues/747)).
 - The bar in the viewer is shorter, so it covers less of the picture: zoom, rotate, flip, before/after and the clipping overlays stay, and focus map, grid, histogram and densitometer are in its new menu (the three dots) ([#748](https://github.com/narrowstacks/flexdrum/issues/748)).
-- History is a tab in the Edit inspector, next to Develop and Info, so it takes no space from the picture. The clock button in the toolbar and **View > History** show the tab and go back again ([#725](https://github.com/narrowstacks/flexdrum/issues/725)).
 - Help in the main window shows the topic title at its top, also when you scroll the topic ([#743](https://github.com/narrowstacks/flexdrum/issues/743)).
 - The Library sidebar is shorter: the contact sheet options moved to their own window (**Contact sheet...** or **File > Contact Sheet...**), and the archive health is one line, such as "Archive: 6 of 6 OK", that opens the details ([#731](https://github.com/narrowstacks/flexdrum/issues/731)).
 - The histogram corners show a warning sign only when that end is clipped, with the percentage of clipped pixels, such as "Shadows 0.6 %" ([#745](https://github.com/narrowstacks/flexdrum/issues/745)).
