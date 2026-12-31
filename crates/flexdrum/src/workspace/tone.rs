@@ -343,13 +343,14 @@ impl Workspace {
             self.dens.on = false;
             self.close_target();
             self.neg_ui.picking = false;
-            self.status = match t {
+            // The tool stays on when another picture is selected.
+            self.tell_in_mode(match t {
                 ToneTool::Shadow => t!("status-pick-shadow"),
                 ToneTool::Highlight => t!("status-pick-highlight"),
                 ToneTool::Curve => t!("status-pick-curve"),
                 ToneTool::Bend => t!("status-bend-curve"),
                 ToneTool::Hue => t!("status-pick-hue"),
-            };
+            });
         } else {
             self.end_picks();
         }
@@ -394,7 +395,10 @@ impl Workspace {
                 let sample = tone::color_sample(&s.correction, &patch);
                 self.tone.hue = color::dominant_color(sample);
                 self.tone.hue_sample = Some(sample);
-                self.status = t!("status-hue-picked", hue = crate::labels::hue(self.tone.hue));
+                self.tell_here(t!(
+                    "status-hue-picked",
+                    hue = crate::labels::hue(self.tone.hue)
+                ));
             }
             ToneTool::Shadow | ToneTool::Highlight => {
                 self.tone.tool = None;
@@ -431,7 +435,7 @@ impl Workspace {
         let patch = tone::patch(self.docs[i].pixels(), rect);
         let v = tone::curve_input(&s, self.docs[i].doc().dark_std_dev(), &patch, k);
         self.tone.marker = Some((self.docs[i].id, v));
-        self.status = t!("status-tone-marked", value = v);
+        self.tell_here(t!("status-tone-marked", value = v));
         v
     }
 
@@ -450,11 +454,11 @@ impl Workspace {
         let changed = self.edit_docs(&[i], Step::New, cx, |s| {
             tone::pick_level(s, dark, which, &patch, per_channel)
         });
-        self.status = match (changed, which) {
+        self.tell_here(match (changed, which) {
             (true, Pick::Shadow) => t!("status-shadow-picked"),
             (true, _) => t!("status-highlight-picked"),
             (false, _) => t!("status-pick-unchanged"),
-        };
+        });
         self.pending_slider_sync = true;
         cx.notify();
     }
@@ -470,11 +474,11 @@ impl Workspace {
         let changed = self.edit_docs(&[i], Step::New, cx, |s| {
             tone::pick(&mut s.correction, Pick::Neutral, &patch, false)
         });
-        self.status = if changed {
+        self.tell_here(if changed {
             t!("status-neutral-picked")
         } else {
             t!("status-neutral-unchanged")
-        };
+        });
         self.pending_slider_sync = true;
         cx.notify();
     }

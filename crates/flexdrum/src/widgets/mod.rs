@@ -17,6 +17,7 @@ pub mod glow;
 pub mod info;
 pub mod lazy;
 pub mod popover;
+pub mod progress_bar;
 pub mod rail;
 pub mod resize_edge;
 pub mod section_header;
@@ -42,6 +43,7 @@ pub use glow::{Glow, ScanGlow};
 pub use info::info_button;
 pub use lazy::{GridPlace, lazy_cell, lazy_grid, stacked_height};
 pub use popover::{float, over_picture, popover_surface, select_chrome, select_content};
+pub use progress_bar::progress_bar;
 pub use rail::{
     RAIL_W, RailEntry, RailNext, RailPress, RailPrevious, bind_rail_keys, rail, rail_entry,
     rail_step,

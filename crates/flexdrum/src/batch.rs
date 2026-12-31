@@ -11,6 +11,8 @@ use flextight::model::f848;
 use flextight::optics::Calibration;
 use flextight::scanner::{ScanPlan, ScanRequest, plan_scan, resolutions};
 
+use crate::units::Units;
+
 /// Smallest crop edge sent to the scanner, in cm.
 const MIN_CROP_CM: f32 = 0.1;
 
@@ -296,6 +298,42 @@ pub struct PlannedJob {
     pub limited: bool,
 }
 
+/// The pieces of the label on a crop in the viewer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LabelParts {
+    pub size: String,
+    pub dpi: Option<String>,
+    /// Width and height in pixels: only the selected crop shows them, so the other labels stay
+    /// short (issue 719). None when `size` says them already.
+    pub pixels: Option<String>,
+    pub turn: Option<String>,
+}
+
+impl LabelParts {
+    /// The sizes of a crop of `mm` that has (`w`, `h`) pixels.
+    pub fn new(units: Units, mm: (f32, f32), (w, h): (usize, usize), px_per_mm: f32) -> Self {
+        LabelParts {
+            size: units.show_size(mm, Some(px_per_mm)),
+            pixels: (units != Units::Pixels).then(|| format!("{w} × {h}")),
+            ..Default::default()
+        }
+    }
+
+    /// The pieces there are, in the order of the label.
+    pub fn all(&self) -> Vec<String> {
+        [
+            Some(&self.size),
+            self.dpi.as_ref(),
+            self.pixels.as_ref(),
+            self.turn.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect()
+    }
+}
+
 impl PlannedJob {
     /// Width and height in pixels of the finished file, after straightening and rotation.
     pub fn output_px(&self) -> Option<(u32, u32)> {
@@ -317,14 +355,14 @@ impl PlannedJob {
         (w as u32, h as u32)
     }
 
-    /// "300 dpi, 4000 x 6000 px, 90° right (note)", or the planning error.
+    /// "300 dpi, 4000 × 6000 px, 90° right (note)", or the planning error.
     pub fn detail(&self) -> String {
         match &self.plan {
             Ok(p) => {
                 let (w, h) = self.orient.size((p.width, p.lines));
                 let turn = crate::labels::orient(self.orient);
                 format!(
-                    "{:.0} dpi, {w} x {h} px{}{}",
+                    "{:.0} dpi, {w} × {h} px{}{}",
                     p.dpi,
                     if turn.is_empty() {
                         String::new()
@@ -338,20 +376,8 @@ impl PlannedJob {
         }
     }
 
-    /// The size, resolution and pixel count, as shown on a crop in the viewer.
-    pub fn label(&self) -> String {
-        self.label_parts().join("  ")
-    }
-
-    /// The label's pieces (size, resolution, pixel count, rotation), in the orientation of the
-    /// finished scan, so a narrow crop can wrap them.
-    pub fn label_parts(&self) -> Vec<String> {
-        self.label_parts_with(true)
-    }
-
-    /// The label's pieces, with the pixel count only when `pixels` (the selected crop shows
-    /// it; the others keep their label short, issue 719).
-    pub fn label_parts_with(&self, pixels: bool) -> Vec<String> {
+    /// What the label on a crop in the viewer says, in the orientation of the finished scan.
+    pub fn label_parts(&self, units: Units) -> LabelParts {
         match &self.plan {
             Ok(p) => {
                 let (cw, ch) = (self.request.crop_width, self.request.crop_height);
@@ -361,20 +387,19 @@ impl PlannedJob {
                     flexdrum_imaging::straighten::inner_size(cw, ch, self.skew)
                 });
                 let (w, h) = self.orient.size(self.straightened((p.width, p.lines)));
-                let mut parts = vec![
-                    format!("{wcm:.1} x {hcm:.1} cm"),
-                    format!("{:.0} dpi", p.dpi),
-                ];
-                if pixels {
-                    parts.push(format!("{w} x {h}"));
-                }
+                let size = (w as usize, h as usize);
                 let turn = crate::labels::orient(self.orient);
-                if !turn.is_empty() {
-                    parts.push(turn);
+                LabelParts {
+                    dpi: Some(format!("{:.0} dpi", p.dpi)),
+                    turn: (!turn.is_empty()).then_some(turn),
+                    ..LabelParts::new(units, (wcm * 10.0, hcm * 10.0), size, p.dpi / 25.4)
                 }
-                parts
             }
-            Err(e) => vec![e.clone()],
+            // Why the crop cannot be scanned.
+            Err(e) => LabelParts {
+                size: e.clone(),
+                ..LabelParts::default()
+            },
         }
     }
 }
@@ -1160,7 +1185,10 @@ mod tests {
         let one = plan_crop(frame(), size(), crop, &o, &Calibration::DEFAULT);
         let dpi = jobs[0].plan.as_ref().unwrap().dpi;
         assert_eq!(jobs[0].name, format!("{dpi:.0}"));
-        assert!(one.label().contains(&format!("{dpi:.0} dpi")));
+        assert_eq!(
+            one.label_parts(Units::Mm).dpi,
+            Some(format!("{dpi:.0} dpi"))
+        );
         assert!(jobs[0].detail().starts_with(&format!("{dpi:.0} dpi")));
     }
 
@@ -1211,11 +1239,11 @@ mod tests {
             let e = job.estimate(OutputFormat::RGB16).unwrap();
             assert_eq!(e.output, want);
             assert_eq!((e.width, e.lines), (fw, fh), "the scan itself is unchanged");
-            let parts = job.label_parts();
-            assert_eq!(parts[2], format!("{} x {}", want.0, want.1));
+            let parts = job.label_parts(Units::Mm).all();
+            assert_eq!(parts[2], format!("{} × {}", want.0, want.1));
             assert!(
                 job.detail()
-                    .contains(&format!("{} x {} px", want.0, want.1))
+                    .contains(&format!("{} × {} px", want.0, want.1))
             );
             assert_eq!(parts.len() == 4, orient != Orient::IDENTITY);
         }
@@ -1225,8 +1253,10 @@ mod tests {
         };
         let job = plan_crop(frame(), size(), turned, &o, &Calibration::DEFAULT);
         let (wcm, hcm) = (rect().w * size().0, rect().h * size().1);
-        assert!(job.label().starts_with(&format!("{hcm:.1} x {wcm:.1} cm")));
-        assert!(job.label().ends_with("90° right"));
+        let parts = job.label_parts(Units::Cm).all();
+        assert_eq!(parts[0], format!("{hcm:.2} × {wcm:.2} cm"));
+        assert_eq!(parts[3], "90° right");
+        assert_eq!(job.label_parts(Units::Pixels).pixels, None);
     }
 
     #[test]

@@ -2,12 +2,13 @@
 //! copied settings.
 
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix, Sharpening};
-use flexdrum_imaging::knobs::{KNOBS, KnobId, Section, knob};
+use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId, Section, knob};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::tools::reset_value;
 use crate::batch::Orient;
 use crate::doc::{self, Kind, Step};
 use crate::t;
@@ -118,9 +119,17 @@ impl Workspace {
         }
     }
 
-    /// Sets one knob back to its neutral value.
+    /// Where a reset of `k` puts it on the selected picture.
+    pub(super) fn reset_of(&self, k: &Knob) -> f32 {
+        self.selected.map_or(k.neutral, |i| {
+            let d = &self.docs[i];
+            reset_value(k, &d.setting(), d.start())
+        })
+    }
+
+    /// Sets one knob back to its value on a new picture.
     pub(super) fn reset_knob(&mut self, id: KnobId, window: &mut Window, cx: &mut Context<Self>) {
-        let neutral = knob(id).neutral;
+        let neutral = self.reset_of(knob(id));
         self.sliders[&id].update(cx, |st, cx| st.set_value(neutral, window, cx));
         self.apply_knob(id, Step::New, cx);
     }

@@ -497,12 +497,9 @@ impl Workspace {
             );
             d += 0.5;
         }
+        let entry = |mark: Div, label: String| div().h_flex().gap_1().child(mark).child(label);
         let swatch = |color: Hsla, label: &str| {
-            div()
-                .h_flex()
-                .gap_1()
-                .child(div().size(px(8.)).rounded(px(4.)).bg(color))
-                .child(label.to_string())
+            entry(div().size(px(8.)).rounded(px(4.)).bg(color), label.into())
         };
         let legend = div()
             .h_flex()
@@ -515,7 +512,11 @@ impl Workspace {
             .child(swatch(c_hi, &t!("report-legend-highlights")))
             .child(swatch(c_mid, &t!("report-legend-mid")))
             .child(swatch(c_sh, &t!("report-legend-shadows")))
-            .child(swatch(c_base, &t!("report-legend-base")))
+            // The chart draws the film base as a dash.
+            .child(entry(
+                div().w(px(10.)).h(px(2.)).bg(c_base),
+                t!("report-legend-base"),
+            ))
             .child(t!("report-legend-note"));
         div()
             .v_flex()

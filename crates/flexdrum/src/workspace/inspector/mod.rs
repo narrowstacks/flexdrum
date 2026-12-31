@@ -85,6 +85,12 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
     }
 }
 
+/// Holds what is at the end of a title row, with its middle at the middle of the title: a title has
+/// this much more space above it than under it.
+fn in_title_line() -> Div {
+    div().flex_shrink_0().pt_1p5()
+}
+
 /// The key a section's fold is kept under in the list of folded sections. The histogram has its
 /// own in Scan, where it starts as one line, so opening it there does not change Edit (issue
 /// 712). In Edit it folds to a slim strip, which is not in the list: see
@@ -121,6 +127,7 @@ impl Workspace {
         self.settings.open_tools.open(tool);
         if self.settings.open_tools.card(tool).is_some() {
             self.settings.show_cards = true;
+            self.dens.front = false;
         } else {
             self.settings.show_right = true;
             self.set_inspector_tab(InspectorTab::Develop, cx);
@@ -242,19 +249,14 @@ impl Workspace {
             div()
                 .relative()
                 .h_flex()
-                .items_end()
                 .when(line, |d| {
                     d.mt_2().border_t_1().border_color(palette(cx).border)
                 })
                 .children(marker)
                 .children(in_a_card)
                 .child(h)
-                // In line with the buttons that place the tool.
-                .children(trailing.map(|t| {
-                    let row = div().when(tool.is_some(), |d| d.pb_1());
-                    row.child(t)
-                }))
-                .children(tool.map(|t| self.title_buttons(t, cx))),
+                .children(trailing.map(|t| in_title_line().child(t)))
+                .children(tool.map(|t| in_title_line().child(self.title_buttons(t, cx)))),
             !collapsed,
         )
     }
@@ -320,8 +322,9 @@ impl Workspace {
             Some((low, high)) => widgets::Lead::Ends(low, high),
             None => widgets::Lead::Label(short.as_deref().unwrap_or(k.label)),
         };
+        let neutral = self.reset_of(k);
         let row = slider_row(
-            k.test_id, lead, tint, value, s, k.neutral, fill, press, reset, cx,
+            k.test_id, lead, tint, value, s, neutral, fill, press, reset, cx,
         );
         if !self.just_found(id) {
             return Some(row);

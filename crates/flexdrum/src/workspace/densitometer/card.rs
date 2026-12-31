@@ -379,8 +379,41 @@ impl Workspace {
         }
     }
 
+    /// The part of the viewer that the densitometer's card covers.
+    pub(in crate::workspace) fn dens_card_rect(&self) -> Option<Rect> {
+        let inset = f32::from(INSET);
+        self.dens
+            .on
+            .then(|| (inset, inset, WIDTH, self.dens.card_h.get()))
+    }
+
+    /// Keeps the card's height, and draws the crops' labels again when it changes.
+    fn card_measure(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let height = self.dens.card_h.clone();
+        let ws = cx.weak_entity();
+        canvas(
+            move |b, window, cx| {
+                let h = f32::from(b.size.height);
+                if height.replace(h) != h {
+                    window.defer(cx, move |_, cx| {
+                        // The workspace is gone only when its window is.
+                        let _ = ws.update(cx, |ws, cx| ws.notify_viewer(cx));
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
     /// The card, while the densitometer is on.
-    pub(super) fn densitometer_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(in crate::workspace) fn densitometer_card(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let d = &self.docs[self.selected?];
         if !self.dens.on {
             return None;
@@ -403,6 +436,12 @@ impl Workspace {
             // The picture under the card takes no clicks, and the loupe goes away over it.
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                if !std::mem::replace(&mut this.dens.front, true) {
+                    this.notify_cards(cx);
+                }
+            }))
+            .child(self.card_measure(cx))
             .child(self.card_head(d, cx));
         if self.dens.options {
             card = card.child(self.card_options(cx));
@@ -538,7 +577,8 @@ impl Workspace {
             seg = seg.child(
                 segment(
                     format!("dens-size-{label}"),
-                    label,
+                    // The ids keep the plain letter.
+                    &label.replace('x', "×"),
                     None,
                     self.dens.size() == n,
                     false,

@@ -291,7 +291,7 @@ impl ExportPreset {
             size.push(format!("short edge {e} px"));
         }
         if let Some((w, h)) = spec.fit {
-            size.push(format!("fit {w} x {h} px"));
+            size.push(format!("fit {w} × {h} px"));
         }
         if let Some(pc) = spec.scale_percent {
             size.push(format!("{pc}%"));

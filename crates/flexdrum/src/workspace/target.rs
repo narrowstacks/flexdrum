@@ -12,6 +12,7 @@ use std::sync::Arc;
 use flexdrum_imaging::icc::InputProfile;
 use flexdrum_imaging::it8::{Built, Grid, Reference, build_from_scan};
 use gpui_kit::component::input::InputState;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::densitometer::CARD_WIDTH;
@@ -46,6 +47,15 @@ const GRAB: f32 = 12.0;
 /// file. Marks half a patch off are past 10 on the synthetic target; no real target is measured
 /// yet, so the line is a guess.
 const BAD_FIT: f64 = 6.0;
+
+/// Room for the longest mark's label, points.
+const LABEL_W: f32 = 40.0;
+
+/// Whether the label of a mark at `x` goes on its left: at the right edge of a viewer this wide it
+/// would be cut.
+fn label_at_left(x: f32, viewer_w: f32) -> bool {
+    x + MARK / 2.0 + LABEL_W > viewer_w
+}
 
 /// The state of the tool.
 #[derive(Default)]
@@ -428,6 +438,7 @@ impl Workspace {
             let (vx, vy) = d.view_at(self.target.marks[n]);
             let on = self.target.sel == Some(n);
             let color = if on { p.accent } else { p.warn };
+            let left = label_at_left(x + vx * w, self.viewer_bounds.get().size.width.into());
             out.push(
                 tid(
                     format_args!("target-mark-{}", label.to_lowercase()),
@@ -443,7 +454,10 @@ impl Workspace {
                         .child(
                             div()
                                 .absolute()
-                                .left(px(MARK - 2.0))
+                                .map(|l| match left {
+                                    true => l.right(px(MARK - 2.0)),
+                                    false => l.left(px(MARK - 2.0)),
+                                })
                                 .top(px(-MARK))
                                 .px_1()
                                 .whitespace_nowrap()
