@@ -4,7 +4,7 @@ The release scripts build with the `dist` profile (root `Cargo.toml`). `cargo bu
 dev builds keep the `release` profile, which links faster.
 
 `dist` differs from `release` in four ways: full link-time optimization in one codegen unit, `opt-level = "s"` for
-everything except the listed crates, no symbol names, and `-dead_strip` for the Quick Look extensions (`swiftc` does not
+everything except the listed crates, no symbol names in what ships (they go to a separate file, `docs/releasing.md`), and `-dead_strip` for the Quick Look extensions (`swiftc` does not
 pass it; `rustc` always does).
 
 ## Size

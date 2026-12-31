@@ -40,7 +40,13 @@ for spec in "FlexdrumThumbnail:thumbnail:QuickLookThumbnailing" "FlexdrumPreview
             "$src/macos/FlexdrumImage.swift" "$src/macos/$dir/"*.swift \
             "$target_dir/$t/dist/libflexdrum_quicklook.a" \
             -framework "$framework" -framework ImageIO \
-            -Xlinker -dead_strip -Xlinker -x -Xlinker -e -Xlinker _NSExtensionMain -o "$out"
+            -Xlinker -dead_strip -Xlinker -e -Xlinker _NSExtensionMain -o "$out"
+        # A release keeps the function names in $SYMBOLS_DIR and ships the extension without them.
+        if [ -n "${SYMBOLS_DIR:-}" ]; then
+            mkdir -p "$SYMBOLS_DIR/$t"
+            dsymutil "$out" -o "$SYMBOLS_DIR/$t/$name.dSYM"
+            tools/release/strip-macos.sh "$out" "$SYMBOLS_DIR/$t/$name.dSYM"
+        fi
         slices="$slices $out"
     done
     appex="$app/Contents/PlugIns/$name.appex"

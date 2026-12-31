@@ -3,6 +3,7 @@
 # flexctl x86_64 targets macOS 10.13 (checked with tools/check-macos-min.sh); the rest targets 11.0.
 # Usage: tools/build-universal.sh [package ...]   (default: flexctl flexdrum)
 # When flexdrum is built it is also wrapped in dist/Flexdrum.app.
+# The binaries are stripped; their function names go to dist/symbols/<rust target>/<package>.dSYM.
 #
 # The release builds the two architectures on separate runners and merges them on a third:
 #   UNIVERSAL_ONLY_TARGET=<rust target>  build just that target and copy its binaries to
@@ -11,6 +12,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 packages=${*:-flexctl flexdrum}
+# Each program gets a .dSYM with its function names (see "symbols" below).
+export CARGO_PROFILE_DIST_SPLIT_DEBUGINFO=packed
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
 # flexctl (notably `flexctl serve`) also runs on Intel Macs back to High Sierra, so its x86_64
 # slice targets 10.13. arm64 starts at 11.0, and the app needs 11.0 (Metal, GPUI).
@@ -45,14 +48,23 @@ if [ -n "${UNIVERSAL_ONLY_TARGET:-}" ]; then
     for p in $packages; do
         mkdir -p "dist/slices/$UNIVERSAL_ONLY_TARGET"
         cp "$(slice_path "$p" "$UNIVERSAL_ONLY_TARGET")" "dist/slices/$UNIVERSAL_ONLY_TARGET/$p"
+        rm -rf "dist/slices/$UNIVERSAL_ONLY_TARGET/$p.dSYM"
+        cp -RL "$(slice_path "$p" "$UNIVERSAL_ONLY_TARGET").dSYM" "dist/slices/$UNIVERSAL_ONLY_TARGET/$p.dSYM"
         echo "dist/slices/$UNIVERSAL_ONLY_TARGET/$p"
     done
     exit 0
 fi
+export SYMBOLS_DIR="$PWD/dist/symbols"
+rm -rf "$SYMBOLS_DIR"
 for p in $packages; do
     lipo -create -output "dist/$p" \
         "$(slice_path "$p" aarch64-apple-darwin)" "$(slice_path "$p" x86_64-apple-darwin)"
     chmod +x "dist/$p" # slices from workflow artifacts lose their mode
+    for t in aarch64-apple-darwin x86_64-apple-darwin; do
+        mkdir -p "$SYMBOLS_DIR/$t"
+        cp -RL "$(slice_path "$p" "$t").dSYM" "$SYMBOLS_DIR/$t/$p.dSYM"
+    done
+    tools/release/strip-macos.sh "dist/$p" "$SYMBOLS_DIR"/*/"$p.dSYM"
     archs=$(lipo -archs "dist/$p")
     case "$archs" in
         *arm64*x86_64* | *x86_64*arm64*) echo "dist/$p: $archs" ;;

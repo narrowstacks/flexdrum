@@ -38,7 +38,10 @@ inherits = "release"
 opt-level = "s"
 lto = "fat"
 codegen-units = 1
-strip = "symbols"
+# Function names, files and lines for crash reports. The scripts move them to the release's
+# symbols file and ship the programs without them (docs/releasing.md, Reading a crash report).
+debug = "line-tables-only"
+strip = "none"
 
 [profile.dist.package.flexdrum-imaging]
 opt-level = 3

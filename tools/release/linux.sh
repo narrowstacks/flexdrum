@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the Linux release for this machine's architecture (x86_64 or aarch64):
 #   dist/Flexdrum-<version>-linux-<arch>.AppImage, dist/flexdrum_<version>_<debarch>.deb and
-#   dist/flexctl-<version>-linux-<arch>.zip (flexctl alone)
+#   dist/flexctl-<version>-linux-<arch>.zip (flexctl alone), and
+#   dist/symbols-<version>-linux-<arch>.zip (the function names for crash reports)
 # Build on the oldest distribution the release supports (CI: Ubuntu 22.04), since the binaries
 # need that glibc or newer. See docs/releasing.md.
 set -eu
@@ -14,7 +15,6 @@ case "$arch" in
     *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
 esac
 cargo build --profile dist --locked -p flexdrum -p flexctl
-bin="${CARGO_TARGET_DIR:-target}/dist"
 
 # The files both packages carry, laid out under /usr.
 install_usr() { # destination root
@@ -31,6 +31,27 @@ install_usr() { # destination root
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/flexdrum-linux.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+
+# What ships has no function names. They go to a .debug file, which gdb and others match to the
+# program by its build ID.
+bin="$work/bin" sym="$work/symbols"
+mkdir -p "$bin" "$sym"
+build_id() { readelf -n "$1" | awk '/Build ID/ { print $3 }'; }
+for p in flexdrum flexctl; do
+    built="${CARGO_TARGET_DIR:-target}/dist/$p"
+    objcopy --only-keep-debug "$built" "$sym/$p.debug"
+    strip -o "$bin/$p" "$built"
+    objcopy --add-gnu-debuglink="$sym/$p.debug" "$bin/$p"
+    id=$(build_id "$bin/$p")
+    if [ -z "$id" ] || [ "$id" != "$(build_id "$sym/$p.debug")" ]; then
+        echo "error: the symbols do not match $p (build ID '$id')" >&2
+        exit 1
+    fi
+    nm "$sym/$p.debug" | grep -q flexdrum || { echo "error: $p.debug has no function names" >&2; exit 1; }
+done
+symbols="$root/dist/symbols-$version-linux-$arch.zip"
+rm -f "$symbols"
+(cd "$sym" && python3 -m zipfile -c "$symbols" flexdrum.debug flexctl.debug)
 
 # AppImage. GPUI's system libraries (Vulkan, Wayland/X11, xkbcommon, fontconfig) come from the
 # host, as on every desktop; nothing is bundled.
@@ -92,3 +113,4 @@ rm -f "$cli_zip"
 echo "$appimage"
 echo "$debfile"
 echo "$cli_zip"
+echo "$symbols"

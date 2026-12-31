@@ -1,6 +1,7 @@
 # Builds the Windows release for one architecture: flexdrum.exe and flexctl.exe (signed when a
 # certificate is set up) with WinSparkle.dll, in dist\Flexdrum-<version>-windows-<arch>-setup.exe
-# (Inno Setup 7), flexctl.exe alone in dist\flexctl-<version>-windows-<arch>.zip, and the signed
+# (Inno Setup 7), flexctl.exe alone in dist\flexctl-<version>-windows-<arch>.zip, the function
+# names for crash reports in dist\symbols-<version>-windows-<arch>.zip, and the signed
 # dist\install.ps1. See docs/releasing.md.
 #
 #   pwsh tools\release\windows.ps1 -Arch x64      (or arm64)
@@ -98,6 +99,23 @@ Copy-Item "$target\$triple\dist\flexdrum.exe", "$target\$triple\dist\flexctl.exe
 Copy-Item "$ws\$wsArch\Release\WinSparkle.dll" $stage
 Copy-Item "$ws\COPYING" (Join-Path $stage 'WinSparkle-LICENSE.txt')
 Invoke-Sign @((Join-Path $stage 'flexdrum.exe'), (Join-Path $stage 'flexctl.exe'))
+
+# The function names for crash reports: the .pdb files of this build. Each program names its .pdb
+# by a GUID, which must also be in the file.
+$latin1 = [Text.Encoding]::GetEncoding(28591)
+$pdbs = foreach ($p in 'flexdrum', 'flexctl') {
+    $pdb = "$target\$triple\dist\$p.pdb"
+    $exeText = $latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path "$target\$triple\dist\$p.exe")))
+    $pdbText = $latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $pdb)))
+    $match = [regex]::Match($exeText, "RSDS([\s\S]{16})[\s\S]{4}$p\.pdb")
+    if (-not $match.Success) { throw "$p.exe does not name its .pdb" }
+    if ($pdbText.IndexOf($match.Groups[1].Value, [StringComparison]::Ordinal) -lt 0) { throw "$pdb does not match $p.exe" }
+    if ($pdbText.IndexOf('flexdrum_imaging', [StringComparison]::Ordinal) -lt 0) { throw "$pdb has no function names" }
+    $pdb
+}
+$symbolsZip = "dist\symbols-$version-windows-$Arch.zip"
+Remove-Item $symbolsZip -ErrorAction SilentlyContinue
+Compress-Archive $pdbs $symbolsZip
 
 # flexctl on its own, for `flexctl self-update` and packaging/install/install.ps1;
 # tools/release/flexctl.py adds the update signature when publishing.
