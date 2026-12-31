@@ -12,7 +12,6 @@ use std::rc::Rc;
 use gpui_kit::*;
 
 use super::section_title;
-use crate::icons::IconName;
 use crate::theme::palette;
 use crate::widgets::section_header;
 use crate::workspace::Workspace;
@@ -21,7 +20,6 @@ use crate::workspace::Workspace;
 #[derive(Clone, Copy, Debug)]
 pub(in crate::workspace) struct PinHeader {
     pub title: &'static str,
-    pub icon: IconName,
     /// The header's top in the scrolled content, in points from the content's top.
     pub y: f32,
     pub h: f32,
@@ -93,11 +91,7 @@ pub(in crate::workspace) fn start_marker(pins: &Pins) -> impl IntoElement {
 }
 
 /// Fills a section header's box and records where it is.
-pub(in crate::workspace) fn header_marker(
-    pins: &Pins,
-    title: &'static str,
-    icon: IconName,
-) -> impl IntoElement {
+pub(in crate::workspace) fn header_marker(pins: &Pins, title: &'static str) -> impl IntoElement {
     let pins = pins.clone();
     canvas(
         move |bounds, _, _| {
@@ -105,7 +99,6 @@ pub(in crate::workspace) fn header_marker(
             let Some(top) = s.top else { return };
             s.headers.push(PinHeader {
                 title,
-                icon,
                 y: bounds.top().as_f32() - top,
                 h: bounds.size.height.as_f32(),
             });
@@ -190,7 +183,7 @@ impl Workspace {
         let header = section_header(
             SharedString::from(format!("pinned-section-{}", h.title)),
             &section_title(h.title),
-            Some(h.icon),
+            None,
             None,
             cx,
         )
@@ -229,12 +222,11 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{IconName, PinHeader, in_view, pinned};
+    use super::{PinHeader, in_view, pinned};
 
     fn h(y: f32) -> PinHeader {
         PinHeader {
             title: "S",
-            icon: IconName::Film,
             y,
             h: 30.0,
         }

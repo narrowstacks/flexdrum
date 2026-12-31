@@ -152,18 +152,16 @@ impl Workspace {
     pub(in crate::workspace) fn header(
         &self,
         title: &'static str,
-        icon_name: IconName,
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> (Div, bool) {
-        self.header_with_help(title, icon_name, None, trailing, cx)
+        self.header_with_help(title, None, trailing, cx)
     }
 
     /// A section header with an info card (ⓘ) that carries the section's help text.
     pub(in crate::workspace) fn header_with_help(
         &self,
         title: &'static str,
-        icon_name: IconName,
         help: Option<SharedString>,
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
@@ -192,7 +190,7 @@ impl Workspace {
         let h = section_header(
             SharedString::from(format!("section-{title}")),
             &section_title(title),
-            Some(icon_name),
+            None,
             Some(collapsed),
             cx,
         )
@@ -214,16 +212,26 @@ impl Workspace {
         };
         // The histogram sits above the scroll area and a card is outside it: only the sections
         // in it can pin.
-        let marker = (title != "Histogram" && !self.drawing_card())
-            .then(|| pinned::header_marker(&self.inspector_pins, title, icon_name));
+        let histogram = title == "Histogram";
+        // A thin line above each section but the first.
+        let line = !histogram && self.section_above.replace(true);
+        let marker = (!histogram && !self.drawing_card())
+            .then(|| pinned::header_marker(&self.inspector_pins, title));
         (
             div()
                 .relative()
                 .h_flex()
                 .items_end()
+                .when(line, |d| {
+                    d.mt_2().border_t_1().border_color(palette(cx).border)
+                })
                 .children(marker)
                 .child(h)
-                .children(trailing)
+                // In line with the buttons that place the tool.
+                .children(trailing.map(|t| {
+                    let row = div().when(tool.is_some(), |d| d.pb_1());
+                    row.child(t)
+                }))
                 .children(tool.map(|t| self.title_buttons(t, cx))),
             !collapsed,
         )
@@ -300,6 +308,7 @@ impl Workspace {
         // Scan mode shows the scan controls alone; Edit has a rail of tools.
         let mode = self.mode();
         let tab = mode.inspector_tab(self.settings.inspector_tab);
+        self.section_above.set(false);
         let mut panel = div()
             .id("adjust")
             .v_flex()
@@ -465,7 +474,7 @@ impl Workspace {
             )
             .into_any_element()
         });
-        let (head, open) = self.header("Histogram", IconName::ChartColumn, strip, cx);
+        let (head, open) = self.header("Histogram", strip, cx);
         Some(
             section
                 .child(head)

@@ -230,7 +230,7 @@ impl Workspace {
             .child(section_header(
                 "holder-head",
                 &t!("holder-title"),
-                Some(IconName::Frame),
+                None,
                 None,
                 cx,
             ))

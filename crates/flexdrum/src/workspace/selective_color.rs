@@ -80,13 +80,7 @@ impl Workspace {
             return panel;
         }
         let p = palette(cx);
-        let (head, open) = self.header_with_help(
-            "Color",
-            IconName::Palette,
-            Some(t!("color-help").into()),
-            None,
-            cx,
-        );
+        let (head, open) = self.header_with_help("Color", Some(t!("color-help").into()), None, cx);
         panel = panel.child(head);
         if !open {
             return panel;

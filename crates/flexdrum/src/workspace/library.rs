@@ -1446,7 +1446,7 @@ impl Workspace {
             .child(section_header(
                 "lib-head",
                 &t!("library-title"),
-                Some(IconName::LibraryBig),
+                None,
                 None,
                 cx,
             ))
@@ -1534,7 +1534,7 @@ impl Workspace {
         side = side.child(section_header(
             "lib-rolls",
             &t!("library-rolls"),
-            Some(IconName::Film),
+            None,
             None,
             cx,
         ));
@@ -2455,7 +2455,7 @@ impl Workspace {
             .child(section_header(
                 "lib-detail-head",
                 &t!("library-scan"),
-                Some(IconName::Image),
+                None,
                 None,
                 cx,
             ))

@@ -30,7 +30,7 @@ idle 10
 expect-hidden curve-editor
 expect curves-shown=false
 shot open-tools-folded.png
-drag-onto section-balance section-curves
+drag-onto section-balance-fold section-curves-fold
 idle 10
 expect kept=[balance curves]
 click-id section-curves-fold

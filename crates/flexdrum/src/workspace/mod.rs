@@ -920,6 +920,8 @@ pub struct Workspace {
     balance: balance::BalanceUi,
     tools_ui: tools::ToolsUi,
     inspector_width: inspector_width::InspectorWidth,
+    /// The panel of tools drawn now has a section already: the next one gets a line above it.
+    section_above: Cell<bool>,
     tone: tone::ToneUi,
     levels: levels_editor::LevelsUi,
     roll_ui: roll::RollUi,
@@ -1253,6 +1255,7 @@ impl Workspace {
             balance: balance::BalanceUi::new(cx),
             tools_ui: tools::ToolsUi::new(cx),
             inspector_width: inspector_width::InspectorWidth::new(cx),
+            section_above: Cell::new(false),
             neg_ui: Default::default(),
             tone: Default::default(),
             levels: Default::default(),

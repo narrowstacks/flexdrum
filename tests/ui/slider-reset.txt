@@ -56,3 +56,7 @@ expect engine: Classic
 open-tool light
 scroll-to slider-sdepth
 shot slider-reset-flexcolor.png
+# The reset button of a slider at its start value shows only under the pointer and with the focus.
+hover-id value-sdepth
+wait 50
+shot slider-reset-hover.png
