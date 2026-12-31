@@ -399,6 +399,7 @@ impl Workspace {
         out += &self.tone_state();
         out += &self.color_state();
         out += &self.access_state();
+        out += &self.update_state();
         out += &self.driver_state();
         out += &self.fw.debug_line(&self.settings.scanner_models());
         out += &format!(

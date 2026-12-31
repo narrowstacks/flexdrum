@@ -325,6 +325,7 @@ impl Workspace {
                 scrolled(self.host_compat_sheet(cx)),
                 480.,
             ),
+            Sheet::Update => (t!("sheet-update"), scrolled(self.update_sheet(cx)), 480.),
             Sheet::Pair => (t!("sheet-pair"), scrolled(self.pairing_sheet(cx)), 440.),
             Sheet::RestoreScan => (
                 t!("sheet-restore-scan"),

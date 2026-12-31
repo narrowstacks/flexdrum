@@ -258,17 +258,30 @@ pub fn secret_delete(account: &str) -> Result<(), String> {
 // Software updates (see `crate::updates`). macOS hands them to Sparkle and Windows to WinSparkle.
 // Both are loaded at run time from the installed app (`Contents/Frameworks/Sparkle.framework`,
 // `WinSparkle.dll` beside the program), so a build without them has no updater and still runs.
-// Linux has no updater: the app reads the appcast itself and links to the download.
+// Linux has no updater: the app reads the appcast itself and says how to update.
+
+/// What the OS's updater tells the app, from any thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Linux has no updater to send them.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub enum UpdaterEvent {
+    /// It has started an installer, and the app must quit.
+    Quit,
+    /// A check found an update.
+    Found,
+    /// A check found none, or the person skipped the one it found.
+    NotFound,
+}
 
 /// This OS's appcast file beside each release: `appcast.xml` (macOS, Sparkle's usual name),
 /// `appcast-windows.xml`, `appcast-linux.xml`.
 pub const APPCAST: &str = imp::APPCAST;
 
 /// Starts the OS's updater with the appcast at `feed`, verified with the base64 Ed25519
-/// `public_key`, checking once a day when `auto`. `quit` is called, from any thread, when the
-/// updater has started an installer and the app must quit. False when there is no updater.
-pub fn updater_start(feed: &str, public_key: &str, auto: bool, quit: fn()) -> bool {
-    imp::updater_start(feed, public_key, auto, quit)
+/// `public_key`, checking once a day when `auto`. `tell` gets its events, from any thread. False
+/// when there is no updater.
+pub fn updater_start(feed: &str, public_key: &str, auto: bool, tell: fn(UpdaterEvent)) -> bool {
+    imp::updater_start(feed, public_key, auto, tell)
 }
 
 /// Checks for updates now, with the updater's own window. Does nothing without one.

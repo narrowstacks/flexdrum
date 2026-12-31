@@ -366,7 +366,7 @@ pub fn set_thread_background(on: bool) {
 //
 // Install and Relaunch would have Sparkle's installer quit the app at once, past the quit guard.
 // The updater delegate postpones that: it keeps Sparkle's install block and asks the app to quit
-// through `quit` (the guard). When the guard lets the app quit, `updater_install_now` runs the
+// with `UpdaterEvent::Quit` (the guard). When the guard lets the app quit, `updater_install_now` runs the
 // block and Sparkle quits and relaunches the app itself. If the person keeps the app open, the
 // block waits for their next quit. Sparkle also installs a ready update at any normal quit.
 
@@ -376,6 +376,8 @@ use block2::DynBlock;
 use objc2::msg_send;
 use objc2::runtime::{AnyClass, AnyObject};
 
+use super::UpdaterEvent;
+
 thread_local! {
     /// The `SPUStandardUpdaterController`, created once on the main thread.
     static SPARKLE: std::cell::OnceCell<Retained<AnyObject>> = const { std::cell::OnceCell::new() };
@@ -383,11 +385,21 @@ thread_local! {
     static PENDING_INSTALL: RefCell<Option<RcBlock<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
-/// The app's guarded quit, from `updater_start`.
-static UPDATER_QUIT: OnceLock<fn()> = OnceLock::new();
+/// Who hears the updater's events, from `updater_start`.
+static UPDATER_TELL: OnceLock<fn(UpdaterEvent)> = OnceLock::new();
+
+fn updater_tell(event: UpdaterEvent) {
+    if let Some(tell) = UPDATER_TELL.get() {
+        tell(event);
+    }
+}
+
+/// `SPUUserUpdateChoiceSkip`, from Sparkle's SPUUserUpdateState.h.
+const CHOICE_SKIP: isize = 0;
 
 define_class!(
-    /// Sends Sparkle's Install and Relaunch through the app's quit guard.
+    /// Sends Sparkle's Install and Relaunch through the app's quit guard, and tells the app what
+    /// its checks find.
     #[unsafe(super(NSObject))]
     #[name = "FlexdrumUpdaterDelegate"]
     struct UpdaterDelegate;
@@ -404,12 +416,35 @@ define_class!(
             _item: &AnyObject,
             install: &DynBlock<dyn Fn()>,
         ) -> Bool {
-            let Some(quit) = UPDATER_QUIT.get() else {
+            if UPDATER_TELL.get().is_none() {
                 return Bool::NO;
-            };
+            }
             PENDING_INSTALL.with(|p| *p.borrow_mut() = Some(install.copy()));
-            quit();
+            updater_tell(UpdaterEvent::Quit);
             Bool::YES
+        }
+
+        #[unsafe(method(updater:didFindValidUpdate:))]
+        fn did_find_update(&self, _updater: &AnyObject, _item: &AnyObject) {
+            updater_tell(UpdaterEvent::Found);
+        }
+
+        #[unsafe(method(updaterDidNotFindUpdate:))]
+        fn did_not_find_update(&self, _updater: &AnyObject) {
+            updater_tell(UpdaterEvent::NotFound);
+        }
+
+        #[unsafe(method(updater:userDidMakeChoice:forUpdate:state:))]
+        fn user_made_choice(
+            &self,
+            _updater: &AnyObject,
+            choice: isize,
+            _item: &AnyObject,
+            _state: &AnyObject,
+        ) {
+            if choice == CHOICE_SKIP {
+                updater_tell(UpdaterEvent::NotFound);
+            }
         }
     }
 );
@@ -420,7 +455,7 @@ fn sparkle() -> Option<Retained<AnyObject>> {
 
 pub const APPCAST: &str = "appcast.xml";
 
-pub fn updater_start(_feed: &str, _public_key: &str, auto: bool, quit: fn()) -> bool {
+pub fn updater_start(_feed: &str, _public_key: &str, auto: bool, tell: fn(UpdaterEvent)) -> bool {
     if MainThreadMarker::new().is_none() || sparkle().is_some() {
         return sparkle().is_some();
     }
@@ -444,12 +479,12 @@ pub fn updater_start(_feed: &str, _public_key: &str, auto: bool, quit: fn()) -> 
         log::warn!("updates: Sparkle has no SPUStandardUpdaterController");
         return false;
     };
-    let _ = UPDATER_QUIT.set(quit);
+    let _ = UPDATER_TELL.set(tell);
     // SAFETY: NSObject's plain `init` on a fresh allocation of this class.
     let delegate: Retained<UpdaterDelegate> = unsafe { msg_send![UpdaterDelegate::alloc(), init] };
     let none: *mut AnyObject = std::ptr::null_mut();
     // SAFETY: the documented designated initializer of Sparkle 2's controller, on the main
-    // thread; the updater delegate answers only the SPUUpdaterDelegate method it defines, and a
+    // thread; the updater delegate answers only the SPUUpdaterDelegate methods it defines, and a
     // nil user driver delegate is allowed.
     let controller: Option<Retained<AnyObject>> = unsafe {
         let alloc: objc2::rc::Allocated<AnyObject> = msg_send![class, alloc];
