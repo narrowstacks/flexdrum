@@ -6,7 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- **About Flexdrum** has a **Credits** list with the projects that Flexdrum uses, such as the AI dust detector, automatic rotation and Sparkle. **All Licenses** opens a file with their licenses, and `flexctl licenses` prints it ([#958](https://github.com/narrowstacks/flexdrum/pull/958)).
+- **About Flexdrum** has a **Credits** list with the projects that Flexdrum uses, such as the AI dust detector, automatic rotation and Sparkle. **All Licenses** opens a file with their licenses, and `flexctl licenses` prints it. The icon there is now the app's own ([#958](https://github.com/narrowstacks/flexdrum/pull/958)).
 - **Settings > Scan** has **Default photo engine**: the conversion that new previews and scans start with. It replaces **Film type** and **Negative conversion**. If you had set **Negative conversion**, Flexdrum keeps your choice and now uses it for slides too ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
 - You cannot select a scanner that Flexdrum cannot scan with yet, and a warning shows if you select one that nobody tested ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
 - For a network scanner, the Welcome Guide no longer asks which Flextight you have: the host tells it. Each host on the network also shows its scanner, here and in **Settings > Connect** ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
