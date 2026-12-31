@@ -6,7 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- Press **⌘K** (**Ctrl+K** on Windows and Linux) in Edit, or click **Find a tool** in the toolbar, and type a name to go to a tool, a slider or a menu command. FlexColor's names, such as "gradation", work too ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- Press **⌘K** (**Ctrl+K** on Windows and Linux) in Edit, or click **Find a tool** in the toolbar, and type a name to go to a tool, a slider or a menu command. FlexColor's names, such as "gradation", work too ([#942](https://github.com/narrowstacks/flexdrum/pull/942)).
 - The panels are quieter, so the picture and the values stand out: section titles have no icon, a selected option is gray and not in the accent color, and the reset button of a slider shows only when you can use it ([#941](https://github.com/narrowstacks/flexdrum/pull/941)).
 - Drag the left edge of the inspector to make it wider or narrower, for longer sliders and a bigger curve. Double-click the edge for the normal width ([#940](https://github.com/narrowstacks/flexdrum/pull/940)).
 - The histogram in Edit is a slim strip, so the tools have more room. Click its bars to show the full histogram ([#939](https://github.com/narrowstacks/flexdrum/pull/939)).
