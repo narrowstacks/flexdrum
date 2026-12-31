@@ -41,8 +41,22 @@ click-id rail-balance
 click-id tool-eye-balance
 idle 30
 expect off=[] own-thumbnail=false
-# A picker reads the whole picture, so all tools come back.
+# Reset changes several tools in one step, and the hidden one comes back.
+click-id rail-light
+click-id tool-eye-light
+idle 30
+expect off=[light]
+click-id reset-edits
+idle 30
+expect off=[] own-thumbnail=false
+# A curve point is a change of Curves.
 click-id rail-curves
+click-id tool-eye-curves
+expect off=[curves]
+drag-id curve-editor 0 -30
+idle 30
+expect off=[]
+# A picker reads the whole picture, so all tools come back.
 click-id tool-eye-curves
 expect off=[curves]
 scroll-to pick-curve
@@ -58,4 +72,13 @@ expect off=[dust]
 click-id library
 click-id mode-edit
 idle 30
+expect off=[] own-thumbnail=false
+# Also when the holder list opens the Scan panel.
+click-id rail-light
+click-id tool-eye-light
+idle 30
+expect off=[light]
+keys alt-secondary-l
+idle 30
+expect mode=Scan
 expect off=[] own-thumbnail=false

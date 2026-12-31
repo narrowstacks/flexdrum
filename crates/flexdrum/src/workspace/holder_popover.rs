@@ -264,6 +264,7 @@ impl Workspace {
                 return;
             }
             self.end_cropping(cx);
+            self.show_all_tools(|_| true, cx);
             self.settings.show_right = true;
             self.settings.mode = crate::workspace::Mode::Scan;
             self.save_settings(cx);
