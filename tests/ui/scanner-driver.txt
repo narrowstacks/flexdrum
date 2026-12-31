@@ -1,0 +1,50 @@
+# Windows without Hasselblad's scanner driver: the import keeps it from the FlexColor download, and
+# the welcome guide, the firmware sheet and Settings > Connect offer to add it (#635). Everything
+# Windows does is made up here.
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+expect sheet: Some(Setup)
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
+click-id setup-choice-local
+click-id scanner-model-848
+click-id setup-continue
+expect-hidden setup-driver
+scanner-driver refused
+expect-visible setup-driver
+# Not imported yet, so there is nothing to add.
+expect-hidden setup-driver-add
+shot scanner-driver-import.png
+# The Mac download has the firmware only.
+firmware-fixture fw
+import-firmware fw
+wait-for firmware: Checked
+expect scanner driver: missing=true stored=false
+driver-fixture fw/Drivers
+import-firmware fw
+wait-for scanner driver: missing=true stored=true
+scroll-to setup-driver-add
+expect-whole setup-driver-add
+shot scanner-driver-guide.png
+# No permission: nothing changed, and the person can try again.
+click-id setup-driver-add
+wait-for did not get the permission
+expect-whole setup-driver-add
+shot scanner-driver-refused.png
+keys escape
+expect sheet: None
+scanner-driver fails
+keys secondary-,
+click-id pref-pane-connect
+expect-visible pref-driver
+click-id pref-driver-add
+wait-for Windows did not add the driver
+shot scanner-driver-settings.png
+click-id pref-fw-import
+scroll-to fw-driver-add
+expect-visible fw-driver
+shot scanner-driver-sheet.png
+scanner-driver missing
+click-id fw-driver-add
+wait-for status: The scanner driver is added
+expect-hidden fw-driver

@@ -174,6 +174,7 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Developer, Row, "prefs-dev-privacy"),
     (Developer, Row, "prefs-dev-diagnostics"),
     (Developer, Row, "prefs-dev-scanner-state"),
+    (Developer, Row, "prefs-dev-recording"),
 ];
 
 /// The rows that only macOS shows (`platform::MAC`): the search leaves them out elsewhere, and

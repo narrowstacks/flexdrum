@@ -1,7 +1,7 @@
 # Autofocus
 
-Status: done-partly (verified on the 848; on by default after the 10-frame check) | Size: M | Group: Scanning and hardware
-Depends on: hardware-bring-up-848 (to enable by default)
+Status: done (verified on the 848; on by default in the app) | Size: M | Group: Scanning and hardware
+Depends on: hardware-bring-up-848
 
 ## Goal
 
@@ -32,7 +32,7 @@ batches (one focus per crop) and to the preview (an optional focus check).
 - Simulator: `Sim848::focus_error` (`FLEXDRUM_SIM_FOCUS_ERROR`) blurs every line by one pixel per
   200 steps off sharp focus; SCAN (6, 8) runs a sweep. Tests find the error within 25 steps.
 - `flexctl scan --autofocus`, `api::ScanSpec::autofocus`.
-- App: "Autofocus before each scan" in the Scan section (`AppSettings.autofocus`, off by
+- App: "Autofocus before each scan" in the Scan section (`AppSettings.autofocus`, on by
   default). Every job of a batch sweeps its own crop, so a holder of frames lying at different
   heights is focused frame by frame (FlexColor precomputes the same per crop in
   `AutoFocusCropList`). Each sweep reads the crop's most detailed preview line
@@ -48,7 +48,10 @@ batches (one focus per crop) and to the preview (an optional focus check).
   `tests/ui/check-focus.txt`.
 
 Verified on the 848 (2026-12-09): Check focus, autofocus scans and a batch in the app, and
-`flexctl check-focus` and `scan --autofocus`. Left: switching autofocus on by default.
+`flexctl check-focus` and `scan --autofocus`. Checked again on 11 frames on it: sharper on 3, the
+same on 8, softer on none (#558), so new installs of the app start with autofocus on. Settings
+saved before that keep their value, and `flexctl scan` still needs `--autofocus`. Only the 848
+is checked; the other models with autofocus use the same sweep.
 
 ## Implementation ideas
 
