@@ -3,8 +3,7 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
-click-id devgroup-color
+open-tool balance
 scroll-to slider-blue
 expect-same-size slider-red slider-green
 expect-same-size slider-green slider-blue

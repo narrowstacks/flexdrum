@@ -1,4 +1,4 @@
-//! Setups in the Develop tab: a searchable list of named settings (Flexdrum's own, the user's,
+//! Setups in Edit: a searchable list of named settings (Flexdrum's own, the user's,
 //! and FlexColor's imported from its install or a folder), applied to the selected pictures,
 //! saved from a picture, renamed, deleted, exported, and chosen as the defaults new positive and
 //! negative pictures and those of a film stock start from. The rules live in

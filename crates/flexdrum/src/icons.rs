@@ -13,6 +13,7 @@ gpui_kit::assets::icon_assets!(
         Aperture,
         Bell,
         Blend,
+        Box,
         Bookmark,
         BookmarkPlus,
         Bug,

@@ -10,10 +10,10 @@ expect engine: Print
 expect negative: crosstalk=0.70
 expect exposure=+0.00
 click-id mode-edit
-click-id tab-develop
+open-tool light
 drag-id slider-exp 26 0
 idle 30
-click-id devgroup-color
+open-tool balance
 drag-id slider-red 20 0
 idle 30
 expect-not exposure=+0.00
@@ -24,7 +24,7 @@ keys secondary-z secondary-z
 idle 30
 expect exposure=+0.00
 expect balance=[+0.000, +0.000, +0.000]
-click-id devgroup-color
+open-tool negative
 scroll-to ref-match
 expect-visible ref-match
 expect-visible ref-match-roll
@@ -88,6 +88,7 @@ wait-for failed
 expect does not line up
 expect exposure=+0.00
 # A match takes a LUT off: the fit is of the picture without one. One undo brings both back.
+open-tool lut
 scroll-to lut-menu
 click-id lut-menu
 wait 200
@@ -95,6 +96,7 @@ answer "tests/ui/fixtures/warm-fade.cube"
 click-id lut-load
 wait-for lut: warm-fade 100% missing=false
 idle 30
+open-tool negative
 scroll-to ref-match
 answer out:reference.tif
 click-id ref-match

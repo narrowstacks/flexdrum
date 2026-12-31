@@ -201,6 +201,8 @@
 //! bounds in window coordinates while drawing, scrolling included.
 //!   click-id ID [MODS]     click the center of element ID; waits up to 10 s for it to be drawn, and
 //!                          scrolls its panel first when needed
+//!   open-tool ID           open a tool of Edit, or Info, from the rail (`curves`, `info`): click its
+//!                          entry, unless it is open (a click would close it)
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn (within 10 s) and its center is inside its clipping panel
 //!   expect-whole ID        fail unless ID is drawn and no part of it is cut off by its clipping panel
@@ -972,6 +974,17 @@ impl Harness {
                 let m = Self::modifiers(parts)?;
                 let placed = self.reveal(id)?;
                 self.click_at(placed.bounds.center(), m);
+            }
+            "open-tool" => {
+                let id = rest.trim();
+                let open = self
+                    .cx
+                    .read(|cx| self.entity.read(cx).rail_entry_open(id))
+                    .ok_or_else(|| format!("open-tool: no entry {id}"))?;
+                if !open {
+                    let at = self.reveal(&format!("rail-{id}"))?.bounds.center();
+                    self.click_at(at, Modifiers::default());
+                }
             }
             "right-click-id" => {
                 let at = self.reveal(rest.trim())?.bounds.center();

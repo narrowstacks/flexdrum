@@ -4,8 +4,7 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
-click-id devgroup-detail
+open-tool dust
 scroll-to dust-on
 expect-visible dust-on
 wait 500

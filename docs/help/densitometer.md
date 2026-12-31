@@ -33,7 +33,7 @@ To go back after a change of the picture, select **Edit > Undo**.
 
 ## Compare the contrast
 
-**Range of the points** is the density between the thinnest and the densest point. Put one point in the darkest part with detail and one point in the lightest part with detail. A negative with a large range has much contrast. The **Info** tab shows the lowest and the highest density of the full frame.
+**Range of the points** is the density between the thinnest and the densest point. Put one point in the darkest part with detail and one point in the lightest part with detail. A negative with a large range has much contrast. **Info** in **Edit** shows the lowest and the highest density of the full frame.
 
 The sign ≤ means that the scan is clipped, so the film is clearer than the value. The sign > means that the film is too dense for the scanner to measure.
 

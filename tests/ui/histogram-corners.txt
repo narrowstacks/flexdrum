@@ -9,7 +9,6 @@ keys alt-secondary-2
 idle 60
 expect histogram=gray
 click-id mode-edit
-click-id tab-develop
 expect-visible hist-lo
 expect-visible hist-hi
 shot histogram-corners-dark.png

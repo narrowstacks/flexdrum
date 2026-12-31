@@ -1,4 +1,4 @@
-//! Tone tools in the Develop tab: the Levels section of the classic and Print engines (Shadow,
+//! Tone tools in Edit: the Levels section of the classic and Print engines (Shadow,
 //! Midtone and Highlight per channel and the point pickers, with the classic engine's Auto % and
 //! cast removal; the histogram is `levels_editor`), the classic engine's Output levels section and the Curves section (FlexColor's seven gradation curves, for every engine, with a
 //! picker that marks a tone of the picture on the curve). Auto Adjust re-fits the selected crop. The math and the
@@ -849,15 +849,7 @@ impl Workspace {
         let setting = self.docs[i].setting();
         let p = palette(cx);
         let Some(levels) = develop::levels(&setting) else {
-            // Say why Levels is not here, where the help says Tone has it (issue 723).
-            return panel.child(tid(
-                "levels-unavailable",
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .pb_1()
-                    .child(t!("levels-not-on-flat")),
-            ));
+            return panel;
         };
         let classic = develop::engine(&setting) == EngineKind::Classic;
         let (head, open) = self.header_with_help(

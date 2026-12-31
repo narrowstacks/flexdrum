@@ -8,20 +8,28 @@ use super::Workspace;
 use super::help_panel::help_id;
 use super::testid::tid;
 use crate::theme::{effects, palette};
-use crate::widgets::{card, inspector_card};
+use crate::widgets::{RAIL_W, card, inspector_card};
 
 /// Space between the cards and around them.
 pub(super) const GAP: Pixels = px(8.);
-/// The inspector's width (its cards').
+/// The width of the inspector's controls.
 pub(super) const RIGHT_W: Pixels = px(300.);
 /// The floating Preview and Scan card's width, at the viewer's bottom right while the
 /// inspector is hidden in Scan mode.
 pub(super) const SCAN_FLOAT_W: Pixels = px(200.);
 /// From the viewer card's edges to the floating Preview and Scan card: the docked bar's.
 pub(super) const SCAN_FLOAT_INSET: Pixels = crate::widgets::dock::INSET;
+/// The inspector's width in `mode`: Edit has the rail of tools beside it.
+pub(super) fn inspector_w(mode: super::Mode) -> Pixels {
+    match mode {
+        super::Mode::Edit => RIGHT_W + RAIL_W,
+        _ => RIGHT_W,
+    }
+}
+
 /// From the window's right edge to the inspector's left edge, the window margin included.
-pub(super) fn inspector_reach() -> Pixels {
-    GAP * 2. + RIGHT_W
+pub(super) fn inspector_reach(mode: super::Mode) -> Pixels {
+    GAP * 2. + inspector_w(mode)
 }
 
 /// Where Preview and Scan go: under the inspector when it shows, in a floating card over the
@@ -125,9 +133,9 @@ impl Render for Workspace {
             let col = div()
                 .v_flex()
                 .gap(GAP)
-                .child(side_card(r.right()).flex_1().min_h_0())
+                .child(side_card(r.right(mode)).flex_1().min_h_0())
                 .children(footer)
-                .w(RIGHT_W)
+                .w(inspector_w(mode))
                 .flex_shrink_0()
                 .h_full();
             tid("inspector", help_id("inspector", col.id("inspector-help")))

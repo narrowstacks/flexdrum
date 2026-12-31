@@ -6,10 +6,9 @@ dusty-fixture dusty-large.fff
 open out:dusty-large.fff
 idle 60
 click-id mode-edit
-click-id tab-develop
 click-id film-neg
 idle 30
-click-id devgroup-detail
+open-tool dust
 scroll-to ai-dust-get
 click-id ai-dust-get
 idle 30

@@ -3,7 +3,6 @@
 open tests/ui/fixtures/imported.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
 click-id film-neg
 idle 30
 click-id eng-print

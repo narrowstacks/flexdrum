@@ -8,7 +8,6 @@ use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::DevelopGroup;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, checkbox, segment, segmented};
@@ -236,32 +235,8 @@ impl Workspace {
         }
         panel
     }
-    /// The chips that pick the Develop tab's group of tools, over the tools' scroll.
-    pub(in crate::workspace) fn develop_groups(&self, cx: &mut Context<Self>) -> Div {
-        // While the setups show, no group is selected: a click on one shows its tools again.
-        // With no picture open in Edit there is nothing to develop: the chips are disabled.
-        let idle = self.edit_has_nothing();
-        let current = (!self.setups_shelf_open()).then_some(self.settings.develop_group);
-        let mut seg = segmented(cx);
-        for g in DevelopGroup::ALL {
-            seg = seg.child(
-                segment(
-                    SharedString::from(format!("devgroup-{}", g.id())),
-                    &g.label(),
-                    None,
-                    current == Some(g),
-                    idle,
-                    cx,
-                )
-                .when(!idle, |s| {
-                    s.on_click(cx.listener(move |this, _, _, cx| this.set_develop_group(g, cx)))
-                }),
-            );
-        }
-        div().flex_shrink_0().px_3().pt_2().pb_1().child(seg)
-    }
 
-    /// The shelf under the Develop tab's tools, which does not scroll away: Setups (which shows
+    /// The shelf under the tools, which does not scroll away: Setups (which shows
     /// the setups in place of the tools), Reset, and copy and paste of
     /// adjustments.
     pub(in crate::workspace) fn develop_shelf(&self, cx: &mut Context<Self>) -> Stateful<Div> {

@@ -13,7 +13,6 @@ idle 60
 bench library-hover 120 hover 700 150 800
 bench library-scroll 120 scroll 700 500 8
 click-id mode-edit
-click-id tab-develop
 idle 30
 bench exposure-drag 120 drag-id slider-exp 60
 idle 30

@@ -11,7 +11,7 @@ idle 60
 expect selected: Some(1)
 # Push the exposure up so the scan clips: the highlight overlay below then has something to show.
 click-id mode-edit
-click-id tab-develop
+open-tool light
 drag-id slider-exp 60 0
 idle 120
 click-id drawer-toggle
@@ -27,7 +27,7 @@ expect-not navigator: hidden
 expect navigator picture: 266x300
 expect preview hint: false
 shot zoom-100.png
-expect navigator: (0.30,0.39)-(0.53,0.52)
+expect navigator: (0.35,0.39)-(0.57,0.52)
 # The clipping overlays come with the tiles, made of each tile's own pixels: the developed
 # pixels the tiles kept, without developing them again.
 expect tile overlays: shadows=0 highlights=0 dust=0
@@ -48,7 +48,7 @@ expect before tiles: none
 # Dragging pans; the tiles now in view follow.
 drag 700 400 500 300
 idle 60
-expect navigator: (0.34,0.41)-(0.58,0.54)
+expect navigator: (0.39,0.41)-(0.61,0.54)
 expect tiles: all
 # A pan draws the viewer alone, not the other regions, and moves the picture whole: a pan by a
 # fraction of a point leaves its size as it was.
@@ -57,7 +57,7 @@ work-mark
 scroll 500 350 73.3
 expect-work regions 0
 expect-sizes-same viewer-image
-expect navigator: (0.34,0.42)-(0.58,0.55)
+expect navigator: (0.39,0.42)-(0.61,0.55)
 # A click on the navigator's middle centers the view.
 click-id navigator
 expect navigator: (0.38,0.44)-(0.62,0.56)

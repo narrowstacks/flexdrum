@@ -6,7 +6,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
-- **Color balance** is now a tool of its own, first in the **Color** group in Edit. It has a pad to set the temperature and the tint together. **Exposure**, **Contrast** and the other tone sliders are in **Light** ([#933](https://github.com/narrowstacks/flexdrum/pull/933)).
+- Edit has one rail of tools with names, in place of the **Develop**, **Info** and **History** tabs and the **Basic**, **Tone**, **Color** and **Detail** groups. Each tool is one click away, and a dot marks the tools that changed the picture. **History** is in the toolbar and the **View** menu ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- **Color balance** is now a tool of its own in Edit. It has a pad to set the temperature and the tint together. **Exposure**, **Contrast** and the other tone sliders are in **Light** ([#933](https://github.com/narrowstacks/flexdrum/pull/933)).
 - **Autofocus before each scan** is on for new installs. On a real Flextight 848 it made scans sharper or left them the same. If you used an earlier version, your setting stays as it was ([#558](https://github.com/narrowstacks/flexdrum/issues/558)).
 - When the connection to the scanner stops during a preview or a scan and then comes back, Flexdrum tells the scanner to return the film holder ([#147](https://github.com/narrowstacks/flexdrum/issues/147)).
 - Length fields, such as the crop size, also accept a decimal comma, for example "2,5" ([#479](https://github.com/narrowstacks/flexdrum/issues/479)).

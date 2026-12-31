@@ -6,7 +6,6 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 click-id film-pos
 idle 30
 click-id setups-toggle
@@ -76,7 +75,7 @@ expect setups: stored=5
 # from it, with the film and engine chosen for the scan (Print, whose saturation it becomes).
 click-id setup-default-neg
 expect default-=flexcolor/Film Specific/ACME/Acme Color 200
-click-id devgroup-basic
+open-tool film
 scroll-to film-neg
 click-id film-neg
 click-id mode-scan

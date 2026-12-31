@@ -8,7 +8,6 @@ click-id film-pos
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 expect engine: Classic
 expect view color: managed=true display="Flexdrum sRGB" origin=from FLEXDRUM_DISPLAY_PROFILE
 shot viewer-managed.png

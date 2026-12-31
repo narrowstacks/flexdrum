@@ -6,11 +6,10 @@ dusty-fixture dusty-large.fff
 open out:dusty-large.fff
 idle 60
 click-id mode-edit
-click-id tab-develop
 click-id film-neg
 idle 30
-click-id devgroup-detail
 expect ai dust: installed=false error=false hidden=false
+open-tool dust
 scroll-to ai-dust-offer
 expect-visible ai-dust-hide
 shot ai-dust-offer.png

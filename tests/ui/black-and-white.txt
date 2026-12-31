@@ -15,7 +15,7 @@ idle 60
 expect film=BwNegative engine=Print gray=true mix=Luminance histogram=gray
 # Gray from Green in the Adjust panel.
 click-id mode-edit
-click-id tab-develop
+open-tool light
 click-id mix-green
 idle 60
 expect mix=Green
@@ -26,6 +26,7 @@ expect mix=Green
 keys secondary-z secondary-z
 expect mix=Luminance
 # Back to a color positive: RGB again.
+open-tool film
 click-id film-pos
 idle 60
 expect film=Positive engine=Classic gray=false

@@ -1,5 +1,5 @@
-# History is a tab of the inspector in Edit (issue 725), so it takes no room from the viewer. The
-# toolbar button and the View menu's key show it, and go back to the tab that showed before.
+# History shows in the inspector in Edit (issue 725), so it takes no room from the viewer. The
+# toolbar button and the View menu's key show it, and go back to what showed before.
 library-fixture scans
 click-id library
 library-import scans
@@ -9,7 +9,7 @@ click-id lib-open
 wait-for linked doc
 idle 30
 click-id mode-edit
-click-id tab-info
+open-tool info
 expect tab=Info
 click-id toggle-history
 expect tab=History
@@ -34,12 +34,14 @@ click-id toolbar-help
 expect-visible help-panel
 expect-visible history
 shot history-tab-help.png
-# Each tab keeps its scroll position, so History opens at its top.
-click-id tab-develop
-click-id devgroup-detail
+# The tools and History each keep their scroll position, so History opens at its top.
+open-tool sharpening
+click-id tool-pin-sharpening
+open-tool dust
 click-id dust-on
 idle 30
-scroll 1290 500 120
+scroll-to section-sharpening
+scroll 1290 500 60
 idle 10
 expect inspector pinned: Sharpening
 click-id toggle-history

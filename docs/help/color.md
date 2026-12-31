@@ -1,13 +1,13 @@
 ---
 title: Color and color management
-description: Selective color in the Develop tab, and how Flexdrum shows and exports color.
+description: Selective color in Edit, and how Flexdrum shows and exports color.
 section: film
 order: 20
 elements: section-color
 ---
 ## Selective color
 
-The **Color** section of the **Develop** tab is the FlexColor selective color correction.
+The **Color** tool in **Edit** is the FlexColor selective color correction.
 
 1. Select a hue. To find the hue of a color in the picture, use the picker.
 2. Add or remove each color in that hue.

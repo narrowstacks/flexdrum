@@ -10,10 +10,9 @@ expect-visible histogram-strip
 expect-hidden histogram-pinned
 expect-hidden histogram-float
 click-id mode-edit
-click-id tab-develop
 expect-visible histogram-pinned
 click-id mode-edit
-click-id tab-info
+open-tool info
 expect-visible histogram-pinned
 click-id mode-scan
 expect-hidden histogram-pinned
@@ -29,7 +28,6 @@ expect histogram=false
 expect-hidden histogram-pinned
 expect-hidden section-histogram
 click-id mode-edit
-click-id tab-develop
 expect-hidden histogram-pinned
 click-id toggle-histogram
 expect histogram=true

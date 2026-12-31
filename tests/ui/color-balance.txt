@@ -1,14 +1,14 @@
-# Color balance is a tool of its own, first in the Color group: the pad and the Temperature and
+# Color balance is a tool of its own: the pad and the Temperature and
 # Tint sliders share their values, a drag is one undo step, a double-click resets both, and the
 # arrow keys move the point one slider step.
 sim
 idle 60
 expect engine: Print
 click-id mode-edit
-click-id tab-develop
+open-tool light
 expect-visible section-light
 expect-hidden slider-temp
-click-id devgroup-color
+open-tool balance
 expect-visible section-balance
 expect balance=[+0.000, +0.000, +0.000]
 expect undo=0
@@ -45,20 +45,22 @@ click-id reset-tint
 idle 30
 expect balance=[+0.000, +0.000, +0.000]
 # FlexColor has the saturation, the picker and the presets here, but no temperature.
-click-id devgroup-basic
+open-tool film
 click-id eng-classic
 idle 30
-click-id devgroup-color
+open-tool balance
 expect-visible slider-sat
 expect-visible wb-pick
 expect-visible neutral-save
 expect-hidden balance-pad
 shot color-balance-flexcolor.png
 # A gray picture has no color to balance: the gray mix is in Light.
-click-id devgroup-basic
+open-tool film
 click-id film-bw
 click-id eng-print
 idle 30
+open-tool light
 expect-visible mix-lum
-click-id devgroup-color
-expect-hidden section-balance
+open-tool balance
+expect-visible tool-unavailable-balance
+expect-hidden balance-pad

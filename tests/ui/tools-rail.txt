@@ -1,0 +1,52 @@
+# The rail of tools in Edit: a click opens a tool and closes an open one, a dot marks a tool with
+# changes, a tool that has nothing to change still opens and says why, Up and Down move along the
+# rail, and it scrolls in a low window.
+sim
+idle 60
+expect-hidden tools-rail
+click-id mode-edit
+expect tools: current=film
+# A dot for a change, and none after its reset.
+expect-hidden rail-light-dot
+click-id rail-light
+expect-hidden section-film
+drag-id slider-exp 30 0
+idle 30
+expect-visible rail-light-dot
+expect-hidden rail-balance-dot
+click-id reset-exp
+idle 30
+expect-hidden rail-light-dot
+# A click on the open tool closes it, and the inspector says what to do.
+click-id rail-light
+expect tools: current=- kept=[]
+expect-visible no-tool-open
+# Selective color is for the FlexColor conversion only.
+click-id rail-color
+expect-visible tool-unavailable-color
+hover-id rail-color
+wait 900
+shot tools-rail-unavailable.png
+# Info, and back to the tools.
+click-id rail-info
+expect tab=Info
+expect-visible section-info
+click-id rail-info
+expect tab=Develop
+expect-visible tool-unavailable-color
+# A new conversion marks Film.
+click-id rail-film
+click-id eng-flat
+idle 30
+expect-visible rail-film-dot
+# The keyboard: Shift+Tab reaches the rail, the arrow keys move along it and Enter opens the tool.
+keys shift-tab
+shot tools-rail-tab.png
+keys down down enter
+expect tools: current=balance
+keys down
+shot tools-rail-focus.png
+keys enter
+expect tools: current=levels
+keys up up space
+expect tools: current=light

@@ -22,7 +22,7 @@ impl Workspace {
             && self.selected.is_none()
     }
 
-    /// Edit with no picture open: nothing to develop, so the Develop tab's group chips, film
+    /// Edit with no picture open: nothing to develop, so the film
     /// type and conversion are drawn disabled.
     pub(super) fn edit_has_nothing(&self) -> bool {
         self.mode() == super::Mode::Edit && self.selected.is_none()

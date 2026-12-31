@@ -4,10 +4,9 @@
 open tests/ui/fixtures/dusty.tif
 idle 30
 click-id mode-edit
-click-id tab-develop
 click-id film-pos
 idle 30
-click-id devgroup-detail
+open-tool dust
 click-id dust-on
 idle 30
 click-id dust-show

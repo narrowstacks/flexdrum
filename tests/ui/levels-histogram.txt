@@ -4,11 +4,10 @@
 sim
 idle 60
 click-id mode-edit
-click-id tab-develop
 click-id film-neg
 click-id eng-print
 idle 30
-click-id devgroup-tone
+open-tool levels
 expect-visible levels-editor
 expect levels: shadow=[0, 0, 0, 0] highlight=[255, 255, 255, 255] midtone=100
 shot levels-print-start.png
@@ -31,11 +30,13 @@ expect-not neutral=[128,
 expect , 128, 128] auto=
 shot levels-print-red.png
 # The curve works on what the levels give.
+open-tool curves
 scroll-to curve-editor
 drag-id curve-editor 0 -30
 idle 30
 expect curves: 0,0;128,
 shot levels-print-curve.png
+open-tool levels
 scroll-to levels-editor
 click-id lvl-ch-rgb
 # The switch keeps the values.
@@ -55,19 +56,19 @@ idle 30
 expect levels: shadow=[0, 0, 0, 0] highlight=[255, 255, 255, 255] midtone=100
 expect neutral=[128, 128, 128]
 # FlexColor has its own levels, which its fit sets.
-click-id devgroup-basic
+open-tool film
 click-id eng-classic
 idle 30
-click-id devgroup-tone
 expect-not highlight=[255, 255, 255, 255]
+open-tool levels
 drag-id levels-handle-mid -20 0
 idle 30
 expect-not midtone=100
 shot levels-flexcolor.png
 # Flat has none, and says so.
-click-id devgroup-basic
+open-tool film
 click-id eng-flat
 idle 30
-click-id devgroup-tone
-expect-visible levels-unavailable
+open-tool levels
+expect-visible tool-unavailable-levels
 expect-hidden levels-editor

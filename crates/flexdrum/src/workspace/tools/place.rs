@@ -1,5 +1,5 @@
-//! Where the tools of Edit are: in the inspector's group of tools, kept open at its top, or out
-//! in a card over the picture. The rules, without GPUI.
+//! Where the tools of Edit are: one from the rail at a time, some kept open at the top of the
+//! inspector, and some out in cards over the picture. The rules, without GPUI.
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -14,8 +14,8 @@ const STEP: (f32, f32) = (28., 44.);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// With the other tools: it shows when its group does.
-    Group,
+    /// Under the kept tools, while it is the one the rail shows.
+    Rail,
     Kept,
     Card,
 }
@@ -28,10 +28,14 @@ pub struct ToolCard {
     pub y: f32,
 }
 
-/// The tools that stay open, whatever group of tools shows.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// The tools that are open.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OpenTools {
+    /// The one from the rail, under the kept ones. It can be kept or in a card too: then it shows
+    /// there only.
+    #[serde(deserialize_with = "known_one")]
+    pub current: Option<Tool>,
     /// At the top of the inspector, in this order.
     #[serde(deserialize_with = "known")]
     pub kept: Vec<Tool>,
@@ -39,6 +43,21 @@ pub struct OpenTools {
     /// back to its kept place.
     #[serde(deserialize_with = "known")]
     pub cards: Vec<ToolCard>,
+}
+
+impl Default for OpenTools {
+    fn default() -> Self {
+        OpenTools {
+            current: Some(Tool::Film),
+            kept: Vec::new(),
+            cards: Vec::new(),
+        }
+    }
+}
+
+fn known_one<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Tool>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
 }
 
 /// The entries of a list that this version knows, so a tool of a later version does not lose the
@@ -60,7 +79,7 @@ impl OpenTools {
         } else if self.kept.contains(&t) {
             Place::Kept
         } else {
-            Place::Group
+            Place::Rail
         }
     }
 
@@ -76,10 +95,35 @@ impl OpenTools {
             .filter(|&t| self.place(t) == Place::Kept)
     }
 
-    /// The pin in a tool's title: keeps it open, after the ones kept before it, or lets it go.
+    /// The tools in the inspector, from its top.
+    pub fn in_inspector(&self) -> impl Iterator<Item = Tool> {
+        let below = self.current.filter(|&t| self.place(t) == Place::Rail);
+        self.at_top().chain(below)
+    }
+
+    /// Opens a tool: a card comes to the front, a kept tool is open already, and any other takes
+    /// the place under the kept ones.
+    pub fn open(&mut self, t: Tool) {
+        match self.place(t) {
+            Place::Card => self.raise(t),
+            Place::Kept => {}
+            Place::Rail => self.current = Some(t),
+        }
+    }
+
+    /// Closes a tool wherever it is, also a kept one.
+    pub fn close(&mut self, t: Tool) {
+        self.cards.retain(|c| c.tool != t);
+        self.kept.retain(|&k| k != t);
+        self.current = self.current.filter(|&c| c != t);
+    }
+
+    /// The pin in a tool's title: keeps it open, after the ones kept before it, or lets it go. A
+    /// tool that is let go closes, unless nothing else is open under the kept ones.
     pub fn toggle_kept(&mut self, t: Tool) {
         if self.kept.contains(&t) {
             self.kept.retain(|&k| k != t);
+            self.current.get_or_insert(t);
         } else {
             self.kept.push(t);
         }
@@ -116,8 +160,10 @@ impl OpenTools {
         self.cards.push(ToolCard { tool: t, x, y });
     }
 
+    /// Puts a card's tool back in the inspector: in its kept place, or under the kept ones.
     pub fn put_back(&mut self, t: Tool) {
         self.cards.retain(|c| c.tool != t);
+        self.open(t);
     }
 
     pub fn move_card(&mut self, t: Tool, (x, y): (f32, f32)) {
@@ -154,7 +200,7 @@ mod tests {
         assert!(
             super::super::TOOLS
                 .iter()
-                .all(|d| o.place(d.tool) == Place::Group)
+                .all(|d| o.place(d.tool) == Place::Rail)
         );
     }
 
@@ -166,7 +212,36 @@ mod tests {
         assert_eq!(o.kept, [Tool::Curves, Tool::Balance]);
         o.toggle_kept(Tool::Curves);
         assert_eq!(o.kept, [Tool::Balance]);
-        assert_eq!(o.place(Tool::Curves), Place::Group);
+        assert_eq!(o.place(Tool::Curves), Place::Rail);
+    }
+
+    #[test]
+    fn the_rail_shows_one_tool_under_the_kept_ones() {
+        let mut o = OpenTools::default();
+        o.toggle_kept(Tool::Curves);
+        o.open(Tool::Light);
+        o.open(Tool::Dust);
+        let shown = |o: &OpenTools| o.in_inspector().collect::<Vec<_>>();
+        assert_eq!(shown(&o), [Tool::Curves, Tool::Dust]);
+        // A kept tool is open already.
+        o.open(Tool::Curves);
+        assert_eq!(shown(&o), [Tool::Curves, Tool::Dust]);
+        o.close(Tool::Dust);
+        assert_eq!(shown(&o), [Tool::Curves]);
+        o.close(Tool::Curves);
+        assert!(shown(&o).is_empty() && o.kept.is_empty());
+    }
+
+    #[test]
+    fn a_tool_that_is_let_go_closes_unless_it_is_the_only_one() {
+        let mut o = OpenTools::default();
+        o.toggle_kept(Tool::Curves);
+        o.toggle_kept(Tool::Curves);
+        assert_eq!(o.current, Some(Tool::Film));
+        o.toggle_kept(Tool::Curves);
+        o.close(Tool::Film);
+        o.toggle_kept(Tool::Curves);
+        assert_eq!(o.current, Some(Tool::Curves));
     }
 
     #[test]
