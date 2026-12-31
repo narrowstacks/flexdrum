@@ -261,6 +261,12 @@ impl OpenDoc {
         &self.view
     }
 
+    /// Puts the working copy in place of the small preview that the scan opened with. Not an edit:
+    /// both are the same scan.
+    pub fn set_view(&mut self, view: Arc<Image>) {
+        self.view = view;
+    }
+
     /// The full pixels' handle, to keep them in memory once read back or to record where they
     /// were written (`ScanPixels`). Not an edit: pixels never change.
     pub fn pixels_mut(&mut self) -> &mut flexdrum_imaging::document::ScanPixels {

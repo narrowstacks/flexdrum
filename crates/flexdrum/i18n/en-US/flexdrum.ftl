@@ -2183,6 +2183,9 @@ viewer-crop-rotate-left = Rotate this crop's scan left
 viewer-crop-rotate-right = Rotate this crop's scan right
 viewer-crop-flip = Flip this crop's scan left to right
 viewer-rendering = Rendering...
+viewer-loading-full = The full picture loads. Until then, you see a smaller one.
+viewer-loading-failed = Cannot read the full scan: { $error }. You see the small preview stored in the file. If a new try does not help, close the scan and open it again.
+viewer-loading-retry = Cannot load the full scan. Try again
 viewer-preview-rotate-left = Rotate preview left
 viewer-preview-rotate-right = Rotate preview right
 viewer-preview-flip = Flip preview left to right
@@ -3287,6 +3290,7 @@ docs-closed = Closed { $count ->
     [one] { $count } document
    *[other] { $count } documents
 }
+status-not-loaded = No change: { $name } is not fully loaded. Wait until the full picture shows, then try again.
 docs-read-failed = Cannot read the full scan of { $name }: { $error }
 docs-open = Open
 docs-open-failed = Cannot open { $path }: { $error }

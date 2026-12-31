@@ -89,6 +89,9 @@ pub(super) struct LibraryUi {
     /// Scans being opened, with the export each is opened from: a second Enter or click while
     /// the file loads must not open it twice.
     opening: HashMap<i64, Option<super::roundtrip::ExportLink>>,
+    /// The one of them asked for last, which shows when it opens; None once another picture or mode
+    /// was selected.
+    pub(super) next: Option<i64>,
     /// The cache folder (scans' views and focus maps; see `scan_cache`).
     pub(super) cache: Arc<flexdrum_library::Cache>,
     /// Why the library could not be opened (rolls then stay in JSON files).
@@ -200,6 +203,7 @@ impl LibraryUi {
             lib,
             reader,
             opening: HashMap::new(),
+            next: None,
             cache: Arc::new(flexdrum_library::Cache::new(config.cache(), cache_cap)),
             error,
             filter: Filter::default(),
@@ -424,6 +428,7 @@ impl Workspace {
         if self.settings.mode == mode {
             return;
         }
+        self.library.next = None;
         self.close_survey(cx);
         self.end_cropping(cx);
         self.show_all_tools(|_| true, cx);
@@ -973,6 +978,7 @@ impl Workspace {
         let Some(held) = self.read_file(&row.path, cx) else {
             return;
         };
+        self.library.next = Some(scan);
         if let Some(waiting) = self.library.opening.get_mut(&scan) {
             if link.is_some() {
                 *waiting = link;
@@ -989,7 +995,7 @@ impl Workspace {
             task,
             cx,
             move || {
-                let shown = scan_cache::open(&path, store.as_ref(), side)?;
+                let shown = scan_cache::open_quick(&path, store.as_ref(), side)?;
                 let history = lib
                     .history(scan)
                     .map_err(|e| flexdrum_imaging::Error::Format(e.to_string()))?;
@@ -998,6 +1004,8 @@ impl Workspace {
             move |w, loaded, cx| {
                 let _held = held;
                 let link = w.library.opening.remove(&scan).flatten();
+                // Clicks on several scans open them all, and the last one shows.
+                let shows = w.library.next == Some(scan);
                 match loaded {
                     Ok((shown, history)) => {
                         let id = w.alloc_doc();
@@ -1006,9 +1014,14 @@ impl Workspace {
                         w.docs.push(d);
                         let i = w.docs.len() - 1;
                         w.link_doc(i, scan, history, &row);
-                        w.set_mode(super::mode::OPENED, cx);
-                        w.select(Some(i), cx);
-                        w.status = t!("status-library-opened", name = row.title());
+                        if shows {
+                            w.set_mode(super::mode::OPENED, cx);
+                            w.select(Some(i), cx);
+                            w.status = t!("status-library-opened", name = row.title());
+                        } else {
+                            // Its filmstrip cell shows it.
+                            w.ensure_render(i, cx);
+                        }
                         w.remember_recent(row.path.clone(), cx);
                         if let Some(l) = link {
                             w.attach_export(id, l, cx);
@@ -1046,8 +1059,9 @@ impl Workspace {
         let shown = self
             .docs
             .iter()
-            .find(|d| d.id == doc)
+            .find(|d| d.id == doc && !d.quick)
             .map(|d| (d.view().clone(), d.focus.clone()));
+        let was_quick = shown.is_none();
         cx.spawn(async move |this, cx| {
             let got = cx
                 .background_executor()
@@ -1069,6 +1083,10 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| match got {
                 Ok((scan, history, row)) => {
                     w.library.linking.remove(&doc);
+                    // The full picture's view landed before the library knew the file.
+                    if was_quick && let Some(i) = w.docs.iter().position(|d| d.id == doc) {
+                        w.keep_view(i, cx);
+                    }
                     if let Some(i) = w.docs.iter().position(|d| d.id == doc)
                         && !w.library.is_linked(doc)
                     {

@@ -405,7 +405,7 @@ impl Workspace {
             let p = path.clone();
             let loaded = cx
                 .background_executor()
-                .spawn(async move { crate::scan_cache::open(&p, None, side) })
+                .spawn(async move { crate::scan_cache::open_quick(&p, None, side) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 match loaded {

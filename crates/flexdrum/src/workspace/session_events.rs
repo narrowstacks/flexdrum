@@ -277,7 +277,12 @@ impl Workspace {
                         self.engine = flexdrum_imaging::develop::engine(&s);
                         self.film = flexdrum_imaging::develop::film(&s);
                     }
-                    None => self.select(Some(0), cx),
+                    None => {
+                        // A scan on its way from the Library still shows when it is there.
+                        let coming = self.library.next;
+                        self.select(Some(0), cx);
+                        self.library.next = coming;
+                    }
                 }
                 self.tell_for(t!("status-preview-ready"), super::Mode::Scan);
                 // Until something else takes the line, it follows the crops (issue 714). Notes
@@ -303,7 +308,7 @@ impl Workspace {
                 }
                 self.set_job(job, JobState::Scanning, now);
                 // Its rows arrive from now on: room for them before they do.
-                self.trim_pixels();
+                self.trim_pixels(cx);
             }
             // The session's link to a scanner host keeps it (for a partial scan, #307).
             Event::JobScanning { .. } => {}
@@ -368,7 +373,7 @@ impl Workspace {
                 image,
                 info,
                 rows,
-            } => self.on_partial(job, name, image, info, rows),
+            } => self.on_partial(job, name, image, info, rows, cx),
             Event::JobFailed { job, error } => {
                 self.end_live(LiveTarget::Job(job));
                 let (state, status) = job_failed(&self.job_label(job), error);
@@ -626,7 +631,7 @@ impl Workspace {
                         Err((msg, _)) => d.save_failed(msg.clone()),
                     }
                 }
-                w.trim_pixels();
+                w.trim_pixels(cx);
                 if let Ok((path, hashes)) = &result {
                     w.library_attach(id, path.clone(), now, Some(hashes.clone()), cx);
                 }

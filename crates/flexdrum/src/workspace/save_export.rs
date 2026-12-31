@@ -157,7 +157,7 @@ impl Workspace {
                         d.wrote(&path, Flavor::Flexdrum);
                     }
                 }
-                w.trim_pixels();
+                w.trim_pixels(cx);
                 if result.is_ok() {
                     w.mark_saved(id, &path, cx);
                 }

@@ -150,7 +150,7 @@ impl Workspace {
                 })
                 .await;
             #[cfg(feature = "ui-test")]
-            super::render_hold::released().await;
+            super::render_hold::RENDERS.released().await;
             let (r, thumb) = r;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
@@ -194,7 +194,12 @@ impl Workspace {
                         d.dust_for = None;
                     }
                     d.view_cache = cache;
-                    d.rendered_key = key;
+                    // The full picture's view came meanwhile: this one is of the stored preview.
+                    d.rendered_key = if Arc::ptr_eq(&shown, d.view()) {
+                        key
+                    } else {
+                        0
+                    };
                     d.full_dust.rendered(&mut d.rendered_key);
                     // Settings may have moved on while this rendered, or the drag ended.
                     w.ensure_render(i, cx);
@@ -409,6 +414,7 @@ impl Workspace {
             .clone()
             .filter(|_| kind == BeforeKind::Reference);
         // A reference has no more pixels than it shows, so no tiles.
+        let shown = view.clone();
         let tiles_of = reference.is_none().then(|| {
             (
                 render::view_key(&setting, &color, false),
@@ -435,6 +441,7 @@ impl Workspace {
                     let current = w.view_color().key() == color_key && w.before_kind_of(i) == kind;
                     let d = &mut w.docs[i];
                     d.rendering_before = false;
+                    let current = current && Arc::ptr_eq(&shown, d.view());
                     if current && before_of(d) == want {
                         d.before = Some(image);
                         d.before_for = Some(want);

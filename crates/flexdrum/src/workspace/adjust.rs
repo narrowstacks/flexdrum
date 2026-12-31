@@ -102,6 +102,13 @@ impl Workspace {
             return self.apply_match_amount(step, cx);
         }
         let v = self.sliders[&id].read(cx).value().start();
+        if id == KnobId::DarkDetail
+            && let Some(i) = self.selected
+            && develop::needs_shadow_noise(&self.docs[i].setting())
+            && self.lacks_full_view(&[i], cx)
+        {
+            return;
+        }
         // A slide saved before Dark detail existed has no measured noise yet.
         let measured = (id == KnobId::DarkDetail)
             .then(|| self.with_shadow_noise())
@@ -179,6 +186,9 @@ impl Workspace {
 
     /// Picks a film type by hand: this also ends film type Auto.
     pub(super) fn set_film(&mut self, f: Film, cx: &mut Context<Self>) {
+        if self.film != f && self.selection_lacks_full_view(cx) {
+            return;
+        }
         let was_auto = self.film_auto;
         self.film_auto = false;
         self.film_guess = None;
@@ -304,9 +314,12 @@ impl Workspace {
     }
 
     pub(super) fn set_engine(&mut self, e: EngineKind, cx: &mut Context<Self>) {
+        let same = self.engine == e;
+        if !same && self.selection_lacks_full_view(cx) {
+            return;
+        }
         // The last choice counts, also when it is what the picture has.
         self.default_engine_changed = false;
-        let same = self.engine == e;
         self.engine = e;
         self.remember_engine();
         if same {

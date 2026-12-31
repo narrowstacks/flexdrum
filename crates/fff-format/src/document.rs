@@ -99,6 +99,23 @@ impl PreviewDeveloper for Uncorrected {
     }
 }
 
+/// IFD2 of a 3F, its uncorrected preview, as linear 14-bit.
+fn linear_preview(t: &mut tiff::TiffFile) -> Result<Image> {
+    let u = t.read_pixels(2)?;
+    if u.samples != 3 || u.bits != 16 {
+        return Err(Error::Format("unexpected preview layout".into()));
+    }
+    // IFD2 holds v*4 + (v >> 12) of the gamma-2 14-bit values, so v >> 2 recovers them.
+    // FlexColor skips the shift when IFD2 carries SMinSampleValue (0x0154), but only camera
+    // files (device type 1) write that tag; scanner 3F files never do (docs/re/3f-format.md
+    // 5.3, and a real Flextight 848 file has no 0x0154 in IFD2), so no special case is needed.
+    Ok(Image {
+        width: u.width,
+        height: u.height,
+        data: u.data.iter().map(|&v| gamma2_to_linear(v >> 2)).collect(),
+    })
+}
+
 /// FlexColor's preview IFD size for a scan of `width` x `height` (`CCaptureFlow::CalcPreviewResize`
 /// 0x28cb74 and `PreviewWidth`/`PreviewHeight`): a divisor `max(w, h) / 800 + 1`, rounded
 /// up to even, applied to both sides with integer division. 7153 x 8873 gives 596 x 739, as in the
@@ -867,27 +884,23 @@ impl ScanDocument {
             return Err(Error::Format("file has no FlexColor preview IFDs".into()));
         }
         let c = t.read_pixels(1)?;
-        let u = t.read_pixels(2)?;
-        if c.samples != 3 || u.samples != 3 || c.bits != 8 || u.bits != 16 {
+        if c.samples != 3 || c.bits != 8 {
             return Err(Error::Format("unexpected preview layout".into()));
         }
-        // IFD2 holds v*4 + (v >> 12) of the gamma-2 14-bit values, so v >> 2 recovers them.
-        // FlexColor skips the shift when IFD2 carries SMinSampleValue (0x0154), but only camera
-        // files (device type 1) write that tag; scanner 3F files never do (docs/re/3f-format.md
-        // 5.3, and a real Flextight 848 file has no 0x0154 in IFD2), so no special case is needed.
-        let lin = u.data.iter().map(|&v| gamma2_to_linear(v >> 2)).collect();
         Ok((
             Image {
                 width: c.width,
                 height: c.height,
                 data: c.data.iter().map(|&v| v << 6).collect(),
             },
-            Image {
-                width: u.width,
-                height: u.height,
-                data: lin,
-            },
+            linear_preview(&mut t)?,
         ))
+    }
+
+    /// The uncorrected preview of [`ScanDocument::read_previews`] alone: a small linear copy of the
+    /// whole scan (about 1000 pixels long), read without the scan's own pixels.
+    pub fn read_linear_preview(path: &Path) -> Result<Image> {
+        linear_preview(&mut tiff::TiffFile::open(path)?)
     }
 
     /// Imports a plain 16-bit RGB TIFF whose pixels are scan data in a known encoding, e.g. a 3F
