@@ -383,6 +383,10 @@ fn fit_negative(
         (p, &sample.pictures[..])
     };
     p.rebate_base = sample.base.is_some();
+    // A roll's base that is passed in can be an estimate, so its frames stay as the roll is.
+    if base.is_none() && sample.base.is_some() {
+        p.keep_rebate();
+    }
     if film == Film::ColorNegative {
         p.level_grays(regions);
         p.limit_stretch();
@@ -1667,9 +1671,9 @@ pub fn develop_repaired(
 
 /// The setting of a flat positive (docs/roadmap/flat-positive-output.md): the Flat engine with
 /// the setting's fit, exposure, balance, saturation, crosstalk and faded-dye restoration (a
-/// classic setting is fitted afresh), its black and white moved apart until next to nothing clips
-/// in `linear` (the scan), and no levels, curves, sharpening or LUT, which belong to the editor it is
-/// graded in. Dust repair and orientation stay. A slide fitted afresh is fitted on the pictures that
+/// classic setting is fitted afresh), its black and white moved apart until next to nothing of the
+/// picture clips in `linear` (the scan), and no levels, curves, sharpening or LUT, which belong to the
+/// editor it is graded in. Dust repair and orientation stay. A fresh fit reads the pictures that
 /// `hints` find.
 pub fn flat_positive(
     s: &ImageSetting,
@@ -1678,7 +1682,7 @@ pub fn flat_positive(
 ) -> Result<(ImageSetting, negative::FlatFit)> {
     let flat = |c: EngineChoice| match c {
         EngineChoice::Modern(p) => {
-            let (p, f) = p.flat_unclipped(linear);
+            let (p, f) = p.flat_unclipped(linear, film(s));
             Some((EngineChoice::Modern(p), f))
         }
         EngineChoice::Slide(p) => {
@@ -1690,11 +1694,6 @@ pub fn flat_positive(
     let (choice, flat) = match flat(choice(s)) {
         Some(f) => f,
         None => {
-            let hints = if film(s).is_positive() {
-                hints
-            } else {
-                FitHints::default()
-            };
             let fitted = fit_with(s.clone(), EngineKind::Flat, linear, false, hints)?;
             flat(self::choice(&fitted)).expect("a setting fitted for Flat has parameters")
         }

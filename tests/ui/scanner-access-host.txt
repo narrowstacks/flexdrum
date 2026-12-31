@@ -1,0 +1,38 @@
+# A scanner host on Linux may not search for its scanner, or use it: the status line says so, and the
+# toolbar and Settings > Connect give the command to run on the host.
+host-start TEST1-SECRT-FOR22-THE33-HOST4
+expect saved=1
+expect-hidden access-button
+host-access search
+expect status: Cannot connect: the host found no scanner, and Linux does not let it search
+expect-visible access-button
+click-id access-button
+expect-visible access-command
+expect-hidden access-hide
+shot scanner-access-host-toolbar.png
+click-id access-copy
+expect scanner access: missing=false copied=true host=true
+keys escape
+keys secondary-,
+click-id pref-pane-connect
+expect-visible pref-access
+shot scanner-access-host-settings.png
+scroll-to pref-net-secret
+click-id pref-net-secret
+type TEST1-SECRT-FOR22-THE33-HOST4
+keys escape
+host-access use
+expect status: Cannot connect: Linux does not let the host use its scanner
+# The next connection starts clean.
+click-id dev-net
+wait-for connected: Imacon Flextight 848
+expect scanner access: missing=false copied=false host=false
+expect-hidden access-button
+# A scanner on this computer ends it too, and the welcome guide never gives the host's command.
+click-id disconnect
+wait-for connected: no
+host-access use
+expect scanner access: missing=false copied=false host=true
+click-id empty-sim
+wait-for connected: Imacon Flextight 848
+expect scanner access: missing=false copied=false host=false
