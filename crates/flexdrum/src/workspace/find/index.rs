@@ -52,17 +52,33 @@ pub enum Picture<'a> {
     Open(&'a ImageSetting),
 }
 
-/// A slider that a tool shows for one channel. The slider of all channels stands for it.
-fn of_one_channel(k: &Knob) -> bool {
-    matches!(k.section, Section::Levels | Section::OutputLevels)
-        && ["-r", "-g", "-b"].iter().any(|c| k.test_id.ends_with(c))
+/// The tab of Levels with a slider of one channel: red, green and blue are 1 to 3, and 0 has the
+/// sliders of all channels. None: the slider is not in a tab.
+pub fn levels_tab(k: &Knob) -> Option<usize> {
+    let tabs = matches!(k.section, Section::Levels | Section::OutputLevels);
+    tabs.then(|| {
+        let one = ["-r", "-g", "-b"]
+            .iter()
+            .position(|c| k.test_id.ends_with(c));
+        one.map_or(0, |c| c + 1)
+    })
+}
+
+/// Whether another slider of the same name stands for this one: that of all channels, or of red
+/// for the neutral point, which each channel has for itself.
+fn has_a_stand_in(k: &Knob) -> bool {
+    match levels_tab(k) {
+        Some(0) | None => false,
+        Some(_) => k.id != KnobId::NeutralRed,
+    }
 }
 
 fn why_no_slider(k: &Knob, tool: Tool, s: &ImageSetting) -> Option<String> {
     if let Some(why) = why_not(tool, Some(s)) {
         return Some(why.text());
     }
-    if k.shows(s) {
+    // The strength of a LUT and of a match shows when there is one: the tool is where to add it.
+    if k.shows(s) || matches!(k.id, KnobId::LutAmount | KnobId::MatchAmount) {
         return None;
     }
     let positives = matches!(k.id, KnobId::DarkDetail | KnobId::FadeRestore);
@@ -125,7 +141,7 @@ pub fn places(picture: &Picture) -> Vec<Entry> {
         Goal::Section(Tool::Levels, "OutputLevels"),
     ));
     let mut sliders: Vec<Entry> = Vec::new();
-    for k in KNOBS.iter().filter(|k| !of_one_channel(k)) {
+    for k in KNOBS.iter().filter(|k| !has_a_stand_in(k)) {
         let tool = Tool::of_knob(k, engine);
         let why = match setting {
             Some(s) => why_no_slider(k, tool, s),
@@ -211,11 +227,12 @@ pub fn search(entries: &[Entry], typed: &str) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, Goal, Picture, places, search};
+    use super::{Entry, Goal, Picture, Tool, levels_tab, places, search};
+    use flexdrum_imaging::develop;
     use flexdrum_imaging::image::Image;
+    use flexdrum_imaging::knobs::{KnobId, knob};
     use flexdrum_imaging::settings::ImageSetting;
     use flexdrum_imaging::workflow::{self, EngineKind, Film};
-    use flexdrum_imaging::{develop, knobs::KnobId};
 
     fn setting(film: Film, engine: EngineKind) -> ImageSetting {
         let image = Image::from_interleaved(64, vec![9000; 64 * 64 * 3]);
@@ -271,6 +288,26 @@ mod tests {
             bright.why.as_deref(),
             Some("The Print conversion does not have this slider.")
         );
+    }
+
+    #[test]
+    fn a_slider_that_only_channels_have_is_listed_once() {
+        let s = setting(Film::ColorNegative, EngineKind::Print);
+        let e = places(&Picture::Open(&s));
+        let found = search(&e, "neutral point");
+        assert_eq!(found.len(), 1);
+        assert!(matches!(
+            e[found[0]].goal,
+            Goal::Slider(Tool::Levels, KnobId::NeutralRed)
+        ));
+        assert_eq!(levels_tab(knob(KnobId::NeutralRed)), Some(1));
+        assert_eq!(levels_tab(knob(KnobId::OutputShadow)), Some(0));
+        assert_eq!(levels_tab(knob(KnobId::Exposure)), None);
+        // No LUT is loaded: the tool is where to load one.
+        let strength = e
+            .iter()
+            .find(|e| matches!(e.goal, Goal::Slider(Tool::Lut, _)));
+        assert!(strength.unwrap().why.is_none());
     }
 
     #[test]

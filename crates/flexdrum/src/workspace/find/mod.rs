@@ -7,7 +7,7 @@ mod view;
 
 use std::time::Duration;
 
-use flexdrum_imaging::knobs::KnobId;
+use flexdrum_imaging::knobs::{KnobId, Section, knob};
 use gpui_kit::*;
 
 use super::help_panel::help_area;
@@ -28,9 +28,16 @@ const MARK: Duration = Duration::from_millis(1800);
 /// From the top of the window: under the toolbar, with room for the menu row.
 const TOP: Pixels = px(84.);
 
+struct OpenFinder {
+    finder: Entity<Finder>,
+    /// The mode and the picture that the list is for.
+    of: (Mode, Option<u64>),
+    _events: Subscription,
+}
+
 #[derive(Default)]
 pub(super) struct FindUi {
-    open: Option<(Entity<Finder>, Subscription)>,
+    open: Option<OpenFinder>,
     /// The slider that a search just found, and what ends the mark.
     marked: Option<(KnobId, Task<()>)>,
 }
@@ -66,8 +73,8 @@ impl Workspace {
         if self.find.open.is_some() {
             return self.close_find(window, cx);
         }
-        // A sheet asks something first.
-        if self.sheet.is_some() {
+        // A sheet asks something first, and the holder editor hides the tools.
+        if self.sheet.is_some() || self.editor.is_some() {
             return;
         }
         let entries = self.find_entries();
@@ -78,8 +85,27 @@ impl Workspace {
                 this.go_to(goal, window, cx);
             }
         });
-        self.find.open = Some((finder, events));
+        self.find.open = Some(OpenFinder {
+            finder,
+            of: self.find_subject(),
+            _events: events,
+        });
         cx.notify();
+    }
+
+    fn find_subject(&self) -> (Mode, Option<u64>) {
+        (self.mode(), self.selected.map(|i| self.docs[i].id))
+    }
+
+    /// Closes the search when a shortcut opened a sheet over it, or went to another mode or
+    /// picture, which its list is not for. Each frame calls it.
+    pub(super) fn settle_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.find.open else { return };
+        if self.sheet.is_some() {
+            self.find.open = None;
+        } else if open.of != self.find_subject() {
+            self.close_find(window, cx);
+        }
     }
 
     pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -93,6 +119,7 @@ impl Workspace {
             return window.dispatch_action(action.boxed_clone(), cx);
         }
         self.set_mode(Mode::Edit, cx);
+        self.close_survey(cx);
         match *goal {
             Goal::Tool(tool) => self.show_tool(tool, cx),
             Goal::Section(tool, section) => self.show_section(tool, section, cx),
@@ -104,14 +131,19 @@ impl Workspace {
 
     /// Opens a slider's tool, scrolls to the slider and marks it for a moment.
     fn show_slider(&mut self, tool: super::tools::Tool, id: KnobId, cx: &mut Context<Self>) {
-        self.show_tool(tool, cx);
         // The tool shows some sliders for one channel or hue at a time.
-        self.tone.levels_channel = 0;
+        if let Some(tab) = index::levels_tab(knob(id)) {
+            self.tone.levels_channel = tab;
+        }
         if let KnobId::ColorCorr(n) = id {
             self.tone.hue = usize::from(n) / 6;
         }
-        self.collapsed.remove("OutputLevels");
-        self.collapsed.remove("Conversion");
+        match knob(id).section {
+            Section::OutputLevels => self.collapsed.remove("OutputLevels"),
+            Section::Conversion => self.collapsed.remove("Conversion"),
+            _ => false,
+        };
+        self.show_tool(tool, cx);
         self.inspector_pins.borrow_mut().show_row();
         let end = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(MARK).await;
@@ -146,17 +178,31 @@ impl Workspace {
     }
 
     /// The search over the window's content, at the top.
-    pub(super) fn find_layer(&self) -> Option<AnyElement> {
-        let (finder, _) = self.find.open.as_ref()?;
+    pub(super) fn find_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let finder = self.find.open.as_ref()?.finder.clone();
         Some(float(
             div()
+                .id("find-scrim")
                 .absolute()
-                .top(TOP)
+                .top_0()
                 .left_0()
-                .w_full()
+                .size_full()
+                .pt(TOP)
                 .flex()
                 .justify_center()
-                .child(tid("finder", div().child(finder.clone()))),
+                .items_start()
+                // A click beside the list only closes it, also one on the button that opened it.
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.close_find(window, cx)),
+                )
+                .child(tid(
+                    "finder",
+                    div()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(finder),
+                )),
         ))
     }
 
@@ -164,7 +210,7 @@ impl Workspace {
     pub(super) fn find_state(&self, cx: &App) -> String {
         let open = self.find.open.as_ref();
         let found = self.find.marked.as_ref().map(|m| m.0);
-        let list = open.map_or("find: closed\n".into(), |(f, _)| f.read(cx).state(cx));
+        let list = open.map_or("find: closed\n".into(), |o| o.finder.read(cx).state(cx));
         format!("{list}found: {found:?}\n")
     }
 }

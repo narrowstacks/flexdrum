@@ -138,7 +138,13 @@ impl Workspace {
     ) {
         self.collapsed.remove(section);
         self.show_tool(tool, cx);
-        self.inspector_pins.borrow_mut().show(section);
+        let in_card = self.settings.open_tools.card(tool).is_some();
+        let mut pins = self.inspector_pins.borrow_mut();
+        if in_card {
+            pins.show_in_card(section);
+        } else {
+            pins.show(section);
+        }
     }
 
     pub(in crate::workspace) fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -229,6 +235,9 @@ impl Workspace {
         let line = !histogram && self.section_above.replace(true);
         let marker = (!histogram && !self.drawing_card())
             .then(|| pinned::header_marker(&self.inspector_pins, title));
+        let in_a_card = self
+            .drawing_card()
+            .then(|| self.card_section_marker(title, cx));
         (
             div()
                 .relative()
@@ -238,6 +247,7 @@ impl Workspace {
                     d.mt_2().border_t_1().border_color(palette(cx).border)
                 })
                 .children(marker)
+                .children(in_a_card)
                 .child(h)
                 // In line with the buttons that place the tool.
                 .children(trailing.map(|t| {

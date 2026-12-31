@@ -41,6 +41,8 @@ pub(in crate::workspace) struct PinState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reveal {
     Section(&'static str),
+    /// A section of a tool in a card.
+    CardSection(&'static str),
     /// The marked row, in the inspector or in a card.
     Row,
 }
@@ -76,7 +78,12 @@ impl PinState {
         self.reveal = Some(Reveal::Section(title));
     }
 
-    /// Scrolls to the row that has a [`row_marker`] after the next draw, when it does not show.
+    /// [`Self::show`] for a section of a tool in a card.
+    pub(in crate::workspace) fn show_in_card(&mut self, title: &'static str) {
+        self.reveal = Some(Reveal::CardSection(title));
+    }
+
+    /// Scrolls to the row that has a [`Workspace::row_marker`] after the next draw, when it does not show.
     pub(in crate::workspace) fn show_row(&mut self) {
         self.reveal = Some(Reveal::Row);
     }
@@ -135,13 +142,26 @@ fn row_scroll(top: f32, bottom: f32, h: f32) -> Option<f32> {
 impl Workspace {
     /// Fills a row's box and brings the row into view when [`PinState::show_row`] asked for it.
     pub(in crate::workspace) fn row_marker(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        self.reveal_marker(Reveal::Row, cx)
+    }
+
+    /// The same for the title of a section in a card, and [`PinState::show_in_card`].
+    pub(in crate::workspace) fn card_section_marker(
+        &self,
+        title: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        self.reveal_marker(Reveal::CardSection(title), cx)
+    }
+
+    fn reveal_marker(&self, what: Reveal, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let pins = self.inspector_pins.clone();
         let scroll = self.tool_scroll().clone();
         let ws = cx.weak_entity();
         canvas(
             move |row, window, cx| {
                 let mut s = pins.borrow_mut();
-                if s.reveal != Some(Reveal::Row) {
+                if s.reveal != Some(what) {
                     return;
                 }
                 s.reveal = None;
@@ -196,8 +216,8 @@ impl Workspace {
                         s.reveal = None;
                         Some(t)
                     }
-                    // The row's own marker does it.
-                    Some(Reveal::Row) | None => None,
+                    // The element's own marker does it.
+                    Some(Reveal::Row | Reveal::CardSection(_)) | None => None,
                 };
                 let (at, h) = (
                     -scroll.offset().y.as_f32(),

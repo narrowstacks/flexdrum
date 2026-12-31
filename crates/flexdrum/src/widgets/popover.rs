@@ -41,7 +41,7 @@ pub fn over_picture(panel: Stateful<Div>, focus: &FocusHandle) -> Stateful<Div> 
 
 /// Draws `placed`, an absolutely positioned wrapper around a popover, above the window's other
 /// content.
-pub fn float(placed: Div) -> AnyElement {
+pub fn float(placed: impl IntoElement) -> AnyElement {
     deferred(placed).with_priority(1).into_any_element()
 }
 

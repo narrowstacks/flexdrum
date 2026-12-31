@@ -87,6 +87,27 @@ keys secondary-k
 expect-visible finder
 click 300 600
 expect find: closed
+# So does a click on its button, and it stays closed.
+click-id find-tool
+expect-visible finder
+click-id find-tool
+expect find: closed
+# A shortcut that opens a sheet or goes to another mode closes it too.
+keys secondary-k
+keys secondary-/
+expect sheet: Some(Shortcuts)
+expect find: closed
+keys escape
+keys secondary-k
+keys secondary-2
+expect mode=Library
+expect find: closed
+# A menu that is off in the Library is off in the list.
+keys secondary-k
+type reset edits
+expect marked=Some("Reset Edits") in=Some("Reset menu") why=Some("Not available now")
+keys escape
+keys secondary-3
 # No match.
 keys secondary-k
 type zzzz
@@ -103,3 +124,13 @@ keys enter
 idle 20
 expect-visible slider-out-min
 shot find-scrolled.png
+# The same in a card, and for a section of the tool.
+click-id tool-pop-out-levels
+idle 20
+keys secondary-k
+type output lev
+expect marked=Some("Output levels")
+keys enter
+idle 20
+expect-visible section-outputlevels
+shot find-card.png

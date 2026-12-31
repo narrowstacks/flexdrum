@@ -88,7 +88,7 @@ impl Finder {
 
     fn on_key(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
-        if k.modifiers.modified() {
+        if k.modifiers.modified() && k.key != "tab" {
             return;
         }
         match k.key.as_str() {
@@ -210,7 +210,6 @@ impl Render for Finder {
             .v_flex()
             // The field would keep Escape and Enter to itself.
             .capture_key_down(cx.listener(Self::on_key))
-            .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(FinderEvent::Close)))
             .child(
                 div().p_2().border_b_1().border_color(p.border).child(tid(
                     "find-field",
