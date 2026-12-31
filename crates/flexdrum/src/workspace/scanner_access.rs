@@ -92,7 +92,7 @@ impl Workspace {
         self.set_access_missing(missing, cx);
     }
 
-    /// A connection to a scanner host starts, or failed with `error`.
+    /// A connection starts or is there, or failed with `error`.
     pub(super) fn host_access(&mut self, error: Option<&StepError>) {
         self.access.host = matches!(
             error,
@@ -117,30 +117,28 @@ impl Workspace {
         self.access.missing && !self.devices.iter().any(|d| !d.simulated)
     }
 
-    fn access_command(&self) -> &'static str {
-        match self.host_needs_access() {
-            true => HOST_COMMAND,
-            false => COMMAND,
-        }
-    }
-
-    fn copy_access_command(&mut self, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(self.access_command().into()));
+    fn copy_access_command(&mut self, command: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(command.into()));
         self.access.copied = true;
         self.status = t!("host-compat-copied");
         cx.notify();
     }
 
-    /// What to do, the command and Copy Command. `hide` adds the button that takes the reminder out
+    /// What to do, on the scanner host or on this computer, the command and Copy Command. `hide` adds the button that takes the reminder out
     /// of the toolbar.
-    fn access_steps(&self, id: &str, hide: bool, cx: &mut Context<Self>) -> Div {
+    fn access_steps(&self, id: &str, host: bool, hide: bool, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let (title, body) = match self.host_needs_access() {
+        let (title, body, command) = match host {
             true => (
                 t!("scanner-access-host-title"),
                 t!("scanner-access-host-body"),
+                HOST_COMMAND,
             ),
-            false => (t!("scanner-access-title"), t!("scanner-access-body")),
+            false => (
+                t!("scanner-access-title"),
+                t!("scanner-access-body"),
+                COMMAND,
+            ),
         };
         let copy = SharedString::from(format!("{id}-copy"));
         let label = match self.access.copied {
@@ -155,7 +153,7 @@ impl Workspace {
                     false => IconName::Copy,
                 }))
                 .label(label)
-                .on_click(cx.listener(|this, _, _, cx| this.copy_access_command(cx))),
+                .on_click(cx.listener(move |this, _, _, cx| this.copy_access_command(command, cx))),
         ));
         if hide {
             let id = SharedString::from(format!("{id}-hide"));
@@ -201,20 +199,23 @@ impl Workspace {
                     .border_color(p.border)
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_role(TextRole::Caption, cx)
-                    .child(self.access_command()),
+                    .child(command),
             )
             .child(buttons)
     }
 
     /// The card for a page about scanners, while access is missing. `id` is unique in the window.
+    /// With `network` the page is also about scanner hosts, and one that needs setup comes first.
     pub(in crate::workspace) fn access_card(
         &self,
         id: &str,
+        network: bool,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let p = palette(cx);
-        (self.host_needs_access() || self.needs_scanner_access()).then(|| {
-            let steps = self.access_steps(id, false, cx);
+        let host = network && self.host_needs_access();
+        (host || self.needs_scanner_access()).then(|| {
+            let steps = self.access_steps(id, host, false, cx);
             tid(id.to_string(), steps.p_3().rounded(px(8.)).bg(p.raised))
         })
     }
@@ -245,7 +246,7 @@ impl Workspace {
             Popover::new("access-popover")
                 .trigger(trigger)
                 .content(move |_, _, cx| {
-                    let steps = this.update(cx, |w, cx| w.access_steps("access", !host, cx));
+                    let steps = this.update(cx, |w, cx| w.access_steps("access", host, !host, cx));
                     steps.w(px(CARD_W))
                 }),
         )

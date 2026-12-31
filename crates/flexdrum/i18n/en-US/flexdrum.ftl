@@ -2999,7 +2999,7 @@ scanner-access-hide = Hide
 scanner-access-done = Scanner access is set up. Click Find Scanners.
 # The same for a scanner host: another computer, that runs flexctl serve on Linux. A title and a button.
 scanner-access-host-title = Set up the scanner host
-scanner-access-host-body = Linux does not let flexctl find or use a scanner on the scanner host. To change this, run this command one time in a terminal on that computer. The command asks for your password. Then restart that computer, start flexctl serve again, and connect.
+scanner-access-host-body = Linux does not let flexctl find or use a scanner on the scanner host. To change this, run this command one time in a terminal on that computer. The command asks for your password. If a different user runs flexctl serve, add --user and the name of that user. Then restart that computer, start flexctl serve again, and connect.
 # Windows, while it has no driver for the scanner.
 scanner-none-driver = No scanner found. If a scanner is connected, add its driver in Settings > Connect.
 # Windows needs a driver before it can use a scanner. The driver is from Hasselblad. A title and a button.

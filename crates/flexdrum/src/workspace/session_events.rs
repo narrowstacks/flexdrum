@@ -46,6 +46,7 @@ impl Workspace {
             } => {
                 self.simulated = simulated;
                 self.search.connecting = false;
+                self.host_access(None);
                 self.search.remote = self.session.is_remote();
                 self.search.model = model;
                 self.stats_connected(&name, &serial, &firmware, simulated, now);

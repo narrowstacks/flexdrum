@@ -28,3 +28,11 @@ click-id dev-net
 wait-for connected: Imacon Flextight 848
 expect scanner access: missing=false copied=false host=false
 expect-hidden access-button
+# A scanner on this computer ends it too, and the welcome guide never gives the host's command.
+click-id disconnect
+wait-for connected: no
+host-access use
+expect scanner access: missing=false copied=false host=true
+click-id empty-sim
+wait-for connected: Imacon Flextight 848
+expect scanner access: missing=false copied=false host=false
