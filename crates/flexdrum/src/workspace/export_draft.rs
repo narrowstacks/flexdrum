@@ -842,7 +842,7 @@ mod tests {
         assert_eq!(d.size_text(), ("1080".into(), "1350".into()));
         assert_eq!(
             d.summary(6000, 4000),
-            "1080 x 720 px, JPEG 8-bit, quality 85"
+            "1080 × 720 px, JPEG 8-bit, quality 85"
         );
         d.set_size_by(SizeBy::Percent, 6000, 4000);
         assert_eq!(d.spec().scale_percent, Some(18));
@@ -864,7 +864,7 @@ mod tests {
         assert_eq!(d.preset.suffix, "-negative");
         d.set_raw_tiff(true);
         assert_eq!(d.extension(), "tif");
-        assert_eq!(d.summary(100, 80), "100 x 80 px, linear TIFF 16-bit");
+        assert_eq!(d.summary(100, 80), "100 × 80 px, linear TIFF 16-bit");
         d.set_kind(OutputKind::Raw);
         assert!(d.raw_tiff() && d.preset.spec().unwrap().linear);
         d.set_raw_tiff(false);
@@ -873,7 +873,7 @@ mod tests {
         assert_eq!(d.extension(), "tif");
         d.set_kind(OutputKind::File3F { flexcolor: true });
         assert_eq!(d.extension(), "fff");
-        assert_eq!(d.summary(100, 80), "100 x 80 px, FlexColor 3F");
+        assert_eq!(d.summary(100, 80), "100 × 80 px, FlexColor 3F");
         // A JPEG has 8-bit samples only.
         let (_, mut d) = draft("Print TIFF");
         d.set_format(Format::Jpeg);

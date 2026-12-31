@@ -15,6 +15,7 @@ mod balance;
 mod batch_export;
 mod batch_roll;
 mod batch_start;
+pub mod cli_tool;
 mod contact_sheet;
 mod crop_entry;
 mod crop_pick;
@@ -42,6 +43,7 @@ mod focus;
 mod focus_check;
 mod frames;
 mod full_dust;
+mod full_view;
 mod fx;
 mod grid;
 mod help_panel;
@@ -114,6 +116,7 @@ mod shortcut_editor;
 mod shortcuts;
 mod side_panel;
 mod stats;
+mod status;
 mod strip_menu;
 mod strip_view;
 mod survey;
@@ -213,6 +216,11 @@ struct Doc {
     best_dpi: best_dpi::BestDpi,
     /// The full pixels are being read back from the file, or could not be (why).
     pixels: PixelLoad,
+    /// The view is only the small preview stored in the file (`scan_cache::open_quick`), until the
+    /// full pixels are read.
+    quick: bool,
+    /// It has been so for long enough to show a spinner.
+    slow: bool,
     /// When the document was last shown (or opened): the memory budget keeps recent scans.
     seen: std::time::Instant,
     /// The focus map and peaking as last drawn; `drawing_focus` while a newer one is drawn.
@@ -320,7 +328,13 @@ impl Doc {
         let kind = Kind::Scan { path };
         let mut d = Doc::with_view(id, name, kind, shown.doc, shown.view);
         d.focus = shown.focus;
+        d.quick = shown.quick;
         d
+    }
+
+    /// The small preview shows and the full picture is on its way.
+    fn sharpens(&self) -> bool {
+        self.quick && !matches!(self.pixels, PixelLoad::Failed(_))
     }
 
     fn with_view(id: u64, name: String, kind: Kind, doc: ScanDocument, view: Arc<Image>) -> Doc {
@@ -342,6 +356,8 @@ impl Doc {
             measuring_focus: false,
             best_dpi: Default::default(),
             pixels: PixelLoad::Idle,
+            quick: false,
+            slow: false,
             seen: std::time::Instant::now(),
             focus_overlay: None,
             drawing_focus: false,
@@ -759,6 +775,8 @@ pub struct Workspace {
     search: scanner_search::ScannerSearch,
     /// Linux: whether this user may open a scanner (`scanner_access.rs`).
     access: scanner_access::ScannerAccess,
+    /// Whether `flexctl` works in a terminal (`cli_tool.rs`).
+    cli: cli_tool::CliTool,
     /// Windows: whether it has a driver for a scanner (`scanner_driver.rs`).
     driver: scanner_driver::ScannerDriver,
     frame: Frame,
@@ -789,6 +807,8 @@ pub struct Workspace {
     /// The Scan button's glow, a view of its own so its pulse redraws only itself; made on the
     /// first render.
     scan_glow: Option<Entity<crate::widgets::ScanGlow>>,
+    /// The spinner on a picture that is not at its full quality yet.
+    load_spinner: Option<Entity<crate::widgets::BusySpinner>>,
     /// The Scan button's spinner while a scan runs, a view of its own for the same reason.
     scan_spinner: Option<Entity<crate::widgets::ScanSpinner>>,
     /// A clipping overlay switched on after a render is being made (`ensure_clip_overlays`).
@@ -807,6 +827,9 @@ pub struct Workspace {
     negative_engine: EngineKind,
     /// The engine positives return to after a negative: Classic until one is picked.
     positive_engine: EngineKind,
+    /// The default photo engine changed while a picture was selected, which keeps its own: the
+    /// next preview takes the new one.
+    default_engine_changed: bool,
     resolution: Resolution,
     zoom: bool,
     /// Why the resolution went back to Native on its own (zoom turned off, another holder),
@@ -841,6 +864,10 @@ pub struct Workspace {
     filmstrip_scroll: ScrollHandle,
     /// The status line a preview left, while it may still follow the crops (issue 714).
     preview_status: Option<PreviewStatus>,
+    /// The last message about one place in the app, which only that place shows.
+    here: Option<status::Here>,
+    /// The mark of the last message that has one.
+    marked_status: Option<status::Marked>,
     /// The inspector's scroll area, and where its section headers were drawn (issue 727).
     inspector_scroll: ScrollHandle,
     /// The viewer bar's More menu is open.
@@ -946,6 +973,10 @@ pub struct Workspace {
     /// Scanner usage statistics and the cleaning reminder.
     stats: stats::StatsUi,
     sheet: Option<Sheet>,
+    /// Settings opened the sheet: closing it returns there.
+    sheet_returns: bool,
+    /// The window's bounds at a press beside the open sheet, until its release.
+    scrim_press: Option<Bounds<Pixels>>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
     pane_focus: FocusHandle,
     /// The file name preset editor and each queued scan's naming facts.
@@ -985,6 +1016,7 @@ impl Workspace {
             && !self.auto_rotate.busy()
             && self.docs.iter().all(|d| {
                 !d.rendering
+                    && !d.sharpens()
                     && !d.rendering_before
                     && !d.rendering_curve_ref
                     && !d.making_levels_input
@@ -1105,6 +1137,9 @@ impl Workspace {
             }
             if window.is_window_active() {
                 this.recheck_scanner_access(cx);
+                if this.application_pane_open() {
+                    this.check_cli_tool(cx);
+                }
             }
             // Live effects paused in the background (on Intel) start again.
             this.ensure_live_ticker(cx);
@@ -1124,7 +1159,8 @@ impl Workspace {
                 }
             }
         });
-        let (film, engine) = (settings.default_film, settings.default_engine);
+        let film = Film::ColorNegative;
+        let [negative_engine, positive_engine] = adjust::default_engines(settings.photo_engine);
         let collapsed = settings.collapsed.iter().cloned().collect();
         let library = library::LibraryUi::open(settings.cache_bytes());
         let roll_ui = roll::RollUi::new(settings.current_roll.as_deref(), library.rolls_store());
@@ -1157,6 +1193,7 @@ impl Workspace {
             devices: Vec::new(),
             search: Default::default(),
             access: Default::default(),
+            cli: Default::default(),
             driver: Default::default(),
             frame: scanner_models::first_frame(flextight::model::Model::F848),
             profiles,
@@ -1174,6 +1211,7 @@ impl Workspace {
             perf_view: None,
             perf_ticker: None,
             scan_glow: None,
+            load_spinner: None,
             scan_spinner: None,
             making_clip_overlays: false,
             collapsed,
@@ -1181,17 +1219,10 @@ impl Workspace {
             film_auto: false,
             film_guess: None,
             scan_after_preview: None,
-            engine: if film.is_positive() {
-                EngineKind::Classic
-            } else {
-                engine
-            },
-            negative_engine: if engine == EngineKind::Classic && film.is_positive() {
-                EngineKind::Print
-            } else {
-                engine
-            },
-            positive_engine: EngineKind::Classic,
+            engine: negative_engine,
+            negative_engine,
+            positive_engine,
+            default_engine_changed: false,
             resolution: Resolution::Native,
             zoom: false,
             resolution_note: None,
@@ -1211,6 +1242,8 @@ impl Workspace {
             marked: BTreeSet::new(),
             filmstrip_scroll: ScrollHandle::new(),
             preview_status: None,
+            here: None,
+            marked_status: None,
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
             side: None,
@@ -1224,7 +1257,7 @@ impl Workspace {
             round: Default::default(),
             batch_setting: None,
             batch_film: film,
-            batch_engine: engine,
+            batch_engine: negative_engine,
             batch_roll: Default::default(),
             queue: Vec::new(),
             bx: Default::default(),
@@ -1278,6 +1311,8 @@ impl Workspace {
             setup: Default::default(),
             stats: stats::StatsUi::open(),
             sheet: None,
+            sheet_returns: false,
+            scrim_press: None,
             pane_focus: cx.focus_handle(),
             names: Default::default(),
             credit_inputs: None,

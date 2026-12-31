@@ -78,5 +78,12 @@ sim-release
 wait-for Preview ready
 expect selected: Some(1)
 expect mode=Edit
+# Its message shows here and in Scan, but not in the Library.
+click-id mode-scan
+expect status: Preview ready
+click-id mode-edit
+click-id library
+expect-not status: Preview ready
+click-id mode-edit
 click-id library
 expect library: ok open=true

@@ -228,6 +228,9 @@ impl Workspace {
     /// Flat) to the selected crop, or the whole image, keeping every other adjustment.
     pub(super) fn auto_adjust(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
+        if self.lacks_full_view(&[i], cx) {
+            return;
+        }
         let s = self.auto_corrected(i, &self.docs[i].setting());
         let what = match (self.auto_region(i), self.crop_sel) {
             (Some(_), Some(n)) if self.docs[i].is_preview() => {
@@ -288,6 +291,9 @@ impl Workspace {
     /// slide's white balance) are fitted again with it, in the same undo step.
     pub(super) fn apply_auto_knob(&mut self, id: KnobId, step: Step, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
+        if self.lacks_full_view(&[i], cx) {
+            return;
+        }
         let v = self.sliders[&id].read(cx).value().start();
         let mut s = self.docs[i].setting();
         if !knob(id).set(&mut s, v) {
@@ -303,6 +309,9 @@ impl Workspace {
 
     fn set_remove_cast(&mut self, highlight: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
+        if self.lacks_full_view(&[i], cx) {
+            return;
+        }
         let mut s = self.docs[i].setting();
         let c = &mut s.correction;
         let flag = if highlight {
@@ -343,13 +352,14 @@ impl Workspace {
             self.dens.on = false;
             self.close_target();
             self.neg_ui.picking = false;
-            self.status = match t {
+            // The tool stays on when another picture is selected.
+            self.tell_in_mode(match t {
                 ToneTool::Shadow => t!("status-pick-shadow"),
                 ToneTool::Highlight => t!("status-pick-highlight"),
                 ToneTool::Curve => t!("status-pick-curve"),
                 ToneTool::Bend => t!("status-bend-curve"),
                 ToneTool::Hue => t!("status-pick-hue"),
-            };
+            });
         } else {
             self.end_picks();
         }
@@ -394,7 +404,10 @@ impl Workspace {
                 let sample = tone::color_sample(&s.correction, &patch);
                 self.tone.hue = color::dominant_color(sample);
                 self.tone.hue_sample = Some(sample);
-                self.status = t!("status-hue-picked", hue = crate::labels::hue(self.tone.hue));
+                self.tell_here(t!(
+                    "status-hue-picked",
+                    hue = crate::labels::hue(self.tone.hue)
+                ));
             }
             ToneTool::Shadow | ToneTool::Highlight => {
                 self.tone.tool = None;
@@ -431,7 +444,7 @@ impl Workspace {
         let patch = tone::patch(self.docs[i].pixels(), rect);
         let v = tone::curve_input(&s, self.docs[i].doc().dark_std_dev(), &patch, k);
         self.tone.marker = Some((self.docs[i].id, v));
-        self.status = t!("status-tone-marked", value = v);
+        self.tell_here(t!("status-tone-marked", value = v));
         v
     }
 
@@ -450,11 +463,11 @@ impl Workspace {
         let changed = self.edit_docs(&[i], Step::New, cx, |s| {
             tone::pick_level(s, dark, which, &patch, per_channel)
         });
-        self.status = match (changed, which) {
+        self.tell_here(match (changed, which) {
             (true, Pick::Shadow) => t!("status-shadow-picked"),
             (true, _) => t!("status-highlight-picked"),
             (false, _) => t!("status-pick-unchanged"),
-        };
+        });
         self.pending_slider_sync = true;
         cx.notify();
     }
@@ -470,11 +483,11 @@ impl Workspace {
         let changed = self.edit_docs(&[i], Step::New, cx, |s| {
             tone::pick(&mut s.correction, Pick::Neutral, &patch, false)
         });
-        self.status = if changed {
+        self.tell_here(if changed {
             t!("status-neutral-picked")
         } else {
             t!("status-neutral-unchanged")
-        };
+        });
         self.pending_slider_sync = true;
         cx.notify();
     }

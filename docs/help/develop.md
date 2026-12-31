@@ -7,6 +7,8 @@ elements: tool-sets, find-tool, bend-curve, tool-eye, tools-off, inspector, insp
 ---
 In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
+![The Edit window: the picture in the middle, the tools Curves and Color balance at its right, and the rail with all tools at the right edge.](img/edit.webp)
+
 The rail on the right side of the inspector has all tools. Click a tool to open it. It replaces the tool that was open before. Click it again to close it.
 
 - **Film** has the film type and the conversion.
@@ -43,6 +45,8 @@ A tool can stay open when you open a different one. Use the two buttons at the e
 
 - The pin keeps the tool open at the top of the tools. Click it again to let the tool go. A click on the tool in the rail also closes it. You can pin more than one tool, and you can drag a title to change their order.
 - The card button moves the tool to a card over the picture. Drag the title of the card to move it. To put the tool back in the inspector, click the button in the title of the card.
+
+![Curves and Color balance are pinned in the inspector, and Light is in a card over the picture.](img/edit-cards.webp)
 
 Click the title of a tool to fold it, also when it is pinned or in a card. Flexdrum keeps your pinned tools and cards when you close it. The cards show in Edit only, and **View > Hide Panels** hides them too.
 
@@ -96,7 +100,7 @@ Select the film type: **Positive**, **Color negative**, **B&W negative** or **B&
 
 ## Conversion
 
-The conversion engine turns the scan data into a positive picture.
+The conversion turns the scan data into a positive picture.
 
 - **FlexColor**: the correction of FlexColor 4.8, as in the original app.
 - **Print**: on negatives, removes the film base in density space and gives contrast like a print. A color negative with low contrast stays a little soft, so its colors do not become too strong. On positives, it sets the white balance in linear light and keeps the hue of soft highlights. Nothing clips.
@@ -244,7 +248,7 @@ When **Remove dust** is off, the **Detector** and **Fill** choices show in gray,
 The AI detector is an optional 12 MB download for negatives. It finds hairs and lint that the other detectors can miss, and it adds the scratches that **Auto** finds. To get it, click **Download** in the **Dust** section, in the Welcome Guide or in **Settings > Application**. If you click **Hide** in the **Dust** section, the detector is still available in **Settings > Application**. You can also remove it there.
 
 1. Open the scan of a negative and turn on **Remove dust**.
-2. Set **Detector** to **AI**. Flexdrum reads the scan in the background and shows how far it is. This can take some minutes for a large scan. Until then, you see the marks from **Auto**. You also see them for a short time after you change **Level**.
+2. Set **Detector** to **AI**. Flexdrum reads the scan in the background, and a bar shows how far it is. This can take some minutes for a large scan. Until then, you see the marks from **Auto**. You also see them for a short time after you change **Level**.
 3. To see what the detector found, select **Show dust mask**. Click a spot to reject it.
 
 Flexdrum keeps the result, so a change of **Level** or a brush stroke does not start the detector again. An export waits for the detector if the scan has no result yet. The detector works on your computer and sends nothing.
@@ -265,11 +269,11 @@ Click **History** in the toolbar or select **View > History** to show it in a pa
 
 ## Setups
 
-A setup is a named group of settings that you apply to the selected pictures. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
+A setup is a named group of settings that you apply to the selected pictures. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor conversion.
 
 Click **Setups** in the toolbar to show the list in a panel over the picture. It opens in the same place as **History**, and only one of them is open at a time. To close it, click **Setups** again or press Esc.
 
-A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, the saturation becomes the saturation of the engine, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
+A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. With the Print and Flat conversions, Flexdrum changes these values into the values of the conversion: the contrast becomes the Print contrast, the saturation becomes the saturation of the conversion, and the unsharp mask becomes the sharpening of the conversion. Curves apply to all conversions. The Print and Flat conversions do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the conversion of the picture does not use.
 
 To see a setup on the selected picture before you apply it, put the pointer on the setup in the list or on **Apply**. The viewer shows the picture with the setup and the name of the setup. The histogram does not change. When you move the pointer away, the picture shows as before. Click **Apply** to keep the setup.
 

@@ -10,15 +10,18 @@ use flexdrum_session::remote::discovery::{Browser, FoundHost, Seen};
 use flexdrum_session::remote::pairing::{self, CODE_DIGITS, Paired, PairingCode};
 use flexdrum_session::remote::wire::LinkError;
 use flexdrum_session::remote::{MIN_SECRET, RemoteHost, Secret};
+use flextight::model::Model;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::status::outcome;
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 use crate::workspace::help_panel::help_area;
 use crate::workspace::saved_scanners::same_host;
@@ -69,6 +72,29 @@ fn browser() -> Browser {
             Browser::idle()
         })
     }
+}
+
+/// The scanner that a found host has: what it announces, else what its saved scanner had last.
+pub(in crate::workspace) fn found_model(
+    h: &FoundHost,
+    s: &super::prefs::NetworkSettings,
+) -> Option<String> {
+    match h.model {
+        Some(m) if h.simulated => Some(t!("prefs-scanner-model-simulated", model = m.name())),
+        Some(m) => Some(m.name().to_string()),
+        None => saved_for(h, s).and_then(saved_model),
+    }
+}
+
+/// The scanner that `e` had at the last connection.
+fn saved_model(e: &SavedScanner) -> Option<String> {
+    Model::from_key(&e.model).map(|m| m.name().to_string())
+}
+
+/// The parts that are known, as one line: "Flextight 848 · 192.168.1.20".
+fn in_one_line(parts: &[&str]) -> String {
+    let known = parts.iter().map(|s| s.trim()).filter(|s| !s.is_empty());
+    known.collect::<Vec<_>>().join(" · ")
 }
 
 /// How a found host is listed.
@@ -251,7 +277,12 @@ impl Workspace {
                     if let Some(e) = this.settings.network.get_mut(id)
                         && *field(e) != v
                     {
+                        let address = e.address.clone();
                         *field(e) = v;
+                        if e.address != address {
+                            // Another host, perhaps with another scanner.
+                            e.model.clear();
+                        }
                         this.save_settings(cx);
                         cx.notify();
                     }
@@ -511,7 +542,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mark = outcome(&r);
         self.status = paired_status(address, &r);
+        self.mark_status(mark);
         let (mut connect_now, mut unsaved) = (false, false);
         if let Some(n) = &mut self.network_inputs {
             n.pairing = false;
@@ -561,6 +594,9 @@ impl Workspace {
                     n.secret_note = note;
                 }
             }
+        }
+        if unsaved {
+            self.mark_status(Status::Warn);
         }
         if connect_now {
             if self.sheet == Some(Sheet::Pair) {
@@ -784,6 +820,7 @@ impl Workspace {
             .into_iter()
             .find(|h| same_host(&h.address, &target.address))
             .unwrap_or_else(|| target.clone());
+        let model = found_model(&host, &self.settings.network);
         let step = if host.pairing {
             t!("pair-sheet-type-code", digits = CODE_DIGITS)
         } else {
@@ -825,7 +862,10 @@ impl Workspace {
                                 div()
                                     .text_role(TextRole::Caption, cx)
                                     .text_color(p.muted)
-                                    .child(host.address.clone()),
+                                    .child(in_one_line(&[
+                                        model.as_deref().unwrap_or_default(),
+                                        &host.address,
+                                    ])),
                             ),
                     )
                     .child(div().flex_1())
@@ -870,12 +910,7 @@ impl Workspace {
                     ),
             )
             .when_some(n.pair_error.clone(), |d, why| {
-                d.child(
-                    tid("pair-error", div())
-                        .text_role(TextRole::Caption, cx)
-                        .text_color(p.warn)
-                        .child(why),
-                )
+                d.child(tid("pair-error", div()).child(status_caption(Status::Error, why, cx)))
             })
     }
 
@@ -884,12 +919,13 @@ impl Workspace {
     fn saved_row(&self, i: usize, e: &SavedScanner, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let open = self.network_editing() == e.id;
-        let used = self.settings.network.current == e.id && self.session.is_remote();
-        let place = [e.location.trim(), e.address.trim()]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
+        let net = &self.settings.network;
+        let used = net.current == e.id && self.session.is_remote();
+        // What its host announces now, when it is on this network.
+        let hosts = self.found_hosts();
+        let host = (hosts.iter()).find(|h| net.find_for(&h.address, &h.name) == Some(e.id));
+        let model = host.map_or_else(|| saved_model(e), |h| found_model(h, net));
+        let place = in_one_line(&[&e.location, &e.address]);
         let paired = Secret::parse(&e.secret).is_some();
         let id = e.id;
         let small = |name: String, kind: ButtonKind, cx: &mut Context<Self>| {
@@ -925,6 +961,13 @@ impl Workspace {
                                 e.display_name().to_string()
                             }),
                     )
+                    .children(model.map(|model| {
+                        tid(format!("pref-net-model-{i}"), div())
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .truncate()
+                            .child(model)
+                    }))
                     .when(!place.is_empty(), |d| {
                         d.child(
                             div()
@@ -985,7 +1028,7 @@ impl Workspace {
             div().child(Self::note(t!("network-none-found"), cx))
         } else {
             div()
-                .max_w(px(320.))
+                .max_w(px(420.))
                 .v_flex()
                 .gap_1()
                 .children(found.into_iter().enumerate().map(|(i, h)| {
@@ -994,7 +1037,12 @@ impl Workspace {
                     div().child(tid(
                         id.clone(),
                         button(id, ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label(found_label(&h))
+                            .label(in_one_line(&[
+                                &found_label(&h),
+                                found_model(&h, &self.settings.network)
+                                    .as_deref()
+                                    .unwrap_or_default(),
+                            ]))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.use_found_host(host.clone(), window, cx)
                             })),
@@ -1125,9 +1173,14 @@ impl Workspace {
                 // The new host reports its own firmware.
                 self.fw.host = None;
                 self.host_access(None);
+                self.search.connecting = true;
                 self.session.send(Command::Connect(Source::Remote(host)));
             }
-            Some(Err(why)) => self.status = why,
+            Some(Err(why)) => {
+                self.access.failed = Some(why.clone());
+                self.access.no_scanner = false;
+                self.tell_failed(why);
+            }
             None => {}
         }
         cx.notify();
@@ -1172,8 +1225,15 @@ impl Workspace {
     }
 
     /// Test hook: as if mDNS found a scanner host.
-    pub fn inject_found_host(&self, name: &str, address: std::net::SocketAddr, pairing: bool) {
+    pub fn inject_found_host(
+        &self,
+        name: &str,
+        address: std::net::SocketAddr,
+        pairing: bool,
+        model: Option<&str>,
+    ) {
         if let Some(n) = &self.network_inputs {
+            let model = model.map(|m| ("model".to_string(), m.to_string()));
             n.browser.inject(Seen::Resolved {
                 fullname: format!("{name}.{}", flexdrum_session::remote::discovery::SERVICE),
                 addresses: vec![address.ip()],
@@ -1185,7 +1245,10 @@ impl Workspace {
                     ),
                     ("name".into(), name.into()),
                     ("pair".into(), if pairing { "1" } else { "0" }.into()),
-                ],
+                ]
+                .into_iter()
+                .chain(model)
+                .collect(),
             });
         }
     }
@@ -1230,7 +1293,9 @@ mod tests {
     use flexdrum_session::remote::pairing::Paired;
     use flexdrum_session::remote::wire::LinkError;
 
-    use super::{HostAction, found_label, host_action, paired_status};
+    use flextight::model::Model;
+
+    use super::{HostAction, found_label, found_model, host_action, paired_status};
     use crate::workspace::prefs::NetworkSettings;
 
     #[test]
@@ -1240,6 +1305,8 @@ mod tests {
             address: "192.168.1.20:48848".into(),
             version: Some(flexdrum_session::remote::wire::VERSION),
             pairing: false,
+            model: None,
+            simulated: false,
         };
         let secret = Secret::generate().display();
         let mut s = NetworkSettings::default();
@@ -1257,6 +1324,16 @@ mod tests {
         // ...unless that entry paired as this host, which only moved (DHCP).
         s.get_mut(id).unwrap().host_name = "Scan PC".into();
         assert_eq!(host_action(&h, &s), HostAction::Connect);
+        // Its scanner: as saved, until the host says it.
+        assert_eq!(found_model(&h, &s), None);
+        s.current = id;
+        assert!(s.note_model(Model::F848) && !s.note_model(Model::F848));
+        assert_eq!(found_model(&h, &s).as_deref(), Some("Flextight 848"));
+        let says = FoundHost {
+            model: Some(Model::X5),
+            ..h.clone()
+        };
+        assert_eq!(found_model(&says, &s).as_deref(), Some("Flextight X5"));
         // A host of another protocol version: update first.
         let old = FoundHost {
             version: Some(1),
@@ -1275,6 +1352,8 @@ mod tests {
             address: "192.168.1.20:48848".into(),
             version: Some(flexdrum_session::remote::wire::VERSION),
             pairing: true,
+            model: None,
+            simulated: false,
         };
         assert_eq!(found_label(&h), "Scan PC (192.168.1.20:48848) - pairing");
         // An older host: update its flexctl. A newer one: update this app.

@@ -7,7 +7,7 @@ click-id setup-agree-0
 click-id setup-agree-1
 click-id setup-notice-continue
 click-id setup-choice-local
-expect setup: q=Scanners step=Some(2) of 7
+expect setup: q=Scanners step=Some(2) of 8
 # No answer yet: nothing is selected and there is no Continue.
 expect-hidden setup-continue
 shot scanner-models-guide.png
@@ -18,7 +18,7 @@ expect-visible setup-continue
 shot scanner-models-guide-two.png
 # The import needs both sets, and the page names the files.
 click-id setup-continue
-expect setup: q=Firmware step=Some(3) of 7
+expect setup: q=Firmware step=Some(3) of 8
 expect real scanner: needs firmware
 shot scanner-models-guide-firmware.png
 firmware-fixture fw-fixture

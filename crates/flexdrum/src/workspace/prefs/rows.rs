@@ -13,7 +13,7 @@ use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
 
 /// Width of the label column and height of one control line in a Settings row.
-const LABEL_W: f32 = 160.;
+const LABEL_W: f32 = 168.;
 const ROW_H: f32 = 28.;
 
 /// The Settings pane on screen, set while Settings draws, so a row's info card can link to the

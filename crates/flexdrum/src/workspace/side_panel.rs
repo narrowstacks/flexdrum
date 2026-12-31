@@ -4,6 +4,7 @@
 //! `Workspace::side_panel`.
 
 use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::help_panel::{forget_hover, help_area, help_id};
@@ -143,7 +144,7 @@ impl Workspace {
     }
 
     /// The toolbar's buttons that open the panels.
-    pub(super) fn side_buttons(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn side_buttons(&self, names: bool, cx: &mut Context<Self>) -> Div {
         let shown = self.side_shown();
         div().h_flex().gap_1().children(SidePanel::ALL.map(|panel| {
             let on = shown == Some(panel);
@@ -154,7 +155,7 @@ impl Workspace {
                     panel.id(),
                     button(id, ButtonKind::Ghost, ButtonSize::Small, cx)
                         .icon(icon(panel.icon()))
-                        .label(panel.title())
+                        .when(names, |b| b.label(panel.title()))
                         .tooltip(panel.tooltip(cx))
                         .toggle_on(on, panel.icon(), cx)
                         .on_click(cx.listener(move |this, _, window, cx| {

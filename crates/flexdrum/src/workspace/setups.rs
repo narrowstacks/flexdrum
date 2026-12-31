@@ -421,7 +421,11 @@ impl Workspace {
             );
         }
         let found = ui.store.search(&ui.query);
-        let mut list = div().v_flex().gap(px(1.));
+        // Without a picture, there is nothing to apply a setup to.
+        let mut list = div()
+            .v_flex()
+            .gap(px(1.))
+            .when(self.selected.is_none(), |d| d.opacity(0.5));
         let mut folder: Option<&str> = None;
         for s in found.iter().take(SHOWN) {
             if folder != Some(s.folder.as_str()) {
@@ -485,7 +489,11 @@ impl Workspace {
             div()
                 .h_flex()
                 .gap_1()
+                .mt_1()
                 .pt_1()
+                // The list scrolls under this line.
+                .border_t_1()
+                .border_color(p.border)
                 .child(tid(
                     "setup-import-flexcolor",
                     button(

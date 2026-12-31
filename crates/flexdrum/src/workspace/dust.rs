@@ -15,6 +15,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
+use super::tools::Tool;
 use super::{Doc, Workspace};
 use crate::doc::Step;
 use crate::t;
@@ -528,6 +529,8 @@ impl Workspace {
             .when(on, |d| {
                 d.child(caption(
                     match spots {
+                        // The view leaves Dust out: no marks come.
+                        _ if self.tool_is_off(Tool::Dust) => t!("dust-spots-hidden"),
                         _ if self.auto_stands_in(i) => t!("ai-dust-soon"),
                         Some(n) => t!("dust-spots-note", spots = spot_count(n)),
                         None => t!("dust-spots-pending"),
@@ -549,28 +552,36 @@ impl Workspace {
                     .h_flex()
                     .justify_between()
                     .items_center()
-                    .child(caption(
-                        match strokes {
-                            0 if !can_brush && on => t!("dust-brush-previews"),
-                            0 if !can_brush => String::new(),
-                            0 => t!("dust-brush-hint"),
-                            n => t!("dust-strokes", count = n),
-                        },
-                        cx,
-                    ))
-                    .child(tid(
-                        "dust-clear-edits",
-                        button(
-                            "dust-clear-edits",
-                            ButtonKind::Ghost,
-                            ButtonSize::XSmall,
+                    .gap_1()
+                    // The words wrap, so that Clear is always whole.
+                    .child(
+                        caption(
+                            match strokes {
+                                0 if !can_brush && on => t!("dust-brush-previews"),
+                                0 if !can_brush => String::new(),
+                                0 => t!("dust-brush-hint"),
+                                n => t!("dust-strokes", count = n),
+                            },
                             cx,
                         )
-                        .label(t!("levels-neutral-clear"))
-                        .tooltip(t!("dust-clear-tip"))
-                        .disabled(strokes == 0)
-                        .on_click(cx.listener(|this, _, _, cx| this.clear_dust_edits(cx))),
-                    )),
+                        .flex_1()
+                        .min_w_0(),
+                    )
+                    .child(
+                        div().flex_shrink_0().child(tid(
+                            "dust-clear-edits",
+                            button(
+                                "dust-clear-edits",
+                                ButtonKind::Ghost,
+                                ButtonSize::XSmall,
+                                cx,
+                            )
+                            .label(t!("levels-neutral-clear"))
+                            .tooltip(t!("dust-clear-tip"))
+                            .disabled(strokes == 0)
+                            .on_click(cx.listener(|this, _, _, cx| this.clear_dust_edits(cx))),
+                        )),
+                    ),
             )
     }
 }

@@ -9,6 +9,15 @@ expect-hidden setup-status
 shot beta-notice-update.png
 click-id setup-notice-continue
 expect sheet: Some(Setup)
+# A press at the window's edge (the start of a resize) or beside the notice does not close it.
+click 1 450
+expect sheet: Some(Setup)
+click 200 450
+expect sheet: Some(Setup)
+# The controls behind the notice do not react.
+click-id section-film-fold
+expect-visible film-neg
+expect sheet: Some(Setup)
 keys escape
 expect sheet: None
 restart
@@ -19,6 +28,11 @@ click-id setup-notice-continue
 expect sheet: None
 restart
 expect sheet: None
+# Beside a sheet that needs no answer, a click closes it.
+keys secondary-,
+expect sheet: Some(Preferences)
+click 200 450
+expect sheet: None
 keys secondary-,
 click-id pref-pane-application
 scroll-to pref-welcome-guide
@@ -27,3 +41,13 @@ expect sheet: Some(Setup)
 expect-visible setup-status
 click-id setup-notice-continue
 expect-visible setup-choice-local
+click 200 450
+expect sheet: None
+# After the user agreed, the guide opened from Settings closes like other sheets.
+keys secondary-,
+click-id pref-pane-application
+scroll-to pref-welcome-guide
+click-id pref-welcome-guide
+expect sheet: Some(Setup)
+click 200 450
+expect sheet: None

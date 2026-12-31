@@ -158,6 +158,9 @@ impl Workspace {
         for t in (open.kept.iter().copied()).chain(open.cards.iter().map(|c| c.tool)) {
             self.collapsed.remove(t.def().section);
         }
+        if !open.cards.is_empty() {
+            self.dens.front = false;
+        }
         self.settings.open_tools = open;
         self.settings.show_right = true;
         self.settings.show_cards = true;

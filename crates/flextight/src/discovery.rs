@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use flextight_transport::{self as transport, DataPhase, DeviceInfo, Prompt, Rescan, ScsiDevice};
 
 use crate::cdb;
-use crate::model::{Inquiry, Model};
+use crate::model::{Inquiry, Model, Protocol};
 use crate::scanner::Scanner;
 use crate::sim::SimConfig;
 use crate::trace::{self, Replay};
@@ -52,6 +52,13 @@ impl Candidate {
             open: Arc::new(open),
             device: None,
         }
+    }
+
+    /// The model, unless the scanner tells only its family: some do until they have firmware.
+    pub fn exact_model(&self) -> Option<Model> {
+        let guess =
+            self.model.protocol() == Protocol::One && Model::from_name(&self.name).is_none();
+        (!guess).then_some(self.model)
     }
 
     /// A candidate that opens `device`, so its commands can also be recorded.

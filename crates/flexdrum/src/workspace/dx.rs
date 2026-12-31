@@ -121,7 +121,7 @@ impl Workspace {
                     stock = stock.as_str()
                 );
             }
-            Err(e) => self.status = t!("dx-save-failed", error = e.to_string()),
+            Err(e) => self.tell_failed(t!("dx-save-failed", error = e.to_string())),
         }
         cx.notify();
     }

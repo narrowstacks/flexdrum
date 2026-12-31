@@ -340,10 +340,7 @@ fn slide_lines(s: &ImageSetting, p: &SlideParams) -> Vec<String> {
         lines.push(format!("Dark detail: {:.0} %.", v * 100.0));
     }
     if p.fade.restore > 0.0 {
-        lines.push(format!(
-            "Restore faded dyes: {:.0} %.",
-            p.fade.restore * 100.0
-        ));
+        lines.push(format!("Restore dyes: {:.0} %.", p.fade.restore * 100.0));
     }
     if develop::is_gray(s) {
         lines.push(format!("Gray mix: {:?}.", develop::gray_mix(s)));

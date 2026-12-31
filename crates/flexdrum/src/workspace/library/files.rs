@@ -11,12 +11,14 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::super::status::outcome;
 use super::{
     ButtonKind, ButtonSize, IconName, PickKind, TextRole, TextRoleExt, Workspace, button, clock,
     icon, palette, pick_path, section_header, tid,
 };
 use crate::doc::Kind;
 use crate::t;
+use crate::widgets::status::{Status, status_caption};
 use crate::workspace::Sheet;
 use crate::workspace::help_panel::help_area;
 
@@ -133,7 +135,7 @@ impl Workspace {
         if let Some(lib) = &self.library.lib
             && let Err(e) = lib.remove_folder(&dir)
         {
-            self.status = t!("status-library-error", error = e.to_string());
+            self.tell_failed(t!("status-library-error", error = e.to_string()));
         }
         self.follow_library_folders();
         self.refresh_library(cx);
@@ -166,6 +168,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.library.busy = None;
+                let mark = match &found {
+                    Ok(Located::Different | Located::Taken) => Status::Warn,
+                    r => outcome(r),
+                };
                 w.status = match found {
                     Ok(Located::Found(moved)) => {
                         w.library_files_moved(&moved, cx);
@@ -179,6 +185,7 @@ impl Workspace {
                     Ok(Located::Taken) => t!("status-library-locate-taken", name = name),
                     Err(e) => t!("status-library-relink-failed", error = e.to_string()),
                 };
+                w.mark_status(mark);
                 w.refresh_library(cx);
             });
         })
@@ -274,12 +281,11 @@ impl Workspace {
             .v_flex()
             .items_start()
             .gap_1()
-            .child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(palette(cx).danger)
-                    .child(t!("library-file-missing")),
-            )
+            .child(status_caption(
+                Status::Error,
+                t!("library-file-missing"),
+                cx,
+            ))
             .child(help_area(
                 "lib-locate",
                 tid(

@@ -140,22 +140,23 @@ impl OpenTools {
         }
     }
 
-    /// Takes a tool out into a card at the top of an area this wide: beside the other cards while
-    /// there is room, from the right, else over them in steps, so that every title shows.
-    pub fn pop_out(&mut self, t: Tool, card_w: f32, area_w: f32) {
+    /// Takes a tool out into a card at the top of the area from `left` to `right`: beside the other
+    /// cards while there is room, from the right, else over them in steps, so that every title
+    /// shows.
+    pub fn pop_out(&mut self, t: Tool, card_w: f32, (left, right): (f32, f32)) {
         if self.card(t).is_some() {
             return self.raise(t);
         }
-        let right = |n: usize| area_w - (n + 1) as f32 * (card_w + EDGE);
+        let place = |n: usize| right - (n + 1) as f32 * (card_w + EDGE);
         let free = |x: f32| self.cards.iter().all(|c| (c.x - x).abs() >= card_w);
         let beside = (0..=self.cards.len())
-            .map(right)
-            .take_while(|&x| x >= EDGE)
+            .map(place)
+            .take_while(|&x| x >= left + EDGE)
             .find(|&x| free(x));
         let (x, y) = beside.map_or_else(
             || {
                 let n = self.cards.len() as f32;
-                ((right(0) - n * STEP.0).max(EDGE), EDGE + n * STEP.1)
+                ((place(0) - n * STEP.0).max(EDGE), EDGE + n * STEP.1)
             },
             |x| (x, EDGE),
         );
@@ -261,7 +262,7 @@ mod tests {
         let mut o = OpenTools::default();
         o.toggle_kept(Tool::Curves);
         o.open(Tool::Film);
-        o.pop_out(Tool::Film, 300., 900.);
+        o.pop_out(Tool::Film, 300., (0., 900.));
         o.toggle_kept(Tool::Curves);
         assert_eq!(o.in_inspector().collect::<Vec<_>>(), [Tool::Curves]);
     }
@@ -285,7 +286,7 @@ mod tests {
     fn a_card_goes_back_to_where_its_tool_was() {
         let mut o = OpenTools::default();
         o.toggle_kept(Tool::Curves);
-        o.pop_out(Tool::Curves, 300., 900.);
+        o.pop_out(Tool::Curves, 300., (0., 900.));
         assert_eq!(o.place(Tool::Curves), Place::Card);
         assert_eq!(o.at_top().count(), 0);
         o.put_back(Tool::Curves);
@@ -296,7 +297,7 @@ mod tests {
     fn new_cards_go_beside_the_others_and_then_over_them_in_steps() {
         let mut o = OpenTools::default();
         for t in [Tool::Curves, Tool::Balance, Tool::Dust] {
-            o.pop_out(t, 300., 700.);
+            o.pop_out(t, 300., (0., 700.));
         }
         let at: Vec<_> = o.cards.iter().map(|c| (c.x, c.y)).collect();
         assert_eq!(at[..2], [(388., EDGE), (76., EDGE)]);
@@ -305,10 +306,21 @@ mod tests {
         // The first place is free again, so the next card takes it.
         o.put_back(Tool::Dust);
         o.put_back(Tool::Curves);
-        o.pop_out(Tool::Light, 300., 700.);
+        o.pop_out(Tool::Light, 300., (0., 700.));
         assert_eq!((o.cards[1].x, o.cards[1].y), at[0]);
         o.raise(Tool::Balance);
         assert_eq!(o.cards[1].tool, Tool::Balance);
+    }
+
+    #[test]
+    fn a_new_card_keeps_clear_of_what_is_at_the_edges() {
+        let mut o = OpenTools::default();
+        // From the densitometer's card to the histogram: room for one card.
+        for t in [Tool::Curves, Tool::Dust] {
+            o.pop_out(t, 300., (312., 800.));
+        }
+        assert_eq!((o.cards[0].x, o.cards[0].y), (488., EDGE));
+        assert_eq!((o.cards[1].x, o.cards[1].y), (460., EDGE + STEP.1));
     }
 
     #[test]

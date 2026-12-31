@@ -24,6 +24,7 @@
 //! runs everywhere else (for what only one platform has, such as the system accent color).
 //!
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
+//!   click-part ID PERCENT  left click PERCENT of the way across ID (10: near its left edge)
 //!   right-click-id ID      right click on ID (opens its context menu)
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
 //!   double-click-id ID [DX]
@@ -74,6 +75,10 @@
 //!   render-hold            keep new renders of the viewer's picture back until `render-release`, to
 //!                          see what shows until one is ready (no `idle` in between)
 //!   render-release         let held renders land
+//!   load-hold              keep the full pixels of scans that open from now on back until
+//!                          `load-release`, to see the picture that shows until then (no `idle` in
+//!                          between)
+//!   load-release           let held pixels land
 //!   notify-advance SECS    check the running batch for a stall as if SECS seconds had passed
 //!   notify-click N         click the Nth notification (from 1) recorded so far: opens the queue
 //!                          on its job. Notifications are only recorded here, never posted; they
@@ -97,6 +102,8 @@
 //!                                  installed that way (the badge in the status bar)
 //!   scanner-access missing|ok     as if Linux has no udev rule for the scanner, or has one (the
 //!                                 start: ok, on every OS)
+//!   flexctl none|same|broken|V   as if a terminal finds no flexctl, one of the app's version, one
+//!                          that does not run, or version V (the default is none)
 //!   host-access search|use        as if a connection failed because Linux does not let the
 //!                                 scanner host search for its scanner, or use it
 //!   scanner-driver missing|refused|fails|ok  as if Windows has no driver for the scanner (what
@@ -104,8 +111,9 @@
 //!                                 or fails), or has one
 //!   driver-fixture DIR            write a made-up scanner driver to DIR (relative: in the output
 //!                                 folder), for import-firmware
-//!   net-found NAME ADDRESS [pair]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
-//!                          the one `host-start` started), in pairing mode with `pair`;
+//!   net-found NAME ADDRESS [pair] [model=KEY]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
+//!                          the one `host-start` started), in pairing mode with `pair`,
+//!                          with the scanner KEY (such as x5; an older host does not say it);
 //!                          Settings must have been opened once
 //!   host-drop              cut the app's connection to the host as a network failure would
 //!   open PATH              open a file as if picked in the Open dialog (out:REL: in the output
@@ -979,6 +987,13 @@ impl Harness {
                 let placed = self.reveal(id)?;
                 self.click_at(placed.bounds.center(), m);
             }
+            "click-part" => {
+                let (id, part) = rest.trim().split_once(' ').ok_or("click-part ID PERCENT")?;
+                let part: f32 = part.parse().map_err(|e| format!("click-part: {e}"))?;
+                let b = self.reveal(id)?.bounds;
+                let at = point(b.left() + b.size.width * (part / 100.), b.center().y);
+                self.click_at(at, Modifiers::default());
+            }
             "open-tool" => {
                 let id = rest.trim();
                 let open = self
@@ -1590,9 +1605,14 @@ impl Harness {
                 self.hold().release_to(f);
                 self.pump(50);
             }
-            "render-hold" => flexdrum_app::workspace::render_hold::hold_renders(true),
+            "render-hold" => flexdrum_app::workspace::render_hold::RENDERS.set(true),
             "render-release" => {
-                flexdrum_app::workspace::render_hold::hold_renders(false);
+                flexdrum_app::workspace::render_hold::RENDERS.set(false);
+                self.pump(50);
+            }
+            "load-hold" => flexdrum_app::workspace::render_hold::LOADS.set(true),
+            "load-release" => {
+                flexdrum_app::workspace::render_hold::LOADS.set(false);
                 self.pump(50);
             }
             "sim-release" => {
@@ -1678,6 +1698,29 @@ impl Harness {
                 });
                 self.pump(50);
             }
+            "update-found" => {
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.pin_update_found(rest.trim(), cx))
+                })?;
+                self.pump(50);
+            }
+            "flexctl" => {
+                let found =
+                    (rest.trim() != "none").then(|| flexdrum_app::workspace::cli_tool::Found {
+                        path: "/usr/local/bin/flexctl".into(),
+                        install: flexdrum_session::remote::compat::Install::Standalone,
+                        in_path: true,
+                        version: match rest.trim() {
+                            "same" => Some(env!("CARGO_PKG_VERSION").into()),
+                            "broken" => None,
+                            version => Some(version.into()),
+                        },
+                    });
+                self.cx
+                    .update(|cx| self.entity.update(cx, |w, cx| w.pin_cli_tool(found, cx)));
+                self.pump(50);
+            }
             "host-access" => {
                 use flexdrum_app::session::StepError;
                 let error = match rest.trim() {
@@ -1689,13 +1732,6 @@ impl Harness {
                     self.entity
                         .update(cx, |w, cx| w.refuse_host_access(error, cx))
                 });
-                self.pump(50);
-            }
-            "update-found" => {
-                self.cx.update(|cx| {
-                    self.entity
-                        .update(cx, |w, cx| w.pin_update_found(rest.trim(), cx))
-                })?;
                 self.pump(50);
             }
             "scanner-driver" => {
@@ -1730,10 +1766,17 @@ impl Harness {
                         .addr(),
                     a => a.parse().map_err(|e| format!("net-found: {e}"))?,
                 };
-                let pairing = parts.next() == Some("pair");
+                let mut pairing = false;
+                let mut model = None;
+                for word in parts {
+                    match word.strip_prefix("model=") {
+                        Some(key) => model = Some(key),
+                        None => pairing |= word == "pair",
+                    }
+                }
                 self.cx.update(|cx| {
                     self.entity.update(cx, |w, cx| {
-                        w.inject_found_host(name, address, pairing);
+                        w.inject_found_host(name, address, pairing, model);
                         cx.notify();
                     })
                 });
@@ -2318,6 +2361,7 @@ fn main() {
     h.cx.update(|cx| {
         e.update(cx, |w, cx| {
             w.pin_scanner_access(false, cx);
+            w.pin_cli_tool(None, cx);
             w.pin_fx_lag();
             w.pin_arm();
             w.record_notifications();

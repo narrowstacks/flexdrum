@@ -15,8 +15,8 @@ idle 300
 expect measured at 3200 dpi: 
 expect-not measured at 3200 dpi: none
 # Finished rows: the job's own time, in seconds, with no model estimate of a minute or more.
-expect done line 1: 3200 dpi · 6678 x 3230 px · 130 MB · 
-expect done line 2: 3200 dpi · 6678 x 3230 px · 130 MB · 
+expect done line 1: 3200 dpi · 6678 × 3230 px · 130 MB · 
+expect done line 2: 3200 dpi · 6678 × 3230 px · 130 MB · 
 expect-not 130 MB · 1 min
 expect-not 130 MB · 2 min
 expect-not 130 MB · 3 min

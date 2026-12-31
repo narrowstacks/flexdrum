@@ -15,6 +15,7 @@ use super::{Doc, JobState, SaveState, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::status::{Status, status_line};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
@@ -382,7 +383,8 @@ impl Workspace {
         let (ic, color) = if t.guards_quit {
             (IconName::LoaderCircle, p.accent)
         } else {
-            (IconName::Cable, p.muted)
+            // The lost scanner that the app waits for.
+            (IconName::Cable, p.warn)
         };
         tid(
             format_args!("task-{n}"),
@@ -475,11 +477,11 @@ impl Workspace {
             .collect();
         let unwritten: Vec<&Doc> = self.unwritten().collect();
         let text = if self.tasks.quitting {
-            Some(t!("quit-stopping"))
+            Some((None, t!("quit-stopping")))
         } else if !tasks.is_empty() {
-            Some(t!("quit-tasks-running"))
+            Some((Some(Status::Warn), t!("quit-tasks-running")))
         } else if unwritten.is_empty() {
-            Some(t!("quit-all-done"))
+            Some((Some(Status::Ok), t!("quit-all-done")))
         } else {
             None
         };
@@ -493,12 +495,8 @@ impl Workspace {
             .pt_2()
             .when(!unwritten.is_empty(), |d| {
                 let names = unwritten.iter().map(|d| d.name.as_str());
-                d.child(
-                    div()
-                        .text_role(TextRole::Body, cx)
-                        .child(t!("quit-not-saved", count = unwritten.len())),
-                )
-                .child(tid(
+                let text = t!("quit-not-saved", count = unwritten.len());
+                d.child(status_line(Status::Error, text, cx)).child(tid(
                     "quit-not-saved",
                     div()
                         .text_role(TextRole::Caption, cx)
@@ -506,7 +504,10 @@ impl Workspace {
                         .child(super::names_shown(names)),
                 ))
             })
-            .children(text.map(|text| div().text_role(TextRole::Body, cx).child(text)))
+            .children(text.map(|(mark, text)| match mark {
+                Some(m) => status_line(m, text, cx),
+                None => div().text_role(TextRole::Body, cx).child(text),
+            }))
             .when(!tasks.is_empty(), |d| {
                 d.child(
                     div()

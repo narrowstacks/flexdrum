@@ -143,7 +143,9 @@ impl Workspace {
                 tooltip,
                 on,
                 dot,
-                dim: why.is_some(),
+                // Film stays in use without a picture, for the next preview, but looks like the
+                // others: there is nothing to edit.
+                dim: why.is_some() || (doc.is_none() && entry != Entry::Info),
                 line: starts_group(n),
                 focus: ui.focus[n].clone(),
             };

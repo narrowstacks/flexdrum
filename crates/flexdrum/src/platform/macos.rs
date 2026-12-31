@@ -5,8 +5,8 @@ use objc2_app_kit::{NSColor, NSColorSpace, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub use super::posix::{
-    claim_instance, path_from_bytes, path_to_bytes, physical_memory, process_cpu_time,
-    thread_cpu_time,
+    INSTALL_FLEXCTL, claim_instance, home_bin, path_from_bytes, path_to_bytes, physical_memory,
+    process_cpu_time, shell_finds, thread_cpu_time,
 };
 
 pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
@@ -18,6 +18,41 @@ pub const FALLBACK_FONTS: &[&[u8]] = &[];
 
 /// `.SystemUIFont` is the OS's own UI font.
 pub const SYSTEM_UI_FAMILY: Option<&str> = None;
+
+/// The folders that `path_helper` gives each login shell, and Homebrew's.
+pub fn more_terminal_dirs() -> Vec<std::path::PathBuf> {
+    let mut lists = vec![std::path::PathBuf::from("/etc/paths")];
+    if let Ok(entries) = std::fs::read_dir("/etc/paths.d") {
+        lists.extend(entries.flatten().map(|e| e.path()));
+    }
+    let listed = lists.iter().filter_map(|l| std::fs::read_to_string(l).ok());
+    let mut dirs: Vec<std::path::PathBuf> = listed
+        .flat_map(|l| l.lines().map(|d| d.trim().into()).collect::<Vec<_>>())
+        .collect();
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(Into::into));
+    dirs
+}
+
+/// A link to the copy in the application, which then stays as new as the application. A copy that
+/// runs from a disk image or a temporary place gets the installer in its place, because a link
+/// there breaks.
+pub fn flexctl_command() -> String {
+    let own = std::env::current_exe()
+        .ok()
+        .map(|p| p.with_file_name("flexctl"));
+    match own
+        .as_deref()
+        .filter(|p| p.is_file())
+        .and_then(|p| p.to_str())
+    {
+        Some(p) if !p.starts_with("/Volumes/") && !p.contains("/AppTranslocation/") => {
+            // In single quotes, for a path with spaces.
+            let p = p.replace('\'', r"'\''");
+            format!("sudo mkdir -p /usr/local/bin && sudo ln -sf '{p}' /usr/local/bin/flexctl")
+        }
+        _ => INSTALL_FLEXCTL.into(),
+    }
+}
 
 /// `open -a <app> <file>`, or `open <file>` for the default app.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {

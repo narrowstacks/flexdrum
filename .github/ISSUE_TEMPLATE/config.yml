@@ -1,0 +1,9 @@
+# Blank issues stay on for questions and anything the forms do not fit.
+blank_issues_enabled: true
+contact_links:
+  - name: Problems and solutions
+    url: https://flexdrum.narrowstacks.dev/docs/troubleshooting
+    about: Read this first if Flexdrum does not find the scanner, the firmware or the holder.
+  - name: Report a security problem
+    url: https://github.com/narrowstacks/flexdrum/security/advisories/new
+    about: Send it in private. Do not open a public issue.

@@ -76,6 +76,16 @@ test *args:
 check-platform:
     tools/check-platform.sh
 
+# Fail if a Rust crate in the release builds is not in THIRD-PARTY-LICENSES.txt.
+[group('check')]
+check-licenses:
+    tools/gen-licenses.py --check
+
+# Write THIRD-PARTY-LICENSES.txt again, after a new crate or a change to packaging/licenses/.
+[group('develop')]
+licenses:
+    tools/gen-licenses.py
+
 # The offscreen UI suite (tests/ui). `just ui-test SCRIPT [--size WxH]` runs one script.
 [group('check')]
 ui-test *args:

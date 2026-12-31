@@ -22,3 +22,16 @@ expect sheet: Some(Firmware)
 expect-whole fw-choose
 expect-whole fw-choose-folder
 shot firmware-dialogs-sheet.png
+# Settings opened it, so closing it goes back there, at the same pane.
+click-id fw-done
+expect sheet: Some(Preferences)
+expect-visible pref-fw-import
+click-id pref-fw-import
+expect sheet: Some(Firmware)
+keys escape
+expect sheet: Some(Preferences)
+click-id pref-fw-import
+click-id sheet-close
+expect sheet: Some(Preferences)
+keys escape
+expect sheet: None

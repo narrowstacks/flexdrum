@@ -11,13 +11,14 @@ impl Workspace {
     /// A plain-text summary of what the window shows, for the UI test harness.
     pub fn debug_state(&self, cx: &App) -> String {
         let mut out = format!(
-            "connected: {}\nbusy: {}\nstatus: {}\nframe: {}\nfilm: {:?}\nengine: {:?}\nselected: {:?}\nmarked: {}\n",
+            "connected: {}\nbusy: {}\nstatus: {}\nstatus mark: {:?}\nframe: {}\nfilm: {:?}\nengine: {:?}\nselected: {:?}\nmarked: {}\n",
             self.connected
                 .as_ref()
                 .map(|(n, s)| format!("{n} {s}"))
                 .unwrap_or_else(|| "no".into()),
             self.busy,
             self.status_line(),
+            self.status_mark(),
             self.frame.name,
             self.film,
             self.engine,
@@ -305,6 +306,16 @@ impl Workspace {
             self.output_dir().display(),
         );
         out += &format!("motion: animations={}\n", self.settings.animations);
+        if let Some(d) = self.selected.map(|i| &self.docs[i]) {
+            out += &format!(
+                "view: {}x{} preview={} spinner={} current={}\n",
+                d.view().width,
+                d.view().height,
+                d.quick,
+                d.slow && d.sharpens(),
+                d.rendered.is_some() && d.rendered_key != 0,
+            );
+        }
         out += &format!(
             "view_percent: {}\ntiles: {}\nnavigator: {}\npreview hint: {}\n",
             self.zoom_percent()
@@ -543,7 +554,7 @@ impl Workspace {
         if let Some(rows) = self
             .selected
             .map(|i| self.docs[i].doc())
-            .map(|d| info::info_rows(d))
+            .map(|d| info::info_rows(d, self.settings.units))
         {
             out += &match rows {
                 Some(rows) => rows

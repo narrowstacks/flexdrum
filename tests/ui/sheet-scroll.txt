@@ -1,0 +1,34 @@
+# A scroll over Settings, also at the end of its list or beside it, does not zoom the picture behind
+# it, and a file dropped on the sheet still opens.
+library-fixture scans
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id mode-edit
+idle 30
+expect view_zoom: 1.00
+keys secondary-,
+click-id pref-pane-scan
+wheel 700 300 -3
+idle 5
+wheel 700 300 -30
+idle 5
+wheel 700 300 30
+idle 5
+expect view_zoom: 1.00
+# The sidebar, which does not scroll, and beside the sheet.
+wheel 420 300 3
+idle 5
+expect view_zoom: 1.00
+wheel 60 300 3
+idle 5
+expect view_zoom: 1.00
+expect sheet: Some(Preferences)
+file-drag 700 400 scans/loose.fff
+file-drop 700 400
+wait-for doc 1:
+keys escape
+click-id mode-edit
+idle 30
+wheel 500 300 3
+idle 5
+expect-not view_zoom: 1.00

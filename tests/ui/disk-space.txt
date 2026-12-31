@@ -18,6 +18,7 @@ shot disk-space.png
 click-id disk-cancel
 expect sheet: None
 expect status: Canceled. Not enough disk space.
+expect status mark: None
 expect-not job 1:
 keys secondary-r
 click-id disk-anyway
