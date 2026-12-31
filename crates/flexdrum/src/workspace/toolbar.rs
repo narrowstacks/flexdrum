@@ -269,7 +269,7 @@ impl Workspace {
             .children(self.regions.as_ref().map(|r| r.job_pill()))
             .child(self.save_split(doc, cx))
             .when(mode == super::Mode::Edit, |b| {
-                b.child(self.side_buttons(cx))
+                b.child(self.find_button(cx)).child(self.side_buttons(cx))
             })
             .child(control(
                 "export",

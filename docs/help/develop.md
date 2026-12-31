@@ -3,7 +3,7 @@ title: Develop a scan
 description: The tools of Edit, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
+elements: find-tool, inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
 ---
 In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
@@ -22,6 +22,14 @@ The rail on the right side of the inspector has all tools. Click a tool to open 
 A dot next to an icon tells you that the tool has changes on the selected picture. A tool that looks dimmer has nothing to change on this picture. Put the pointer on it to see why.
 
 To use the rail with the keyboard, press Shift+Tab until it has the focus. Press the up and down arrow keys to move, and press Enter to open or close a tool.
+
+### Find a tool by its name
+
+1. Click **Find a tool** in the toolbar, select **View > Find a Tool**, or press **⌘K** (**Ctrl+K** on Windows and Linux).
+2. Type a part of a name. The list shows the tools, the sliders and the menu commands that match.
+3. Press the up or down arrow key to go to a result, and press Enter to open it. You can also click it.
+
+A tool opens in Edit, and the inspector scrolls to a slider and marks it for a moment. The list also knows some names of FlexColor. For example, "gradation" finds **Curves** and "texture" finds **Sharpening**. A dimmed result does nothing now, and the list shows why. Press Esc to close the list.
 
 ### Make the inspector wider
 

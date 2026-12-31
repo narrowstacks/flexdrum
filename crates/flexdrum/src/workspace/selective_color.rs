@@ -29,6 +29,11 @@ fn knob_id(hue: usize, added: usize) -> KnobId {
     KnobId::ColorCorr((hue * 6 + added) as u8)
 }
 
+/// The hue that a ColorCorr knob corrects, as text in a sentence.
+pub(super) fn hue_of(entry: u8) -> String {
+    HUES[usize::from(entry) / 6].to_lowercase()
+}
+
 /// A 14-bit color as a swatch (FlexColor's `>> 6`, shown as is).
 fn swatch(v: [u16; 3]) -> Hsla {
     let [r, g, b] = v.map(|c| u32::from(c.min(16383) >> 6));

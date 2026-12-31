@@ -47,6 +47,7 @@ impl Render for Workspace {
         self.ensure_best_dpi(cx);
         self.settle_hidden_panels(cx);
         self.end_unseen_setup_preview();
+        self.settle_find(window, cx);
         if self.in_library() {
             // The viewer's More menu goes away with the viewer and sends no close event.
             self.view_more_open = false;
@@ -235,6 +236,7 @@ impl Render for Workspace {
             .when(self.sheet.is_none(), |d| d.children(self.details_card(cx)))
             .children(holder)
             .children(sheet)
+            .children(self.find_layer(cx))
             .children(file_drop);
         let body = self.file_drop_target(body, cx);
         self.action_handlers(body, cx)

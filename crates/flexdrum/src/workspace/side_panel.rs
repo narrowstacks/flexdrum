@@ -31,14 +31,22 @@ pub enum SidePanel {
 impl SidePanel {
     pub const ALL: [SidePanel; 2] = [SidePanel::Setups, SidePanel::History];
 
-    fn icon(self) -> IconName {
+    pub(super) fn icon(self) -> IconName {
         match self {
             SidePanel::Setups => IconName::Bookmark,
             SidePanel::History => IconName::Clock,
         }
     }
 
-    fn title(self) -> String {
+    /// Other names to find it by, with a comma between them.
+    pub(super) fn other_names(self) -> String {
+        match self {
+            SidePanel::Setups => t!("side-names-setups"),
+            SidePanel::History => t!("side-names-history"),
+        }
+    }
+
+    pub(super) fn title(self) -> String {
         match self {
             SidePanel::Setups => t!("section-setups"),
             SidePanel::History => t!("section-history"),

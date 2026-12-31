@@ -163,7 +163,6 @@ impl Tool {
         TOOLS.iter().find(|d| d.section == id).map(|d| d.tool)
     }
 
-    /// Stable id for test ids; never shown.
     /// The tool that shows a slider with this conversion. Print has its Midtone in Levels, where
     /// its own tone sliders are in Light.
     pub fn of_knob(k: &Knob, engine: EngineKind) -> Tool {
@@ -184,6 +183,7 @@ impl Tool {
         }
     }
 
+    /// Stable id for test ids; never shown.
     pub fn id(self) -> String {
         self.def().section.to_lowercase()
     }
@@ -199,6 +199,23 @@ impl Tool {
             "Color" => Tool::Balance,
             "Detail" => Tool::Noise,
             _ => Tool::Film,
+        }
+    }
+
+    /// Other names to find it by, FlexColor's too, with a comma between them.
+    pub fn other_names(self) -> String {
+        match self {
+            Tool::Film => t!("tool-names-film"),
+            Tool::Light => t!("tool-names-light"),
+            Tool::Levels => t!("tool-names-levels"),
+            Tool::Curves => t!("tool-names-curves"),
+            Tool::Balance => t!("tool-names-balance"),
+            Tool::Color => t!("tool-names-color"),
+            Tool::Negative => t!("tool-names-negative"),
+            Tool::Lut => t!("tool-names-lut"),
+            Tool::Noise => t!("tool-names-noise"),
+            Tool::Sharpening => t!("tool-names-sharpening"),
+            Tool::Dust => t!("tool-names-dust"),
         }
     }
 
@@ -275,8 +292,10 @@ pub(super) struct ToolsUi {
     drag: Option<cards::CardDrag>,
     /// The press that just ended moved a card: its click must not fold the tool.
     moved: bool,
-    /// The sections drawn now go in a card, not in the inspector.
-    in_card: Cell<bool>,
+    /// The tool whose card is drawn now. None: the sections go in the inspector.
+    in_card: Cell<Option<Tool>>,
+    /// The scroll of each tool's card, in the order of [`TOOLS`].
+    card_scroll: [ScrollHandle; TOOLS.len()],
     rail: rail::RailUi,
 }
 
@@ -286,7 +305,8 @@ impl ToolsUi {
             area: Rc::default(),
             drag: None,
             moved: false,
-            in_card: Cell::new(false),
+            in_card: Cell::new(None),
+            card_scroll: Default::default(),
             rail: rail::RailUi::new(cx),
         }
     }
@@ -394,7 +414,20 @@ impl Workspace {
 
     /// Whether the section title drawn now goes in a card.
     pub(super) fn drawing_card(&self) -> bool {
-        self.tools_ui.in_card.get()
+        self.tools_ui.in_card.get().is_some()
+    }
+
+    fn card_scroll(&self, tool: Tool) -> &ScrollHandle {
+        let n = TOOLS.iter().position(|d| d.tool == tool);
+        &self.tools_ui.card_scroll[n.expect("every tool is in TOOLS")]
+    }
+
+    /// The scroll of the panel that the tool drawn now goes in.
+    pub(super) fn tool_scroll(&self) -> &ScrollHandle {
+        match self.tools_ui.in_card.get() {
+            Some(tool) => self.card_scroll(tool),
+            None => &self.inspector_scroll,
+        }
     }
 
     /// The width of the panel that the tool drawn now goes in.
