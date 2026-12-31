@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use flextight::firmware::{Kit, import};
 use flextight::model::Model;
 use flextight::sim::SimSpeed;
+use flextight::transport::{Prompt, Rescan};
 
 use super::compat::{self, HostInfo, Install};
 use super::held::{HeldScan, Kept, Store};
@@ -661,9 +662,8 @@ impl Inner {
                 crate::session::sim_model(),
             ))),
             HostSource::Scanner => {
-                let found =
-                    flextight::discover_rescanning(flextight::transport::Prompt::Never).candidates;
-                match found.into_iter().next() {
+                let found = flextight::discover_rescanning(Prompt::Never);
+                match found.candidates.into_iter().next() {
                     Some(c) => {
                         self.route.lock().unwrap().scanner = Some(c.model);
                         if features.iter().any(|f| f == compat::FIRMWARE_KITS)
@@ -674,9 +674,11 @@ impl Inner {
                         s.send(Command::Connect(Source::Device(c)));
                     }
                     None => {
+                        let error = no_scanner(found.rescan, features);
+                        log::warn!("{}", error.describe(Step::Connect));
                         let _ = out.send(Event::Error {
                             during: Step::Connect,
-                            error: StepError::NoScannerOnHost,
+                            error,
                         });
                     }
                 }
@@ -775,6 +777,16 @@ impl Inner {
             }
         }
         self.route.lock().unwrap().to = None;
+    }
+}
+
+/// Why this host has no scanner for a client with `features`, by how the search ended.
+fn no_scanner(rescan: Option<Rescan>, features: &[String]) -> StepError {
+    let tells = features.iter().any(|f| f == compat::HOST_ACCESS);
+    match rescan {
+        Some(Rescan::NotAllowed) if tells => StepError::HostMayNotSearch,
+        Some(Rescan::NoAccess) if tells => StepError::HostMayNotUse,
+        _ => StepError::NoScannerOnHost,
     }
 }
 
@@ -945,4 +957,27 @@ fn send_rows(sealer: &mut Sealer, band: &RowBand, live: bool) -> Result<(), Link
         sealer.send(&header, &wire::sample_bytes(rows))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_hears_why_only_if_it_knows_the_words() {
+        let new = compat::features();
+        let old = vec![compat::JOB_SCANNING.to_string()];
+        let none = "Cannot connect: the host has no scanner";
+        let why = |r, f| no_scanner(r, f).describe(Step::Connect);
+        let search = no_scanner(Some(Rescan::NotAllowed), &new);
+        assert!(matches!(search, StepError::HostMayNotSearch));
+        let access = no_scanner(Some(Rescan::NoAccess), &new);
+        assert!(matches!(access, StepError::HostMayNotUse));
+        for r in [None, Some(Rescan::NoBus), Some(Rescan::Done)] {
+            assert_eq!(why(r, &new), none);
+        }
+        for r in [Rescan::NotAllowed, Rescan::NoAccess] {
+            assert_eq!(why(Some(r), &old), none);
+        }
+    }
 }

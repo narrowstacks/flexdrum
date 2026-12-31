@@ -350,6 +350,9 @@ step-error-no-scanner = No scanner connected
 step-error-no-scanner-why = No scanner connected. { $why }
 step-error-nothing-to-reconnect = No scanner to reconnect to
 step-error-no-scanner-on-host = { $failed }: the host has no scanner
+# Linux on the scanner host refuses the search, or the use of the scanner.
+step-error-host-may-not-search = { $failed }: the host found no scanner, and Linux does not let it search for one that was turned on after the computer
+step-error-host-may-not-use = { $failed }: Linux does not let the host use its scanner
 step-error-unreachable = { $failed } to { $address }: { $why }
 # Why a batch job was not scanned, in the queue and the status line.
 failure-canceled = canceled
@@ -2994,6 +2997,9 @@ scanner-access-body = Linux does not let your user account use a scanner that is
 scanner-access-hide = Hide
     .tooltip = Settings > Connect continues to show this command.
 scanner-access-done = Scanner access is set up. Click Find Scanners.
+# The same for a scanner host: another computer, that runs flexctl serve on Linux. A title and a button.
+scanner-access-host-title = Set up the scanner host
+scanner-access-host-body = Linux does not let flexctl find or use a scanner on the scanner host. To change this, run this command one time in a terminal on that computer. The command asks for your password. If a different user runs flexctl serve, add --user and the name of that user. Then restart that computer, start flexctl serve again, and connect.
 # Windows, while it has no driver for the scanner.
 scanner-none-driver = No scanner found. If a scanner is connected, add its driver in Settings > Connect.
 # Windows needs a driver before it can use a scanner. The driver is from Hasselblad. A title and a button.

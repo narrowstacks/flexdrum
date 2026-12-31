@@ -138,6 +138,8 @@ fn step_error(during: Step, e: StepError) -> Error {
         StepError::NoScanner { .. }
         | StepError::NothingToReconnect
         | StepError::NoScannerOnHost
+        | StepError::HostMayNotSearch
+        | StepError::HostMayNotUse
         | StepError::Unreachable { .. } => Error::Connection(text),
         StepError::Incomplete => Error::Host(text),
         StepError::Incompatible(_) => Error::Refused(text),

@@ -89,7 +89,7 @@ impl Workspace {
         let report = self.scanner_report();
         div()
             .v_flex()
-            .children(self.access_card("pref-access", cx))
+            .children(self.access_card("pref-access", true, cx))
             .children(
                 self.driver_card("pref-driver", cx)
                     .map(|c| help_area("pref-driver", c)),
