@@ -18,6 +18,7 @@ pub mod info;
 pub mod lazy;
 pub mod popover;
 pub mod rail;
+pub mod resize_edge;
 pub mod section_header;
 pub mod segmented;
 pub mod selection;
@@ -45,6 +46,7 @@ pub use rail::{
     RAIL_W, RailEntry, RailNext, RailPress, RailPrevious, bind_rail_keys, rail, rail_entry,
     rail_step,
 };
+pub use resize_edge::{EdgeEvent, resize_edge};
 pub use section_header::section_header;
 pub use segmented::{segment, segmented};
 pub use selection::SelectionExt;

@@ -295,6 +295,9 @@ pub struct AppSettings {
     /// Edit shows the full histogram, not the slim strip.
     #[serde(default)]
     pub histogram_full: bool,
+    /// The width of the inspector's controls. A small window shows less of it.
+    #[serde(default = "inspector_width")]
+    pub inspector_width: f32,
     pub show_crop_labels: bool,
     /// Show the preview of a film strip lying down, first frame on the left (issue 751).
     pub strip_across: bool,
@@ -772,6 +775,7 @@ impl Default for AppSettings {
             show_filmstrip: true,
             show_histogram: true,
             histogram_full: false,
+            inspector_width: inspector_width(),
             show_crop_labels: true,
             strip_across: true,
             units: Units::default(),
@@ -898,6 +902,10 @@ fn before_scanner_question(file: &serde_json::Value) -> bool {
 
 /// Cache sizes offered in Settings, GB.
 pub const CACHE_GB: [u32; 5] = [1, 2, 5, 10, 20];
+
+fn inspector_width() -> f32 {
+    crate::workspace::panels::RIGHT_W.into()
+}
 
 fn default_cache_gb() -> u32 {
     (flexdrum_library::cache::DEFAULT_CAP_BYTES >> 30) as u32

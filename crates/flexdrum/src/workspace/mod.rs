@@ -52,6 +52,7 @@ mod holders;
 mod host_compat;
 mod info;
 mod inspector;
+mod inspector_width;
 mod job_failure;
 mod job_log;
 mod job_pill;
@@ -915,6 +916,7 @@ pub struct Workspace {
     neg_ui: negative::NegUi,
     balance: balance::BalanceUi,
     tools_ui: tools::ToolsUi,
+    inspector_width: inspector_width::InspectorWidth,
     tone: tone::ToneUi,
     levels: levels_editor::LevelsUi,
     roll_ui: roll::RollUi,
@@ -1247,6 +1249,7 @@ impl Workspace {
             focus_ui: Default::default(),
             balance: balance::BalanceUi::new(cx),
             tools_ui: tools::ToolsUi::new(cx),
+            inspector_width: inspector_width::InspectorWidth::new(cx),
             neg_ui: Default::default(),
             tone: Default::default(),
             levels: Default::default(),
