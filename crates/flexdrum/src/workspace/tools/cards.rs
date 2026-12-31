@@ -10,7 +10,7 @@ use super::super::testid::tid;
 use super::super::{Mode, Workspace};
 use super::Tool;
 use super::place::{Place, ToolCard, fit};
-use crate::widgets::{Follow, follow_pointer, popover_surface};
+use crate::widgets::{Follow, follow_pointer, over_picture, popover_surface};
 
 /// The pointer must move this far before a press on a title moves the card.
 const START: f32 = 3.;
@@ -134,14 +134,11 @@ impl Workspace {
                 .px_3()
                 .pb_3()
                 .overflow_y_scroll();
-            let card = popover_surface(cx)
-                .id(SharedString::from(id.clone()))
+            let card = popover_surface(cx).id(SharedString::from(id.clone()));
+            let card = over_picture(card, &self.focus)
                 .w(RIGHT_W)
                 .max_h_full()
                 .v_flex()
-                // The picture under the card takes no clicks and does not zoom.
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(self.tool_body(c.tool, body, cx));
             // The place reaches to the area's lower edge: a longer tool scrolls in its card.
             let place = div()

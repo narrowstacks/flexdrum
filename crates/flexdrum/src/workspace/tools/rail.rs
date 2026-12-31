@@ -77,7 +77,6 @@ impl Workspace {
             Entry::Tool(t) => self.show_tool(t, cx),
             Entry::Info if self.info_open() => self.set_inspector_tab(InspectorTab::Develop, cx),
             Entry::Info => {
-                self.close_setups_shelf();
                 self.set_inspector_tab(InspectorTab::Info, cx);
             }
         }

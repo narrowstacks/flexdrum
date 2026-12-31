@@ -8,7 +8,7 @@ idle 60
 click-id mode-edit
 click-id film-pos
 idle 30
-click-id setups-toggle
+click-id toggle-setups
 scroll-to setup-search
 expect setups: stored=0 selected=- renaming=- default+=- default-=-
 expect setup look: saturation=0 contrast=0 brightness=0
@@ -83,7 +83,6 @@ click-id preview
 idle 60
 expect saturation=1.18
 click-id mode-edit
-click-id setups-toggle
 scroll-to setup-search
 shot setups-3-default.png
 # Files chosen by hand: a Windows .xml_2 setup.

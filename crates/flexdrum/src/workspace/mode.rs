@@ -53,7 +53,7 @@ impl Mode {
         self == Mode::Scan
     }
 
-    /// The inspector can show the history.
+    /// The picture's history can show.
     pub fn shows_history(self) -> bool {
         self == Mode::Edit
     }

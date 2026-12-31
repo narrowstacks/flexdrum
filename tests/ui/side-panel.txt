@@ -1,0 +1,72 @@
+# Setups and History open from the toolbar in Edit, one at a time, in a panel over the picture, so
+# the tools stay in view. The button, the close button, Escape and the View menu's key close it.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+click-id lib-scan-2
+click-id lib-open
+wait-for linked doc
+idle 30
+click-id mode-edit
+open-tool light
+expect-hidden setups
+click-id toggle-setups
+expect-visible setups
+expect-visible setup-list
+expect-visible slider-con
+shot side-setups.png
+# History takes its place, and a click in the inspector leaves it open.
+click-id toggle-history
+expect-visible history
+expect-visible snap-add
+expect-hidden setups
+drag-id slider-con 30 0
+idle 30
+expect-visible history
+expect-visible hist-step-1
+expect-visible slider-con
+shot side-history.png
+# A step back, with the slider in view.
+click-id hist-step-0
+idle 30
+expect step="Restore: As scanned"
+expect-visible history
+click-id toggle-history
+expect-hidden history
+# Escape closes it, also from a field in it.
+click-id toggle-setups
+click-id setup-search
+type muted
+expect-visible setup-flexdrum-muted
+keys escape
+expect-hidden setups
+click-id toggle-history
+click-id side-close
+expect-hidden history
+# It needs no inspector, and does not open one.
+click-id toggle-right
+click-id toggle-history
+expect-visible history
+expect-hidden inspector
+click-id toggle-right
+# Docked Help shows beside it.
+click-id toolbar-help
+expect-visible help-panel
+expect-visible history
+shot side-history-help.png
+click-id toolbar-help
+# Tab hides it with the other panels and brings it back.
+keys tab
+expect-hidden history
+expect-hidden inspector
+keys tab
+expect-visible history
+expect-visible inspector
+# Only Edit has it: the buttons are not in Scan, and the panel comes back with Edit.
+click-id mode-scan
+expect-hidden toggle-history
+expect-hidden toggle-setups
+expect-hidden history
+click-id mode-edit
+expect-visible history

@@ -3,7 +3,7 @@ title: Develop a scan
 description: The tools of Edit, from film type to dust repair and setups.
 section: film
 order: 10
-elements: inspector, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, section-setups, develop-shelf, history
+elements: inspector, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
 ---
 In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
@@ -36,7 +36,6 @@ When you scroll the tools, the name of the section at the top stays in view. Cli
 
 Under the tools, a shelf stays in view when you scroll:
 
-- **Setups** opens the list of setups above the shelf. Click it again to close the list.
 - **Reset** sets all adjustments of the selected pictures back to the look of a new scan. The arrow next to it resets one part only, or everything. The section **Reset** below explains each one.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
@@ -224,11 +223,13 @@ While you move a slider, Flexdrum shows a smaller, less sharp picture without du
 
 **History** shows the steps of the selected picture, with the newest step at the top. The name of a step says what changed, for example "Saturation 120%". Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
 
-Click the clock button in the toolbar or select **View > History** to show it in the inspector. Do it again to go back to the tools.
+Click **History** in the toolbar or select **View > History** to show it in a panel over the picture, next to the inspector. The tools stay in view. To close the panel, click **History** again or press Esc.
 
 ## Setups
 
 A setup is a named group of settings that you apply to the selected pictures. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
+
+Click **Setups** in the toolbar to show the list in a panel over the picture. It opens in the same place as **History**, and only one of them is open at a time. To close it, click **Setups** again or press Esc.
 
 A tool setup changes only one tool, for example the sharpening or the sliders. Tool setups contain FlexColor values. On the Print and Flat engines, Flexdrum changes these values into the values of the engine: the contrast becomes the Print contrast, the saturation becomes the saturation of the engine, and the unsharp mask becomes the sharpening of the engine. Curves apply on all engines. The Print and Flat engines do not use brightness, levels or color correction from a setup. When you select a setup, its box shows the parts that the engine of the picture does not use.
 

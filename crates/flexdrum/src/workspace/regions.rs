@@ -43,6 +43,8 @@ enum Part {
     JobPill,
     /// The tools in cards over the picture (`tools::cards`).
     Cards,
+    /// Setups or History over the picture (`side_panel`).
+    Side,
 }
 
 impl Part {
@@ -72,6 +74,7 @@ impl Part {
             | Part::Library
             | Part::Sheet
             | Part::Cards
+            | Part::Side
             | Part::Toolbar => false,
         }
     }
@@ -110,10 +113,11 @@ impl Render for Region {
                     // Laid out as a root, the bars would take their content's width: a
                     // column stretches them across the window, as the workspace's column does.
                     Part::StatusBar => full_width(ws.status_bar(window, cx).into_any_element()),
-                    Part::Toolbar => full_width(ws.toolbar(cx)),
+                    Part::Toolbar => full_width(ws.toolbar(window, cx)),
                     Part::ScanFooter => ws.scan_footer(cx).into_any_element(),
                     Part::JobPill => ws.job_pill(cx),
                     Part::Drawer => ws.drawer(window, cx),
+                    Part::Side => ws.side_layer(cx).into_any_element(),
                     Part::Cards => ws.tool_cards(cx).into_any_element(),
                     Part::Sheet => ws
                         .sheet_layer(window, cx)
@@ -173,6 +177,7 @@ pub(super) struct Regions {
     toolbar: Entity<Region>,
     job_pill: Entity<Region>,
     cards: Entity<Region>,
+    side: Entity<Region>,
 }
 
 impl Regions {
@@ -216,6 +221,7 @@ impl Regions {
             toolbar: region(Part::Toolbar),
             job_pill: region(Part::JobPill),
             cards: region(Part::Cards),
+            side: region(Part::Side),
         }
     }
 
@@ -274,12 +280,21 @@ impl Regions {
 
     /// The tool cards, over the whole picture area.
     pub(super) fn cards(&self) -> AnyElement {
+        Self::over_picture(&self.cards)
+    }
+
+    /// The layer of Setups or History, over the whole picture area.
+    pub(super) fn side(&self) -> AnyElement {
+        Self::over_picture(&self.side)
+    }
+
+    fn over_picture(region: &Entity<Region>) -> AnyElement {
         let style = StyleRefinement::default()
             .absolute()
             .top_0()
             .left_0()
             .size_full();
-        self.cards.clone().cached(style).into_any_element()
+        region.clone().cached(style).into_any_element()
     }
 
     /// At its full height with cells, or as a slim bar with one line when it is empty.

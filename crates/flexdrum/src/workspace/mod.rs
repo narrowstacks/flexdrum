@@ -110,6 +110,7 @@ mod setups;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
+mod side_panel;
 mod stats;
 mod strip_menu;
 mod strip_view;
@@ -834,7 +835,8 @@ pub struct Workspace {
     inspector_scroll: ScrollHandle,
     /// The viewer bar's More menu is open.
     view_more_open: bool,
-    before_history: inspector::BeforeHistory,
+    /// The panel over the picture: Setups or History.
+    side: Option<side_panel::SidePanel>,
     /// Where each inspector tab not shown now was scrolled to.
     tab_scroll: std::collections::HashMap<inspector::InspectorTab, Point<Pixels>>,
     inspector_pins: inspector::pinned::Pins,
@@ -1197,7 +1199,7 @@ impl Workspace {
             preview_status: None,
             inspector_scroll: ScrollHandle::new(),
             view_more_open: false,
-            before_history: Default::default(),
+            side: None,
             tab_scroll: Default::default(),
             inspector_pins: Default::default(),
             clipboard: None,
