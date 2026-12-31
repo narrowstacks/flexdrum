@@ -90,6 +90,28 @@ expect-hidden tool-card-balance
 keys tab
 idle 10
 expect-visible tool-card-balance
+# With only a part of the panels back, a tool that goes to a card still shows.
+keys tab
+click-id toggle-right
+idle 10
+expect-hidden tool-card-balance
+click-id devgroup-tone
+scroll-to tool-pop-out-levels
+click-id tool-pop-out-levels
+idle 10
+expect-visible tool-card-levels
+expect-visible tool-card-balance
+click-id tool-put-back-levels
+keys tab
+idle 10
+# Film and its Conversion in a card: the inspector's sticky title is not from the card.
+click-id devgroup-basic
+scroll-to tool-pop-out-film
+click-id tool-pop-out-film
+idle 10
+expect-visible tool-card-film
+expect-not inspector pinned: Conversion
+click-id tool-put-back-film
 # Scan and Library have none.
 click-id mode-scan
 expect-hidden tool-card-balance

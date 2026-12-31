@@ -243,6 +243,8 @@ pub(super) struct ToolsUi {
     drag: Option<cards::CardDrag>,
     /// The press that just ended moved a card: its click must not fold the tool.
     moved: bool,
+    /// The sections drawn now go in a card, not in the inspector.
+    in_card: Cell<bool>,
 }
 
 impl Workspace {
@@ -267,7 +269,7 @@ impl Workspace {
         let group = develop && !self.setups_shelf_open();
         let showing = Showing {
             group: group.then_some(self.settings.develop_group),
-            kept: develop,
+            kept: group,
             cards: self.cards_show(),
         };
         on_screen(tool, self.settings.open_tools.place(tool), showing)
@@ -329,36 +331,42 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let mut left = 0;
-        for def in &TOOLS {
-            if def.group == self.settings.develop_group
-                && self.settings.open_tools.place(def.tool) == Place::Group
-            {
-                left += 1;
-                panel = (def.draw)(self, panel, cx);
-            }
+        for def in self.tools_in_group() {
+            left += 1;
+            panel = (def.draw)(self, panel, cx);
         }
-        if left == 0 {
+        if left == 0 && self.selected.is_some() {
             panel = panel.child(tid(
                 "group-elsewhere",
                 div()
                     .pt_3()
                     .text_role(TextRole::Caption, cx)
                     .text_color(palette(cx).muted)
-                    .child(t!("tools-open-elsewhere")),
+                    .child(t!("group-has-no-more-tools")),
             ));
         }
         panel
     }
 
+    /// The tools that the chosen group shows for the selected picture, less the ones that are open
+    /// in another place. Levels shows a note where it has nothing to change.
+    fn tools_in_group(&self) -> impl Iterator<Item = &'static ToolDef> {
+        let setting = self.selected.map(|i| self.docs[i].setting());
+        TOOLS.iter().filter(move |d| {
+            d.group == self.settings.develop_group
+                && self.settings.open_tools.place(d.tool) == Place::Group
+                && matches!(why_not(d.tool, setting.as_ref()), None | Some(WhyNot::Flat))
+        })
+    }
+
     /// The first tool that the inspector shows under the kept ones, by its section.
     pub(super) fn first_group_section(&self) -> Option<&'static str> {
-        TOOLS
-            .iter()
-            .find(|d| {
-                d.group == self.settings.develop_group
-                    && self.settings.open_tools.place(d.tool) == Place::Group
-            })
-            .map(|d| d.section)
+        self.tools_in_group().map(|d| d.section).next()
+    }
+
+    /// Whether the section title drawn now goes in a card.
+    pub(super) fn drawing_card(&self) -> bool {
+        self.tools_ui.in_card.get()
     }
 
     /// The buttons at the end of a tool's title: keep it open, and take it out into a card.

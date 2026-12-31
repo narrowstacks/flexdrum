@@ -231,6 +231,7 @@ impl Workspace {
         self.collapsed.remove(section);
         if self.settings.open_tools.card(tool).is_some() {
             self.settings.open_tools.raise(tool);
+            self.settings.show_cards = true;
         } else {
             self.settings.show_right = true;
             self.set_inspector_tab(InspectorTab::Develop, cx);
@@ -345,7 +346,7 @@ impl Workspace {
         };
         // The histogram sits above the scroll area and a card is outside it: only the sections
         // in it can pin.
-        let marker = (title != "Histogram" && !in_card)
+        let marker = (title != "Histogram" && !self.drawing_card())
             .then(|| pinned::header_marker(&self.inspector_pins, title, icon_name));
         (
             div()
@@ -521,10 +522,10 @@ impl Workspace {
                 self.output_section(panel, cx)
             }
             InspectorTab::Develop => {
-                let panel = self.kept_tools(panel, cx);
                 if self.setups_shelf_open() {
                     self.setups_shelf_list(panel, cx)
                 } else {
+                    let panel = self.kept_tools(panel, cx);
                     self.group_tools(panel, cx)
                 }
             }

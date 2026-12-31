@@ -410,6 +410,9 @@ pub struct AppSettings {
     /// The tools of Edit that stay open: at the top of the inspector, and in cards.
     #[serde(default)]
     pub open_tools: crate::workspace::tools::OpenTools,
+    /// The cards of `open_tools` show; Hide Panels hides them.
+    #[serde(default = "yes")]
+    pub show_cards: bool,
     /// File > Open Recent: the 3F files last opened or saved, newest first (issue 754).
     #[serde(default)]
     pub recent_files: Vec<std::path::PathBuf>,
@@ -812,6 +815,7 @@ impl Default for AppSettings {
             inspector_tab: Default::default(),
             develop_group: Default::default(),
             open_tools: Default::default(),
+            show_cards: true,
             recent_files: Vec::new(),
             library_cell: crate::workspace::library_cell_default(),
             library_sort: Default::default(),

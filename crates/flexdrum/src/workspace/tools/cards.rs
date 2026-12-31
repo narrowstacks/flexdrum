@@ -29,7 +29,7 @@ impl Workspace {
     pub(in crate::workspace) fn cards_show(&self) -> bool {
         self.mode() == Mode::Edit
             && self.editor.is_none()
-            && self.settings.hidden_panels.is_none()
+            && self.settings.show_cards
             && !self.settings.open_tools.cards.is_empty()
     }
 
@@ -46,8 +46,7 @@ impl Workspace {
         // No card shows yet, so the area is not known: the viewer fills it.
         let w = f32::from(self.viewer_bounds.get().size.width);
         self.settings.open_tools.pop_out(tool, RIGHT_W.into(), w);
-        self.collapsed.remove(tool.def().section);
-        self.save_settings(cx);
+        self.show_tool(tool, cx);
     }
 
     /// Puts a card's tool back in the inspector and shows it there.
@@ -122,6 +121,7 @@ impl Workspace {
         )
         .absolute()
         .size_full();
+        self.tools_ui.in_card.set(true);
         let mut layer = div().relative().size_full().child(area);
         for c in &self.settings.open_tools.cards {
             debug_assert_eq!(self.settings.open_tools.place(c.tool), Place::Card);
@@ -152,6 +152,7 @@ impl Workspace {
                 .child(tid(id, card));
             layer = layer.child(place);
         }
+        self.tools_ui.in_card.set(false);
         if self.tools_ui.drag.is_some() {
             let ws = cx.weak_entity();
             layer = layer.child(follow_pointer(move |what, _, _, cx| {

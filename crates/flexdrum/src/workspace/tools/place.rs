@@ -94,24 +94,26 @@ impl OpenTools {
         }
     }
 
-    /// Takes a tool out into a card, right in an area this wide and in steps, so that its title
-    /// and the titles of the other cards show.
+    /// Takes a tool out into a card at the top of an area this wide: beside the other cards while
+    /// there is room, from the right, else over them in steps, so that every title shows.
     pub fn pop_out(&mut self, t: Tool, card_w: f32, area_w: f32) {
         if self.card(t).is_some() {
             return self.raise(t);
         }
-        // The first step that no card is at.
-        let n = (0..=self.cards.len())
-            .find(|&n| {
-                let at = EDGE + n as f32 * STEP.1;
-                self.cards.iter().all(|c| (c.y - at).abs() > 1.)
-            })
-            .unwrap_or(0) as f32;
-        self.cards.push(ToolCard {
-            tool: t,
-            x: (area_w - card_w - EDGE - n * STEP.0).max(EDGE),
-            y: EDGE + n * STEP.1,
-        });
+        let right = |n: usize| area_w - (n + 1) as f32 * (card_w + EDGE);
+        let free = |x: f32| self.cards.iter().all(|c| (c.x - x).abs() >= card_w);
+        let beside = (0..=self.cards.len())
+            .map(right)
+            .take_while(|&x| x >= EDGE)
+            .find(|&x| free(x));
+        let (x, y) = beside.map_or_else(
+            || {
+                let n = self.cards.len() as f32;
+                ((right(0) - n * STEP.0).max(EDGE), EDGE + n * STEP.1)
+            },
+            |x| (x, EDGE),
+        );
+        self.cards.push(ToolCard { tool: t, x, y });
     }
 
     pub fn put_back(&mut self, t: Tool) {
@@ -194,15 +196,20 @@ mod tests {
     }
 
     #[test]
-    fn new_cards_do_not_hide_the_titles_of_the_others() {
+    fn new_cards_go_beside_the_others_and_then_over_them_in_steps() {
         let mut o = OpenTools::default();
-        o.pop_out(Tool::Curves, 300., 900.);
-        o.pop_out(Tool::Balance, 300., 900.);
-        assert_eq!(o.cards[0].y + STEP.1, o.cards[1].y);
+        for t in [Tool::Curves, Tool::Balance, Tool::Dust] {
+            o.pop_out(t, 300., 700.);
+        }
+        let at: Vec<_> = o.cards.iter().map(|c| (c.x, c.y)).collect();
+        assert_eq!(at[..2], [(388., EDGE), (76., EDGE)]);
+        // No room for a third: its title is under the titles of the two.
+        assert_eq!(at[2], (388. - 2. * STEP.0, EDGE + 2. * STEP.1));
         // The first place is free again, so the next card takes it.
+        o.put_back(Tool::Dust);
         o.put_back(Tool::Curves);
-        o.pop_out(Tool::Dust, 300., 900.);
-        assert_eq!(o.cards[1].y, EDGE);
+        o.pop_out(Tool::Light, 300., 700.);
+        assert_eq!((o.cards[1].x, o.cards[1].y), at[0]);
         o.raise(Tool::Balance);
         assert_eq!(o.cards[1].tool, Tool::Balance);
     }

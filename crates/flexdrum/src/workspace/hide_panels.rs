@@ -14,6 +14,8 @@ pub struct Panels {
     pub filmstrip: bool,
     pub help: bool,
     pub histogram: bool,
+    /// The tools of Edit in cards over the picture.
+    pub cards: bool,
 }
 
 impl Panels {
@@ -23,6 +25,7 @@ impl Panels {
             filmstrip: self.filmstrip || o.filmstrip,
             help: self.help || o.help,
             histogram: self.histogram || o.histogram,
+            cards: self.cards || o.cards,
         }
     }
 
@@ -32,7 +35,7 @@ impl Panels {
     }
 
     fn any(self) -> bool {
-        self.right || self.filmstrip || self.help || self.histogram
+        self.right || self.filmstrip || self.help || self.histogram || self.cards
     }
 }
 
@@ -56,6 +59,7 @@ impl Workspace {
             filmstrip: s.show_filmstrip,
             help: self.help_docked(),
             histogram: s.show_histogram,
+            cards: s.show_cards && !s.open_tools.cards.is_empty(),
         }
     }
 
@@ -93,6 +97,8 @@ impl Workspace {
         self.before_history.inspector = true;
         s.show_filmstrip = show.filmstrip;
         s.show_histogram = show.histogram;
+        // With no card there is nothing to hide: the next one shows.
+        s.show_cards = show.cards || s.open_tools.cards.is_empty();
         self.set_docked_help(show.help, window, cx);
         if self.settings.hidden_panels.is_some() {
             let key = super::shortcuts::shortcut_hint("HidePanels", cx);
@@ -118,6 +124,7 @@ mod tests {
             filmstrip: true,
             help: true,
             histogram: true,
+            cards: true,
         };
         let (shown, kept) = toggle(now, None);
         assert_eq!(shown, Panels::default());
