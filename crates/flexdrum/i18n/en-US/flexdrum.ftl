@@ -2149,6 +2149,7 @@ viewer-crop-rotate-left = Rotate this crop's scan left
 viewer-crop-rotate-right = Rotate this crop's scan right
 viewer-crop-flip = Flip this crop's scan left to right
 viewer-rendering = Rendering...
+viewer-loading-full = The full picture loads. Until then, you see a smaller one.
 viewer-preview-rotate-left = Rotate preview left
 viewer-preview-rotate-right = Rotate preview right
 viewer-preview-flip = Flip preview left to right

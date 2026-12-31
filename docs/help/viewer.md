@@ -11,6 +11,8 @@ Previews stay at the left end of the filmstrip, so you can always select a previ
 
 Right-click a picture in the filmstrip to open a menu for that picture: rotate or flip, copy and paste adjustments, reset the edits, export and close. If you selected more than one picture, right-click one of them to use the menu on all of them. **Copy Adjustments** copies only from the picture that you right-click. The menu of a crop turns or deletes that crop. In **Edit**, a Library scan that is not open has a short menu: **Open**, **Rating** and the location of the file.
 
+When you open a large scan for the first time, the viewer shows a small, less sharp picture at once. The full scan loads in the background. You can edit the scan immediately. If this takes more than a moment, a spinner shows at the top left until the full picture is ready. Flexdrum keeps a working copy, so the scan opens faster the next time.
+
 - Scroll or pinch to zoom. At 100%, each pixel of the scan is one pixel on the screen.
 - In the bar, click **Fit** to see all of the picture, or **100%** to see its actual pixels. **100%** is not available when the picture is smaller than the viewer.
 - Drag to move the picture when you zoom in.

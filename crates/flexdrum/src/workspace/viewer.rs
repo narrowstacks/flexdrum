@@ -20,7 +20,7 @@ use crate::render::{BINS, HistSource, Histogram};
 use crate::session::LiveTarget;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::ToggleOn;
+use crate::widgets::{BusySpinner, ToggleOn};
 use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, segment, segmented, tool_button};
 
 /// Margin around the fitted image, points.
@@ -1636,7 +1636,34 @@ impl Workspace {
                     .child(t!("viewer-rendering")),
             );
         }
+        if d.slow && d.sharpens() {
+            v = v.child(self.loading_badge(cx));
+        }
         self.viewer_input(v, cx)
+    }
+
+    /// The spinner at the top left while the stored preview shows and the full picture loads.
+    fn loading_badge(&self, cx: &App) -> impl IntoElement + use<> {
+        let spin = match self.load_spinner.clone().filter(|_| !cx.reduce_motion()) {
+            Some(s) => s.cached(BusySpinner::layout()).into_any_element(),
+            None => icon(IconName::LoaderCircle)
+                .small()
+                .text_color(gpui_kit::white())
+                .into_any_element(),
+        };
+        tid(
+            "viewer-loading",
+            div()
+                .id("viewer-loading")
+                .absolute()
+                .top(px(12.))
+                .left(px(self.dens_inset() + 12.))
+                .p_1p5()
+                .rounded_full()
+                .bg(gpui_kit::black().opacity(0.6))
+                .child(spin)
+                .tooltip(|window, cx| Tooltip::new(t!("viewer-loading-full")).build(window, cx)),
+        )
     }
 
     /// The viewer's pointer gestures, its bar and its histogram, over the picture's layers `v`.

@@ -60,6 +60,11 @@ impl SetupPreview {
             .map(|(_, _, img)| img)
     }
 
+    /// A document's view changed: its renders are of the old one.
+    pub(super) fn forget_renders(&mut self) {
+        self.renders.clear();
+    }
+
     fn keep(&mut self, doc: u64, key: u64, image: Arc<RenderImage>) {
         self.renders.push((doc, key, image));
         if self.renders.len() > KEPT {
@@ -173,6 +178,7 @@ impl Workspace {
         }
         let view = d.view().clone();
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
+        let shown = view.clone();
         let (cache, repairs) = (d.view_cache.clone(), d.repairs.clone());
         self.setup_preview.rendering = true;
         cx.spawn(async move |this, cx| {
@@ -183,7 +189,9 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 w.setup_preview.rendering = false;
                 // Nothing clears a render that lands after the pointer left.
-                if w.setup_preview.pointed.is_some() {
+                let current =
+                    (w.docs.iter()).any(|d| d.id == doc_id && Arc::ptr_eq(d.view(), &shown));
+                if w.setup_preview.pointed.is_some() && current {
                     w.setup_preview.keep(doc_id, key, r.image);
                 }
                 w.ensure_setup_preview(cx);

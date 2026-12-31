@@ -1,8 +1,11 @@
 //! Open documents: selection, filmstrip clicks, closing and opening files.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use flexdrum_imaging::develop;
+use flexdrum_imaging::image::Image;
 use gpui_kit::*;
 
 use super::pick::{PickKind, pick_paths};
@@ -10,6 +13,18 @@ use super::{Doc, SaveState, Sheet, Workspace};
 use crate::doc::Kind;
 use crate::scan_cache;
 use crate::t;
+use crate::widgets::BusySpinner;
+
+/// How long a stored preview shows before it gets a spinner.
+const SPIN_AFTER: Duration = Duration::from_millis(300);
+
+/// Gives a scan's pixels back to the system on a worker: hundreds of MB take the system long enough
+/// to skip frames.
+fn free(image: Arc<Image>, cx: &App) {
+    cx.background_executor()
+        .spawn(async move { drop(image) })
+        .detach();
+}
 
 impl Workspace {
     pub(super) fn alloc_doc(&mut self) -> u64 {
@@ -43,6 +58,8 @@ impl Workspace {
 
     /// [`Self::focus_doc`] with the filmstrip left where it is.
     pub(super) fn show_doc(&mut self, cx: &mut Context<Self>) {
+        // A scan asked for before this one, and still being read, does not take its place.
+        self.library.next = None;
         self.gesture = None;
         self.crop_sel = None;
         self.match_amount_left(cx);
@@ -56,7 +73,7 @@ impl Workspace {
         self.pan = (0.0, 0.0);
         if let Some(i) = self.selected {
             self.docs[i].seen = std::time::Instant::now();
-            self.trim_pixels();
+            self.trim_pixels(cx);
             self.marked.insert(self.docs[i].id);
             let s = self.docs[i].setting();
             self.engine = develop::engine(&s);
@@ -200,37 +217,64 @@ impl Workspace {
 
     // ---- full pixels -----------------------------------------------------------------------
 
-    /// Reads the selected document's full pixels back from its file in the background when
-    /// they are not in memory (a scan opened from the cache), once; they stay when they
-    /// arrive. Tiles, focus, dust and the pickers wait for them; the view shows meanwhile.
-    /// Called on every render.
+    /// Reads full pixels from their file in the background when they are not in memory: the
+    /// selected document's, once (a scan opened from the cache or with its stored preview); they
+    /// stay when they arrive. Tiles, focus, dust and the pickers wait for them; the view shows
+    /// meanwhile. Then, one after another, those of the other documents that still show their
+    /// stored preview, for their view alone. Called on every render.
     pub(super) fn ensure_pixels(&mut self, cx: &mut Context<Self>) {
-        let Some(d) = self.selected.and_then(|i| self.docs.get_mut(i)) else {
-            return;
-        };
-        if d.doc().image.resident().is_some() || d.pixels != super::PixelLoad::Idle {
-            return;
+        let idle =
+            |d: &Doc| d.doc().image.resident().is_none() && d.pixels == super::PixelLoad::Idle;
+        if let Some(i) = self.selected.filter(|&i| idle(&self.docs[i])) {
+            return self.load_pixels(i, cx);
         }
+        let loading = |d: &Doc| d.pixels == super::PixelLoad::Loading;
+        if !self.docs.iter().any(loading)
+            && let Some(i) = self.docs.iter().position(|d| d.quick && idle(d))
+        {
+            self.load_pixels(i, cx);
+        }
+    }
+
+    fn load_pixels(&mut self, i: usize, cx: &mut Context<Self>) {
+        let side = self.settings.performance.working_side();
+        let d = &mut self.docs[i];
         d.pixels = super::PixelLoad::Loading;
-        let (id, pixels) = (d.id, d.doc().image.clone());
+        let (id, pixels, quick) = (d.id, d.doc().image.clone(), d.quick);
+        if quick {
+            self.spin_when_slow(id, cx);
+        }
         cx.spawn(async move |this, cx| {
             let got = cx
                 .background_executor()
-                .spawn(async move { pixels.load() })
+                .spawn(async move {
+                    let image = pixels.load()?;
+                    let view = quick.then(|| Arc::new(image.downscale(side)));
+                    Ok::<_, flexdrum_imaging::Error>((image, view))
+                })
                 .await;
+            #[cfg(feature = "ui-test")]
+            super::render_hold::LOADS.released().await;
             let _ = this.update(cx, |w, cx| {
-                let Some(d) = w.docs.iter_mut().find(|d| d.id == id) else {
+                let selected = w.selected;
+                let Some(i) = w.docs.iter().position(|d| d.id == id) else {
                     return;
                 };
+                let d = &mut w.docs[i];
                 match got {
-                    Ok(image) => {
+                    Ok((image, view)) => {
                         d.pixels = super::PixelLoad::Idle;
-                        d.pixels_mut().keep(image);
-                        w.trim_pixels();
-                        if let Some(i) = w.docs.iter().position(|d| d.id == id) {
-                            w.ensure_full_dust(i, cx);
-                            w.ensure_ai_dust(cx);
+                        if view.is_none() || selected == Some(i) {
+                            d.pixels_mut().keep(image);
+                        } else {
+                            free(image, cx);
                         }
+                        if let Some(view) = view {
+                            w.sharpen(i, view, cx);
+                        }
+                        w.trim_pixels(cx);
+                        w.ensure_full_dust(i, cx);
+                        w.ensure_ai_dust(cx);
                     }
                     Err(e) => {
                         w.status = t!(
@@ -247,10 +291,68 @@ impl Workspace {
         .detach();
     }
 
+    /// Puts the working copy `view` in place of the stored preview document `i` opened with, renders
+    /// what shows from it, and keeps it in the cache folder for the next time.
+    fn sharpen(&mut self, i: usize, view: Arc<Image>, cx: &mut Context<Self>) {
+        let d = &mut self.docs[i];
+        d.set_view(view);
+        d.quick = false;
+        // A render on its way sees that the view changed when it lands. The picture there stays
+        // until the new one is ready.
+        d.rendered_key = 0;
+        d.before_for = None;
+        self.keep_view(i, cx);
+        self.setup_preview.forget_renders();
+        if self.selected == Some(i) {
+            self.ensure_render(i, cx);
+            if self.compare.is_some() {
+                self.ensure_before(i, cx);
+            }
+        }
+    }
+
+    /// Keeps the view of document `i` in the cache folder, in the background, once the library
+    /// knows its file; does nothing when it is there.
+    pub(super) fn keep_view(&self, i: usize, cx: &mut Context<Self>) {
+        let d = &self.docs[i];
+        let (Kind::Scan { path: Some(path) }, false) = (d.kind(), d.quick) else {
+            return;
+        };
+        let Some((store, held)) = (self.library.scan_store()).zip(self.library.files().read(path))
+        else {
+            return;
+        };
+        let (path, view, focus) = (path.clone(), d.view().clone(), d.focus.clone());
+        let side = self.settings.performance.working_side();
+        cx.background_executor()
+            .spawn(async move {
+                let _held = held;
+                store.keep(&path, side, &view, focus.as_deref());
+            })
+            .detach();
+    }
+
+    /// Shows a spinner on document `id` if it still shows its stored preview after a moment: most
+    /// scans are there before that, and a spinner that only flashes says nothing.
+    fn spin_when_slow(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.load_spinner
+            .get_or_insert_with(|| cx.new(|_| BusySpinner::new(gpui_kit::white())));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SPIN_AFTER).await;
+            let _ = this.update(cx, |w, cx| {
+                if let Some(d) = w.docs.iter_mut().find(|d| d.id == id && d.quick) {
+                    d.slow = true;
+                    w.notify_viewer(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Lets the full pixels of saved scans not looked at lately leave memory while open scans,
     /// held partial rows and the scan in flight hold more than the memory budget
     /// (`memory_budget`); they read back from the 3F when selected.
-    pub(super) fn trim_pixels(&mut self) {
+    pub(super) fn trim_pixels(&mut self, cx: &App) {
         let held: Vec<_> = (self.docs.iter().enumerate())
             .map(|(i, d)| d.held(self.selected == Some(i)))
             .collect();
@@ -261,11 +363,15 @@ impl Workspace {
         let others = self.partials.in_memory() + in_flight;
         for i in self.budget.to_unload(&held, others) {
             let d = &mut self.docs[i];
+            let image = d.doc().image.resident().cloned();
             if d.pixels_mut().unload() {
                 log::info!(
                     "{}: full pixels left memory; they read back from the file",
                     d.name
                 );
+                if let Some(image) = image {
+                    free(image, cx);
+                }
             }
         }
     }
@@ -308,7 +414,7 @@ impl Workspace {
                 };
                 let loaded = cx
                     .background_executor()
-                    .spawn(async move { scan_cache::open(&p, store.as_ref(), side) })
+                    .spawn(async move { scan_cache::open_quick(&p, store.as_ref(), side) })
                     .await;
                 let _ = this.update(cx, |w, cx| {
                     match loaded {

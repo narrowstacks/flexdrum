@@ -214,6 +214,11 @@ struct Doc {
     best_dpi: best_dpi::BestDpi,
     /// The full pixels are being read back from the file, or could not be (why).
     pixels: PixelLoad,
+    /// The view is only the small preview stored in the file (`scan_cache::open_quick`), until the
+    /// full pixels are read.
+    quick: bool,
+    /// It has been so for long enough to show a spinner.
+    slow: bool,
     /// When the document was last shown (or opened): the memory budget keeps recent scans.
     seen: std::time::Instant,
     /// The focus map and peaking as last drawn; `drawing_focus` while a newer one is drawn.
@@ -321,7 +326,13 @@ impl Doc {
         let kind = Kind::Scan { path };
         let mut d = Doc::with_view(id, name, kind, shown.doc, shown.view);
         d.focus = shown.focus;
+        d.quick = shown.quick;
         d
+    }
+
+    /// The small preview shows and the full picture is on its way.
+    fn sharpens(&self) -> bool {
+        self.quick && !matches!(self.pixels, PixelLoad::Failed(_))
     }
 
     fn with_view(id: u64, name: String, kind: Kind, doc: ScanDocument, view: Arc<Image>) -> Doc {
@@ -343,6 +354,8 @@ impl Doc {
             measuring_focus: false,
             best_dpi: Default::default(),
             pixels: PixelLoad::Idle,
+            quick: false,
+            slow: false,
             seen: std::time::Instant::now(),
             focus_overlay: None,
             drawing_focus: false,
@@ -791,6 +804,8 @@ pub struct Workspace {
     /// first render.
     scan_glow: Option<Entity<crate::widgets::ScanGlow>>,
     /// The Scan button's spinner while a scan runs, a view of its own for the same reason.
+    /// The spinner on a picture that is not at its full quality yet.
+    load_spinner: Option<Entity<crate::widgets::BusySpinner>>,
     scan_spinner: Option<Entity<crate::widgets::ScanSpinner>>,
     /// A clipping overlay switched on after a render is being made (`ensure_clip_overlays`).
     making_clip_overlays: bool,
@@ -990,6 +1005,7 @@ impl Workspace {
             && !self.auto_rotate.busy()
             && self.docs.iter().all(|d| {
                 !d.rendering
+                    && !d.sharpens()
                     && !d.rendering_before
                     && !d.rendering_curve_ref
                     && !d.making_levels_input
@@ -1179,6 +1195,7 @@ impl Workspace {
             perf_view: None,
             perf_ticker: None,
             scan_glow: None,
+            load_spinner: None,
             scan_spinner: None,
             making_clip_overlays: false,
             collapsed,

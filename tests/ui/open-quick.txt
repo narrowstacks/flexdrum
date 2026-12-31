@@ -1,0 +1,51 @@
+# The first open of a large scan shows the small preview stored in its file at once, with a spinner
+# when the full pixels take a while; then the full picture takes its place, and the next open reads
+# it from the cache.
+# env: FLEXDRUM_UITEST_ANIMATE=1
+checker-fixture scans/a.fff
+checker-fixture scans/b.fff
+click-id library
+library-import scans
+wait-for Library: 2 added
+click-id mode-edit
+idle 10
+load-hold
+click-id strip-lib-0
+wait-for selected: Some(0)
+wait-for current=true
+# No check that the spinner is still away: a busy computer can take longer than its delay to get here.
+expect view: 1024x751 preview=true
+expect-visible viewer-image
+wait 500
+expect preview=true spinner=true
+expect-visible viewer-loading
+shot open-quick-loading.png
+# It can be edited meanwhile.
+keys secondary-]
+expect orient=r1
+keys secondary-z
+wait-for current=true
+load-release
+idle 60
+expect view: 2400x1761 preview=false spinner=false
+expect-hidden viewer-loading
+shot open-quick-full.png
+# Two scans asked for one after the other: the last one shows, whichever is read first.
+click-id doc-0
+keys secondary-w
+wait-for selected: None
+click-id strip-lib-0
+click-id strip-lib-1
+wait-for selected: Some(1)
+idle 60
+expect-visible doc-1
+# The first one was kept in the cache: it opens whole, although its pixels are held back.
+keys secondary-a
+keys secondary-w
+wait-for selected: None
+load-hold
+click-id strip-lib-0
+wait-for selected: Some(0)
+expect view: 2400x1761 preview=false
+load-release
+idle 60

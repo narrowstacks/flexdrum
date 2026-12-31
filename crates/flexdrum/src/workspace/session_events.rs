@@ -278,7 +278,7 @@ impl Workspace {
                 }
                 self.set_job(job, JobState::Scanning, now);
                 // Its rows arrive from now on: room for them before they do.
-                self.trim_pixels();
+                self.trim_pixels(cx);
             }
             // The session's link to a scanner host keeps it (for a partial scan, #307).
             Event::JobScanning { .. } => {}
@@ -343,7 +343,7 @@ impl Workspace {
                 image,
                 info,
                 rows,
-            } => self.on_partial(job, name, image, info, rows),
+            } => self.on_partial(job, name, image, info, rows, cx),
             Event::JobFailed { job, error } => {
                 self.end_live(LiveTarget::Job(job));
                 let (state, status) = job_failed(&self.job_label(job), error);
@@ -596,7 +596,7 @@ impl Workspace {
                         Err((msg, _)) => d.save_failed(msg.clone()),
                     }
                 }
-                w.trim_pixels();
+                w.trim_pixels(cx);
                 if let Ok((path, hashes)) = &result {
                     w.library_attach(id, path.clone(), now, Some(hashes.clone()), cx);
                 }
