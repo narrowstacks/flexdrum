@@ -15,10 +15,11 @@ expect sheet: Some(Setup)
 click 200 450
 expect sheet: Some(Setup)
 # The controls behind the notice do not react.
-click-id mode-edit
+click-id section-film-fold
+expect-visible film-neg
 click-id settings
+keys secondary-,
 expect sheet: Some(Setup)
-expect-visible preview-and-scan
 keys escape
 expect sheet: None
 restart

@@ -946,8 +946,8 @@ pub struct Workspace {
     /// Scanner usage statistics and the cleaning reminder.
     stats: stats::StatsUi,
     sheet: Option<Sheet>,
-    /// The press beside the open sheet, until its release.
-    scrim_press: Option<prefs::ScrimPress>,
+    /// The window's bounds at a press beside the open sheet, until its release.
+    scrim_press: Option<Bounds<Pixels>>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
     pane_focus: FocusHandle,
     /// The file name preset editor and each queued scan's naming facts.

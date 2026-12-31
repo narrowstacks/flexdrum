@@ -61,18 +61,9 @@ pub(super) fn bind_pane_keys(cx: &mut App) {
 
 /// The height of one title bar row (gpui-kit's `TITLE_BAR_HEIGHT`, which it does not export).
 const TITLE_ROW: Pixels = px(34.);
-/// The room at the window's edges that the layer behind a sheet leaves free, so that a window that
-/// draws its own frame (Linux) can still be resized there. No control is that close to an edge.
+/// How close to the window's edge a press can start a resize in a window that draws its own frame
+/// (Linux). No control is that close to an edge.
 const EDGE: Pixels = px(8.);
-
-/// A press on the layer behind the open sheet, until its release.
-#[derive(Clone, Copy)]
-pub(super) struct ScrimPress {
-    /// Where the window was.
-    window: Bounds<Pixels>,
-    /// On the toolbar, which is the window's title bar: a drag from here moves the window.
-    title_bar: bool,
-}
 
 /// A click beside the sheet closes it. A drag of the window's edge or title bar starts with a press
 /// there too, and must not: the window's bounds then differ from those at the press. Nor does it
@@ -87,6 +78,10 @@ fn closes_on_scrim(
 
 impl Workspace {
     pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
+        // The toolbar and the shortcuts still work beside the notice, but do not replace it.
+        if self.setup_needs_answer() && sheet != Sheet::Setup {
+            return;
+        }
         if sheet == Sheet::Preferences {
             self.ensure_name_inputs(window, cx);
             self.ensure_credit_inputs(window, cx);
@@ -372,15 +367,7 @@ impl Workspace {
                 d.h(px(600.))
             })
             .max_h(relative(0.88))
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    // A window move can take the release of an earlier press beside the sheet.
-                    this.scrim_press = None;
-                    cx.stop_propagation();
-                }),
-            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 sheet_header(sheet.icon(), &title, cx).child(tid(
                     "sheet-close",
@@ -398,6 +385,18 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .bg(gpui_kit::black().opacity(0.5))
+                // Any new press forgets an earlier one whose release the system took (a window move).
+                .capture_any_mouse_down(cx.listener(|this, _, _, _| this.scrim_press = None))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev, window, cx| this.press_scrim(ev, window, cx)),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let press = this.scrim_press.take();
+                    if closes_on_scrim(press, window.bounds(), this.setup_needs_answer()) {
+                        this.close_sheet(window, cx);
+                    }
+                }))
                 // Esc closes the sheet even while one of its text fields has focus, but not when
                 // it only stopped a shortcut recording (GPUI still calls this listener then).
                 .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
@@ -406,52 +405,25 @@ impl Workspace {
                         this.close_sheet(window, cx);
                     }
                 }))
-                .child(self.sheet_backdrop(cx))
                 .child(card)
                 .into_any_element(),
         )
     }
 
-    /// The layer behind the open sheet: it keeps the mouse from the controls under it, closes the
-    /// sheet on a click, and moves the window for the title bar that it covers. The menu row on
-    /// Windows and Linux stays free, because it has the window's buttons.
-    fn sheet_backdrop(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let top = if self.menu_bar.is_some() {
-            TITLE_ROW
-        } else {
-            px(0.)
-        };
-        div()
-            .id("sheet-backdrop")
-            .absolute()
-            .top(top)
-            .left(EDGE)
-            .right(EDGE)
-            .bottom(EDGE)
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, ev: &MouseDownEvent, window, _| {
-                    this.scrim_press = Some(ScrimPress {
-                        window: window.bounds(),
-                        title_bar: ev.position.y < top + TITLE_ROW,
-                    });
-                }),
-            )
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, _| {
-                if ev.pressed_button == Some(MouseButton::Left)
-                    && this.scrim_press.is_some_and(|press| press.title_bar)
-                {
-                    this.scrim_press = None;
-                    window.start_window_move();
-                }
-            }))
-            .on_click(cx.listener(|this, _, window, cx| {
-                let press = this.scrim_press.take().map(|press| press.window);
-                if closes_on_scrim(press, window.bounds(), this.setup_needs_answer()) {
-                    this.close_sheet(window, cx);
-                }
-            }))
+    /// A press beside the open sheet. It stops here, so that the controls behind the sheet do not
+    /// react, but not on the title bar and the window's edges: those move and resize the window.
+    fn press_scrim(&mut self, ev: &MouseDownEvent, window: &Window, cx: &mut Context<Self>) {
+        // The second press of a double-click on the button that opened the sheet does not close it.
+        self.scrim_press = (ev.click_count == 1).then(|| window.bounds());
+        let rows = if self.menu_bar.is_some() { 2. } else { 1. };
+        let size = window.viewport_size();
+        let inside = Bounds::from_corners(
+            point(EDGE, TITLE_ROW * rows),
+            point(size.width - EDGE, size.height - EDGE),
+        );
+        if inside.contains(&ev.position) {
+            cx.stop_propagation();
+        }
     }
 
     /// Settings: the pane list on the left, the chosen pane on the right.
