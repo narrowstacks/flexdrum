@@ -1,0 +1,58 @@
+# Temporary: checks that every package of a release build has the license files. Not for main.
+name: Package license check
+on:
+  push:
+    branches: [claude/project-thread-4304h8-round]
+    paths: [.github/workflows/package-licenses.yml]
+env:
+  RUN_ID: "53004810038"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  linux:
+    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-24.04, deb: amd64, arch: x86_64 }, { os: ubuntu-24.04-arm, deb: arm64, arch: aarch64 }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: release, path: pkg, run-id: "${{ env.RUN_ID }}", github-token: "${{ github.token }}" }
+      - run: |
+          (cd pkg && ls -la && sha256sum -c SHA256SUMS)
+          dpkg-deb -x pkg/flexdrum_0.2.0_${{ matrix.deb }}.deb deb
+          cmp THIRD-PARTY-LICENSES.txt deb/usr/share/doc/flexdrum/THIRD-PARTY-LICENSES.txt && echo "deb ok"
+          deb/usr/bin/flexctl --version; deb/usr/bin/flexctl licenses | head -5
+          deb/usr/bin/flexctl licenses | cmp - THIRD-PARTY-LICENSES.txt && echo "flexctl licenses ok"
+          chmod +x pkg/Flexdrum-0.2.0-linux-${{ matrix.arch }}.AppImage
+          pkg/Flexdrum-0.2.0-linux-${{ matrix.arch }}.AppImage --appimage-extract >/dev/null
+          cmp THIRD-PARTY-LICENSES.txt squashfs-root/usr/share/doc/flexdrum/THIRD-PARTY-LICENSES.txt && echo "AppImage ok"
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: release, path: pkg, run-id: "${{ env.RUN_ID }}", github-token: "${{ github.token }}" }
+      - run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/fd pkg/Flexdrum-0.2.0-macos.dmg
+          ls /tmp/fd/Flexdrum.app/Contents/Resources
+          cmp THIRD-PARTY-LICENSES.txt /tmp/fd/Flexdrum.app/Contents/Resources/THIRD-PARTY-LICENSES.txt && echo "dmg ok"
+          codesign --verify --deep --strict /tmp/fd/Flexdrum.app && spctl -a -vv /tmp/fd/Flexdrum.app
+  windows:
+    strategy: { fail-fast: false, matrix: { include: [{ os: windows-2025, arch: x64 }, { os: windows-11-arm, arch: arm64 }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: release, path: pkg, run-id: "${{ env.RUN_ID }}", github-token: "${{ github.token }}" }
+      - shell: pwsh
+        run: |
+          Start-Process -Wait "pkg/Flexdrum-0.2.0-windows-${{ matrix.arch }}-setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$PWD\inst"
+          Get-ChildItem inst | Format-Table Name, Length
+          $a = (Get-Content -Raw THIRD-PARTY-LICENSES.txt) -replace "`r",''
+          $b = (Get-Content -Raw inst/THIRD-PARTY-LICENSES.txt) -replace "`r",''
+          if ($a -cne $b) { throw 'license file differs' }
+          'installer ok'
+          & inst/flexctl.exe --version
