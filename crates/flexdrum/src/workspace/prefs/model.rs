@@ -292,6 +292,9 @@ pub struct AppSettings {
     pub help_open: bool,
     pub show_filmstrip: bool,
     pub show_histogram: bool,
+    /// Edit shows the full histogram, not the slim strip.
+    #[serde(default)]
+    pub histogram_full: bool,
     pub show_crop_labels: bool,
     /// Show the preview of a film strip lying down, first frame on the left (issue 751).
     pub strip_across: bool,
@@ -768,6 +771,7 @@ impl Default for AppSettings {
             help_open: false,
             show_filmstrip: true,
             show_histogram: true,
+            histogram_full: false,
             show_crop_labels: true,
             strip_across: true,
             units: Units::default(),

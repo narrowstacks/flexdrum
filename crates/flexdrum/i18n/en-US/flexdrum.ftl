@@ -2136,6 +2136,7 @@ viewer-before-defaults = Defaults
 viewer-before-reference = Reference
 viewer-before = Before
 viewer-hist-output = Output
+viewer-hist-open = Show the full histogram
 viewer-hist-raw = Raw
 viewer-hist-linear-saturated = Linear scan data, saturated
 viewer-hist-linear = Linear scan data
