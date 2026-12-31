@@ -14,7 +14,7 @@ Flexdrum runs on Windows 10 and 11, on x64 and ARM64 computers.
 
 Flexdrum looks for updates and installs them. To look now, select **Help > Check for Updates**.
 
-To use a scanner on Windows, the scanner must use the Hasselblad scanner driver. See [connect a FireWire scanner](help:connect-firewire).
+To use a scanner on Windows, Windows needs the Hasselblad scanner driver. Flexdrum can add it from your FlexColor download, and you do not install FlexColor. See [connect a FireWire scanner](help:connect-firewire).
 
 ## Next
 

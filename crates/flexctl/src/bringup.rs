@@ -56,7 +56,14 @@ pub enum BringupCmd {
     },
     /// Copy a bundle, or a `--record` trace folder, with the serial number and board ids
     /// replaced, as a test fixture, and check that a bundle's copy still replays.
-    Fixture { bundle: PathBuf, out: PathBuf },
+    Fixture {
+        bundle: PathBuf,
+        out: PathBuf,
+        /// Make the copy small: keep every command, but repeat the first image lines of each
+        /// preview and scan in place of the rest.
+        #[arg(long)]
+        thin: bool,
+    },
     /// Compare two state backups (`state.json`) of one scanner.
     StateDiff { old: PathBuf, new: PathBuf },
 }
@@ -397,7 +404,7 @@ pub fn run(cmd: BringupCmd) -> Result<ExitCode> {
                 return Ok(ExitCode::from(EXIT_FINDING));
             }
         }
-        BringupCmd::Fixture { bundle, out } => {
+        BringupCmd::Fixture { bundle, out, thin } => {
             if out.exists() {
                 return Err(format!("{} exists; give a new folder", out.display()).into());
             }
@@ -412,6 +419,16 @@ pub fn run(cmd: BringupCmd) -> Result<ExitCode> {
             }
             for w in &what {
                 println!("replaced {w}");
+            }
+            if thin {
+                let t = flextight::trace::thin(&out)?;
+                println!(
+                    "{} of {} image reads repeat kept lines: {} KB instead of {} KB",
+                    t.repeated,
+                    t.reads,
+                    t.after / 1000,
+                    t.before / 1000
+                );
             }
             if !out.join("manifest.json").exists() {
                 // A `--record` trace has no session to rerun here: replay it with

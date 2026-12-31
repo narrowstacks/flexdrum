@@ -10,9 +10,10 @@ use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use super::Workspace;
-use super::prefs::PerfOverlay;
+use super::prefs::{PerfOverlay, config_dir};
 use super::testid::tid;
 use crate::perf::{self, KINDS, Work};
+use crate::session::Command;
 use crate::theme::{TextRole, TextRoleExt};
 
 /// How often the overlay refreshes while shown.
@@ -225,6 +226,8 @@ impl Workspace {
     pub(super) fn apply_dev_settings(&mut self, cx: &mut Context<Self>) {
         let dev = &self.settings.dev;
         crate::logging::configure(&dev.log);
+        let recordings = dev.record_scanner.then(|| config_dir().recordings());
+        self.session.send(Command::SetRecordings(recordings));
         let shown = dev.perf_overlay != PerfOverlay::Off;
         perf::set_recording(shown, dev.warn_slow_frames);
         if !shown {
