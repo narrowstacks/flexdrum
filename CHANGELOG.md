@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- **Color balance** is now a tool of its own, first in the **Color** group in Edit. It has a pad to set the temperature and the tint together. **Exposure**, **Contrast** and the other tone sliders are in **Light** ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
 - Headings in Help are larger than the text and have more space above them, so you can find a part of a topic quickly. File names and commands show in a fixed-width font, and a box with a command shows a copy button when you point at it ([#916](https://github.com/narrowstacks/flexdrum/pull/916)).
 - Double-click a slider in Edit to set it back to its start value. Slider handles no longer touch the names next to them, such as **Shadow depth** ([#912](https://github.com/narrowstacks/flexdrum/pull/912)).
 - When a preview of a negative has only one crop, with **Print** or **Flat**, its scan keeps the automatic color fit of the preview. Before, it got a new fit from the crop alone and could look cooler or darker than the preview ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).

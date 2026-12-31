@@ -624,7 +624,7 @@ impl Workspace {
         }
     }
 
-    /// The white balance picker button, for the Adjust section's balance rows.
+    /// The white balance picker button, for the Color balance section.
     pub(super) fn wb_pick_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
             "wb-pick",

@@ -41,6 +41,7 @@ expect engine: Print
 # The picker: the next click in the picture balances on it, as one undo step.
 click-id mode-edit
 click-id tab-develop
+click-id devgroup-color
 click-id wb-pick
 expect picking=true
 click 130 417
@@ -66,6 +67,7 @@ expect-not saturation=1.00
 click-id reset-nsat
 idle 30
 expect saturation=1.00
+click-id devgroup-basic
 # The tone sliders of the Print conversion: highlights, shadows, whites, blacks.
 expect tone=[+0.00, +0.00, +0.00, +0.00]
 drag-id slider-pwhite -200 0

@@ -90,7 +90,7 @@ fn knob_label(k: &Knob, v: f32) -> String {
         Section::Dust => "Remove dust".into(),
         Section::Color => "Color correction".into(),
         Section::Lut => format!("LUT {}", k.format.show(v)),
-        Section::Conversion | Section::Adjust | Section::Negative => match k.id {
+        Section::Conversion | Section::Light | Section::Balance | Section::Negative => match k.id {
             // Five sliders over the same three values: moving one moves others.
             KnobId::Red | KnobId::Green | KnobId::Blue | KnobId::Temperature | KnobId::Tint => {
                 "Color balance".into()

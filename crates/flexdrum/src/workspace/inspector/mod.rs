@@ -30,7 +30,7 @@ use crate::widgets::{
 pub(in crate::workspace) const SCAN_HISTOGRAM: &str = "Scan histogram";
 
 /// The warm end of the Temperature slider's track, as RGBA: amber light.
-const WARM_INK: u32 = 0xe8a33dff;
+pub(in crate::workspace) const WARM_INK: u32 = 0xe8a33dff;
 
 /// The inspector's tabs: capture, develop, and what is known about the picture.
 #[derive(
@@ -97,12 +97,12 @@ impl Default for BeforeHistory {
 /// without a long scroll.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DevelopGroup {
-    /// Film, conversion and the Adjust sliders.
+    /// Film, conversion and the Light sliders.
     #[default]
     Basic,
     /// Levels and Curves.
     Tone,
-    /// Selective color and the negative's film base.
+    /// Color balance, selective color and the negative's film base.
     Color,
     /// Sharpening and dust.
     Detail,
@@ -156,7 +156,8 @@ pub(in crate::workspace) fn section_title(id: &str) -> String {
         "Output" => crate::t!("section-output"),
         "Film" => crate::t!("section-film"),
         "Conversion" => crate::t!("section-conversion"),
-        "Adjust" => crate::t!("section-adjust"),
+        "Light" => crate::t!("section-light"),
+        "Balance" => crate::t!("section-balance"),
         "Levels" => crate::t!("section-levels"),
         "OutputLevels" => crate::t!("section-output-levels"),
         "Curves" => crate::t!("section-curves"),
@@ -494,7 +495,7 @@ impl Workspace {
                         (self.auto_rotate_notice(cx)).map(|n| help_area("auto-rotate", n)),
                     );
                     let panel = self.conversion_section(panel, cx);
-                    self.adjust_section(panel, cx)
+                    self.light_section(panel, cx)
                 }
                 DevelopGroup::Tone => {
                     let panel = self.levels_section(panel, cx);
@@ -502,6 +503,7 @@ impl Workspace {
                     self.curves_section(panel, cx)
                 }
                 DevelopGroup::Color => {
+                    let panel = self.balance_section(panel, cx);
                     let panel = self.color_section(panel, cx);
                     let panel = self.negative_section(panel, cx);
                     self.lut_section(panel, cx)
