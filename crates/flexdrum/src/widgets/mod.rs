@@ -56,7 +56,7 @@ pub use selection::SelectionExt;
 pub use sheet::{sheet_header, sheet_surface};
 pub use slider::{Fill, Lead, slider, slider_row, slider_tinted};
 pub use spinner::{BusySpinner, ScanSpinner};
-pub use status::{Status, status_line};
+pub use status::{Status, status_caption, status_line};
 pub use switch::switch;
 pub use tabs::{compact_tabs, tab};
 
