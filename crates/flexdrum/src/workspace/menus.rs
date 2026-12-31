@@ -738,6 +738,7 @@ impl Workspace {
             if !had_sheet
                 && !this.busy
                 && this.gesture.is_none()
+                && !this.bending()
                 && !this.cropping()
                 && this.close_side(window, cx)
             {

@@ -3,7 +3,7 @@ title: Develop a scan
 description: The tools of Edit, from film type to dust repair and setups.
 section: film
 order: 10
-elements: find-tool, tool-eye, tools-off, inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
+elements: find-tool, bend-curve, tool-eye, tools-off, inspector, inspector-edge, tools-rail, section-film, section-conversion, section-light, section-balance, section-levels, section-outputlevels, section-curves, section-lut, section-noise, section-sharpening, section-dust, setups, develop-shelf, history
 ---
 In [Edit](help:modes), the tools in the inspector change how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 
@@ -173,6 +173,8 @@ The FlexColor gradation curves, from 0 to 255. The histogram of the picture befo
 3. Double-click a point to remove it.
 
 The two end points are the black point and the white point. To make the dark tones black, drag the lower left point to the right. To make the bright tones white, drag the upper right point to the left. To make black lighter or white darker, drag an end point up or down. Double-click an end point to put it back in its corner.
+
+To change a tone where you see it in the picture, click **Bend on picture** below the curve. The pointer changes to an arrow that points up and down. Then press on the picture and drag up or down: the curve moves at that tone. If the curve has a point near the tone, that point moves. If not, the curve gets a new point. A click with no drag only marks the tone on the curve. To stop, press Esc or click the button again. While it is on, the mouse wheel still zooms, and a drag with the middle button or with Alt held still moves the picture.
 
 To move a point one level at a time, click it and press an arrow key. Hold Shift to move it 10 levels.
 

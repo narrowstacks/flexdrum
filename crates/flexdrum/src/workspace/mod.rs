@@ -620,6 +620,8 @@ enum Gesture {
     },
     /// Dragging on the navigator: the view follows the pointer.
     Navigate,
+    /// Bending the curve at the tone that the press found (its point is in `ToneUi::bend`).
+    Bend,
     /// Painting a dust mask stroke (the points are in `DustUi::stroke`).
     Brush,
 }
