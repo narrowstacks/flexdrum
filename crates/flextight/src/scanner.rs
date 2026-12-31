@@ -19,7 +19,7 @@ use crate::cdb::{self, Cdb, Dir, Window};
 use crate::firmware::{self, FirmwareSet, Kit, Target};
 use crate::focus::{self, FocusUse};
 use crate::frames::Frame;
-use crate::holders::{Detection, decode_strip};
+use crate::holders::{Detection, decode_strip, open_light};
 use crate::lines::{LineAssembler, LineResizer, decode_samples, mirror_pixels, window_bad_columns};
 use crate::model::{Inquiry, Model, Protocol, f848};
 use crate::optics::{self, Calibration};
@@ -1695,14 +1695,7 @@ impl Scanner {
             .skip(special as usize)
             .map(|p| p[1])
             .collect();
-        // Open light level: the brightest pixels (bright cells or an empty drum).
-        let mut sorted = green.clone();
-        sorted.sort_unstable();
-        let white = sorted
-            .get(sorted.len() * 99 / 100)
-            .copied()
-            .unwrap_or(8000)
-            .max(4000);
+        let white = open_light(&green);
         let detection = decode_strip(&green, white);
         Ok(HolderRead {
             green,
@@ -1951,6 +1944,18 @@ pub fn resolutions(req: &ScanRequest, cal: &Calibration) -> Result<Vec<f32>> {
     Ok(takes.iter().map(|&t| dpi1 / f32::from(t)).collect())
 }
 
+/// Steps both carriages sit closer for some 24x36 frames (`SetCurrentPositions`, Win 70285620 and
+/// Mac 39f446): 24x36, 24x36x2 and 24x36x4. On protocol 2 only the X1 with 24x36x4 has it here,
+/// because a recording of a real X1 shows it (`tests/recorded_x1.rs`). FlexColor's code has it for
+/// the other two frames and the other models too, but no recording shows those.
+pub(crate) fn closer_steps(model: Model, frame: &Frame) -> u32 {
+    match (model.protocol(), frame.id) {
+        (Protocol::One, 0 | 9 | 10) => 1000,
+        _ if model == Model::X1 && frame.id == 10 => 1000,
+        _ => 0,
+    }
+}
+
 /// Scan geometry, separated from I/O for testing.
 pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let model = cal.model;
@@ -2005,11 +2010,7 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let k = cal.constants();
     // The lens model sees the magnification, so a coarser sensor counts as more dpi.
     let lens_dpi = dpi1 * (ccd.pitch_cm / f848::PIXEL_PITCH_CM);
-    // The 24x36 frames sit closer on the older scanners (`SetCurrentPositions` 70285620).
-    let closer = match model.protocol() {
-        Protocol::One if matches!(frame.id, 0 | 9 | 10) => 1000,
-        _ => 0,
-    };
+    let closer = closer_steps(model, frame);
     Ok(ScanPlan {
         field_width_cm: field_w,
         take_one_dpi: dpi1,

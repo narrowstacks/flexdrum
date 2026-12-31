@@ -35,6 +35,8 @@ pub(in crate::workspace) struct PinState {
     headers: Vec<PinHeader>,
     /// The section whose header the inspector draws at the top now.
     pub shown: Option<&'static str>,
+    /// A section to scroll to once the next draw has recorded where it is.
+    reveal: Option<&'static str>,
 }
 
 pub(in crate::workspace) type Pins = Rc<RefCell<PinState>>;
@@ -130,9 +132,14 @@ impl Workspace {
         let ws = cx.entity().downgrade();
         canvas(
             move |_, window, cx| {
-                let s = pins.borrow();
+                let mut s = pins.borrow_mut();
+                let target = s.reveal.take();
+                let target = target.and_then(|t| s.headers.iter().find(|h| h.title == t));
+                if let Some(h) = target {
+                    scroll.set_offset(point(scroll.offset().x, px(-h.y)));
+                }
                 let now = s.current(-scroll.offset().y.as_f32()).map(|h| h.title);
-                if now != s.shown {
+                if target.is_some() || now != s.shown {
                     let ws = ws.clone();
                     window.defer(cx, move |_, cx| {
                         ws.update(cx, |ws, cx| ws.notify_right(cx)).ok();
@@ -190,6 +197,17 @@ impl Workspace {
                 .block_mouse_except_scroll()
                 .child(header),
         )
+    }
+
+    /// Scrolls the inspector to the start of a section, which may only show from the next draw.
+    pub(in crate::workspace) fn reveal_section(
+        &mut self,
+        title: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.collapsed.remove(title);
+        self.inspector_pins.borrow_mut().reveal = Some(title);
+        self.notify_right(cx);
     }
 
     /// Draws the inspector again, not the other regions.

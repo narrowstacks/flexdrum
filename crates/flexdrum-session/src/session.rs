@@ -827,6 +827,7 @@ impl Worker {
             firmware: s.inquiry.revision(),
             simulated: matches!(source, Source::Simulator(_)),
             reconnected,
+            model: Some(s.model),
         });
         self.scanner = Some(s);
         self.why = None;

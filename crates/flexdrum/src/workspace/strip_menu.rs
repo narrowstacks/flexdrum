@@ -1,12 +1,14 @@
-//! The right-click menu of the filmstrip's cells: the menu bar's picture actions for what is
-//! under the pointer. A right click selects the cell first, as a click does, so that the actions
-//! (which work on the selection) act on it; a cell of a selection of several keeps the selection.
+//! The right-click menu of the filmstrip's cells and of the Library's scans: the menu bar's
+//! picture actions for what is under the pointer. A right click selects the cell first, as a
+//! click does, so that the actions (which work on the selection) act on it; a cell of a selection
+//! of several keeps the selection. The Library's rows are in `library/menu.rs`.
 
 use std::collections::BTreeSet;
 
 use gpui_kit::component::menu::{ContextMenu, ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::*;
 
+use super::library::ScanTarget;
 use super::menus::{self, dialog_label, label_of};
 use super::testid::tid;
 use super::{Kind, Mode, Workspace};
@@ -14,7 +16,7 @@ use crate::batch::Crop;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 
-/// What a filmstrip cell shows.
+/// What a cell with a menu shows.
 #[derive(Clone, Copy)]
 pub(super) enum StripCell {
     /// An open document, by id.
@@ -23,22 +25,30 @@ pub(super) enum StripCell {
     Crop(u64, usize),
     /// A Library scan that is not open.
     Scan(i64),
+    /// A scan in the Library's grid or in its open stack.
+    Library(i64),
 }
 
 /// The selection a menu was opened on. Work in the background can select another picture while
 /// the menu is open, so an item puts this back before it runs.
 #[derive(Clone)]
-struct Target {
+enum Target {
+    Docs(DocTarget),
+    Library(ScanTarget),
+}
+
+#[derive(Clone)]
+struct DocTarget {
     /// The document shown, by id.
     doc: u64,
     marked: BTreeSet<u64>,
     crop: Option<(usize, Crop)>,
 }
 
-type Act = Box<dyn Fn(&mut Workspace, &mut Context<Workspace>)>;
+type Act = Box<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 
 /// One line of the menu, or a group of them.
-enum Row {
+pub(super) enum Row {
     Item {
         id: &'static str,
         label: String,
@@ -54,7 +64,7 @@ enum Row {
 }
 
 /// An action of the menu bar, under its name there.
-fn action(id: &'static str, a: impl Action) -> Row {
+pub(super) fn action(id: &'static str, a: impl Action) -> Row {
     Row::Item {
         id,
         label: label_of(&a).to_string(),
@@ -73,10 +83,10 @@ fn dialog(id: &'static str, a: impl Action) -> Row {
     row
 }
 
-fn act(
+pub(super) fn act(
     id: &'static str,
     label: String,
-    f: impl Fn(&mut Workspace, &mut Context<Workspace>) + 'static,
+    f: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
 ) -> Row {
     Row::Item {
         id,
@@ -88,16 +98,21 @@ fn act(
 }
 
 impl Row {
-    fn enabled(mut self, on: bool) -> Self {
+    pub(super) fn enabled(mut self, on: bool) -> Self {
         if let Self::Item { enabled, .. } = &mut self {
             *enabled = on;
         }
         self
     }
+
+    /// The Rating submenu for the selection.
+    pub(super) fn rating() -> Self {
+        Self::Submenu(t!("menu-rating"), rating_rows, None)
+    }
 }
 
 impl Workspace {
-    /// Gives a filmstrip cell its right-click menu.
+    /// Gives a cell of the filmstrip or the Library its right-click menu.
     pub(super) fn with_strip_menu<E>(
         &self,
         cell: E,
@@ -114,7 +129,8 @@ impl Workspace {
                 w.sync_sliders(window, cx);
                 let target = match of {
                     StripCell::Scan(_) => None,
-                    _ => w.menu_target(),
+                    StripCell::Library(_) => w.library_menu_target().map(Target::Library),
+                    _ => w.menu_target().map(Target::Docs),
                 };
                 (rows, target)
             }) else {
@@ -145,6 +161,7 @@ impl Workspace {
                     self.crop_rows()
                 }),
             StripCell::Scan(scan) => self.scan_rows(scan),
+            StripCell::Library(scan) => self.library_menu_rows(scan, cx),
         }
         .unwrap_or_default()
     }
@@ -173,9 +190,9 @@ impl Workspace {
         }
     }
 
-    fn menu_target(&self) -> Option<Target> {
+    fn menu_target(&self) -> Option<DocTarget> {
         let d = &self.docs[self.selected?];
-        Some(Target {
+        Some(DocTarget {
             doc: d.id,
             marked: self.marked.clone(),
             crop: self.crop_sel.and_then(|n| Some((n, *d.crops().get(n)?))),
@@ -185,6 +202,13 @@ impl Workspace {
     /// Selects `t` again if something else was selected since. False when its picture or crop
     /// is gone.
     fn select_target(&mut self, t: &Target, cx: &mut Context<Self>) -> bool {
+        match t {
+            Target::Docs(t) => self.select_docs(t, cx),
+            Target::Library(t) => self.select_scans(t, cx),
+        }
+    }
+
+    fn select_docs(&mut self, t: &DocTarget, cx: &mut Context<Self>) -> bool {
         let Some(i) = self.docs.iter().position(|d| d.id == t.doc) else {
             return false;
         };
@@ -215,13 +239,16 @@ impl Workspace {
             label: label_of(&*a).to_string(),
             enabled: true,
             action: (!several).then_some(a),
-            act: Some(Box::new(move |w, cx| w.orient_marked(turns, mirror, cx))),
+            act: Some(Box::new(move |w, _, cx| w.orient_marked(turns, mirror, cx))),
         };
         let can_paste = self.clipboard.is_some();
         let mut rows = vec![
             turn("strip-rotate-left", Box::new(menus::RotateLeft), -1, false),
             turn("strip-rotate-right", Box::new(menus::RotateRight), 1, false),
             turn("strip-flip", Box::new(menus::FlipHorizontal), 0, true),
+            // It works on scans only.
+            action("strip-rotate-auto", menus::RotateAutomatically)
+                .enabled(!self.scan_targets().is_empty()),
             Row::Separator,
             action("strip-copy", menus::CopySettings),
             action("strip-paste", menus::PasteSettings).enabled(can_paste),
@@ -249,16 +276,13 @@ impl Workspace {
                 rows.push(act(
                     "strip-reveal",
                     crate::i18n::reveal_label(),
-                    move |_, cx| cx.reveal_path(&p),
+                    move |_, _, cx| cx.reveal_path(&p),
                 ));
             }
         }
         // Only Edit rates the pictures of the filmstrip, and only the Library's.
         if self.mode() == Mode::Edit && !self.rating_targets().is_empty() {
-            rows.extend([
-                Row::Separator,
-                Row::Submenu(t!("menu-rating"), rating_rows, None),
-            ]);
+            rows.extend([Row::Separator, Row::rating()]);
         }
         rows.extend([Row::Separator, action("strip-close", menus::CloseDocument)]);
         rows
@@ -288,18 +312,22 @@ impl Workspace {
             .clone();
         let shown = path.display().to_string();
         Some(vec![
-            act("strip-open", t!("strip-open"), move |w, cx| {
+            act("strip-open", t!("strip-open"), move |w, _, cx| {
                 w.library_open(scan, cx)
             }),
             Row::Separator,
             Row::Submenu(t!("menu-rating"), rating_rows, Some(scan)),
             Row::Separator,
-            act("strip-reveal", crate::i18n::reveal_label(), move |_, cx| {
-                cx.reveal_path(&path)
-            }),
-            act("strip-copy-path", t!("library-copy-path"), move |w, cx| {
-                w.copy_path(shown.clone(), cx)
-            }),
+            act(
+                "strip-reveal",
+                crate::i18n::reveal_label(),
+                move |_, _, cx| cx.reveal_path(&path),
+            ),
+            act(
+                "strip-copy-path",
+                t!("library-copy-path"),
+                move |w, _, cx| w.copy_path(shown.clone(), cx),
+            ),
         ])
     }
 
@@ -307,9 +335,7 @@ impl Workspace {
     fn orient_marked(&mut self, turns: i64, mirror: bool, cx: &mut Context<Self>) {
         for i in 0..self.docs.len() {
             if self.selected != Some(i) && self.marked.contains(&self.docs[i].id) {
-                self.docs[i].rotate(turns, mirror);
-                self.docs[i].before = None;
-                self.ensure_render(i, cx);
+                self.turn_doc(i, turns, mirror, cx);
             }
         }
         self.orient_doc(turns, mirror, cx);
@@ -355,7 +381,7 @@ fn add(
                 let run = this.update(cx, |w, cx| {
                     let there = target.as_ref().is_none_or(|t| w.select_target(t, cx));
                     if let (true, Some(act)) = (there, &act) {
-                        act(w, cx);
+                        act(w, window, cx);
                     }
                     there && act.is_none()
                 });
@@ -394,7 +420,9 @@ fn rating_rows(scan: Option<i64>) -> Vec<Row> {
             if let Row::Item { action, act, .. } = &mut row {
                 // The action would rate the selection.
                 *action = None;
-                *act = Some(Box::new(move |w, cx| w.rate_library_scan(scan, stars, cx)));
+                *act = Some(Box::new(move |w, _, cx| {
+                    w.rate_library_scan(scan, stars, cx)
+                }));
             }
             row
         })

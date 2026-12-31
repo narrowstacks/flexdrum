@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::appearance_preview::{AppearancePreview, ScanLook};
+use super::downloads::Extra;
 use super::network::{HostAction, found_label, host_action};
 use super::onboarding::{Link, Question, Segment, SetupFlow};
 use super::prefs::live_effect_name;
@@ -35,6 +36,8 @@ pub(super) struct SetupUi {
     folder_set: bool,
     /// The user selected Not Now on the Files question.
     files_declined: bool,
+    /// The user selected Not Now on the optional downloads question.
+    extras_declined: bool,
     /// The user went on from the Appearance question.
     look_set: bool,
     /// The busy note's spinner, a view of its own so its frames draw only it.
@@ -160,7 +163,7 @@ impl Workspace {
         }
     }
 
-    fn setup_facts(&self, cx: &App) -> [Fact; 6] {
+    fn setup_facts(&self, cx: &App) -> [Fact; 7] {
         let link = self.setup.flow.link();
         let none = link == Some(Link::NoScanner);
         let chosen = self.settings.named_scanners();
@@ -232,6 +235,18 @@ impl Workspace {
             // "Not now" is an answer, not an open step.
             skip: !opens && self.setup.files_declined,
         };
+        let have = self.extras_wanted();
+        let extras = Fact {
+            label: t!("prefs-group-downloads"),
+            note: match self.extras_note() {
+                Some(note) => note,
+                None if self.setup.extras_declined => t!("setup-fact-files-not-now"),
+                None => t!("setup-fact-not-set"),
+            },
+            ok: have,
+            // Optional: "Not now" is an answer.
+            skip: !have && self.setup.extras_declined,
+        };
         let look = Fact {
             label: t!("setup-fact-look"),
             note: t!(
@@ -242,7 +257,7 @@ impl Workspace {
             ok: self.setup.look_set,
             skip: false,
         };
-        [models, firmware, scanner, output, files, look]
+        [models, firmware, scanner, output, files, extras, look]
     }
 
     /// The welcome guide sheet's body.
@@ -305,6 +320,7 @@ impl Workspace {
             Question::Pairing => self.setup_pairing(cx),
             Question::Output => self.setup_output(cx),
             Question::Files => self.setup_files(cx),
+            Question::Extras => self.setup_extras(cx),
             Question::Appearance => self.setup_appearance(cx),
             Question::Done => self.setup_done(cx),
         };
@@ -317,6 +333,7 @@ impl Workspace {
             Question::Scanners => !self.settings.named_scanners().is_empty(),
             Question::Firmware => self.firmware_ready() && self.fw.importing.is_none(),
             Question::Files => self.scan_default.opens_here() == Some(true),
+            Question::Extras => self.extras_wanted(),
             // Each control has a value from the start.
             Question::Appearance => true,
             _ => false,
@@ -1155,6 +1172,61 @@ impl Workspace {
                 cx,
             ))
             .child(buttons)
+    }
+
+    /// The optional downloads. They go on while the guide does.
+    fn setup_extras(&mut self, cx: &mut Context<Self>) -> Div {
+        let mut list = div().v_flex().gap_3();
+        for (extra, id, note) in [
+            (Extra::Dust, "setup-dust-get", t!("setup-extras-dust")),
+            (Extra::Rotate, "setup-rotate-get", t!("setup-extras-rotate")),
+        ] {
+            let state = self.extra(extra);
+            let status = state.note().filter(|_| state.installed);
+            list = list.child(
+                div()
+                    .v_flex()
+                    .items_start()
+                    .gap_1p5()
+                    .child(div().text_role(TextRole::Label, cx).child(extra.name()))
+                    .child(Self::note(note, cx))
+                    .children(self.extra_error(extra).map(|e| Self::note(e, cx)))
+                    .child(match status {
+                        Some(s) => div()
+                            .text_role(TextRole::Body, cx)
+                            .child(s)
+                            .into_any_element(),
+                        None => self.extra_get_button(extra, id, ButtonKind::Secondary, cx),
+                    }),
+            );
+        }
+        div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-extras-title"),
+                Some(t!("setup-extras-body")),
+                cx,
+            ))
+            .child(list)
+            .when(!self.extras_wanted(), |d| {
+                d.child(
+                    div().h_flex().pt_2().child(tid(
+                        "setup-extras-no",
+                        button(
+                            "setup-extras-no",
+                            ButtonKind::Secondary,
+                            ButtonSize::Small,
+                            cx,
+                        )
+                        .label(t!("setup-files-no"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.setup.extras_declined = true;
+                            this.setup_flow(|f| f.next(), cx)
+                        })),
+                    )),
+                )
+            })
     }
 
     fn setup_done(&mut self, cx: &mut Context<Self>) -> Div {

@@ -10,7 +10,7 @@ In [Edit](help:modes), the **Develop** tab in the inspector changes how Flexdrum
 The tools are in four groups. Click a group above the tools to show it:
 
 - **Basic**: Film, Conversion and Adjust.
-- **Tone**: Levels and Output levels (only with the **FlexColor** conversion) and Curves.
+- **Tone**: Levels (with the **FlexColor** and **Print** conversions), Output levels (only with **FlexColor**) and Curves.
 - **Color**: Color and, for negatives, Negative and LUT.
 - **Detail**: Noise reduction, Sharpening and Dust.
 
@@ -22,7 +22,7 @@ Under the tools, a shelf stays in view when you scroll:
 - **Reset** sets all adjustments of the selected pictures back to the look of a new scan. The arrow next to it resets one part only, or everything. The section **Reset** below explains each one.
 - **Copy**, **Paste** and **Paste some...** copy the adjustments of one picture to other pictures. **Paste some...** lets you select the groups to paste. These are also in the **Edit** menu.
 
-Each slider shows its label, its value and a reset button on one row. Click the reset button to set the slider back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
+Each slider shows its label, its value and a reset button on one row. Click the reset button, or double-click the slider, to set it back to its start value. To type an exact value, click the value, type the number and press Enter. Press Esc to keep the old value. Some FlexColor values can go past the end of the slider when you type them: the selective colors (-500 to 500), the unsharp mask amount (-200 to 999) and Auto % (-50 to 95).
 
 ## Reset
 
@@ -83,19 +83,31 @@ The fit already balances the colors of each frame, so a fitted picture shows 550
 
 ## Levels
 
-Levels shows only when **Conversion** is **FlexColor**. **Print** has the tone sliders in Adjust, and **Print** and **Flat** can use Curves.
+Levels shows when **Conversion** is **FlexColor** or **Print**. **Flat** has no levels, but it can use Curves.
 
-**Shadow** and **Highlight** are the input levels that become black and white, on the FlexColor scale of 0 to 255. **Auto** sets them from the histogram of the selected crop.
+The histogram shows the tones before the levels, on the FlexColor scale of 0 to 255. It stays the same while you change the levels. The three handles below it are:
 
-Select **Red**, **Green** or **Blue** to set the levels of one channel. **Neutral point** also shows then: it sets the gray of that channel, the same value that the **Gray** picker sets.
+- The black handle, **Shadow**: this level and the darker levels become black.
+- The gray handle, **Midtone**: move it to the left to make the middle tones lighter, or to the right to make them darker. Black and white do not change.
+- The white handle, **Highlight**: this level and the lighter levels become white.
 
-**Shadow** and **Highlight** below **Auto %** set how much of the histogram **Auto** cuts off at each end. A negative value keeps free space at that end instead.
+Drag a handle, or use the sliders below the histogram. Double-click a handle to reset it. The button with the round arrow next to the pickers resets all the levels.
+
+The levels change the picture first, and the curves then change the result. Thus the histogram behind the curve shows the tones after the levels.
+
+With **FlexColor**, **Auto** sets Shadow and Highlight from the histogram of the selected crop. With **Print**, the conversion fits the picture before the levels. Thus the levels start at 0 and 255, and **Auto** keeps the levels that you set. **Sample neutral** gives all channels the same levels, because different levels would put a color cast back. A match to a reference removes the levels.
+
+When you change the conversion, the levels start again.
+
+Select **Red**, **Green** or **Blue** to set the levels of one channel. The gray handle is then the **Neutral point**: it sets the gray of that channel. With **FlexColor**, the **Gray** picker sets the same value.
+
+With **FlexColor**, **Shadow** and **Highlight** below **Auto %** set how much of the histogram **Auto** cuts off at each end. A negative value keeps free space at that end instead.
 
 The switch **Levels and midtone** turns off the levels, Midtone, the neutral point and the output levels, and keeps their values.
 
 ## Output levels
 
-Output levels also shows only with the **FlexColor** conversion. **Minimum** and **Maximum** are the values that Shadow and Highlight get in the picture, from 0 to 255. For example, set Maximum to 245 to keep detail in paper white. You can set all channels together, or one channel.
+Output levels shows only with the **FlexColor** conversion. **Minimum** and **Maximum** are the values that Shadow and Highlight get in the picture, from 0 to 255. For example, set Maximum to 245 to keep detail in paper white. You can set all channels together, or one channel.
 
 The two rows below the sliders set what occurs to tones outside Shadow and Highlight. They change the picture only when Minimum is more than 0, or Maximum is less than 255.
 
@@ -162,11 +174,27 @@ The FlexColor sharpening works as in FlexColor 4.8: **Grain limit** protects fin
 
 When **Remove dust** is off, the **Detector** and **Fill** choices show in gray, and you cannot change them. The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. Dust is on the film, so its edges are sharp. The lens of the camera makes the edges of small things in the picture softer. **Auto** keeps these things, for example lamps, reflections, stands and cables. It also keeps wires that go through an insulator or in front of a roof. **Texture** repairs from the film nearby, with its grain.
 
+### AI dust detector
+
+The AI detector is an optional 12 MB download for negatives. It finds hairs and lint that the other detectors can miss, and it adds the scratches that **Auto** finds. To get it, click **Download** in the **Dust** section, in the Welcome Guide or in **Settings > Application**. If you click **Hide** in the **Dust** section, the detector is still available in **Settings > Application**. You can also remove it there.
+
+1. Open the scan of a negative and turn on **Remove dust**.
+2. Set **Detector** to **AI**. Flexdrum reads the scan in the background and shows how far it is. This can take some minutes for a large scan. Until then, you see the marks from **Auto**. You also see them for a short time after you change **Level**.
+3. To see what the detector found, select **Show dust mask**. Click a spot to reject it.
+
+Flexdrum keeps the result, so a change of **Level** or a brush stroke does not start the detector again. An export waits for the detector if the scan has no result yet. The detector works on your computer and sends nothing.
+
+The AI detector can mark small bright things in the picture, such as lamps. Look at the marks before you export. On slides and previews, **Auto** finds the dust. If you open the scan on a computer without the download, **Auto** finds the dust there too, and Flexdrum tells you after an export.
+
+The detector is [film-dust](https://github.com/gradusnikov/film-dust) by gradusnikov, with the MIT license.
+
+### Dust in the picture while you edit
+
 While you move a slider, Flexdrum shows a smaller, less sharp picture without dust repair, so you can see dust in it. The repair shows again when you release the slider. The **Dust** sliders show the repair while you move them.
 
 ## History
 
-The **History** tab shows the steps of the selected picture, with the newest step at the top. Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
+The **History** tab shows the steps of the selected picture, with the newest step at the top. The name of a step says what changed, for example "Saturation 120%". Click a step to go back to it. **Snapshot** keeps the current adjustments with a name, and **Virtual copy** makes a second version of the picture. Only pictures in the library have a history.
 
 You can also click the clock button in the toolbar or select **View > History** to show the tab. Do it again to go back to the tab that you used before.
 

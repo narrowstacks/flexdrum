@@ -806,7 +806,7 @@ pub struct Modern {
     path: Arc<Path>,
     /// Gray output, and how it is mixed from the three channels.
     gray: Option<GrayMix>,
-    /// The setting's gradation curves, applied to the output (after the gray mix for gray).
+    /// The setting's levels and gradation curves, applied to the output (after the gray mix for gray).
     curves: Option<Arc<[Vec<u16>; 3]>>,
 }
 
@@ -917,7 +917,7 @@ impl Modern {
         }
     }
 
-    /// The engine with per-channel output curves (`curves::gradation_luts`).
+    /// The engine with per-channel output curves (`curves::output_luts`).
     pub fn with_curves(self, curves: Option<[Vec<u16>; 3]>) -> Modern {
         Modern {
             curves: curves.map(Arc::new),

@@ -1675,7 +1675,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         app::ignore();
     }
     // Part of a picture, as its curves are, so `--no-app-settings` does not turn it off.
-    flexdrum_imaging::cube_look::use_dir(&flexdrum_library::ConfigDir::resolve().luts());
+    let dirs = flexdrum_library::ConfigDir::resolve();
+    flexdrum_imaging::cube_look::use_dir(&dirs.luts());
+    flexdrum_imaging::dust_ai::use_dirs(&dirs.models(), &dirs.dust_results());
     let progress = Progress::new(cli.progress);
     match cli.cmd {
         Cmd::List { sim } => {

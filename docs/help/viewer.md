@@ -3,7 +3,7 @@ title: The viewer
 description: Zoom, pan and compare in the viewer.
 section: scanning
 order: 10
-elements: viewer-card
+elements: viewer-card, auto-rotate
 ---
 The viewer shows the preview or the scan that you select in the filmstrip. Flexdrum shows the picture with color management, in the colors of your display profile.
 
@@ -34,6 +34,21 @@ Use the **View** menu to show the histogram and the clipping overlays. In Scan m
 
 To see the picture at full size, press Tab or select **View > Hide Panels**. The inspector, the filmstrip, the help panel and the histogram close. In Scan mode, Preview and Scan float at the bottom right of the picture. Press Tab again to show the same panels. When a field or a control has the keyboard focus, Tab moves the focus as usual.
 
+## Automatic rotation
+
+Flexdrum can turn your scans upright. This is an optional 77 MB download. To get it, click **Download** below **Film** in **Edit**, in the Welcome Guide or in **Settings > Application**. If you click **Hide** in **Edit**, automatic rotation is still available in **Settings > Application**. You can also remove it there.
+
+After the download, Flexdrum looks at each new scan and turns it before it saves the file. Some scans do not change:
+
+- A scan of a crop that you turned or flipped keeps your setting.
+- If Flexdrum is not sure which side is up, the scan stays as it is. This can occur with abstract pictures, close views, and pictures that look straight down.
+
+If a turn is wrong, open the scan in **Edit** and click **Undo Rotation** below **Film**. After you close the scan, use the rotate buttons of the viewer. To keep the download but not turn new scans, turn off **Turn new scans upright** in **Settings > Application**.
+
+To turn scans that you already have, select them in the filmstrip and select **Image > Rotate Automatically**. Each scan gets one step in its history, so you can undo it.
+
+Automatic rotation works on your computer and sends nothing. It cannot find film that is back to front in the holder. The network is [Deep Image Orientation](https://github.com/duartebarbosadev/deep-image-orientation-detection) by Duarte Barbosa, with the MIT license.
+
 ## Crop a finished scan
 
 You can crop a saved scan without a new scan. Open the scan in **Edit**.
@@ -41,7 +56,7 @@ You can crop a saved scan without a new scan. Open the scan in **Edit**.
 1. Click the crop button in the bar at the bottom left of the viewer, or press C. The viewer shows the full scan.
 2. Drag on the picture to make the crop. Drag the crop to move it, or drag its handles to change its size.
 3. To keep a fixed shape, select an aspect ratio in the bar. The button next to it changes between landscape and portrait.
-4. Click **Done**, or press C or Esc. The viewer shows only the crop.
+4. Click **Done**, or press Enter. C and Esc do the same. The viewer shows only the crop.
 
 The crop is one of the adjustments of the scan. The file always keeps the full scan, so you can change or remove the crop at any time. To keep the crop in the file, save the file. Exports, thumbnails and contact sheets show only the crop. **Edit > Undo** goes back one step.
 

@@ -53,6 +53,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Working buffers for large planes in pages of their own (helpers::Pages), freed straight back to
 # the system, and their typed views. Both already in the lockfile.
 memmap2 = "0.9"
+# Runs the optional AI dust detector's model (dust_ai.rs): pure Rust, so there is no native library
+# to ship, sign or load on any system.
+tract-onnx = "0.23"
 bytemuck = "1"
 
 [target.'cfg(all(target_arch = "aarch64", not(target_os = "windows")))'.dependencies]
