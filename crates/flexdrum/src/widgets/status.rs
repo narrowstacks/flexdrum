@@ -61,7 +61,8 @@ fn line(status: Status, text: SharedString, role: TextRole, cx: &App) -> Div {
     // The icon goes in the middle of the first line of text, also when the text wraps.
     let line_h = px(p.type_scale.size(role) * LINE_HEIGHT);
     let boxed = |g: Icon| div().h(line_h).flex_shrink_0().h_flex().child(g);
-    let row = div().h_flex().items_start();
+    // Not wider than its place, so that long text wraps there.
+    let row = div().h_flex().items_start().max_w_full();
     match role {
         TextRole::Caption => row.gap_1p5().child(boxed(mark.xsmall())),
         _ => row.gap_2().child(boxed(mark.small())),
