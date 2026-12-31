@@ -21,6 +21,7 @@ use crate::session::LiveTarget;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
+use crate::widgets::status::Status;
 use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, segment, segmented, tool_button};
 
 /// Margin around the fitted image, points.
@@ -1873,11 +1874,20 @@ impl Workspace {
             return self.edit_empty_state(cx).into_any_element();
         }
         let p = palette(cx);
-        let (title, hint): (String, String) = match (&self.connected, self.busy, &self.detected) {
-            (None, _, _) => (t!("viewer-no-scanner"), t!("viewer-no-scanner-hint")),
-            (Some(_), true, _) => (t!("viewer-working"), self.status.clone()),
-            (Some(_), false, Some(d)) if !d.found => (d.text.clone(), t!("viewer-no-holder-hint")),
+        let (mark, title, hint) = match (&self.connected, self.busy, &self.detected) {
+            (None, _, _) => (
+                self.lost.is_some().then_some(Status::Warn),
+                t!("viewer-no-scanner"),
+                t!("viewer-no-scanner-hint"),
+            ),
+            (Some(_), true, _) => (None, t!("viewer-working"), self.status.clone()),
+            (Some(_), false, Some(d)) if !d.found => (
+                Some(Status::Warn),
+                d.text.clone(),
+                t!("viewer-no-holder-hint"),
+            ),
             (Some((n, _)), false, _) => (
+                Some(Status::Ok),
                 t!("viewer-ready", scanner = n.clone()),
                 t!("viewer-ready-hint", frame = self.frame.name),
             ),
@@ -1953,9 +1963,16 @@ impl Workspace {
                     .child(
                         div()
                             .pt_2()
+                            .h_flex()
+                            .gap_2()
                             .text_role(TextRole::Title, cx)
                             .text_color(p.fg)
-                            .child(title),
+                            .children(
+                                mark.map(|m| {
+                                    icon(m.icon()).flex_shrink_0().text_color(m.color(&p))
+                                }),
+                            )
+                            .child(div().min_w_0().child(title)),
                     )
                     .child(
                         div()

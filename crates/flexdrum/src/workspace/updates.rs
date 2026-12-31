@@ -19,6 +19,7 @@ use crate::platform::{self, UpdaterEvent};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::updates::{self, Found, Outcome, Release, Steps};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::{ButtonKind, ButtonSize, button, switch};
 
 /// What the window knows about updates.
@@ -158,13 +159,13 @@ impl Workspace {
                     Outcome::UpToDate => {
                         w.set_update_found(None, cx);
                         if user {
-                            w.status = t!("updates-up-to-date-status");
+                            w.tell_done(t!("updates-up-to-date-status"));
                         }
                     }
                     Outcome::Failed(e) => {
                         log::warn!("updates: {e}");
                         if user {
-                            w.status = t!("updates-failed-status", error = e.to_string());
+                            w.tell_failed(t!("updates-failed-status", error = e.to_string()));
                         }
                     }
                 }
@@ -367,15 +368,21 @@ impl Workspace {
         }
         let found = self.updates.found.as_ref().and_then(|f| f.release.clone());
         let note = match &self.updates.last {
-            _ if self.updates.checking => Some(t!("updates-checking")),
-            Some(Outcome::Available(r)) => {
-                Some(t!("updates-available", version = r.version.to_string()))
+            _ if self.updates.checking => Some((Status::Busy, t!("updates-checking"))),
+            Some(Outcome::Available(r)) => Some((
+                Status::Ok,
+                t!("updates-available", version = r.version.to_string()),
+            )),
+            Some(Outcome::UpToDate) => Some((Status::Ok, t!("updates-up-to-date"))),
+            Some(Outcome::Failed(e)) => {
+                Some((Status::Error, t!("updates-failed", error = e.to_string())))
             }
-            Some(Outcome::UpToDate) => Some(t!("updates-up-to-date")),
-            Some(Outcome::Failed(e)) => Some(t!("updates-failed", error = e.to_string())),
-            None => found
-                .as_ref()
-                .map(|r| t!("updates-available", version = r.version.to_string())),
+            None => found.as_ref().map(|r| {
+                (
+                    Status::Ok,
+                    t!("updates-available", version = r.version.to_string()),
+                )
+            }),
         };
         div()
             .v_flex()
@@ -413,13 +420,8 @@ impl Workspace {
                         ))
                     }),
             )
-            .when_some(note, |d, n| {
-                d.child(
-                    div()
-                        .text_role(TextRole::Caption, cx)
-                        .text_color(p.muted)
-                        .child(n),
-                )
+            .when_some(note, |d, (mark, text)| {
+                d.child(status_caption(mark, text, cx))
             })
             .child(tid(
                 "about-auto-updates",

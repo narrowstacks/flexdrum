@@ -26,6 +26,7 @@ expect partial: partial scan saved (36 of 3230 rows)
 expect-hidden job-save-partial-1
 expect-file "60x60-60x45 1.fff"
 expect status: Partial scan 1 saved to
+expect status mark: Some(Warn)
 expect 60x60-60x45 1.fff] 6678x36
 expect save=Saved
 expect log 1: saved 60x60-60x45 1 dpi=Some(3200.0) warnings=["partial scan: 36 of 3230 rows"]

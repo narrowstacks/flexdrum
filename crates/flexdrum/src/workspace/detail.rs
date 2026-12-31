@@ -103,7 +103,7 @@ impl Workspace {
             return;
         };
         let Ok(plan) = &job.plan else {
-            self.status = t!("detail-not-scannable");
+            self.tell_warning(t!("detail-not-scannable"));
             cx.notify();
             return;
         };
@@ -141,7 +141,7 @@ impl Workspace {
         let req = match job.request.detail(cm, &self.calibration()) {
             Ok(r) => r,
             Err(e) => {
-                self.status = t!("detail-cannot", error = e.to_string());
+                self.tell_failed(t!("detail-cannot", error = e.to_string()));
                 cx.notify();
                 return;
             }

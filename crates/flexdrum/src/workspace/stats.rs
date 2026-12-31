@@ -16,6 +16,7 @@ use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use super::pick::pick_new_path;
+use super::status::outcome;
 use super::testid::tid;
 use super::{JobState, QueueItem, Workspace, config_dir};
 use crate::clock::{self, Now};
@@ -571,10 +572,13 @@ impl Workspace {
             } else {
                 stats::to_csv(&passes, view)
             };
-            w.status = match std::fs::write(&path, text) {
+            let result = std::fs::write(&path, text);
+            let mark = outcome(&result);
+            w.status = match result {
                 Ok(()) => t!("stats-exported", path = path.display().to_string()),
                 Err(e) => t!("stats-not-exported", error = e.to_string()),
             };
+            w.mark_status(mark);
             cx.notify();
         });
     }
@@ -587,10 +591,13 @@ impl Workspace {
         }
         self.stats.confirm_reset = false;
         if let Some(db) = &self.stats.db {
-            self.status = match db.reset() {
+            let result = db.reset();
+            let mark = outcome(&result);
+            self.status = match result {
                 Ok(()) => t!("stats-reset-done"),
                 Err(e) => t!("stats-reset-failed", error = e.to_string()),
             };
+            self.mark_status(mark);
         }
         self.stats_changed(clock::now());
         cx.notify();

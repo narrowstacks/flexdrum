@@ -1,7 +1,10 @@
 //! Messages in the status bar about one place in the app: they go away when the user goes to
 //! another mode or picture, where they would tell about something that is not in view.
+//!
+//! A message about a result also has a mark (a green check, an amber triangle or a red cross).
 
 use super::{Mode, Workspace};
+use crate::widgets::status::Status;
 
 /// Where a message belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +34,63 @@ impl Here {
     }
 }
 
+/// The mark of one message. It belongs to the text, not to the status bar: the next message has
+/// no mark unless it gets its own.
+pub(super) struct Marked {
+    text: String,
+    status: Status,
+}
+
+impl Marked {
+    /// The mark, while `shown` is this message, also with notes after it.
+    fn on(&self, shown: &str) -> Option<Status> {
+        (!self.text.is_empty() && shown.starts_with(&self.text)).then_some(self.status)
+    }
+}
+
+/// The mark for the end of a job.
+pub(super) fn outcome<T, E>(result: &Result<T, E>) -> Status {
+    match result {
+        Ok(_) => Status::Ok,
+        Err(_) => Status::Error,
+    }
+}
+
 impl Workspace {
+    /// Marks the message in the status bar.
+    pub(super) fn mark_status(&mut self, status: Status) {
+        self.marked_status = Some(Marked {
+            text: self.status.clone(),
+            status,
+        });
+    }
+
+    /// Shows that a job the user waited for is complete. Routine feedback ("Undone", "Copied")
+    /// stays plain, so that a green check keeps its meaning.
+    pub(super) fn tell_done(&mut self, text: String) {
+        self.status = text;
+        self.mark_status(Status::Ok);
+    }
+
+    /// Shows something that the user must look at, or that stopped before it did any harm.
+    pub(super) fn tell_warning(&mut self, text: String) {
+        self.status = text;
+        self.mark_status(Status::Warn);
+    }
+
+    /// Shows that something failed.
+    pub(super) fn tell_failed(&mut self, text: String) {
+        self.status = text;
+        self.mark_status(Status::Error);
+    }
+
+    /// The mark of the message that the status bar shows now.
+    pub(super) fn status_mark(&self) -> Option<Status> {
+        (self.marked_status.as_ref())
+            .filter(|_| !self.status_is_elsewhere())
+            .and_then(|m| m.on(&self.status))
+    }
+
     fn place_now(&self) -> Place {
         let mode = self.mode();
         Place {
@@ -81,7 +140,27 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Here, Mode, Place};
+    use super::{Here, Marked, Mode, Place, Status, outcome};
+
+    #[test]
+    fn a_mark_belongs_to_its_message() {
+        let failed = Marked {
+            text: "Export failed.".into(),
+            status: outcome(&Err::<(), _>("full")),
+        };
+        assert_eq!(failed.on("Export failed."), Some(Status::Error));
+        assert_eq!(
+            failed.on("Export failed. See the log."),
+            Some(Status::Error)
+        );
+        assert_eq!(failed.on("Undone"), None);
+        // A cleared message has no mark, and neither has what comes after it.
+        let empty = Marked {
+            text: String::new(),
+            status: outcome(&Ok::<_, ()>(())),
+        };
+        assert_eq!(empty.on("Undone"), None);
+    }
 
     #[test]
     fn a_message_shows_only_in_its_place() {

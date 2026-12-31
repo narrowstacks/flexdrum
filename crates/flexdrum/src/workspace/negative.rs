@@ -487,11 +487,11 @@ impl Workspace {
                 let (m, reference) = match result {
                     Ok(r) => r,
                     Err(e) => {
-                        w.status = t!(
+                        w.tell_failed(t!(
                             "status-match-failed",
                             name = name.clone(),
                             error = e.to_string()
-                        );
+                        ));
                         return;
                     }
                 };

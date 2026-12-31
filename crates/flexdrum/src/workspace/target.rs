@@ -318,11 +318,11 @@ impl Workspace {
                 self.measure_target(cx);
             }
             Err(e) => {
-                self.status = t!(
+                self.tell_failed(t!(
                     "status-target-reference-failed",
                     file = file,
                     error = e.to_string()
-                );
+                ));
             }
         }
         cx.notify();
@@ -409,12 +409,12 @@ impl Workspace {
             .and_then(|path| self.use_input_profile(&path));
         match saved {
             Ok(name) => {
-                self.status = t!("status-target-saved", profile = name);
+                self.tell_done(t!("status-target-saved", profile = name));
                 self.close_target();
                 self.refresh_menus(cx);
                 self.view_color_changed(cx);
             }
-            Err(e) => self.status = t!("status-target-save-failed", error = e),
+            Err(e) => self.tell_failed(t!("status-target-save-failed", error = e)),
         }
         cx.notify();
     }
