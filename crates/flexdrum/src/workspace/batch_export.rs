@@ -30,6 +30,7 @@ use crate::doc::Kind;
 use crate::joblog::{self, Record, Status};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::widgets::status::Status as MarkStatus;
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, checkbox};
 
 /// What a batch export wrote before presets (FlexColor's Batch Save choices), still read from
@@ -584,7 +585,7 @@ impl Workspace {
             self.status = t!("status-exporting", name = item.name.clone());
             cx.spawn(async move |this, cx| {
                 let (path, spec) = (item.path.clone(), item.spec.clone());
-                let (result, note) = cx
+                let (result, note, source_stays) = cx
                     .background_executor()
                     .spawn(async move {
                         let doc = match &held {
@@ -602,9 +603,15 @@ impl Workspace {
                                 .as_ref()
                                 .map(|(path, scan)| Source { path, scan: *scan }),
                         };
-                        export_one(&job, lib.as_deref(), trash.as_deref())
+                        let (result, note) = export_one(&job, lib.as_deref(), trash.as_deref());
+                        let stays = trash.as_deref().is_some_and(Path::exists);
+                        (result, note, stays)
                     })
                     .await;
+                // The export is there, but its source did not go to the Trash as asked, or Auto
+                // found the dust in place of the AI detector.
+                let differs =
+                    source_stays || kept.is_some() || matches!(&result, Ok(done) if done.auto_dust);
                 let note = match (note.or(kept), unlinked) {
                     (Some(n), true) => Some(format!("{n}; {}", unlinked_note())),
                     (n, _) => n,
@@ -631,7 +638,10 @@ impl Workspace {
                         let done = e.clone();
                         w.log_export(&done, result.clone().map(|_| ()), crate::clock::now());
                     }
-                    let mark = outcome(&result);
+                    let mark = match &result {
+                        Ok(_) if differs => MarkStatus::Warn,
+                        result => outcome(result),
+                    };
                     w.status = match &result {
                         Ok(_) => t!("status-exported", path = item.path.display().to_string()),
                         Err(e) => t!(

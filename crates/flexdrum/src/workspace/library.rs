@@ -574,7 +574,10 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.library.busy = None;
-                let mark = outcome(&rep);
+                let mark = match &rep {
+                    Ok(r) if !r.skipped.is_empty() => Status::Warn,
+                    rep => outcome(rep),
+                };
                 w.status = match rep {
                     Ok(r) => {
                         for id in &r.scans {
@@ -1866,7 +1869,12 @@ impl Workspace {
         )));
         if bad > 0 || any_checked {
             sec = sec.child(if bad == 0 {
-                status_caption(Status::Ok, t!("library-health-fine"), cx)
+                // No green check while there are files that nobody checked.
+                let mark = match s.never_checked {
+                    0 => Status::Ok,
+                    _ => Status::Off,
+                };
+                status_caption(mark, t!("library-health-fine"), cx)
             } else {
                 status_caption(
                     Status::Error,
@@ -2542,7 +2550,11 @@ impl Workspace {
                 panel = panel.child(line(k, v));
             }
         }
-        let status = r.fixity.as_deref().and_then(FixityStatus::parse);
+        // A check from before the file went missing says nothing about it now.
+        let status = match r.missing {
+            true => Some(FixityStatus::Missing),
+            false => r.fixity.as_deref().and_then(FixityStatus::parse),
+        };
         panel = panel
             .child(marked(
                 t!("library-field-verified"),

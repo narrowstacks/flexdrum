@@ -16,6 +16,7 @@ use super::job_failure::{Failure, job_failed};
 use super::job_plan::JobPlan;
 use super::one_preview;
 use super::partial_scan::{Received, collected, collected_note};
+use super::status::outcome;
 use super::{Doc, JobState, PreviewStatus, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
@@ -92,6 +93,7 @@ impl Workspace {
                         self.status.push('.');
                     }
                     self.status += &note;
+                    self.mark_status(MarkStatus::Warn);
                 }
                 self.refresh_menus(cx);
             }
@@ -278,6 +280,7 @@ impl Workspace {
                 }
                 if let Some(note) = lost {
                     self.status += &format!(" {note}");
+                    self.mark_status(MarkStatus::Warn);
                 }
             }
             Event::JobStarted { job } => {
@@ -639,10 +642,13 @@ impl Workspace {
                     .filter(|q| skipped.contains(&q.id))
                     .filter(|q| matches!(q.state, JobState::Waiting | JobState::Removed))
                     .count();
-                let mark = match (&w.holder_note, &result, &focus_warning) {
-                    (Some(_), ..) | (None, Ok(_), Some(_)) => MarkStatus::Warn,
-                    (_, Ok(_), _) => MarkStatus::Ok,
-                    (_, Err(_), _) => MarkStatus::Error,
+                // A part of a scan, one that was not turned or one with doubtful focus is saved,
+                // but not as the user asked.
+                let doubtful = partial.is_some() || not_turned.is_some() || focus_warning.is_some();
+                let mark = match &result {
+                    _ if w.holder_note.is_some() => MarkStatus::Warn,
+                    Ok(_) if doubtful => MarkStatus::Warn,
+                    result => outcome(result),
                 };
                 let mut status = match result {
                     Ok((path, _)) => t!(

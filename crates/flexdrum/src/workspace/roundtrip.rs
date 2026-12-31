@@ -180,7 +180,7 @@ impl Workspace {
                 status = self.status.clone(),
                 note = t!("ai-dust-export-auto")
             );
-            self.mark_status(Status::Ok);
+            self.mark_status(Status::Warn);
         }
     }
 
