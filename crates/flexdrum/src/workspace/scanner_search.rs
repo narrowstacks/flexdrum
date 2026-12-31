@@ -108,24 +108,23 @@ impl Workspace {
         }
         let n = found.candidates.len();
         let no_driver = self.needs_scanner_driver();
-        let none = |other: String| match (found.errors.first(), found.rescan) {
-            (Some(e), _) => t!("scanner-none-error", error = e.to_string()),
-            (None, Some(Rescan::NotAllowed)) => t!("scanner-none-late"),
-            (None, Some(Rescan::NoAccess)) => t!("scanner-none-access"),
-            _ if no_driver => t!("scanner-none-driver"),
-            _ => other,
+        // Why there is none, when there is a reason.
+        let why = match (found.errors.first(), found.rescan) {
+            (Some(e), _) => Some(t!("scanner-none-error", error = e.to_string())),
+            (None, Some(Rescan::NotAllowed)) => Some(t!("scanner-none-late")),
+            (None, Some(Rescan::NoAccess)) => Some(t!("scanner-none-access")),
+            _ => no_driver.then(|| t!("scanner-none-driver")),
         };
         self.search.ended = Some(match n {
-            0 => {
-                let text = none(t!("setup-scanner-none"));
-                let plain = text == t!("setup-scanner-none");
-                (if plain { Status::Off } else { Status::Warn }, text)
-            }
+            0 => match why.clone() {
+                Some(why) => (Status::Warn, why),
+                None => (Status::Off, t!("setup-scanner-none")),
+            },
             n => (Status::Ok, t!("scanner-found", count = n)),
         });
         if self.connected.is_none() {
             self.status = match n {
-                0 => none(t!("scanner-none")),
+                0 => why.unwrap_or_else(|| t!("scanner-none")),
                 n => t!("scanner-found", count = n),
             };
         }

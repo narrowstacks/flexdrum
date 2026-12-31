@@ -884,29 +884,36 @@ impl Workspace {
                 cx,
             ));
         }
-        let Some(why) = &self.access.failed else {
+        if self.search.connecting {
             return note.child(status_line(
                 Status::Busy,
                 t!("setup-fw-host-connecting"),
                 cx,
             ));
+        }
+        let (status, text) = match &self.access.failed {
+            None => (Status::Off, t!("setup-fw-host-idle")),
+            Some(why) if self.access.no_scanner => {
+                (Status::Warn, t!("setup-fw-host-failed", why = why.as_str()))
+            }
+            Some(why) => (Status::Warn, super::job_failure::full_sentence(why)),
         };
-        let line = status_line(
-            Status::Warn,
-            t!("setup-fw-host-failed", why = why.as_str()),
-            cx,
-        );
-        note.child(tid("setup-host-failed", line)).child(tid(
-            "setup-host-again",
-            button(
+        let line = status_line(status, text, cx);
+        // Linux on the host: the command that lets it use its scanner.
+        let setup = (self.access.failed.as_ref()).and_then(|_| self.host_access_card(cx));
+        note.child(tid("setup-host-failed", line))
+            .children(setup)
+            .child(tid(
                 "setup-host-again",
-                ButtonKind::Secondary,
-                ButtonSize::Small,
-                cx,
-            )
-            .label(t!("setup-fw-host-again"))
-            .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
-        ))
+                button(
+                    "setup-host-again",
+                    ButtonKind::Secondary,
+                    ButtonSize::Small,
+                    cx,
+                )
+                .label(t!("setup-fw-host-again"))
+                .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
+            ))
     }
 
     /// The scanners found on this computer, each with Connect, and Find Scanners.
@@ -1327,10 +1334,14 @@ impl Workspace {
                     names = model_list(&untested)
                 ),
             )
-        } else if models.is_empty() {
-            (Status::Off, t!("setup-log-unknown"))
-        } else {
+        } else if !models.is_empty()
+            && models
+                .iter()
+                .all(|m| m.support() == flextight::model::Support::Tested)
+        {
             (Status::Off, t!("setup-log-proven"))
+        } else {
+            (Status::Off, t!("setup-log-unknown"))
         };
         let advice = div()
             .v_flex()

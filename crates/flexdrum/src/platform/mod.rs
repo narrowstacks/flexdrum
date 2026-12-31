@@ -233,6 +233,16 @@ pub fn terminal_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// The folder of one user's programs, which not every shell has in its `PATH`.
+pub fn home_bin() -> Option<PathBuf> {
+    imp::home_bin()
+}
+
+/// Whether a new terminal finds the program `name`. Blocking.
+pub fn shell_finds(name: &str) -> bool {
+    imp::shell_finds(name)
+}
+
 /// The command that puts `flexctl` where a terminal finds it.
 pub fn flexctl_command() -> String {
     imp::flexctl_command()

@@ -37,6 +37,8 @@ pub(super) struct ScannerAccess {
     pinned: bool,
     /// Why the last connection to a scanner or a scanner host failed, until another starts.
     pub(super) failed: Option<String>,
+    /// It failed because the scanner host found no scanner.
+    pub(super) no_scanner: bool,
 }
 
 /// A command for a terminal, in a frame.
@@ -118,6 +120,7 @@ impl Workspace {
     pub(super) fn host_access(&mut self, error: Option<&StepError>) {
         self.access.failed =
             error.map(|e| crate::labels::step_error(crate::session::Step::Connect, e));
+        self.access.no_scanner = matches!(error, Some(StepError::NoScannerOnHost));
         self.access.host = matches!(
             error,
             Some(StepError::HostMayNotSearch | StepError::HostMayNotUse)
@@ -231,6 +234,16 @@ impl Workspace {
             let steps = self.access_steps(id, host, false, cx);
             tid(id.to_string(), steps.p_3().rounded(px(8.)).bg(p.raised))
         })
+    }
+
+    /// The card for the scanner host alone, while it needs setup.
+    pub(in crate::workspace) fn host_access_card(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        (self.host_needs_access())
+            .then(|| self.access_card("setup-host-access", true, cx))
+            .flatten()
     }
 
     /// The toolbar's button, where the scanners show, with the same steps in a popover. A person

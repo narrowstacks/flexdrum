@@ -48,8 +48,18 @@ pub fn more_terminal_dirs() -> Vec<std::path::PathBuf> {
         .collect()
 }
 
+/// `install.ps1` puts its folder in the `PATH` itself.
+pub fn home_bin() -> Option<std::path::PathBuf> {
+    None
+}
+
+pub fn shell_finds(_name: &str) -> bool {
+    true
+}
+
 pub fn flexctl_command() -> String {
-    "irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex".into()
+    // Command Prompt runs this too.
+    r#"powershell -c "irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex""#.into()
 }
 
 /// The chosen program, or Explorer for the default app: `cmd /c start` would read `&` or `^` in

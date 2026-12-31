@@ -109,7 +109,8 @@ impl Workspace {
     }
 
     pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sheet.take() == Some(Sheet::QuitWhileBusy) {
+        let closed = self.sheet.take();
+        if closed == Some(Sheet::QuitWhileBusy) {
             self.keep_running();
         }
         clear_hit(cx);
@@ -117,7 +118,9 @@ impl Workspace {
         self.round.clear_prompts();
         self.open_key_editor(window, cx);
         window.focus(&self.focus, cx);
-        if std::mem::take(&mut self.sheet_returns) {
+        // Esc has already taken the sheet away.
+        let firmware = matches!(closed, None | Some(Sheet::Firmware));
+        if std::mem::take(&mut self.sheet_returns) && firmware {
             self.open_sheet(Sheet::Preferences, window, cx);
         }
         cx.notify();

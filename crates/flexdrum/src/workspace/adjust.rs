@@ -202,7 +202,6 @@ impl Workspace {
 
     /// The engine that the film's kind (positive or negative) had last, or starts with.
     fn take_default_engine(&mut self) {
-        self.default_engine_changed = false;
         self.engine = if self.film.is_positive() {
             self.positive_engine
         } else {
@@ -214,11 +213,9 @@ impl Workspace {
     /// that is open keeps its own.
     pub(super) fn set_photo_engine(&mut self, e: Option<EngineKind>, cx: &mut Context<Self>) {
         self.settings.photo_engine = e;
-        [self.negative_engine, self.positive_engine] = default_engines(e);
-        if self.selected.is_some() {
-            self.default_engine_changed = true;
-        } else {
-            self.take_default_engine();
+        self.default_engine_changed = true;
+        if self.selected.is_none() {
+            self.follow_default_engine();
         }
         self.refresh_menus(cx);
         self.save_settings(cx);
@@ -226,7 +223,9 @@ impl Workspace {
 
     /// A new preview starts: see [`Workspace::default_engine_changed`].
     pub(super) fn follow_default_engine(&mut self) {
-        if self.default_engine_changed {
+        if std::mem::take(&mut self.default_engine_changed) {
+            [self.negative_engine, self.positive_engine] =
+                default_engines(self.settings.photo_engine);
             self.take_default_engine();
         }
     }
@@ -305,12 +304,14 @@ impl Workspace {
     }
 
     pub(super) fn set_engine(&mut self, e: EngineKind, cx: &mut Context<Self>) {
-        if self.engine == e {
+        // The last choice counts, also when it is what the picture has.
+        self.default_engine_changed = false;
+        let same = self.engine == e;
+        self.engine = e;
+        self.remember_engine();
+        if same {
             return;
         }
-        self.engine = e;
-        self.default_engine_changed = false;
-        self.remember_engine();
         self.refit(cx);
     }
 

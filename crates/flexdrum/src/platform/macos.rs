@@ -6,7 +6,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub use super::posix::{
     INSTALL_FLEXCTL, claim_instance, home_bin, path_from_bytes, path_to_bytes, physical_memory,
-    process_cpu_time, thread_cpu_time,
+    process_cpu_time, shell_finds, thread_cpu_time,
 };
 
 pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
@@ -30,7 +30,6 @@ pub fn more_terminal_dirs() -> Vec<std::path::PathBuf> {
         .flat_map(|l| l.lines().map(|d| d.trim().into()).collect::<Vec<_>>())
         .collect();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(Into::into));
-    dirs.extend(home_bin());
     dirs
 }
 

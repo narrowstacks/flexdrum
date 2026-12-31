@@ -1948,6 +1948,7 @@ setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Selec
 setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
 setup-fw-select = Select file...
 setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.
+setup-fw-host-idle = { -app-name } is not connected to the scanner host.
 setup-fw-host-connecting = { -app-name } connects to the scanner host...
 # $why: a sentence without its period, such as "Cannot connect: the host has no scanner".
 setup-fw-host-failed = { $why }. Turn on the scanner on that computer, then click Connect Again. { -app-name } then finds the model.
@@ -2744,6 +2745,8 @@ cli-looking = { -app-name } looks for flexctl...
 cli-installed = Installed: flexctl { $version }. You can use it in a terminal.
 # $version: that of flexctl. $app: that of the application.
 cli-other-version = flexctl { $version } is installed, but { -app-name } is version { $app }. To update flexctl, run this command in a terminal.
+cli-other-copy = flexctl { $version } is installed, but { -app-name } is version { $app }. It came with a different copy of { -app-name }. Update that copy.
+cli-not-in-path = flexctl is installed, but a terminal does not find its folder. Run this command, then open a new terminal.
 cli-broken = flexctl is installed, but it does not run. To install it again, run this command in a terminal.
 cli-missing = A terminal does not find flexctl. To install it, run this command in a terminal.
 

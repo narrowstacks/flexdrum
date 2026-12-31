@@ -1699,6 +1699,8 @@ impl Harness {
                 let found =
                     (rest.trim() != "none").then(|| flexdrum_app::workspace::cli_tool::Found {
                         path: "/usr/local/bin/flexctl".into(),
+                        install: flexdrum_session::remote::compat::Install::Standalone,
+                        in_path: true,
                         version: match rest.trim() {
                             "same" => Some(env!("CARGO_PKG_VERSION").into()),
                             "broken" => None,

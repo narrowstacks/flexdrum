@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use flexdrum_session::remote::compat::Install;
 use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
@@ -14,18 +15,27 @@ use crate::icons::IconName;
 use crate::platform;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::updates::compare_versions;
 use crate::widgets::{ButtonKind, ButtonSize, Status, button, status_line};
 
-/// Brings any copy of `flexctl` to the newest version.
-const UPDATE: &str = "flexctl self-update";
-
-/// A `flexctl` that a terminal finds.
+/// A `flexctl` on this computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub path: PathBuf,
+    /// How it was installed, which decides how it is updated.
+    pub install: Install,
+    /// A terminal finds it.
+    pub in_path: bool,
     /// What it says its version is; None when it did not run.
     pub version: Option<String>,
 }
+
+/// For zsh and bash, as `install.sh` says it: a login shell of either reads this file.
+const ADD_TO_PATH: &str = if platform::MAC {
+    r#"echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile"#
+} else {
+    r#"echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile"#
+};
 
 #[derive(Default)]
 pub(super) struct CliTool {
@@ -52,9 +62,23 @@ fn version_in(output: &str) -> Option<String> {
 /// Looks where a terminal looks. Blocking.
 fn look() -> Option<Found> {
     let name = format!("flexctl{}", std::env::consts::EXE_SUFFIX);
-    let path = first_in(&platform::terminal_dirs(), &name)?;
+    let (path, in_path) = match first_in(&platform::terminal_dirs(), &name) {
+        Some(path) => (path, true),
+        None => {
+            let own = first_in(&[platform::home_bin()?], &name)?;
+            (own, platform::shell_finds("flexctl"))
+        }
+    };
+    // The real file: a link does not say what it belongs to.
+    let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+    let install = Install::of(&real, |f| real.with_file_name(f).is_file());
     let version = platform::output_of(&path, "--version").and_then(|o| version_in(&o));
-    Some(Found { path, version })
+    Some(Found {
+        path,
+        install,
+        in_path,
+        version,
+    })
 }
 
 /// What the row says about `found`, and the command that helps.
@@ -66,25 +90,46 @@ fn advice(found: Option<&Found>, app: &str) -> (Status, String, Option<String>) 
             Some(platform::flexctl_command()),
         ),
         Some(Found {
+            version: Some(_),
+            in_path: false,
+            ..
+        }) => (
+            Status::Warn,
+            t!("cli-not-in-path"),
+            Some(ADD_TO_PATH.into()),
+        ),
+        Some(Found {
             version: Some(version),
             ..
-        }) if version == app => (
+        }) if compare_versions(version, app).is_ge() => (
             Status::Ok,
             t!("cli-installed", version = version.as_str()),
             None,
         ),
         Some(Found {
             version: Some(version),
+            install,
             ..
-        }) => (
-            Status::Warn,
-            t!(
-                "cli-other-version",
-                version = version.as_str(),
-                app = app.to_string()
+        }) => match install.update_command() {
+            Some(command) => (
+                Status::Warn,
+                t!(
+                    "cli-other-version",
+                    version = version.as_str(),
+                    app = app.to_string()
+                ),
+                Some(command.into()),
             ),
-            Some(UPDATE.into()),
-        ),
+            None => (
+                Status::Warn,
+                t!(
+                    "cli-other-copy",
+                    version = version.as_str(),
+                    app = app.to_string()
+                ),
+                None,
+            ),
+        },
         Some(Found { version: None, .. }) => (
             Status::Error,
             t!("cli-broken"),
@@ -202,7 +247,7 @@ fn shown(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Status, UPDATE, advice, first_in, platform, version_in};
+    use super::{ADD_TO_PATH, Found, Install, Status, advice, first_in, platform, version_in};
 
     #[test]
     fn the_version_is_the_word_after_the_name() {
@@ -229,20 +274,41 @@ mod tests {
     }
 
     #[test]
-    fn another_version_gets_the_update_command() {
-        let found = |version: Option<&str>| Found {
+    fn the_command_fits_how_flexctl_was_installed() {
+        let found = |version: Option<&str>, install| Found {
             path: "/usr/local/bin/flexctl".into(),
+            install,
+            in_path: true,
             version: version.map(Into::into),
         };
         let of = |f: Option<Found>| {
             let (status, _, command) = advice(f.as_ref(), "0.2.0");
             (status, command)
         };
-        assert_eq!(of(found(Some("0.2.0")).into()), (Status::Ok, None));
-        let update = Some(UPDATE.to_string());
-        assert_eq!(of(found(Some("0.1.2")).into()), (Status::Warn, update));
+        let alone = Install::Standalone;
+        assert_eq!(of(Some(found(Some("0.2.0"), alone))), (Status::Ok, None));
+        // `self-update` does nothing for a newer one.
+        assert_eq!(of(Some(found(Some("0.2.1"), alone))), (Status::Ok, None));
+        for (install, command) in [
+            (alone, Some("flexctl self-update")),
+            (Install::Homebrew, Some("brew upgrade --cask flexctl")),
+            (Install::App, None),
+            (Install::SystemPackage, None),
+        ] {
+            let command = command.map(String::from);
+            let old = found(Some("0.1.2"), install);
+            assert_eq!(of(Some(old)), (Status::Warn, command));
+        }
+        let hidden = Found {
+            in_path: false,
+            ..found(Some("0.2.0"), alone)
+        };
+        assert_eq!(of(Some(hidden)), (Status::Warn, Some(ADD_TO_PATH.into())));
         let install = Some(platform::flexctl_command());
-        assert_eq!(of(found(None).into()), (Status::Error, install.clone()));
+        assert_eq!(
+            of(Some(found(None, alone))),
+            (Status::Error, install.clone())
+        );
         assert_eq!(of(None), (Status::Off, install));
     }
 }

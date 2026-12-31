@@ -4,7 +4,7 @@ use gpui_kit::Window;
 
 pub use super::posix::{
     INSTALL_FLEXCTL, claim_instance, home_bin, path_from_bytes, path_to_bytes, physical_memory,
-    process_cpu_time, thread_cpu_time,
+    process_cpu_time, shell_finds, thread_cpu_time,
 };
 
 pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
@@ -26,7 +26,7 @@ pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
 }
 
 pub fn more_terminal_dirs() -> Vec<std::path::PathBuf> {
-    home_bin().into_iter().collect()
+    Vec::new()
 }
 
 pub fn flexctl_command() -> String {

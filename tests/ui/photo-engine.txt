@@ -19,3 +19,13 @@ click-id preview
 idle 60
 wait-for Preview ready
 expect engine: Flat
+# The new default waits for a preview, also when another picture or film type comes first.
+keys secondary-,
+click-id pref-engine-print
+keys escape
+click-id film-pos
+click-id film-neg
+click-id preview
+idle 60
+wait-for Preview ready
+expect engine: Print

@@ -233,6 +233,7 @@ impl Workspace {
     pub(super) fn simulator_connected(&mut self) {
         if self.sheet == Some(Sheet::Firmware) {
             self.sheet = None;
+            self.sheet_returns = false;
         }
     }
 

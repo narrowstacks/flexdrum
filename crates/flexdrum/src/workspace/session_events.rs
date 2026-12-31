@@ -253,7 +253,13 @@ impl Workspace {
                 self.docs.insert(0, d);
                 match keep.and_then(|k| self.docs.iter().position(|d| d.id == k)) {
                     // The same document, one place on: no new selection, nothing to redo.
-                    Some(i) => self.selected = Some(i),
+                    Some(i) => {
+                        self.selected = Some(i);
+                        // The panel shows this picture, not what the preview started with.
+                        let s = self.docs[i].setting();
+                        self.engine = flexdrum_imaging::develop::engine(&s);
+                        self.film = flexdrum_imaging::develop::film(&s);
+                    }
                     None => self.select(Some(0), cx),
                 }
                 self.tell_for(t!("status-preview-ready"), super::Mode::Scan);
@@ -387,6 +393,8 @@ impl Workspace {
                 error: crate::session::StepError::Incompatible(m),
                 ..
             } => {
+                self.search.connecting = false;
+                self.host_access(Some(&crate::session::StepError::Incompatible(m.clone())));
                 self.live = None;
                 self.busy = false;
                 self.set_progress(None, cx);

@@ -1125,9 +1125,14 @@ impl Workspace {
                 // The new host reports its own firmware.
                 self.fw.host = None;
                 self.host_access(None);
+                self.search.connecting = true;
                 self.session.send(Command::Connect(Source::Remote(host)));
             }
-            Some(Err(why)) => self.status = why,
+            Some(Err(why)) => {
+                self.access.failed = Some(why.clone());
+                self.access.no_scanner = false;
+                self.status = why;
+            }
             None => {}
         }
         cx.notify();
