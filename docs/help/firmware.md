@@ -16,7 +16,7 @@ Flexdrum never writes to the flash memory of the scanner.
 3. Click **Import the download**.
 4. Select the downloaded .zip file. You can also select the installer (.exe or .mpkg), one firmware file, an installed FlexColor.app or a FlexColor folder. On Windows and Linux, click **Select folder** to select a folder.
 
-Flexdrum copies only the firmware files, checks each file and keeps a copy on this computer. You do this one time.
+Flexdrum copies only the firmware files, checks each file and keeps a copy on this computer. You do this one time. To do it again, click **Import Again** at the same place. When the import is complete, Flexdrum goes back to Settings.
 
 On Windows, select the FlexColor download for Windows. It also has the scanner driver, and Flexdrum keeps a copy of that. See [connect a FireWire scanner](help:connect-firewire).
 

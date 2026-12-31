@@ -1,0 +1,22 @@
+# Settings > Application says with a green check mark what is installed: the optional downloads and
+# flexctl, with the command that installs flexctl when a terminal does not find it.
+keys secondary-,
+click-id pref-pane-application
+scroll-to pref-ai-dust-get
+click-id pref-ai-dust-get
+idle 30
+expect-visible ai-dust-installed
+expect-visible pref-ai-dust-remove
+scroll-to pref-cli-copy
+expect-visible pref-cli-missing
+shot settings-flexctl-missing.png
+click-id pref-cli-copy
+flexctl 0.1.0
+expect-visible pref-cli-problem
+shot settings-flexctl-old.png
+flexctl broken
+expect-visible pref-cli-problem
+flexctl same
+expect-visible pref-cli-ok
+expect-hidden pref-cli-copy
+shot settings-flexctl-installed.png

@@ -152,6 +152,19 @@ impl Default for LogConfig {
 }
 
 impl LogConfig {
+    /// The log has what a report about a scanner problem needs: each command to the scanner, and
+    /// the details of the transport.
+    pub fn records_scanner(&self) -> bool {
+        self.level >= Level::Debug && self.transport && self.scsi_trace
+    }
+
+    /// Turns that on, and leaves the rest as it is.
+    pub fn record_scanner(&mut self) {
+        self.level = self.level.max(Level::Debug);
+        self.transport = true;
+        self.scsi_trace = true;
+    }
+
     fn area_bits(&self) -> u8 {
         [
             (self.transport, Area::Transport),

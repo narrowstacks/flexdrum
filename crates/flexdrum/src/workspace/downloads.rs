@@ -15,7 +15,7 @@ use super::testid::tid;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button};
+use crate::widgets::{ButtonKind, ButtonSize, Status, button, status_line};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Extra {
@@ -154,7 +154,7 @@ impl Download {
         if self.downloading {
             Some(t!("extra-downloading"))
         } else if self.installed {
-            Some(t!("extra-downloaded"))
+            Some(t!("extra-installed"))
         } else {
             self.error.as_ref().map(|_| t!("extra-not-downloaded"))
         }
@@ -189,7 +189,7 @@ impl Workspace {
         Extra::ALL.iter().any(|e| self.extra(*e).wanted())
     }
 
-    /// The state of all of them in a few words: the first of "Downloading...", "Downloaded" and
+    /// The state of all of them in a few words: the first of "Downloading...", "Installed" and
     /// "Not downloaded" that is true of one.
     pub(super) fn extras_note(&self) -> Option<String> {
         let all = Extra::ALL.map(|e| self.extra(e));
@@ -334,7 +334,7 @@ impl Workspace {
         let ids = extra.ids();
         let installed = self.extra(extra).installed;
         let url = extra.project_url();
-        div()
+        let buttons = div()
             .h_flex()
             .flex_wrap()
             .gap_2()
@@ -361,7 +361,22 @@ impl Workspace {
                     .label(about)
                     .tooltip(url)
                     .on_click(cx.listener(move |_, _, _, cx| cx.open_url(url))),
-            ))
+            ));
+        div()
+            .v_flex()
+            .gap_2()
+            .children(self.extra_installed_line(extra, cx))
+            .child(buttons)
+    }
+
+    /// "Installed", with its green check mark, when `extra` is.
+    pub(super) fn extra_installed_line(&self, extra: Extra, cx: &App) -> Option<AnyElement> {
+        let id = match extra {
+            Extra::Dust => "ai-dust-installed",
+            Extra::Rotate => "auto-rotate-installed",
+        };
+        (self.extra(extra).installed)
+            .then(|| tid(id, status_line(Status::Ok, t!("extra-installed"), cx)).into_any_element())
     }
 
     /// The Settings group with all of them.

@@ -10,17 +10,12 @@ Go to **Settings > Scan**.
 
 - **Holder**
 - **Batch**: Flexdrum reads the holder before each job. If the holder changed or is not in the scanner, the batch stops.
-- **Film type**
-- **Negative conversion**: Positives always use the FlexColor conversion.
+- **Default photo engine**: The conversion that new previews and scans start with. Automatic uses Print for negatives and FlexColor for slides. You can change the conversion of each picture in Edit > Film.
 
 ## Calibration
 
 - **Every scan**: When this is off, Flexdrum uses the last calibration again, as FlexColor does.
 - **Recalibrate after idle**
-
-## Simulator
-
-- **Speed**
 
 ## Negatives
 
@@ -31,3 +26,7 @@ Go to **Settings > Scan**.
 - **After preview**: Flexdrum crops each frame that it finds, ready to scan. If detection is not sure, the preview stays without crops and the status line tells you.
 - **Keep film base**: The film base to keep around each detected frame. A value below zero cuts into the picture.
 - **Skew**: Skewed frames are straight in Flexdrum and in its exports. Save for FlexColor keeps them skewed, because FlexColor cannot store the angle.
+
+## Simulator
+
+- **Speed**

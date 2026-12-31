@@ -51,6 +51,13 @@ impl Workspace {
                 self.host_access(None);
                 self.search.remote = self.session.is_remote();
                 self.search.model = model;
+                // An older host sends only the name.
+                let known = model.or_else(|| flextight::model::Model::from_name(&name));
+                if let Some(model) = known.filter(|_| self.search.remote && !simulated)
+                    && self.settings.network.note_model(model)
+                {
+                    self.save_settings(cx);
+                }
                 self.stats_connected(&name, &serial, &firmware, simulated, now);
                 self.firmware_revision = firmware;
                 let name = super::scanner_models::scanner_name(name, model);
@@ -202,6 +209,7 @@ impl Workspace {
             Event::Preview { image, info } => {
                 self.stats_preview(&info, image.width, image.height, now);
                 let frame = info.frame;
+                self.follow_default_engine();
                 if self.film_auto {
                     self.guess_film(&image);
                 }
@@ -262,7 +270,13 @@ impl Workspace {
                 self.docs.insert(0, d);
                 match keep.and_then(|k| self.docs.iter().position(|d| d.id == k)) {
                     // The same document, one place on: no new selection, nothing to redo.
-                    Some(i) => self.selected = Some(i),
+                    Some(i) => {
+                        self.selected = Some(i);
+                        // The panel shows this picture, not what the preview started with.
+                        let s = self.docs[i].setting();
+                        self.engine = flexdrum_imaging::develop::engine(&s);
+                        self.film = flexdrum_imaging::develop::film(&s);
+                    }
                     None => self.select(Some(0), cx),
                 }
                 self.tell_for(t!("status-preview-ready"), super::Mode::Scan);
@@ -400,6 +414,8 @@ impl Workspace {
                 error: crate::session::StepError::Incompatible(m),
                 ..
             } => {
+                self.search.connecting = false;
+                self.host_access(Some(&crate::session::StepError::Incompatible(m.clone())));
                 self.live = None;
                 self.busy = false;
                 self.set_progress(None, cx);

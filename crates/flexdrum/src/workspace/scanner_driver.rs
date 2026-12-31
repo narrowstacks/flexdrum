@@ -14,7 +14,7 @@ use super::testid::tid;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
+use crate::widgets::{ButtonKind, ButtonSize, Status, Unavailable, button};
 
 #[derive(Default)]
 pub(super) struct ScannerDriver {
@@ -100,7 +100,7 @@ impl Workspace {
         match done {
             Ok(text) => {
                 self.driver.missing = false;
-                self.search.ended = Some(text.clone());
+                self.search.ended = Some((Status::Ok, text.clone()));
                 if self.connected.is_none() {
                     self.status = text;
                 }

@@ -1008,7 +1008,8 @@ Portra 400	3	2	1 min 55 s	240
 ## Installing and updating
 
 The app installs `flexctl` too (inside `Flexdrum.app`, with the Windows installer, and in the
-Linux `.deb`). For a machine that needs only the command line, such as a High Sierra iMac hosting
+Linux `.deb`). **Settings > Application > flexctl** tells you if a terminal finds it and if its version
+is the same as the app's, and shows the command that installs or updates it. For a machine that needs only the command line, such as a High Sierra iMac hosting
 a scanner with `serve`, install it alone:
 
 ```sh

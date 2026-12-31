@@ -15,6 +15,7 @@ mod balance;
 mod batch_export;
 mod batch_roll;
 mod batch_start;
+pub mod cli_tool;
 mod contact_sheet;
 mod crop_entry;
 mod crop_pick;
@@ -760,6 +761,8 @@ pub struct Workspace {
     search: scanner_search::ScannerSearch,
     /// Linux: whether this user may open a scanner (`scanner_access.rs`).
     access: scanner_access::ScannerAccess,
+    /// Whether `flexctl` works in a terminal (`cli_tool.rs`).
+    cli: cli_tool::CliTool,
     /// Windows: whether it has a driver for a scanner (`scanner_driver.rs`).
     driver: scanner_driver::ScannerDriver,
     frame: Frame,
@@ -808,6 +811,9 @@ pub struct Workspace {
     negative_engine: EngineKind,
     /// The engine positives return to after a negative: Classic until one is picked.
     positive_engine: EngineKind,
+    /// The default photo engine changed while a picture was selected, which keeps its own: the
+    /// next preview takes the new one.
+    default_engine_changed: bool,
     resolution: Resolution,
     zoom: bool,
     /// Why the resolution went back to Native on its own (zoom turned off, another holder),
@@ -951,6 +957,8 @@ pub struct Workspace {
     /// Scanner usage statistics and the cleaning reminder.
     stats: stats::StatsUi,
     sheet: Option<Sheet>,
+    /// Settings opened the sheet: closing it returns there.
+    sheet_returns: bool,
     /// The window's bounds at a press beside the open sheet, until its release.
     scrim_press: Option<Bounds<Pixels>>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
@@ -1112,6 +1120,9 @@ impl Workspace {
             }
             if window.is_window_active() {
                 this.recheck_scanner_access(cx);
+                if this.application_pane_open() {
+                    this.check_cli_tool(cx);
+                }
             }
             // Live effects paused in the background (on Intel) start again.
             this.ensure_live_ticker(cx);
@@ -1131,7 +1142,8 @@ impl Workspace {
                 }
             }
         });
-        let (film, engine) = (settings.default_film, settings.default_engine);
+        let film = Film::ColorNegative;
+        let [negative_engine, positive_engine] = adjust::default_engines(settings.photo_engine);
         let collapsed = settings.collapsed.iter().cloned().collect();
         let library = library::LibraryUi::open(settings.cache_bytes());
         let roll_ui = roll::RollUi::new(settings.current_roll.as_deref(), library.rolls_store());
@@ -1164,6 +1176,7 @@ impl Workspace {
             devices: Vec::new(),
             search: Default::default(),
             access: Default::default(),
+            cli: Default::default(),
             driver: Default::default(),
             frame: scanner_models::first_frame(flextight::model::Model::F848),
             profiles,
@@ -1188,17 +1201,10 @@ impl Workspace {
             film_auto: false,
             film_guess: None,
             scan_after_preview: None,
-            engine: if film.is_positive() {
-                EngineKind::Classic
-            } else {
-                engine
-            },
-            negative_engine: if engine == EngineKind::Classic && film.is_positive() {
-                EngineKind::Print
-            } else {
-                engine
-            },
-            positive_engine: EngineKind::Classic,
+            engine: negative_engine,
+            negative_engine,
+            positive_engine,
+            default_engine_changed: false,
             resolution: Resolution::Native,
             zoom: false,
             resolution_note: None,
@@ -1233,7 +1239,7 @@ impl Workspace {
             round: Default::default(),
             batch_setting: None,
             batch_film: film,
-            batch_engine: engine,
+            batch_engine: negative_engine,
             batch_roll: Default::default(),
             queue: Vec::new(),
             bx: Default::default(),
@@ -1287,6 +1293,7 @@ impl Workspace {
             setup: Default::default(),
             stats: stats::StatsUi::open(),
             sheet: None,
+            sheet_returns: false,
             scrim_press: None,
             pane_focus: cx.focus_handle(),
             names: Default::default(),
