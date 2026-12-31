@@ -1,19 +1,19 @@
 # The welcome guide counts the steps of the path it is on: No Scanner Now has no scanner
-# question and no firmware or pairing step, so it says "Step 2 of 5", not "Step 4 of 7". The main button of each step sits
+# question and no firmware, pairing or log step, so it says "Step 2 of 5", not "Step 4 of 8". The main button of each step sits
 # at the bottom right: Use This Folder on Output, Continue on the others (issue 710).
 # env: FLEXDRUM_SKIP_ONBOARDING=0
 expect sheet: Some(Setup)
 click-id setup-agree-0
 click-id setup-agree-1
 click-id setup-notice-continue
-expect setup: q=Connection step=Some(1) of 7
+expect setup: q=Connection step=Some(1) of 8
 click-id setup-choice-local
-expect setup: q=Scanners step=Some(2) of 7
+expect setup: q=Scanners step=Some(2) of 8
 click-id scanner-model-848
 click-id setup-continue
-expect setup: q=Firmware step=Some(3) of 7
+expect setup: q=Firmware step=Some(3) of 8
 click-id setup-back
-expect setup: q=Scanners step=Some(2) of 7
+expect setup: q=Scanners step=Some(2) of 8
 click-id setup-back
 click-id setup-choice-none
 expect setup: q=Output step=Some(2) of 5

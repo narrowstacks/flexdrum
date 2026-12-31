@@ -163,3 +163,12 @@ pub fn path_to_bytes(path: &Path) -> Vec<u8> {
 pub fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
     Some(PathBuf::from(OsStr::from_bytes(bytes)))
 }
+
+/// Installs `flexctl` from the latest release.
+pub const INSTALL_FLEXCTL: &str =
+    "curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh";
+
+/// Where that puts it for one user, which not every shell has in its `PATH` when the app starts.
+pub fn home_bin() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".local/bin"))
+}

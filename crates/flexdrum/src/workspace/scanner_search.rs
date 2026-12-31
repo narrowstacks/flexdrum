@@ -3,6 +3,7 @@
 //! Looking sends only INQUIRY, which needs no firmware. Connecting stays the person's choice.
 
 use std::sync::{Arc, Mutex, TryLockError};
+use std::time::Duration;
 
 use flextight::discovery::{Candidate, Discovery, ScsiSource};
 use flextight::firmware::Kit;
@@ -18,15 +19,19 @@ use super::testid::tid;
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::t;
-use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
+use crate::theme::icon;
+use crate::widgets::{ButtonKind, ButtonSize, Status, Unavailable, button, status_caption};
+
+/// The shortest time that "Looking for scanners..." shows. A search with nothing to find takes some
+/// milliseconds, too short to read the text or to see that the click did something.
+const LOOKING_SHOWS: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(super) struct ScannerSearch {
     /// The person asked for a search, and it runs.
     pub(super) looking: bool,
     /// How the last search ended, for the pages with a Find Scanners button.
-    pub(super) ended: Option<String>,
+    pub(super) ended: Option<(Status, String)>,
     /// A scanner on this computer connects: nothing else may talk to it, because an older one
     /// takes its firmware now.
     pub(super) connecting: bool,
@@ -63,6 +68,9 @@ impl AppSettings {
 
     /// Selects `model`, unless it is a guess and one of its family is selected.
     fn select_plugged_in(&mut self, model: Model, guess: bool) -> bool {
+        if !model.is_supported() {
+            return false;
+        }
         let known = guess && (self.named_scanners().iter()).any(|m| same_family(*m, model));
         let added = !known && self.add_scanner(model);
         if added && guess {
@@ -108,8 +116,12 @@ impl Workspace {
             _ => other,
         };
         self.search.ended = Some(match n {
-            0 => none(t!("setup-scanner-none")),
-            n => t!("scanner-found", count = n),
+            0 => {
+                let text = none(t!("setup-scanner-none"));
+                let plain = text == t!("setup-scanner-none");
+                (if plain { Status::Off } else { Status::Warn }, text)
+            }
+            n => (Status::Ok, t!("scanner-found", count = n)),
         });
         if self.connected.is_none() {
             self.status = match n {
@@ -135,8 +147,14 @@ impl Workspace {
             self.status = t!("scanner-looking");
         }
         let look = self.look(Some(Prompt::Window), cx);
+        // A test does not wait.
+        let shown = (self.search.plugged_in.is_none())
+            .then(|| cx.background_executor().timer(LOOKING_SHOWS));
         cx.spawn(async move |this, cx| {
             let found = look.await;
+            if let Some(shown) = shown {
+                shown.await;
+            }
             // "No scanner" can be because of the driver.
             driver.await;
             let _ = this.update(cx, |w, cx| {
@@ -183,9 +201,8 @@ impl Workspace {
 
     /// Find Scanners for a page that lists the scanners, with how the last search ended.
     pub(super) fn find_scanners_row(&self, id: &'static str, cx: &mut Context<Self>) -> Div {
-        let p = palette(cx);
         let note = match self.search.looking {
-            true => Some(t!("scanner-looking")),
+            true => Some((Status::Busy, t!("scanner-looking"))),
             false => self.search.ended.clone().filter(|_| self.may_look()),
         };
         div()
@@ -200,14 +217,11 @@ impl Workspace {
                     .unavailable(!self.may_look())
                     .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
             ))
-            .children(note.map(|note| {
-                div()
+            .children(note.map(|(status, note)| {
+                status_caption(status, note, cx)
                     .flex_1()
                     .min_w_0()
                     .whitespace_normal()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .child(note)
             }))
     }
 

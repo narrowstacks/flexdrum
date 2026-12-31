@@ -89,7 +89,11 @@ impl Workspace {
     }
 
     /// Watches for files that are dragged over the window, and opens or imports them on release.
-    pub(super) fn file_drop_target(&self, body: Div, cx: &mut Context<Self>) -> Div {
+    pub(super) fn file_drop_target<E: InteractiveElement>(
+        &self,
+        body: E,
+        cx: &mut Context<Self>,
+    ) -> E {
         body.on_drag_move::<ExternalPaths>(cx.listener(|this, _, _, cx| {
             if !this.file_drag {
                 this.file_drag = true;

@@ -734,29 +734,29 @@ prefs-dev-file = File
 prefs-dev-no-log-file = No log file
 # $os: macos or other (i18n::os).
 prefs-dev-show-log = { $os ->
-    [macos] Show log in Finder
-   *[other] Show log in folder
+    [macos] Show Log in Finder
+   *[other] Show Log in Folder
 }
-prefs-dev-open-log = Open log
+prefs-dev-open-log = Open Log
 prefs-dev-group-bug-reports = Bug reports
 prefs-dev-privacy = Privacy
 prefs-dev-privacy-check = Remove my home folder, user name and serial number
 prefs-dev-diagnostics = Diagnostics
     .info = Diagnostics contain the version, the system, the scanner, the main settings and the recent log. The bundle also contains the settings file and all the logs. Diagnostics contain no image data.
-prefs-dev-copy-diagnostics = Copy diagnostics
-prefs-dev-save-diagnostics = Save diagnostics bundle...
+prefs-dev-copy-diagnostics = Copy Diagnostics
+prefs-dev-save-diagnostics = Save Diagnostics Bundle...
 prefs-dev-scanner-state = Scanner state
     .info = When a scanner connects, { -app-name } reads its calibration and settings pages. { -app-name } never writes them. When the pages change, { -app-name } keeps a copy, with one folder for each serial number. For a first connection, record a full session with `flexctl bringup run` and send it with your bug report.
 prefs-dev-show-state-backups = { $os ->
-    [macos] Show state backups in Finder
-   *[other] Show state backups in folder
+    [macos] Show State Backups in Finder
+   *[other] Show State Backups in Folder
 }
 prefs-dev-recording = Recording
     .info = { -app-name } writes each command to the scanner and each reply to a folder, for a developer who looks into a problem. A change of this setting starts with the next connection: to stop a recording, disconnect the scanner. A recording of a preview is about 75 MB, and a recording of a scan is about as large as its 3F file. A recording contains the pictures and the serial number of the scanner. The setting goes off when you quit { -app-name }.
 prefs-dev-recording-check = Record the commands to the scanner
 prefs-dev-show-recordings = { $os ->
-    [macos] Show recordings in Finder
-   *[other] Show recordings in folder
+    [macos] Show Recordings in Finder
+   *[other] Show Recordings in Folder
 }
 
 status-diagnostics-copied = Diagnostics copied
@@ -854,9 +854,9 @@ prefs-scanning-detect = Detect the holder automatically
 prefs-scanning-batch = Batch
     .info = { -app-name } reads the holder before each job. If the holder changed or is not in the scanner, the batch stops.
 prefs-scanning-check-holder = Check the holder before each batch scan
-prefs-scanning-film-type = Film type
-prefs-scanning-negative-conversion = Negative conversion
-    .info = Positives always use the { -flexcolor } conversion.
+prefs-scanning-photo-engine = Default photo engine
+    .info = The conversion that new previews and scans start with. Automatic uses Print for negatives and { -flexcolor } for slides. You can change the conversion of each picture in Edit > Film.
+prefs-scanning-photo-engine-automatic = Automatic
 prefs-scanning-group-calibration = Calibration
 prefs-scanning-every-scan = Every scan
     .info = When this is off, { -app-name } uses the last calibration again, as { -flexcolor } does.
@@ -977,10 +977,10 @@ prefs-output-make-profile-no-scan = Make from Target Scan (open the scan first)
 
 ## Settings > Application: performance
 
-prefs-performance-group-profile = Profile
+prefs-performance-group-profile = Performance
 prefs-performance-profile = Profile
     .info = Auto selects Reduced on Intel with 8 GB or less, or with 4 cores or fewer. Reduced uses less memory and fewer cores. If you select a profile, it replaces all the settings below. If you change a setting below, the profile becomes Custom and keeps your change.
-prefs-performance-group-what-it-sets = What it sets
+prefs-performance-group-what-it-sets = What the profile sets
 prefs-performance-effects-quality = Effects quality
     .info = Reduced sets Light, which has no blurred glows and runs at 30 fps. The same setting is in Settings > View.
 prefs-performance-scan-line = Scan line
@@ -1104,7 +1104,7 @@ prefs-output-rounding-round = Round
 prefs-output-rounding-dither = Dither
 prefs-output-dng-scan = Scan
 prefs-output-dng-positive = Linear positive
-prefs-output-profile-approximate = { -app-name } cannot find the { -flexcolor } profile for the Flextight X1 848 and 646. The { -flexcolor } conversion uses an approximate profile. For the real colors of the scanner, select the profile in your { -flexcolor } installation.
+prefs-output-profile-approximate = { -app-name } cannot find the { -flexcolor } profile "Flextight X1 848 and 646". The { -flexcolor } conversion uses an approximate profile. For the real colors of the scanner, select the profile in your { -flexcolor } installation.
 # $path: the profile file's path.
 prefs-output-profile-user-copy = Your copy, in { $path }
 prefs-output-profile-from = From { $path }
@@ -1215,8 +1215,8 @@ prefs-scanner-since-stats-began = { $scans ->
 prefs-scanner-no-scans-yet = No scans recorded.
 # $status: one of the sentences above.
 prefs-scanner-counting-simulator = { $status } The count includes simulator scans while the simulator is connected.
-prefs-scanner-mark-cleaned = Mark cleaned
-prefs-scanner-clean-yearly = Every 12 months, like service
+prefs-scanner-mark-cleaned = Mark Cleaned
+prefs-scanner-clean-yearly = Every 12 Months, Like Service
 prefs-scanner-less-often = Lower limit
 prefs-scanner-more-often = Higher limit
 # The cleaning interval. $count: scans or days.
@@ -1864,13 +1864,13 @@ firmware-other-scanners = Also imported: the firmware for { $scanners }.
 firmware-all-scanners = Also imported: the firmware for all other Flextight scanners.
 # $source: the download or folder the firmware came from.
 firmware-from = From { $source }
-firmware-open-downloads = Open Hasselblad downloads
+firmware-open-downloads = Open Hasselblad Downloads
 firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer, for all scanners at the same time.
 firmware-download = Download { -flexcolor }
 firmware-download-note = The Mac download and the Windows download both work on all computers.
 firmware-import = Import the download
 firmware-import-note = Select the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed { -flexcolor }.app or { -flexcolor } folder.
-firmware-import-again = Import again...
+firmware-import-again = Import Again...
 firmware-choose-installer = Select installer...
 # Beside "Select installer...", on Windows and Linux.
 firmware-choose-folder = Select folder...
@@ -1878,7 +1878,7 @@ firmware-simulator-note = No scanner? The simulator works without firmware.
 firmware-use-simulator = Use simulator
 firmware-done = Done
 firmware-later = Later
-firmware-reimport = Import again...
+firmware-reimport = Import Again...
 prefs-firmware-group = Scanner firmware
     .info = A real scanner needs the firmware to connect. The simulator works without firmware. { -app-name } copies the firmware from your own { -flexcolor } download and never includes it.
 
@@ -1891,6 +1891,11 @@ scanner-models-untested = Not tested on a real scanner yet
 # Below a scanner that is plugged in and turned on.
 scanner-models-found = Found on this computer
 scanner-models-planned = { -app-name } cannot scan with it yet
+# $count: how many scanners. $names: their names, such as "Flextight X5, Flextight 949".
+scanner-models-warning = { $count ->
+    [one] { $names } is not tested on a real scanner yet, so some functions can fail. Tell us how it works for you.
+   *[other] These scanners are not tested on a real scanner yet, so some functions can fail: { $names }. Tell us how they work for you.
+}
 prefs-scanners-group = Your scanners
 prefs-scanners-models = Models
     .info = { -app-name } shows the correct holders and resolutions for the scanners that you select here, and makes sure that it has their firmware. When it finds a scanner on this computer, it selects that scanner for you. Until you connect a scanner, the holders and resolutions are for the first one that you selected. If you connect another scanner, { -app-name } adds it to the list. One scanner always stays selected. The note below each name tells you if { -app-name } can scan with it.
@@ -1898,16 +1903,16 @@ prefs-scanners-select = Select each scanner that you plan to use.
 
 ## Welcome guide (one question at a time)
 
-# $step: 1 to 7. $steps: 7 with a scanner, 5 with no scanner. $name: the question, by its key.
+# $step: 1 to 8. $steps: 8 with a scanner, 5 with no scanner. $name: the question, by its key.
 setup-kicker = Step { $step } of { $steps } · { $name ->
     [connection] Connection
     [scanners] Scanners
     [firmware] Firmware
     [pairing] Pairing
     [output] Output
-    [dust] Dust detector
     [extras] Downloads
     [appearance] Appearance
+    [logging] Log
    *[files] Files
 }
 setup-kicker-done = Done
@@ -1943,15 +1948,20 @@ setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Selec
 setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
 setup-fw-select = Select file...
 setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.
+setup-fw-host-connecting = { -app-name } connects to the scanner host...
+# $why: a sentence without its period, such as "Cannot connect: the host has no scanner".
+setup-fw-host-failed = { $why }. Turn on the scanner on that computer, then click Connect Again. { -app-name } then finds the model.
+setup-fw-host-again = Connect Again
 # $step: what the import does now.
 setup-busy-firmware = { -app-name } reads the installer: { $step }...
-setup-busy-looking = { -app-name } looks for the scanner...
 setup-busy-pairing = { -app-name } waits for the host...
 setup-busy-sending = { -app-name } sends the firmware to the host...
 setup-busy-files = { -app-name } changes the file setting...
 # $name: the scanner, such as "Imacon Flextight 848".
 setup-scanner-connected = Connected: { $name }
-setup-scanner-none = { -app-name } found no scanner. Turn on the scanner, then click Find Scanners.
+setup-scanner-none =
+    { -app-name } found no scanner.
+    Turn on the scanner, then click Find Scanners.
 setup-connect = Connect
 setup-pair-title = Which computer has the scanner?
 setup-pair-body = Select the computer, then type the code that it shows.
@@ -1973,6 +1983,17 @@ setup-look-body = The preview and the window show each change.
 setup-look-theme-note = System uses Dark or Light, as your computer does.
 # $effect: the selected effect (Aurora or Embers); $light: the effect shown in its place.
 setup-look-effect-light = { $effect } needs full effects. This computer shows { $light } in its place.
+setup-log-title = What does the log keep?
+setup-log-body = The log is a file on this computer, and { -app-name } does not send it. If you report a problem, the log helps us find the cause.
+# $count: how many scanners. $names: their names, such as "Flextight X5, Flextight 949".
+setup-log-unproven = { $count ->
+    [one] { $names } is not tested on a real scanner yet. Turn on the scanner log before you use it.
+   *[other] These scanners are not tested on a real scanner yet: { $names }. Turn on the scanner log before you use them.
+}
+setup-log-unknown = If your scanner is not tested yet, turn on the scanner log before you use it.
+setup-log-proven = Your scanner is tested. The log can stay as it is.
+setup-log-turn-on = Turn On the Scanner Log
+setup-log-is-on = The scanner log is on. To report a problem, use Save Diagnostics Bundle in Settings > Developer.
 setup-done-title = Ready to scan.
 setup-done-title-files = Ready to open files.
 setup-done-scanner = Put a holder in the scanner and make a preview.
@@ -1996,6 +2017,10 @@ setup-fact-files = .fff and .3f files
 setup-fact-files-ok = Open in { -app-name }
 setup-fact-files-not-now = Not now
 setup-fact-not-set = Not set
+# The scanner host tells its scanner's model when it connects.
+setup-fact-models-host = From the scanner host
+setup-fact-log-scanner = Scanner commands
+setup-fact-log-short = No scanner commands
 setup-fact-look = Appearance
 # $theme: the theme's name; $style: Flat or Rich.
 setup-fact-look-ok = { $theme }, { $style }
@@ -2695,7 +2720,7 @@ dust-spots-rejected =
 
 extra-download = Download
 extra-downloading = Downloading...
-extra-downloaded = Downloaded
+extra-installed = Installed
 extra-not-downloaded = Not downloaded
 extra-remove = Remove
 extra-hide = Hide
@@ -2708,6 +2733,19 @@ extra-wrong-file = The file is damaged or is not the expected file.
 # $name: what the download is. $error: why the file was not deleted.
 extra-remove-failed = { $name }: could not remove the file. { $error }
 prefs-group-downloads = Optional downloads
+
+## Settings > Application: the command line tool
+
+prefs-group-cli = Command line tool
+prefs-cli = flexctl
+    .info = flexctl scans, converts and inspects files from a terminal, and shares a scanner with other computers. { -app-name } works without it.
+cli-looking = { -app-name } looks for flexctl...
+# $version: such as 0.2.0.
+cli-installed = Installed: flexctl { $version }. You can use it in a terminal.
+# $version: that of flexctl. $app: that of the application.
+cli-other-version = flexctl { $version } is installed, but { -app-name } is version { $app }. To update flexctl, run this command in a terminal.
+cli-broken = flexctl is installed, but it does not run. To install it again, run this command in a terminal.
+cli-missing = A terminal does not find flexctl. To install it, run this command in a terminal.
 
 ## AI dust detector
 
@@ -3300,7 +3338,7 @@ network-type-code = Type the { $digits }-digit code that the scanner host shows.
 network-pick-host = Select a scanner host or type its address first.
 network-pairing-with = Pairing with { $address }...
 network-secret-not-saved = {" "}The secret is not saved. See the note at Secret in Settings.
-network-none-found = No hosts found. On the host, run `flexctl serve --lan`.
+network-none-found = No hosts found. On the host, run flexctl serve --lan.
 network-pairing = Pairing...
 network-pair = Pair
 network-title = Network scanner
@@ -3389,7 +3427,7 @@ clean-due = Clean the drum and glass. { $scans ->
         [cleaning] since the last cleaning.
        *[start] since the statistics started.
     }
-clean-mark = Mark cleaned
+clean-mark = Mark Cleaned
 clean-later = Later
 stats-file-json = Flexdrum statistics.json
 stats-file-csv = Flexdrum statistics.csv
@@ -3444,7 +3482,7 @@ details-plan = Scan: { $plan }
 details-time = Time: { $time }
 details-copy = Copy details
 details-copied = Copied
-details-show-log = Show log
+details-show-log = Show Log
 details-close = Close
 drawer-empty = Nothing to scan. Make a preview first.
 drawer-chip-scanning-of = Scanning { $index }/{ $total }

@@ -13,7 +13,7 @@ use crate::icons::IconName;
 use crate::session::StepError;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button};
+use crate::widgets::{ButtonKind, ButtonSize, Status, button};
 
 /// Installs what the `.deb` does. The same command as in `docs/help/troubleshooting.md`.
 const COMMAND: &str = "curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh";
@@ -35,6 +35,8 @@ pub(super) struct ScannerAccess {
     copied: bool,
     /// Test hook: `missing` is as the test set it, not as this computer is.
     pinned: bool,
+    /// Why the last connection to a scanner or a scanner host failed, until another starts.
+    pub(super) failed: Option<String>,
 }
 
 /// A command for a terminal, in a frame.
@@ -92,7 +94,7 @@ impl Workspace {
         self.access.copied = false;
         // A search that runs, or that found a scanner, has its own message.
         if !missing && !self.search.looking && self.devices.is_empty() {
-            self.search.ended = Some(t!("scanner-access-done"));
+            self.search.ended = Some((Status::Ok, t!("scanner-access-done")));
             if self.connected.is_none() {
                 self.status = t!("scanner-access-done");
             }
@@ -114,6 +116,8 @@ impl Workspace {
 
     /// A connection starts or is there, or failed with `error`.
     pub(super) fn host_access(&mut self, error: Option<&StepError>) {
+        self.access.failed =
+            error.map(|e| crate::labels::step_error(crate::session::Step::Connect, e));
         self.access.host = matches!(
             error,
             Some(StepError::HostMayNotSearch | StepError::HostMayNotUse)

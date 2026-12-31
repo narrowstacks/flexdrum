@@ -13,6 +13,12 @@ use crate::batch::Orient;
 use crate::doc::{self, Kind, Step};
 use crate::t;
 
+/// The engines that negatives and positives start with. None (Automatic): Print for negatives,
+/// FlexColor for slides.
+pub(super) fn default_engines(photo: Option<EngineKind>) -> [EngineKind; 2] {
+    photo.map_or([EngineKind::Print, EngineKind::Classic], |e| [e; 2])
+}
+
 impl Workspace {
     // ---- adjustments ---------------------------------------------------------------------
 
@@ -190,12 +196,39 @@ impl Workspace {
         }
         self.remember_engine();
         self.film = f;
-        self.engine = if f.is_positive() {
+        self.take_default_engine();
+        true
+    }
+
+    /// The engine that the film's kind (positive or negative) had last, or starts with.
+    fn take_default_engine(&mut self) {
+        self.default_engine_changed = false;
+        self.engine = if self.film.is_positive() {
             self.positive_engine
         } else {
             self.negative_engine
         };
-        true
+    }
+
+    /// Settings > Scan > Default photo engine: for new previews and scans, from now on. A picture
+    /// that is open keeps its own.
+    pub(super) fn set_photo_engine(&mut self, e: Option<EngineKind>, cx: &mut Context<Self>) {
+        self.settings.photo_engine = e;
+        [self.negative_engine, self.positive_engine] = default_engines(e);
+        if self.selected.is_some() {
+            self.default_engine_changed = true;
+        } else {
+            self.take_default_engine();
+        }
+        self.refresh_menus(cx);
+        self.save_settings(cx);
+    }
+
+    /// A new preview starts: see [`Workspace::default_engine_changed`].
+    pub(super) fn follow_default_engine(&mut self) {
+        if self.default_engine_changed {
+            self.take_default_engine();
+        }
     }
 
     /// Film type Auto: guesses the film of `image` (a preview) and takes it, unless the guess
@@ -276,6 +309,7 @@ impl Workspace {
             return;
         }
         self.engine = e;
+        self.default_engine_changed = false;
         self.remember_engine();
         self.refit(cx);
     }
@@ -306,7 +340,7 @@ impl Workspace {
         if self.keep_roll(i, &old, &mut s) {
             self.status = t!("status-roll-other-output");
         }
-        // Positives always use the classic engine; keep the panel in step with what was applied.
+        // Keep the panel in step with what was applied.
         self.engine = develop::engine(&s);
         self.edit_selected(Step::New, cx, |cur| {
             *cur = s;

@@ -1,0 +1,21 @@
+# Settings > Scan > Default photo engine: new previews start with that conversion, and an open
+# picture keeps its own.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+click-id preview
+idle 60
+wait-for Preview ready
+expect engine: Print
+keys secondary-,
+click-id pref-pane-scan
+expect-visible pref-engine-automatic
+expect-hidden pref-film-neg
+shot photo-engine.png
+click-id pref-engine-flat
+keys escape
+expect engine: Print
+click-id preview
+idle 60
+wait-for Preview ready
+expect engine: Flat

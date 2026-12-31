@@ -192,6 +192,7 @@ impl Workspace {
             Event::Preview { image, info } => {
                 self.stats_preview(&info, image.width, image.height, now);
                 let frame = info.frame;
+                self.follow_default_engine();
                 if self.film_auto {
                     self.guess_film(&image);
                 }

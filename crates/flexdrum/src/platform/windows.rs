@@ -39,6 +39,19 @@ pub const FALLBACK_FONTS: &[&[u8]] = &[];
 /// `.SystemUIFont` is the OS's own UI font.
 pub const SYSTEM_UI_FAMILY: Option<&str> = None;
 
+/// The folder of `install.ps1`, which a `PATH` from before it does not have.
+pub fn more_terminal_dirs() -> Vec<std::path::PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    local
+        .map(|d| d.join("Programs").join("flexctl"))
+        .into_iter()
+        .collect()
+}
+
+pub fn flexctl_command() -> String {
+    "irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex".into()
+}
+
 /// The chosen program, or Explorer for the default app: `cmd /c start` would read `&` or `^` in
 /// an unquoted path as shell syntax.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {

@@ -98,6 +98,8 @@
 //!                                  installed that way (the badge in the status bar)
 //!   scanner-access missing|ok     as if Linux has no udev rule for the scanner, or has one (the
 //!                                 start: ok, on every OS)
+//!   flexctl none|same|broken|V   as if a terminal finds no flexctl, one of the app's version, one
+//!                          that does not run, or version V (the default is none)
 //!   host-access search|use        as if a connection failed because Linux does not let the
 //!                                 scanner host search for its scanner, or use it
 //!   scanner-driver missing|refused|fails|ok  as if Windows has no driver for the scanner (what
@@ -1693,6 +1695,20 @@ impl Harness {
                 })?;
                 self.pump(50);
             }
+            "flexctl" => {
+                let found =
+                    (rest.trim() != "none").then(|| flexdrum_app::workspace::cli_tool::Found {
+                        path: "/usr/local/bin/flexctl".into(),
+                        version: match rest.trim() {
+                            "same" => Some(env!("CARGO_PKG_VERSION").into()),
+                            "broken" => None,
+                            version => Some(version.into()),
+                        },
+                    });
+                self.cx
+                    .update(|cx| self.entity.update(cx, |w, cx| w.pin_cli_tool(found, cx)));
+                self.pump(50);
+            }
             "host-access" => {
                 use flexdrum_app::session::StepError;
                 let error = match rest.trim() {
@@ -2326,6 +2342,7 @@ fn main() {
     h.cx.update(|cx| {
         e.update(cx, |w, cx| {
             w.pin_scanner_access(false, cx);
+            w.pin_cli_tool(None, cx);
             w.pin_fx_lag();
             w.pin_arm();
             w.record_notifications();

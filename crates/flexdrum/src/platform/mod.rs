@@ -52,7 +52,7 @@ use windows as imp;
 
 pub use disk::free_bytes;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -221,6 +221,29 @@ pub fn play_done_sound() {
             log::debug!("done sound: {program}: {e}");
         }
     });
+}
+
+/// The folders where a new terminal looks for a program. The app's own `PATH` is not enough: macOS
+/// starts it with a short one, and Windows keeps the one from its start.
+pub fn terminal_dirs() -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    dirs.extend(imp::more_terminal_dirs());
+    dirs.retain(|d| d.is_absolute());
+    dirs
+}
+
+/// The command that puts `flexctl` where a terminal finds it.
+pub fn flexctl_command() -> String {
+    imp::flexctl_command()
+}
+
+/// What `program arg` prints; None when it does not run or fails.
+pub fn output_of(program: &Path, arg: &str) -> Option<String> {
+    let mut cmd = Command::new(program);
+    imp::no_console_window(&mut cmd);
+    let out = cmd.arg(arg).stdin(Stdio::null()).output().ok()?;
+    (out.status.success()).then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// The secret stored under `account` in the OS credential store (macOS Keychain, Windows

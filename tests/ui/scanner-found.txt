@@ -15,7 +15,7 @@ expect-hidden scanner-found-x5
 shot scanner-find-guide.png
 click-id setup-find-scanners
 wait-for scanners: ["x5"] model=x5
-expect-visible scanner-found-x5
+scroll-to scanner-found-x5
 expect-visible setup-continue
 shot scanner-found-guide.png
 # One more joins it, and one the person takes out stays out.
