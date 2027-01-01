@@ -306,6 +306,16 @@ impl Workspace {
             self.output_dir().display(),
         );
         out += &format!("motion: animations={}\n", self.settings.animations);
+        if let Some(d) = self.selected.map(|i| &self.docs[i]) {
+            out += &format!(
+                "view: {}x{} preview={} spinner={} current={}\n",
+                d.view().width,
+                d.view().height,
+                d.quick,
+                d.slow && d.sharpens(),
+                d.rendered.is_some() && d.rendered_key != 0,
+            );
+        }
         out += &format!(
             "view_percent: {}\ntiles: {}\nnavigator: {}\npreview hint: {}\n",
             self.zoom_percent()

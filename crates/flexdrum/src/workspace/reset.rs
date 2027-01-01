@@ -150,10 +150,19 @@ impl Workspace {
         if self.in_library() {
             return;
         }
-        let sources: Vec<Source> = self
-            .apply_targets()
-            .into_iter()
+        let targets: Vec<usize> = (self.apply_targets().into_iter())
             .filter(|&i| self.in_strip(i))
+            .collect();
+        let measures = match what {
+            Reset::Crops | Reset::Rotation | Reset::DustMarks => false,
+            Reset::Edits | Reset::Film | Reset::Conversion | Reset::RollFit | Reset::Everything => {
+                true
+            }
+        };
+        if measures && self.lacks_full_view(&targets, cx) {
+            return;
+        }
+        let sources: Vec<Source> = (targets.into_iter())
             .map(|i| {
                 let d = &self.docs[i];
                 let (old, start) = (d.setting(), d.start().clone());

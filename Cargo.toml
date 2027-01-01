@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/narrowstacks/flexdrum"
@@ -28,6 +28,116 @@ plist = "1"
 
 [profile.release]
 lto = "thin"
+
+# What the release scripts ship (tools/build-universal.sh, tools/release/): about half the size of
+# `release`, with the same speed on screen, but slower to link. Everything is optimized for size
+# except the crates below, which handle pixels, files or the scanner. Add a new crate here if it
+# works on pixels; the numbers are in docs/perf/binary-size.md.
+[profile.dist]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+# Function names, files and lines for crash reports. The scripts move them to the release's
+# symbols file and ship the programs without them (docs/releasing.md, Reading a crash report).
+debug = "line-tables-only"
+strip = "none"
+
+[profile.dist.package.flexdrum-imaging]
+opt-level = 3
+
+[profile.dist.package.fff-format]
+opt-level = 3
+
+[profile.dist.package.flexdrum-pool]
+opt-level = 3
+
+[profile.dist.package.flextight]
+opt-level = 3
+
+[profile.dist.package.flextight-transport]
+opt-level = 3
+
+[profile.dist.package.lcms2]
+opt-level = 3
+
+[profile.dist.package.lcms2-sys]
+opt-level = 3
+
+[profile.dist.package.rav1e]
+opt-level = 3
+
+[profile.dist.package.ravif]
+opt-level = 3
+
+[profile.dist.package.libwebp-sys]
+opt-level = 3
+
+[profile.dist.package.jxl-sys]
+opt-level = 3
+
+[profile.dist.package.miniz_oxide]
+opt-level = 3
+
+[profile.dist.package.fdeflate]
+opt-level = 3
+
+[profile.dist.package.flate2]
+opt-level = 3
+
+[profile.dist.package.simd-adler32]
+opt-level = 3
+
+[profile.dist.package.crc32fast]
+opt-level = 3
+
+[profile.dist.package.sha2]
+opt-level = 3
+
+[profile.dist.package.tract-linalg]
+opt-level = 3
+
+[profile.dist.package.matrixmultiply]
+opt-level = 3
+
+[profile.dist.package.tiff]
+opt-level = 3
+
+[profile.dist.package.weezl]
+opt-level = 3
+
+[profile.dist.package.png]
+opt-level = 3
+
+[profile.dist.package.image]
+opt-level = 3
+
+[profile.dist.package.jpeg-encoder]
+opt-level = 3
+
+[profile.dist.package.zune-jpeg]
+opt-level = 3
+
+[profile.dist.package.image-webp]
+opt-level = 3
+
+[profile.dist.package.tiny-skia]
+opt-level = 3
+
+[profile.dist.package.rayon]
+opt-level = 3
+
+[profile.dist.package.rayon-core]
+opt-level = 3
+
+[profile.dist.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.dist.package.memchr]
+opt-level = 3
+
+[profile.dist.package.hashbrown]
+opt-level = 3
 
 # Line numbers in backtraces without full debug info: cold builds about a third faster and
 # smaller target dirs. For a debugger, override with CARGO_PROFILE_DEV_DEBUG=true.

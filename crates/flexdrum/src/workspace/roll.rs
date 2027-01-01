@@ -537,6 +537,9 @@ impl Workspace {
         let Some(stock) = self.roll_ui.stock().cloned() else {
             return;
         };
+        if self.selection_lacks_full_view(cx) {
+            return;
+        }
         self.set_film(stock.film(), cx);
         let setup = self.setups.for_stock(&stock).cloned();
         let engine = setup

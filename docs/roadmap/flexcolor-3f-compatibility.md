@@ -93,6 +93,8 @@ own, and read every 3F variant in the wild, while new features live in Flexdrum-
   FlexColor's originals with `flexctl inspect`.
 - Manual (needs old Mac): open strict files in FlexColor 4.8; previews, settings, crops, frame all
   appear as for FlexColor's own files.
+  - 2026-12-30: Aaron confirmed that strict files from Flexdrum open in the latest Windows version
+    of FlexColor. Still to compare with FlexColor's own files: previews, settings, crops and frame.
 
 ## Acceptance criteria
 

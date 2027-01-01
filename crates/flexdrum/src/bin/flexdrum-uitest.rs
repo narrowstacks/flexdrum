@@ -75,6 +75,10 @@
 //!   render-hold            keep new renders of the viewer's picture back until `render-release`, to
 //!                          see what shows until one is ready (no `idle` in between)
 //!   render-release         let held renders land
+//!   load-hold              keep the full pixels of scans that open from now on back until
+//!                          `load-release`, to see the picture that shows until then (no `idle` in
+//!                          between)
+//!   load-release           let held pixels land
 //!   notify-advance SECS    check the running batch for a stall as if SECS seconds had passed
 //!   notify-click N         click the Nth notification (from 1) recorded so far: opens the queue
 //!                          on its job. Notifications are only recorded here, never posted; they
@@ -1601,9 +1605,14 @@ impl Harness {
                 self.hold().release_to(f);
                 self.pump(50);
             }
-            "render-hold" => flexdrum_app::workspace::render_hold::hold_renders(true),
+            "render-hold" => flexdrum_app::workspace::render_hold::RENDERS.set(true),
             "render-release" => {
-                flexdrum_app::workspace::render_hold::hold_renders(false);
+                flexdrum_app::workspace::render_hold::RENDERS.set(false);
+                self.pump(50);
+            }
+            "load-hold" => flexdrum_app::workspace::render_hold::LOADS.set(true),
+            "load-release" => {
+                flexdrum_app::workspace::render_hold::LOADS.set(false);
                 self.pump(50);
             }
             "sim-release" => {

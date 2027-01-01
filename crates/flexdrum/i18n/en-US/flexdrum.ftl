@@ -673,6 +673,27 @@ about-version = Version { $version }
 about-description = Scanning and film conversion for Flextight scanners. An independent rebuild, not made or approved by Hasselblad.
 about-license = Free software under the GNU General Public License, version 3 or later. It has no warranty.
 about-ijg = JPEG export is based in part on the work of the Independent JPEG Group.
+about-freetype = Portions of this software are copyright The FreeType Project (freetype.org).
+about-credits = Credits
+# What each project that { -app-name } uses is for, before the name of its author.
+about-credit-dust = AI dust detector
+about-credit-rotate = Automatic rotation
+about-credit-updates-mac = Updates on macOS
+about-credit-updates-windows = Updates on Windows
+about-credit-window = App window
+about-credit-controls = Buttons and fields
+about-credit-icons = Icons
+about-credit-themes = Color themes
+about-credit-contact-font = Font on contact sheets
+about-credit-linux-font = Font on Linux
+about-credit-color = Color management
+about-credit-jxl = JPEG XL files
+about-credit-webp = WebP files
+about-credit-avif = AVIF files
+about-licenses = All Licenses
+    .tooltip = Opens a text file with the license of each project that { -app-name } uses.
+# $error: the reason from the system.
+about-licenses-failed = { -app-name } could not write the license file: { $error }
 
 ## Settings
 
@@ -2183,6 +2204,9 @@ viewer-crop-rotate-left = Rotate this crop's scan left
 viewer-crop-rotate-right = Rotate this crop's scan right
 viewer-crop-flip = Flip this crop's scan left to right
 viewer-rendering = Rendering...
+viewer-loading-full = The full picture loads. Until then, you see a smaller one.
+viewer-loading-failed = Cannot read the full scan: { $error }. You see the small preview stored in the file. If a new try does not help, close the scan and open it again.
+viewer-loading-retry = Cannot load the full scan. Try again
 viewer-preview-rotate-left = Rotate preview left
 viewer-preview-rotate-right = Rotate preview right
 viewer-preview-flip = Flip preview left to right
@@ -3287,6 +3311,7 @@ docs-closed = Closed { $count ->
     [one] { $count } document
    *[other] { $count } documents
 }
+status-not-loaded = No change: { $name } is not fully loaded. Wait until the full picture shows, then try again.
 docs-read-failed = Cannot read the full scan of { $name }: { $error }
 docs-open = Open
 docs-open-failed = Cannot open { $path }: { $error }
