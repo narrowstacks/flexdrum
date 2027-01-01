@@ -49,6 +49,9 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
   roll fit takes the frames of the selected scan's film type); stored settings do not change
   until they are fitted again. A stored balance made over the old kind of ranges is converted
   then (`GrayLine` marks the new kind), so that a cast is not taken out twice.
+  It is converted at the middle of the new kind, which is in the picture: fits up to 0.1.2 could
+  take in the holder, and their middle was then past every pixel. A frame on a roll whose base is
+  an estimate is fitted over its own rebate when it shows, then moved to the roll's base.
   - **The score.** 24 photographs (the Kodak PhotoCD test set), each on 5 of 11 color negative
     films under daylight, shade, 4000 K or 3000 K light, 120 frames: spectra through each film's
     published sensitivities, curves and dyes, then a guess of the 848's lamp and filters. The
