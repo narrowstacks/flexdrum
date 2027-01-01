@@ -358,16 +358,23 @@ fn picture_pixels(preview: &Image, hints: FitHints<'_>) -> Option<Vec<[u16; 3]>>
 /// The negative fit of one image: base from the rebate and ranges on the pictures when the film
 /// size is known and they show, else from the whole image. Color negatives get their red and blue
 /// ranges from the film's grays, a limit on Print's stretch, and the default crosstalk correction.
+/// For a frame of a `roll`, the fit is over the roll's base.
 fn fit_negative(
     preview: &Image,
     film: Film,
     output: NegOutput,
     hints: FitHints<'_>,
-    base: Option<[f32; 3]>,
+    roll: Option<&negative::Roll>,
 ) -> NegativeParams {
     let clip = output.fit_clip();
     let sample = film_sample(preview, hints);
-    let given = base.or(sample.base);
+    let base = roll.map(|r| r.base);
+    // A roll's base can be a wrong estimate, such as open light, and the film's grays are found
+    // from the base. So the rebate of this frame is better for the fit when it shows.
+    let given = match roll {
+        Some(r) if !r.rebate_base => sample.base.or(base),
+        _ => base.or(sample.base),
+    };
     let whole;
     let (mut p, regions) = if sample.pictures.is_empty() {
         whole = [negative::pixels(preview)];
@@ -390,6 +397,9 @@ fn fit_negative(
         p.level_grays(regions);
         p.limit_stretch();
         p.crosstalk = DEFAULT_CROSSTALK;
+    }
+    if let Some(base) = base {
+        p.rebase(base);
     }
     // A strip: the fit covers all its frames. Nobody asked for it, so scans refit (#319).
     if base.is_none() && sample.pictures.len() >= 2 {
@@ -463,8 +473,7 @@ fn auto_fit(
                 }
                 None => hints,
             };
-            let base = roll.as_ref().map(|r| r.base);
-            let mut p = fit_negative(&preview, film(s), old.output, hints, base);
+            let mut p = fit_negative(&preview, film(s), old.output, hints, roll.as_ref());
             if let Some(roll) = roll {
                 let own = p.clone();
                 p.roll = Some(roll);
@@ -515,13 +524,12 @@ fn fit_area(preview: &Image, hints: FitHints<'_>) -> Vec<[u16; 3]> {
 /// ranges measured over the roll's base (see [`NegativeParams::follow_roll`]).
 pub fn fit_own(s: &ImageSetting, image: &Image, hints: FitHints<'_>) -> Option<NegativeParams> {
     let p = negative_params(s)?;
-    let base = p.roll.as_ref().map(|r| r.base);
     Some(fit_negative(
         &image.downscale(1024),
         film(s),
         p.output,
         hints,
-        base,
+        p.roll.as_ref(),
     ))
 }
 
@@ -3592,6 +3600,37 @@ mod tests {
         assert_eq!((o.base, o.d_max), (p.base, p.d_max));
         follow_roll(&mut offered, true, &own);
         assert_eq!(negative_params(&offered).unwrap().d_max, newer.d_max);
+    }
+
+    /// Auto on a frame whose roll has open light as its film base finds the same colors as a fit
+    /// without the roll, when the frame shows its rebate.
+    #[test]
+    fn auto_does_not_trust_an_estimated_roll_base() {
+        let scan = negative_scan();
+        let sample = FilmSample {
+            base: Some(NegativeParams::estimate_base(&negative::pixels(&scan))),
+            pictures: vec![negative::pixels(&scan)],
+        };
+        let hints = FitHints {
+            sample: Some(&sample),
+            ..FitHints::default()
+        };
+        let base = default_setting(Film::ColorNegative);
+        let mut s = fit_with(base, EngineKind::Print, &scan, false, hints).unwrap();
+        let fresh = negative_params(&s).unwrap();
+        let mut shared = fresh.clone();
+        shared.base = [1.0; 3];
+        shared.rebate_base = false;
+        assert!(join_roll(&mut s, "R1", 3, &shared, false));
+        let auto = negative_params(&auto_correct_frame(&s, &scan, None, hints)).unwrap();
+        assert_eq!(auto.base, [1.0; 3]);
+        for px in [[9000.0, 4000.0, 2000.0], [3000.0, 1200.0, 500.0]] {
+            let (a, b) = (auto.develop_pixel(px, None), fresh.develop_pixel(px, None));
+            assert!(
+                (0..3).all(|c| (a[c] - b[c]).abs() < 1e-3),
+                "{a:?} {b:?} {auto:?}"
+            );
+        }
     }
 
     /// `ALL` lists every engine once; the match has no wildcard, so a new engine fails to

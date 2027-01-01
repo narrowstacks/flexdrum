@@ -476,6 +476,13 @@ reconnects and collects it: for `--hold-hours` (default 12), in memory up to `--
 more replaces the one kept longest). Meanwhile the app keeps the rows it received, so it can
 save them as a partial scan if the host never comes back. Runs until stopped. See `docs/roadmap/network-scanning.md`.
 
+To reach the host from another network, use a VPN such as Tailscale or WireGuard. `--lan` is
+needed there too: without it, the host does not listen on the VPN's address. mDNS usually does not
+cross a VPN, so type the host's VPN address in the app. We don't recommend forwarding the port on
+a router instead: the link is encrypted and needs the secret, but many scanner hosts are old
+machines that no longer get security updates. See
+[Scan from outside your network](help/network-host.md#scan-from-outside-your-network).
+
 The host looks for the scanner each time an app connects. It never asks for a password and never
 takes one from the app: on Linux, set up access once (Scanner access on Linux, above).
 

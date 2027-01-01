@@ -35,7 +35,7 @@ If the address of a host changes, Flexdrum still finds its saved scanner by the 
 
 ## If pairing does not work
 
-- **No hosts found:** make sure that the host runs `flexctl serve --lan`, and that both computers are on the same network.
+- **No hosts found:** make sure that the host runs `flexctl serve --lan`, and that both computers are on the same network. If the host is on a different network, see [scan from outside your network](help:network-host).
 - **Not in pairing mode:** on the host, start `flexctl serve --lan --pair` again. Pairing mode stops after five minutes.
 - **Too old:** the application and the host must have versions that work together. Flexdrum tells you which one to update, and how.
 
