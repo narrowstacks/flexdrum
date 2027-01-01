@@ -142,6 +142,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Fixed
 
 - When you scroll in Settings or the Welcome Guide, the picture and the panels behind the window no longer move or zoom ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- In Edit, a scroll over tools that all fit no longer makes the title of a tool flicker at the top ([#965](https://github.com/narrowstacks/flexdrum/pull/965)).
 - When you open the firmware import from Settings, Flexdrum goes back to Settings after it ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
 - **Find Scanners** shows its result long enough to read it ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
 - When you resize or move the window, an open sheet such as **Settings** or the beta notice no longer closes. The check boxes of the notice are always in view ([#947](https://github.com/narrowstacks/flexdrum/pull/947)).

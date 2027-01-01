@@ -1,0 +1,20 @@
+# A scroll in Edit over tools that all fit moves nothing, so the title of the first tool must not
+# show at the top for a moment. The title would need more draws than the one the scroll asks for.
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id mode-edit
+idle 30
+click-id rail-levels
+click-id section-outputlevels-fold
+click-id section-levels-fold
+idle 30
+expect inspector pinned: none
+work-mark
+scroll 1220 500 600
+idle 10
+expect-work regions 1
+expect inspector pinned: none
+work-mark
+scroll 1220 500 -600
+idle 10
+expect-work regions 1
