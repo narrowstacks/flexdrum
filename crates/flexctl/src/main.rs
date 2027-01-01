@@ -581,6 +581,8 @@ enum Cmd {
     /// Replace this flexctl with the latest release, or with a release zip (--from). For copies
     /// installed by hand; the app, Homebrew and the system packages update their own.
     SelfUpdate(self_update::SelfUpdateArgs),
+    /// Print the licenses of the projects that flexctl and the app use.
+    Licenses,
     /// Re-render or convert a 3F file (from FlexColor or from us).
     Convert {
         input: PathBuf,
@@ -1843,6 +1845,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Serve(args) => serve::run(args)?,
         Cmd::ContactSheet(args) => contact_sheet::run(args)?,
         Cmd::SelfUpdate(args) => return self_update::run(args),
+        Cmd::Licenses => {
+            // Not `print!`, which panics when a pager closes the pipe early.
+            let text = include_bytes!("../../../THIRD-PARTY-LICENSES.txt");
+            match std::io::stdout().write_all(text) {
+                Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => return Err(e.into()),
+                _ => {}
+            }
+        }
         Cmd::ExportInfo(args) => roundtrip::info(args)?,
         Cmd::UpdateExport(args) => roundtrip::update(args)?,
         Cmd::Profile { input } => {

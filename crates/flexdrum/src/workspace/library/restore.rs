@@ -11,11 +11,13 @@ use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use super::super::Sheet;
+use super::super::status::outcome;
 use super::{
     ButtonKind, ButtonSize, IconName, TextRole, TextRoleExt, Workspace, button, icon, palette, tid,
 };
 use crate::doc::Kind;
 use crate::t;
+use crate::widgets::status::Status;
 
 /// The file that the sheet asks about.
 struct Ask {
@@ -155,7 +157,7 @@ impl Workspace {
             return;
         }
         if self.shows_file(&path) {
-            self.status = t!("status-library-restore-open", name = name(&path));
+            self.tell_warning(t!("status-library-restore-open", name = name(&path)));
             cx.notify();
             return;
         }
@@ -180,9 +182,9 @@ impl Workspace {
                         w.sheet = Some(Sheet::RestoreScan);
                     }
                     Ok(None) => {
-                        w.status = t!("status-library-restore-no-copy", name = name(&path));
+                        w.tell_warning(t!("status-library-restore-no-copy", name = name(&path)));
                     }
-                    Err(e) => w.status = t!("status-library-error", error = e.to_string()),
+                    Err(e) => w.tell_failed(t!("status-library-error", error = e.to_string())),
                 }
                 cx.notify();
             });
@@ -241,12 +243,12 @@ impl Workspace {
             return;
         }
         if self.shows_file(&ask.path) {
-            self.status = t!("status-library-restore-open", name = name(&ask.path));
+            self.tell_warning(t!("status-library-restore-open", name = name(&ask.path)));
             cx.notify();
             return;
         }
         let Some(held) = self.library.restore.files.restore(&ask.path) else {
-            self.status = t!("status-library-restore-in-use", name = name(&ask.path));
+            self.tell_warning(t!("status-library-restore-in-use", name = name(&ask.path)));
             cx.notify();
             return;
         };
@@ -270,6 +272,11 @@ impl Workspace {
                 drop(held);
                 w.forget_pictures(file);
                 let name = name(&ask.path);
+                let mark = match &done {
+                    Err(Error::NoGoodCopy(_)) => Status::Warn,
+                    Ok(Restored::Cancelled) => Status::Off,
+                    r => outcome(r),
+                };
                 w.status = match done {
                     Ok(Restored::Replaced { kept, .. }) => t!(
                         "status-library-restored",
@@ -290,6 +297,7 @@ impl Workspace {
                         error = e.to_string()
                     ),
                 };
+                w.mark_status(mark);
                 w.refresh_library(cx);
             });
         })

@@ -83,13 +83,17 @@ impl Workspace {
         // After the import's own status, so the skipped count shows; the import's result
         // replaces it when it is done.
         if plan.skipped > 0 {
-            self.status = t!("status-drop-skipped", count = plan.skipped);
+            self.tell_warning(t!("status-drop-skipped", count = plan.skipped));
         }
         cx.notify();
     }
 
     /// Watches for files that are dragged over the window, and opens or imports them on release.
-    pub(super) fn file_drop_target(&self, body: Div, cx: &mut Context<Self>) -> Div {
+    pub(super) fn file_drop_target<E: InteractiveElement>(
+        &self,
+        body: E,
+        cx: &mut Context<Self>,
+    ) -> E {
         body.on_drag_move::<ExternalPaths>(cx.listener(|this, _, _, cx| {
             if !this.file_drag {
                 this.file_drag = true;

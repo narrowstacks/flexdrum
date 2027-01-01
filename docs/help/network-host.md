@@ -57,6 +57,24 @@ Then you can turn the scanner on at any time. Each time Flexdrum connects, the h
 
 [Pair with the scanner host](help:pair-network-scanner).
 
+## Scan from outside your network
+
+Flexdrum can use a scanner host on a different network, for example when the scanner is in your studio and you are at home.
+
+We recommend a virtual private network (VPN), for example [Tailscale](https://tailscale.com) or [WireGuard](https://www.wireguard.com). A VPN puts your computers on one private network. Port 48848 then stays closed to the internet.
+
+1. Set up the VPN on the scanner host and on the computer with Flexdrum.
+2. On the scanner host, start `flexctl serve --lan --pair`. Without `--lan`, the host does not accept connections from the VPN.
+3. In Flexdrum, go to **Settings > Connect** and click **Add Scanner**. Flexdrum finds hosts only on the local network, so a host on the VPN does not show in the list.
+4. At **Host**, type the name or the address that the scanner host has on the VPN.
+5. Type the code at **Pairing code**. Then click **Pair**.
+
+Some scanner hosts are too old for the VPN. Tailscale, for example, needs a newer macOS than `flexctl`. Then set up the VPN on a newer computer on the same network as the scanner host. Tailscale calls this computer a [subnet router](https://tailscale.com/docs/features/subnet-routers). At **Host**, type the local address of the scanner host.
+
+Scans are large: a 35 mm frame at 8000 dpi is approximately 0.5 GB. On a slow internet connection, each scan takes longer to arrive. The scanner does not wait for the network.
+
+We do not recommend port forwarding. If you forward port 48848 on your router, all of the internet can try to connect to the scanner host. The connection is encrypted and needs the secret of the host. But a scanner host is often an old computer that does not get security updates. Do not open an old computer to the internet.
+
 ## Firmware for the host
 
 The scanner host needs the [scanner firmware](help:firmware). If the host has no firmware, Flexdrum sends its own copy:

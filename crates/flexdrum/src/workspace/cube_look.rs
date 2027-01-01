@@ -81,8 +81,11 @@ impl Workspace {
                             }
                         }
                         Err(e) => {
-                            w.status =
-                                t!("status-lut-load-failed", name = name, error = e.to_string());
+                            w.tell_failed(t!(
+                                "status-lut-load-failed",
+                                name = name,
+                                error = e.to_string()
+                            ));
                         }
                     },
                 );

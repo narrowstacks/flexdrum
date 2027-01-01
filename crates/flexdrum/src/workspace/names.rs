@@ -452,11 +452,11 @@ impl Workspace {
         let dir = self.output_dir();
         match self.export_target(self.doc_fields(i, clock::now()), ext, "") {
             Ok(Target::Skipped(path)) => {
-                self.status = t!(
+                self.tell_warning(t!(
                     "status-names-skipped",
                     path = path.display().to_string(),
                     preset = p.name.clone()
-                );
+                ));
                 cx.notify();
             }
             Ok(t) => {
@@ -464,10 +464,10 @@ impl Workspace {
                 self.export_to(path, cx);
             }
             Err(e) => {
-                self.status = t!(
+                self.tell_failed(t!(
                     "status-export-error",
                     error = format!("{}: {e}", dir.display())
-                );
+                ));
                 cx.notify();
             }
         }

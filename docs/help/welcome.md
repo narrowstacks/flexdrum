@@ -31,3 +31,7 @@ To see help for a part of the window, put the pointer on it and press F1. To see
 - [Problems and solutions](help:troubleshooting)
 
 Only the Flextight 848 and the Flextight Photo are tested with Flexdrum. See [supported scanners](help:supported-scanners).
+
+## Credits and licenses
+
+Flexdrum uses the work of other people. To see who made it, open **About Flexdrum** and go to **Credits**. To read all the licenses, click **All Licenses**. In a terminal, use `flexctl licenses`.

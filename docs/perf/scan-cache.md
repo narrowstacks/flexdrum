@@ -121,3 +121,29 @@ Same build settings and Mac, `cargo test -p flexdrum --lib scan_cache::tests::la
 
 SHA-256 itself is most of what is left: `sha2` is built without its `asm` feature, so on ARM it
 does not use the CPU's SHA instructions.
+
+## The first open of a scan (2026-12-31)
+
+A scan that was not in the cache folder used to show nothing until its whole file was read and
+decoded on one core, while the picture before it stayed on the screen. Scans opened from the Library
+also never got their view kept, so each session paid for the first open again.
+
+Now `scan_cache::open_quick` shows the small linear preview that the 3F stores in its second image
+(`ScanDocument::read_linear_preview`), and the document reads its pixels in the background. The full
+view then takes the preview's place and goes to the cache folder. The selected scan loads first, and
+the others one at a time after it. The reader decodes an uncompressed strip in 16 MB pieces on all
+cores: a 3F holds the whole scan in one strip, so the read by strips never ran in parallel and held
+a second copy of the file.
+
+Release build, 4-core cloud VM, real scans, files in the OS file cache (a disk adds its read time).
+The decoded pixels are identical before and after.
+
+| Step | 246 MB 3F, before | After | 95 MB 3F, before | After |
+| --- | --- | --- | --- | --- |
+| Something to show | 651 to 670 ms | **12 ms** | 280 ms | **4 ms** |
+| Read all pixels | 624 to 643 ms | **73 to 81 ms** | 260 ms | **30 ms** |
+| Read, and make the view | 651 to 670 ms | **100 to 108 ms** | 280 ms | **46 ms** |
+
+Two files are read at once at most, and what they will hold counts in the memory budget. **Auto**
+and the other fits do nothing until the full view is there (`workspace/full_view.rs`), so they
+always measure the same picture.

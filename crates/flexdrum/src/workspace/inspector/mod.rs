@@ -350,7 +350,7 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             .px_3()
-            .pb_4()
+            .pb_1()
             .overflow_y_scroll()
             .track_scroll(&self.inspector_scroll)
             .on_scroll(cx.listener(|this, _, window, cx| this.on_inspector_wheel(window, cx)))

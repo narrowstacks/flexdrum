@@ -1,6 +1,6 @@
 //! The Scanning pane of Settings.
 
-use flexdrum_imaging::workflow::{EngineKind, Film};
+use flexdrum_imaging::workflow::EngineKind;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -20,48 +20,27 @@ impl Workspace {
     pub(super) fn scanning_pane(&mut self, cx: &mut Context<Self>) -> Div {
         let s = self.settings.clone();
 
-        let mut film = segmented(cx);
-        for (key, label, f) in [
-            ("Positive", t!("film-short-positive"), Film::Positive),
-            (
-                "Color neg",
-                t!("film-short-color-negative"),
-                Film::ColorNegative,
-            ),
-            ("B&W neg", t!("film-short-bw-negative"), Film::BwNegative),
-            ("B&W pos", t!("film-short-bw-positive"), Film::BwPositive),
-        ] {
-            film = film.child(
-                segment(
-                    SharedString::from(format!("pref-film-{key}")),
-                    &label,
-                    None,
-                    s.default_film == f,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.default_film = f;
-                    this.save_settings(cx)
-                })),
-            );
-        }
         let mut engine = segmented(cx);
-        for e in EngineKind::ALL {
-            let label = e.label();
+        let automatic = (
+            "pref-engine-Automatic".to_string(),
+            t!("prefs-scanning-photo-engine-automatic"),
+            None,
+        );
+        let engines = EngineKind::ALL.map(|e| {
+            let id = format!("pref-engine-{}", e.label());
+            (id, crate::labels::engine(e), Some(e))
+        });
+        for (id, label, e) in std::iter::once(automatic).chain(engines) {
             engine = engine.child(
                 segment(
-                    SharedString::from(format!("pref-engine-{label}")),
-                    &crate::labels::engine(e),
+                    SharedString::from(id),
+                    &label,
                     None,
-                    s.default_engine == e,
+                    s.photo_engine == e,
                     false,
                     cx,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.default_engine = e;
-                    this.save_settings(cx)
-                })),
+                .on_click(cx.listener(move |this, _, _, cx| this.set_photo_engine(e, cx))),
             );
         }
         let mut sim_speed = segmented(cx);
@@ -122,15 +101,9 @@ impl Workspace {
                     cx,
                 ))
             })
-            .child(Self::pref_row(
-                &t!("prefs-scanning-film-type"),
-                film,
-                None,
-                cx,
-            ))
             .child(Self::pref_row_info(
-                &t!("prefs-scanning-negative-conversion"),
-                Some(t!("prefs-scanning-negative-conversion", "info")),
+                &t!("prefs-scanning-photo-engine"),
+                Some(t!("prefs-scanning-photo-engine", "info")),
                 engine,
                 None,
                 cx,
@@ -158,15 +131,6 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .when(self.simulated, |d| {
-                d.child(Self::pref_group(&t!("prefs-scanning-group-simulator"), cx))
-                    .child(Self::pref_row(
-                        &t!("prefs-scanning-speed"),
-                        sim_speed,
-                        None,
-                        cx,
-                    ))
-            })
             .child(Self::pref_group(&t!("prefs-scanning-group-negatives"), cx))
             .child(Self::pref_row_info(
                 &t!("prefs-scanning-batch-fit"),
@@ -218,6 +182,15 @@ impl Workspace {
                 None,
                 cx,
             ))
+            .when(self.simulated, |d| {
+                d.child(Self::pref_group(&t!("prefs-scanning-group-simulator"), cx))
+                    .child(Self::pref_row(
+                        &t!("prefs-scanning-speed"),
+                        sim_speed,
+                        None,
+                        cx,
+                    ))
+            })
     }
 
     /// Minus and plus around the idle limit in minutes.

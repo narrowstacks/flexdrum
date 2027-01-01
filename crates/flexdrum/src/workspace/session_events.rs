@@ -16,11 +16,13 @@ use super::job_failure::{Failure, job_failed};
 use super::job_plan::JobPlan;
 use super::one_preview;
 use super::partial_scan::{Received, collected, collected_note};
+use super::status::outcome;
 use super::{Doc, JobState, PreviewStatus, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
 use crate::session::{Event, LiveTarget};
 use crate::t;
+use crate::widgets::status::Status as MarkStatus;
 use flexdrum_session::Lost;
 
 impl Workspace {
@@ -49,6 +51,13 @@ impl Workspace {
                 self.host_access(None);
                 self.search.remote = self.session.is_remote();
                 self.search.model = model;
+                // An older host sends only the name.
+                let known = model.or_else(|| flextight::model::Model::from_name(&name));
+                if let Some(model) = known.filter(|_| self.search.remote && !simulated)
+                    && self.settings.network.note_model(model)
+                {
+                    self.save_settings(cx);
+                }
                 self.stats_connected(&name, &serial, &firmware, simulated, now);
                 self.firmware_revision = firmware;
                 let name = super::scanner_models::scanner_name(name, model);
@@ -84,12 +93,14 @@ impl Workspace {
                     self.use_scanner(self.model(), cx);
                 }
                 self.follow_model();
+                self.mark_status(MarkStatus::Ok);
                 self.host_firmware_needed();
                 if let Some(note) = self.take_unsaved_note() {
                     if !self.status.ends_with('.') {
                         self.status.push('.');
                     }
                     self.status += &note;
+                    self.mark_status(MarkStatus::Warn);
                 }
                 self.refresh_menus(cx);
             }
@@ -127,6 +138,9 @@ impl Workspace {
                     Some(r) => t!("scanner-lost", reason = r),
                     None => t!("scanner-disconnected"),
                 };
+                if self.lost.is_some() {
+                    self.mark_status(MarkStatus::Error);
+                }
                 self.notify_disconnected(cx);
                 self.refresh_menus(cx);
                 // A connected scanner cannot be probed; look again now that it is free.
@@ -165,6 +179,9 @@ impl Workspace {
                         t!("holder-unknown-hint", what = what.as_str())
                     }
                 };
+                if frame.is_none() {
+                    self.mark_status(MarkStatus::Warn);
+                }
                 self.detected = Some(super::holder_popover::HolderRead {
                     text: what,
                     found: frame.is_some(),
@@ -185,13 +202,14 @@ impl Workspace {
                     .map(crate::labels::holder_mismatch)
                     .unwrap_or(message);
                 let note = t!("holder-changed", message = message.as_str());
-                self.status = note.clone();
+                self.tell_warning(note.clone());
                 self.holder_note = Some(note);
                 self.notify_holder_changed(left, cx);
             }
             Event::Preview { image, info } => {
                 self.stats_preview(&info, image.width, image.height, now);
                 let frame = info.frame;
+                self.follow_default_engine();
                 if self.film_auto {
                     self.guess_film(&image);
                 }
@@ -252,8 +270,19 @@ impl Workspace {
                 self.docs.insert(0, d);
                 match keep.and_then(|k| self.docs.iter().position(|d| d.id == k)) {
                     // The same document, one place on: no new selection, nothing to redo.
-                    Some(i) => self.selected = Some(i),
-                    None => self.select(Some(0), cx),
+                    Some(i) => {
+                        self.selected = Some(i);
+                        // The panel shows this picture, not what the preview started with.
+                        let s = self.docs[i].setting();
+                        self.engine = flexdrum_imaging::develop::engine(&s);
+                        self.film = flexdrum_imaging::develop::film(&s);
+                    }
+                    None => {
+                        // A scan on its way from the Library still shows when it is there.
+                        let coming = self.library.next;
+                        self.select(Some(0), cx);
+                        self.library.next = coming;
+                    }
                 }
                 self.tell_for(t!("status-preview-ready"), super::Mode::Scan);
                 // Until something else takes the line, it follows the crops (issue 714). Notes
@@ -270,6 +299,7 @@ impl Workspace {
                 }
                 if let Some(note) = lost {
                     self.status += &format!(" {note}");
+                    self.mark_status(MarkStatus::Warn);
                 }
             }
             Event::JobStarted { job } => {
@@ -278,7 +308,7 @@ impl Workspace {
                 }
                 self.set_job(job, JobState::Scanning, now);
                 // Its rows arrive from now on: room for them before they do.
-                self.trim_pixels();
+                self.trim_pixels(cx);
             }
             // The session's link to a scanner host keeps it (for a partial scan, #307).
             Event::JobScanning { .. } => {}
@@ -343,7 +373,7 @@ impl Workspace {
                 image,
                 info,
                 rows,
-            } => self.on_partial(job, name, image, info, rows),
+            } => self.on_partial(job, name, image, info, rows, cx),
             Event::JobFailed { job, error } => {
                 self.end_live(LiveTarget::Job(job));
                 let (state, status) = job_failed(&self.job_label(job), error);
@@ -353,6 +383,9 @@ impl Workspace {
                 }
                 if let Some(s) = status {
                     self.status = s;
+                    if matches!(state, JobState::Failed(_)) {
+                        self.mark_status(MarkStatus::Error);
+                    }
                 }
                 self.set_job(job, state, now);
             }
@@ -386,6 +419,8 @@ impl Workspace {
                 error: crate::session::StepError::Incompatible(m),
                 ..
             } => {
+                self.search.connecting = false;
+                self.host_access(Some(&crate::session::StepError::Incompatible(m.clone())));
                 self.live = None;
                 self.busy = false;
                 self.set_progress(None, cx);
@@ -409,7 +444,7 @@ impl Workspace {
                 if during == crate::session::Step::Detail {
                     self.detail_failed(e.clone());
                 }
-                self.status = e;
+                self.tell_failed(e);
                 self.refresh_menus(cx);
             }
         }
@@ -596,7 +631,7 @@ impl Workspace {
                         Err((msg, _)) => d.save_failed(msg.clone()),
                     }
                 }
-                w.trim_pixels();
+                w.trim_pixels(cx);
                 if let Ok((path, hashes)) = &result {
                     w.library_attach(id, path.clone(), now, Some(hashes.clone()), cx);
                 }
@@ -628,6 +663,14 @@ impl Workspace {
                     .filter(|q| skipped.contains(&q.id))
                     .filter(|q| matches!(q.state, JobState::Waiting | JobState::Removed))
                     .count();
+                // A part of a scan, one that was not turned or one with doubtful focus is saved,
+                // but not as the user asked.
+                let doubtful = partial.is_some() || not_turned.is_some() || focus_warning.is_some();
+                let mark = match &result {
+                    _ if w.holder_note.is_some() => MarkStatus::Warn,
+                    Ok(_) if doubtful => MarkStatus::Warn,
+                    result => outcome(result),
+                };
                 let mut status = match result {
                     Ok((path, _)) => t!(
                         "scan-saved",
@@ -655,6 +698,7 @@ impl Workspace {
                 }
                 // A holder change stays in view; the job row has the save result.
                 w.status = w.holder_note.clone().unwrap_or(status);
+                w.mark_status(mark);
                 w.drain_notifications(cx);
                 cx.notify();
             });

@@ -24,6 +24,7 @@ use crate::batch;
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, checkbox, segment, segmented,
@@ -760,12 +761,7 @@ impl Workspace {
                         ))
                     })
                     .when_some(problem.clone(), |b, t| {
-                        b.child(
-                            div()
-                                .text_role(TextRole::Caption, cx)
-                                .text_color(p.danger)
-                                .child(t),
-                        )
+                        b.child(status_caption(Status::Error, t, cx))
                     }),
             )
             .child(tid(

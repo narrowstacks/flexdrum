@@ -2,7 +2,7 @@
 
 The Flexdrum desktop app, built with GPUI: one window with a filmstrip, a large viewer, docked
 panels for scanning and adjustments, a Library view and a Tasks tab for the batch queue. Part
-of [Flexdrum](../../README.md); the top-level README lists what it does.
+of [Flexdrum](../../README.md); [Features in detail](../../docs/features.md) lists what it does.
 
 ```sh
 cargo run -p flexdrum -- --simulator          # the built-in 848 simulator, with a preview

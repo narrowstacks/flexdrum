@@ -176,6 +176,9 @@ impl FileCopy {
     }
 }
 
+/// Samples worth a thread of their own.
+const LINEAR_MIN_SAMPLES: usize = 1 << 18;
+
 /// IFD0 of `path` as linear 14-bit RGB.
 fn read_linear(path: &Path, encoding: PixelEncoding) -> Result<Image> {
     let mut t = TiffFile::open(path)?;
@@ -187,9 +190,17 @@ fn read_linear(path: &Path, encoding: PixelEncoding) -> Result<Image> {
         )));
     }
     let mut data = px.data;
-    for v in &mut data {
-        *v = encoding.to_linear(*v);
-    }
+    // Every value once, then the pool looks them up.
+    let linear: Vec<u16> = (0..=u16::MAX).map(|v| encoding.to_linear(v)).collect();
+    let per = data
+        .len()
+        .div_ceil(flexdrum_pool::threads())
+        .max(LINEAR_MIN_SAMPLES);
+    flexdrum_pool::map(data.chunks_mut(per), |part| {
+        for v in part {
+            *v = linear[usize::from(*v)];
+        }
+    });
     Ok(Image {
         width: px.width,
         height: px.height,
