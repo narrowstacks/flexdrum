@@ -74,3 +74,5 @@ See [pair with a scanner host](help:pair-network-scanner).
 
 1. Go to **Settings > Developer** and click **Copy Diagnostics**.
 2. Open an issue on the [issue tracker](https://github.com/narrowstacks/flexdrum/issues). Write what you did, what you expected and what occurred. Add the diagnostics, and the text from **Copy details** if a scan failed.
+
+If Flexdrum closed suddenly, start it again and click **Save Diagnostics Bundle...** in **Settings > Developer**. Add that file to the issue too. Its log usually shows where an error in the code of Flexdrum occurred.
