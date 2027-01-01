@@ -18,7 +18,7 @@ Go to **Settings > Developer**.
 
 ## Log
 
-- **Level**: The log always keeps errors and warnings. Debug and Trace make the file large quickly. At 5 MB, the log starts a new file.
+- **Level**: The log always keeps errors and warnings. If Flexdrum closes because of an error in its code, the log usually shows where the error occurred. Debug and Trace make the file large quickly. At 5 MB, the log starts a new file.
 - **Detail for**: An area that is off keeps only warnings and errors.
 - **SCSI**: The log gets one line for each command, with the length of the reply. The log never keeps image lines.
 - **File**
