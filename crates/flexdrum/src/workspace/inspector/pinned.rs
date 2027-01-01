@@ -139,6 +139,13 @@ fn row_scroll(top: f32, bottom: f32, h: f32) -> Option<f32> {
     (top < COVERED || bottom > h).then_some(top - h / 3.)
 }
 
+/// How far the content is scrolled when it is drawn, from the scroll area's `offset` (negative) and
+/// how far it can go. A wheel can move the offset past the ends, and GPUI takes it back only while
+/// it draws, after the pinned header is chosen.
+fn drawn_scroll_y(offset: f32, max: f32) -> f32 {
+    (-offset).clamp(0., max.max(0.))
+}
+
 impl Workspace {
     /// Fills a row's box and brings the row into view when [`PinState::show_row`] asked for it.
     pub(in crate::workspace) fn row_marker(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -187,7 +194,8 @@ impl Workspace {
     }
 
     fn inspector_scroll_y(&self) -> f32 {
-        -self.inspector_scroll.offset().y.as_f32()
+        let scroll = &self.inspector_scroll;
+        drawn_scroll_y(scroll.offset().y.as_f32(), scroll.max_offset().y.as_f32())
     }
 
     /// Draws the inspector again when the pinned header it shows is no longer the right one.
@@ -303,7 +311,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{PinHeader, in_view, pinned, row_scroll};
+    use super::{PinHeader, drawn_scroll_y, in_view, pinned, row_scroll};
 
     fn h(y: f32) -> PinHeader {
         PinHeader {
@@ -318,6 +326,16 @@ mod tests {
         let hs = [h(0.0), h(200.0)];
         assert_eq!(pinned(&hs, 0.0), None);
         assert_eq!(pinned(&[], 50.0), None);
+    }
+
+    #[test]
+    fn a_wheel_past_the_end_pins_nothing_that_still_shows() {
+        let hs = [h(0.0), h(200.0)];
+        // Nothing to scroll, however hard the wheel turns.
+        assert_eq!(pinned(&hs, drawn_scroll_y(-600., 0.)), None);
+        assert_eq!(drawn_scroll_y(600., 300.), 0.);
+        assert_eq!(drawn_scroll_y(-40., 300.), 40.);
+        assert_eq!(drawn_scroll_y(-900., 300.), 300.);
     }
 
     #[test]
