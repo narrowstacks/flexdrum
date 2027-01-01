@@ -79,6 +79,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- Help tells how to scan from outside your local network with a VPN, such as Tailscale or WireGuard, and why we do not recommend port forwarding ([#967](https://github.com/narrowstacks/flexdrum/pull/967)).
 - **Settings > Application** tells you if a terminal finds `flexctl`, and shows the command that installs or updates it ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
 - The Welcome Guide has a step for the log, and asks you to turn on the scanner log if nobody tested your scanner yet ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
 - When there is a new version, a green **Update available** button shows at the bottom right of the window. On macOS and Windows, it opens the updater. On Linux, it shows how to update for the way that you installed Flexdrum: Homebrew, the .deb package or the AppImage ([#934](https://github.com/narrowstacks/flexdrum/pull/934)).
