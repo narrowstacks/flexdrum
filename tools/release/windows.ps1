@@ -1,6 +1,7 @@
 # Builds the Windows release for one architecture: flexdrum.exe and flexctl.exe (signed when a
 # certificate is set up) with WinSparkle.dll, in dist\Flexdrum-<version>-windows-<arch>-setup.exe
-# (Inno Setup 7), flexctl.exe alone in dist\flexctl-<version>-windows-<arch>.zip, and the signed
+# (Inno Setup 7), flexctl.exe alone in dist\flexctl-<version>-windows-<arch>.zip, the function
+# names for crash reports in dist\symbols-<version>-windows-<arch>.zip, and the signed
 # dist\install.ps1. See docs/releasing.md.
 #
 #   pwsh tools\release\windows.ps1 -Arch x64      (or arm64)
@@ -87,17 +88,34 @@ function Invoke-Sign([string[]]$files) { & $signScript @files }
 $signing = [bool]($env:WINDOWS_SIGN_PFX_B64 -or $env:AZURE_SIGNING_ENDPOINT)
 
 Step "Building flexdrum and flexctl $version for $triple"
-Invoke-Checked cargo @('build', '--release', '--locked', '-p', 'flexdrum', '-p', 'flexctl', '--target', $triple)
+Invoke-Checked cargo @('build', '--profile', 'dist', '--locked', '-p', 'flexdrum', '-p', 'flexctl', '--target', $triple)
 
 Step "Staging in $stage"
 $ws = Get-WinSparkle
 $wsArch = if ($Arch -eq "arm64") { "ARM64" } else { "x64" }
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage, dist | Out-Null
-Copy-Item "$target\$triple\release\flexdrum.exe", "$target\$triple\release\flexctl.exe" $stage
+Copy-Item "$target\$triple\dist\flexdrum.exe", "$target\$triple\dist\flexctl.exe" $stage
 Copy-Item "$ws\$wsArch\Release\WinSparkle.dll" $stage
 Copy-Item "$ws\COPYING" (Join-Path $stage 'WinSparkle-LICENSE.txt')
 Invoke-Sign @((Join-Path $stage 'flexdrum.exe'), (Join-Path $stage 'flexctl.exe'))
+
+# The function names for crash reports: the .pdb files of this build. Each program names its .pdb
+# by a GUID, which must also be in the file.
+$latin1 = [Text.Encoding]::GetEncoding(28591)
+$pdbs = foreach ($p in 'flexdrum', 'flexctl') {
+    $pdb = "$target\$triple\dist\$p.pdb"
+    $exeText = $latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path "$target\$triple\dist\$p.exe")))
+    $pdbText = $latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $pdb)))
+    $match = [regex]::Match($exeText, "RSDS([\s\S]{16})[\s\S]{4}$p\.pdb")
+    if (-not $match.Success) { throw "$p.exe does not name its .pdb" }
+    if ($pdbText.IndexOf($match.Groups[1].Value, [StringComparison]::Ordinal) -lt 0) { throw "$pdb does not match $p.exe" }
+    if ($pdbText.IndexOf('flexdrum_imaging', [StringComparison]::Ordinal) -lt 0) { throw "$pdb has no function names" }
+    $pdb
+}
+$symbolsZip = "dist\symbols-$version-windows-$Arch.zip"
+Remove-Item $symbolsZip -ErrorAction SilentlyContinue
+Compress-Archive $pdbs $symbolsZip
 
 # flexctl on its own, for `flexctl self-update` and packaging/install/install.ps1;
 # tools/release/flexctl.py adds the update signature when publishing.

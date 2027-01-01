@@ -6,6 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- The app and `flexctl` take up much less disk space, and the downloads are smaller ([#962](https://github.com/narrowstacks/flexdrum/pull/962)).
 - When you open a large scan for the first time, a smaller picture shows at once while the full scan loads. Loading is also several times faster, and Flexdrum keeps a working copy, so the scan opens quickly the next time ([#957](https://github.com/narrowstacks/flexdrum/pull/957)).
 - **Settings > Scan** has **Default photo engine**: the conversion that new previews and scans start with. It replaces **Film type** and **Negative conversion**. If you had set **Negative conversion**, Flexdrum keeps your choice and now uses it for slides too ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
 - You cannot select a scanner that Flexdrum cannot scan with yet, and a warning shows if you select one that nobody tested ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
