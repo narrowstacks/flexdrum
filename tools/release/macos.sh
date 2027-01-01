@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the macOS release: universal Flexdrum.app with Sparkle and flexctl inside, signed,
 # notarised and stapled, in dist/Flexdrum-<version>-macos.dmg, and flexctl alone in
-# dist/flexctl-<version>-macos.zip. See docs/releasing.md.
+# dist/flexctl-<version>-macos.zip. The function names for crash reports go to
+# dist/symbols-<version>-macos.zip. See docs/releasing.md.
 #
 # Signing and notarisation are optional, so the script also runs before the certificates exist:
 #   CODESIGN_IDENTITY  "Developer ID Application: ..." (unset: ad-hoc signature, no notarisation)
@@ -11,6 +12,9 @@ set -eu
 . "$(dirname "$0")/common.sh"
 
 FLEXDRUM_BUILD=$build tools/build-universal.sh flexctl flexdrum
+symbols="dist/symbols-$version-macos.zip"
+rm -f "$symbols"
+ditto -c -k dist/symbols "$symbols"
 app="dist/Flexdrum.app"
 cp dist/flexctl "$app/Contents/MacOS/flexctl"
 
@@ -119,3 +123,4 @@ else
 fi
 echo "$dmg"
 echo "$cli_zip"
+echo "$symbols"
