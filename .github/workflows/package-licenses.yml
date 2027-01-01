@@ -5,8 +5,8 @@ on:
     branches: [claude/project-thread-4304h8-round]
     paths: [.github/workflows/package-licenses.yml]
 env:
-  RUN_ID: "53054743211"
-  V: "0.1.2"
+  RUN_ID: "53068200176"
+  V: "0.2.0"
 permissions:
   contents: read
   actions: read
@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { name: "Flexdrum-0.1.2-windows-${{ matrix.arch }}-setup.exe", path: pkg, run-id: "${{ env.RUN_ID }}", github-token: "${{ github.token }}" }
+        with: { name: "Flexdrum-0.2.0-windows-${{ matrix.arch }}-setup.exe", path: pkg, run-id: "${{ env.RUN_ID }}", github-token: "${{ github.token }}" }
       - shell: pwsh
         run: |
           Start-Process -Wait "pkg/Flexdrum-$env:V-windows-${{ matrix.arch }}-setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$PWD\inst"
@@ -61,3 +61,20 @@ jobs:
           if ($p.HasExited) { "RESULT app stopped, code $($p.ExitCode)" } else { 'RESULT app still runs after 25 s'; $p.Kill() }
           if (Test-Path app.log) { Get-Content app.log -Tail 12 }
           exit 0
+  linux:
+    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-24.04, deb: amd64, arch: x86_64 }, { os: ubuntu-24.04-arm, deb: arm64, arch: aarch64 }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: release, path: pkg, run-id: "${{ env.RUN_ID }}", github-token: "${{ github.token }}" }
+      - run: |
+          (cd pkg && ls -la && sha256sum -c SHA256SUMS) && echo "RESULT checksums ok"
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y ./pkg/flexdrum_0.2.0_${{ matrix.deb }}.deb xvfb mesa-vulkan-drivers >/dev/null 2>&1
+          cmp THIRD-PARTY-LICENSES.txt /usr/share/doc/flexdrum/THIRD-PARTY-LICENSES.txt && echo "RESULT license ok"
+          flexctl --version
+          FLEXDRUM_CONFIG_DIR=$PWD/cfg flexctl scan --sim --dpi 800 --film negative -o n.fff --tiff n.tif | tail -2; test -s n.tif && echo "RESULT flexctl scan ok"
+          chmod +x pkg/*-linux-${{ matrix.arch }}.AppImage; (cd /tmp && $GITHUB_WORKSPACE/pkg/Flexdrum-0.2.0-linux-${{ matrix.arch }}.AppImage --appimage-extract >/dev/null); cmp THIRD-PARTY-LICENSES.txt /tmp/squashfs-root/usr/share/doc/flexdrum/THIRD-PARTY-LICENSES.txt && echo "RESULT AppImage license ok"
+          FLEXDRUM_CONFIG_DIR=$PWD/cfg2 xvfb-run -a flexdrum --simulator > app.log 2>&1 & P=$!
+          sleep 25; if kill -0 $P; then echo "RESULT app still runs after 25 s"; else echo "RESULT app stopped"; fi; tail -5 app.log; kill $P || true
