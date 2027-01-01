@@ -4,7 +4,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-31
+## [0.2.0] - 2027-01-01
 
 ### Before you update
 
@@ -97,6 +97,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - **Auto** dust removal keeps small real things that it used to erase, such as stage lights, reflections, microphone stands and cables, and it finds more long fibers ([#219](https://github.com/narrowstacks/flexdrum/issues/219)).
 - **Detect Frames** finds the full picture when one side of it is as clear as the film base, such as water or deep shadow, and no longer cuts off a dark band at the same edge of every frame of a strip. Half frames and panoramic pictures stay whole in a holder for a different picture size ([#292](https://github.com/narrowstacks/flexdrum/issues/292)).
 - **Auto** and a change of conversion keep a scan on its roll. After **Auto**, select **Use roll fit** to go back to the fit of the roll. With one scan marked, **Fit roll** now uses all open scans of its roll ([#578](https://github.com/narrowstacks/flexdrum/issues/578)).
+- The app and `flexctl` take up much less disk space, and the downloads are smaller ([#962](https://github.com/narrowstacks/flexdrum/pull/962)).
 - Compressed TIFF exports are about three times as fast on a computer with four cores. The files stay the same ([#959](https://github.com/narrowstacks/flexdrum/pull/959)).
 - The export of a picture with a fine rotation uses much less memory. The picture stays the same ([#960](https://github.com/narrowstacks/flexdrum/pull/960)).
 - A Library with many scans scrolls more smoothly, and the picture follows the sliders faster in **Print** and **Flat** ([#815](https://github.com/narrowstacks/flexdrum/pull/815)).
