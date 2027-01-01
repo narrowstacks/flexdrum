@@ -450,6 +450,16 @@ impl NegativeParams {
         }
     }
 
+    /// The same fit over another film base: every pixel keeps its place in the ranges.
+    pub(crate) fn rebase(&mut self, base: [f32; 3]) {
+        for c in 0..3 {
+            let shift = (base[c] / self.base[c]).log10();
+            self.d_min[c] += shift;
+            self.d_max[c] += shift;
+        }
+        self.base = base;
+    }
+
     /// Makes each density range `k` times as wide about its middle.
     fn widen(&mut self, k: f32) {
         for c in 0..3 {
@@ -462,16 +472,22 @@ impl NegativeParams {
 
     /// Takes other density ranges. When one of the two fits follows the gray line and the other
     /// does not, a balance set over the old ranges also holds the cast that only they had, so it
-    /// is converted: the film density that came out as a middle gray still does. No balance stays
-    /// none, and between fits of one kind it stays as it is. A match to a reference is part of
-    /// the ranges it was made on, so it ends here: its strength cannot change any more.
+    /// is converted: what came out gray at the middle of the fit on the gray line still does. Not
+    /// at the middle of the other one: that can be far from any picture, as old fits took in the
+    /// holder. No balance stays none, and between fits of one kind it stays as it is. A match to a
+    /// reference is part of the ranges it was made on, so it ends here: its strength cannot change
+    /// any more.
     pub(crate) fn take_ranges(&mut self, d_min: [f32; 3], d_max: [f32; 3], gray_line: bool) {
         if self.gray_line != gray_line && self.balance.iter().any(|&b| b != 0.0) {
-            let gray: [f32; 3] =
-                std::array::from_fn(|c| (self.d_min[c] + self.d_max[c]) / 2.0 + self.balance[c]);
-            let place = (gray[1] - self.balance[1] - d_min[1]) / (d_max[1] - d_min[1]);
+            let (old, new) = ((self.d_min, self.d_max), (d_min, d_max));
+            let level = if gray_line { new } else { old };
+            let green = (level.0[1] + level.1[1]) / 2.0;
+            // The density of each channel at green's place in its range.
+            let gray = |(min, max): ([f32; 3], [f32; 3]), c: usize| {
+                min[c] + (green - min[1]) / (max[1] - min[1]) * (max[c] - min[c])
+            };
             for c in [0, 2] {
-                self.balance[c] = gray[c] - d_min[c] - place * (d_max[c] - d_min[c]);
+                self.balance[c] += gray(old, c) - gray(new, c);
             }
         }
         self.d_min = d_min;
@@ -1937,5 +1953,21 @@ mod tests {
         old.balance = [0.0; 3];
         old.take_ranges(new.d_min, new.d_max, true);
         assert_eq!(old.balance, [0.0; 3]);
+    }
+
+    /// An old fit that took in the holder has its middle past the picture. The balance keeps what
+    /// was gray in the picture, and comes back when the old ranges do.
+    #[test]
+    fn a_balance_over_ranges_with_the_holder_is_converted_in_the_picture() {
+        let (mut old, new) = leveled(&[sky_scene()], PRINT);
+        old.d_max = [2.5, 2.6, 2.6];
+        old.balance = old.neutral_balance(linear(MIDDLE_GRAY).map(f32::from));
+        let mut p = old.clone();
+        p.take_ranges(new.d_min, new.d_max, true);
+        assert!(tint(&p, MIDDLE_GRAY) < 0.03, "{p:?}");
+        p.take_ranges(old.d_min, old.d_max, false);
+        for c in 0..3 {
+            assert!((p.balance[c] - old.balance[c]).abs() < 1e-4, "{p:?}");
+        }
     }
 }
