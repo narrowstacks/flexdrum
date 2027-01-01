@@ -191,7 +191,7 @@ def pair(address: str, code: str, *, port: Optional[int] = None) -> str:
     """
 
 def list_devices(include_sim: bool = False) -> list[DeviceInfo]:
-    """Every Flextight connected, plus the simulator when include_sim.
+    """Every Flextight connected, plus a simulator of each supported model when include_sim (the 848's first).
 
     Raises FlextightError only when nothing was found and a transport could not be searched.
     """
