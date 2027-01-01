@@ -3,6 +3,8 @@
 The full list of what Flexdrum does. The [README](../README.md) has the short version, and the
 [guides](https://flexdrum.narrowstacks.dev/docs/) explain how to use it.
 
+- **Three modes:** Scan for the holder, the preview and the scan settings, Library for all your scans,
+  and Edit to develop a picture. Scans continue while you work in Library or Edit.
 - **Scanning:** preview, then batch-scan one or many crops per holder from a job queue with a
   persistent log, retries and notifications. Rows fill in on screen as they arrive. The app
   reads the holder's code strip, supports custom holder profiles, finds the frames on a preview
@@ -12,12 +14,15 @@ The full list of what Flexdrum does. The [README](../README.md) has the short ve
 - **Film conversion:** positive, color negative, B&W negative and B&W positive. FlexColor's own
   classic engine (it reproduces FlexColor's previews, and every FlexColor preset loads), and the
   newer Print and Flat engines for negatives and slides: film base from the rebate, one fit for
-  a whole roll, white balance, faded-dye restoration, and a fit to a lab scan of the same frame.
-  B&W film exports as true single-channel gray.
-- **Editing:** crops with aspect presets and numeric entry, per-crop rotation and mirroring,
-  fine rotation, levels, per-channel curves, midtone and the black, white and gray pickers,
-  unsharp mask, dust and scratch removal with an editable mask, named setups, and copy or paste
-  settings across a filmstrip. Undo and redo for all of it.
+  a whole roll, white balance, faded-dye restoration, and a fit to a lab scan of the same frame. In
+  Print and Flat, a `.cube` LUT can add its look to color negatives. B&W film exports as true single-channel gray.
+- **Editing:** crops with aspect presets and numeric entry, also on a finished scan (the file keeps
+  the full scan), per-crop rotation and mirroring, fine rotation, levels, per-channel curves, midtone
+  and the black, white and gray pickers, noise reduction, unsharp mask, dust and scratch removal with
+  an editable mask, named setups, and copy or paste settings across a filmstrip. Undo and redo for all
+  of it.
+- **Optional AI tools:** a dust detector for negatives that finds hairs and lint, and automatic
+  rotation that turns new scans upright. Each is a separate download, and both work on your computer.
 - **Viewing:** zoom and pan with full-resolution tiles, a color-managed viewer, a before/after
   split, histograms, shadow and highlight clipping overlays, a densitometer and a focus map.
 - **Files:**
@@ -25,13 +30,15 @@ The full list of what Flexdrum does. The [README](../README.md) has the short ve
     them) and **Flexdrum** (the full 14-bit scan, lossless, with Flexdrum's metadata; BigTIFF
     past 4 GiB).
   - Exports as TIFF, JPEG, JPEG XL, PNG, WebP, AVIF and linear DNG, in sRGB, Adobe RGB,
-    ProPhoto, P3 or gray with embedded profiles, resized and sharpened, each checked on disk after writing. Also
-    3D LUTs (`.cube`) of a develop, and contact sheets as PDF or JPEG.
+    ProPhoto, P3 or gray with embedded profiles, resized and sharpened, each checked on disk
+    after writing. One export can write several files, such as a full TIFF and a web JPEG. Also 3D
+    LUTs (`.cube`) of a develop, and contact sheets as PDF or JPEG.
   - File names from templates and presets, roll and frame metadata written to EXIF, XMP and
     IPTC, and optional round-trip editing (reopen an export with the setting that made it).
   - A per-unit input profile built from a scan of an IT8 target.
 - **Library:** rolls and scans in SQLite with search, filters, ratings, edit history, snapshots
-  and virtual copies. It finds moved files by content hash, re-checks files for damage, reports
+  and virtual copies. It finds moved files by content hash, re-checks files for damage and
+  restores them from a backup folder, follows the folders that you imported, reports
   a roll's exposure frame by frame, and keeps scanner usage and calibration statistics.
 - **Network scanning:** the scanner on one machine (`flexctl serve`, which also runs on
   FireWire-era Intel Macs back to macOS 10.13), the app on another, found on the LAN and paired
@@ -67,8 +74,10 @@ interface. That path is not tested on a scanner yet
 ([#520](https://github.com/narrowstacks/flexdrum/issues/520)). On Linux the scanner appears as a
 SCSI generic device through `firewire-sbp2`; the `.deb` gives the logged-in
 user access, and other installs need [one command](cli.md#scanner-or-simulator) for it (the Homebrew
-`flexctl` cask prints it). On Windows the scanner must be bound to the `scsiscan` still-image driver with
-Hasselblad's INF.
+`flexctl` cask prints it). On Windows the scanner needs the `scsiscan` still-image driver with Hasselblad's
+INF. Flexdrum takes the INF from the FlexColor download for Windows and can add it (not on ARM64), so
+you do not install FlexColor. Nobody has tested this with a scanner on a computer that never had
+FlexColor.
 
 The [hardware bring-up notes](roadmap/hardware-bring-up-848.md) say what ran on a real 848.
 

@@ -2,10 +2,13 @@
 
 Free, open source scanning software for Hasselblad and Imacon Flextight film scanners.
 
-FlexColor, the software that came with these scanners, was made for much older computers and no longer runs on the latest versions of macOS, and has antiquated UI standards. Flexdrum
-is a modern alternative for it, written in Rust using GPUI and GPUI Kit. It runs on macOS, Windows and Linux.
+FlexColor, the software that came with these scanners, was made for much older computers and does not
+run on current versions of macOS. Flexdrum is a modern alternative that runs on macOS, Windows and
+Linux.
 
-Flexdrum also comes with `flexctl`, a lightweight command-line tool that can run the whole process, from scan to finished file. It can also share a scanner over your network, so an older computer with FireWire or SCSI can stay connected to the scanner while you control it from Flexdrum on a newer one.
+Flexdrum also comes with `flexctl`, a small command line tool that can do the whole job, from scan to
+finished file. It can also share a scanner over your network: an older computer with FireWire or SCSI
+stays connected to the scanner, and you control it from Flexdrum on a newer one.
 
 **It works with your FlexColor files, in both directions.** Flexdrum opens the 3F files that
 FlexColor made, with their settings. It can also save 3F files that FlexColor 4.8 can open. See
@@ -17,13 +20,15 @@ FlexColor made, with their settings. It can also save 3F files that FlexColor 4.
 
 ![Edit mode with a color negative converted to a positive: a wooden building behind a street sign, with the Curves and Color balance tools open on the right and the list of tools beside them](docs/img/app-edit.webp)
 
-> **Flexdrum is in an early but usable stage.** It is tested with a real Flextight 848 and a real Flextight
-> Photo, but not with the other models. See [Will it work with my scanner?](#will-it-work-with-my-scanner)
+> **Flexdrum is in an early but usable stage.** It is tested with a real Flextight 848 and a real
+> Flextight Photo, but not with the other models. See
+> [Will it work with my scanner?](#will-it-work-with-my-scanner)
 
 ## What it does
 
 **Scan.** Make a preview, mark the pictures you want, and scan them all in one go. Flexdrum can
-find the frames on the film for you, and you see each picture appear as it is scanned, and you can work on editing finished scans while other scans keep scanning.
+find the frames on the film for you. You see each picture appear as it is scanned, and you can edit
+finished scans while the others continue.
 
 ![Scan mode partway through a scan: the finished part shows a wave under a blue sky, and the part below the amber line is still the blurred preview](docs/img/app-scan.webp)
 
@@ -32,7 +37,7 @@ Crop, adjust color and tone, sharpen, and remove dust and scratches. You can und
 use the same settings on a whole roll.
 
 **Organize and export.** Keep your rolls in a library that you can search and filter. Export to
-TIFF, JPEG, JPEG-XL, DNG and other formats, with presets for the settings you use often.
+TIFF, JPEG, JPEG XL, DNG and other formats, with presets for the settings you use often.
 
 | Library | Export |
 |---|---|
@@ -50,7 +55,7 @@ everything else Flexdrum can do, see [features in detail](docs/features.md) and 
 | Scanner | Status |
 |---|---|
 | Flextight 848 | Tested on Windows, Linux and macOS 11 |
-| Flextight Photo | SCSI only scanner. Tested on Linux |
+| Flextight Photo | SCSI-only scanner. Tested on Linux |
 | Flextight 343, 646, 949, 2848, X1 and X5 | Not tested on a real scanner yet |
 | Flextight Precision and Progression models | Not tested on a real scanner yet |
 | Flextight RF | Cannot scan yet |
@@ -83,6 +88,8 @@ brew install --cask narrowstacks/flexdrum/flexdrum
 
 ## For Developers
 
+Flexdrum is written in Rust, with GPUI and GPUI Kit for the window.
+
 - [Build and test Flexdrum](docs/building.md)
 - [Code layout](docs/code-layout.md): the crates and folders
 - [`flexctl`](docs/cli.md), the command line tool, with [scripting examples](docs/cli-examples.md)
@@ -98,6 +105,7 @@ Flexdrum, and we have not tested them.
 
 - [X1-Scan-ARM](https://github.com/balyves/X1-Scan-ARM): scanning software for the Flextight X1 on
   Macs with Apple silicon. It is a research project, so read its warnings before you connect a scanner.
+  Flexdrum's driver tests use its recordings of FlexColor with a real X1.
 - [Virtual Drum Stack](https://github.com/eigenshell/flextight-shenanigans): scan from a web browser,
   with a server that runs on Linux, Windows or a Raspberry Pi Pico 2 W. It started with a Flextight
   Precision II.
@@ -118,6 +126,9 @@ downloads them only when you ask for them.
 - Automatic rotation:
   [Deep Image Orientation](https://github.com/duartebarbosadev/deep-image-orientation-detection) by
   Duarte Barbosa
+
+For everything else that Flexdrum uses, see **Credits** in **About Flexdrum**, or read
+[all the licenses](THIRD-PARTY-LICENSES.txt).
 
 ## License
 
