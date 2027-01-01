@@ -42,6 +42,26 @@ word for one meaning lets a person learn the app once: "select" always means the
 - A comparison with FlexColor goes in an info card or in `docs/flexcolor-feature-parity.md`, not
   in a label, a note or a tooltip.
 
+## Status marks
+
+A result, a warning or an error has a small icon in the color of its state, before the text. Use
+`widgets::status_line` (or `status_caption` in a narrow panel), and `tell_done`, `tell_warning` and
+`tell_failed` for the status bar.
+
+| State | Mark | Use for |
+| --- | --- | --- |
+| `Ok` | Green check | A job that the person waited for is complete, or something is installed or connected |
+| `Warn` | Amber triangle | The person must look at something, or an action did not start |
+| `Error` | Red cross | Something failed |
+| `Busy`, `Off` | Gray | It runs now, or it is not set up |
+
+- The text says the state without the color: "Installed", not only a green dot. Some people do not
+  see the color.
+- The text stays in the normal text color. Only the icon has the color.
+- Routine feedback ("Undone", "Path copied") has no mark. If all messages are green, green says
+  nothing.
+- Green is a promise. If a check left something out, use `Warn` or `Off`.
+
 ## Sentence rules
 
 1. **Length.** An instruction has at most 20 words. A description has at most 25 words. A

@@ -2,6 +2,7 @@
 //! The settings file is in `model`, each Settings pane in a file of its own, and the rows they
 //! are built from in `rows`.
 
+mod credits;
 mod developer;
 mod model;
 mod notifications;
@@ -15,6 +16,7 @@ pub(in crate::workspace) mod search;
 mod viewer;
 
 use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable, StyledExt};
@@ -36,6 +38,12 @@ pub(super) use model::{CACHE_GB, config_dir, load_input_profile};
 pub(super) use profiles::CreditInputs;
 pub(super) use rows::SearchHit;
 pub(super) use viewer::live_effect_name;
+
+/// The app's own icon, the same picture that the OS shows.
+static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    let png = include_bytes!("../../../../../packaging/icons/flexdrum.png");
+    Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
+});
 
 /// The search field at the top of the Settings sidebar, and each pane's scroll (a search result
 /// scrolls its pane to the row).
@@ -59,6 +67,23 @@ pub(super) fn bind_pane_keys(cx: &mut App) {
     ]);
 }
 
+/// The height of one title bar row (gpui-kit's `TITLE_BAR_HEIGHT`, which it does not export).
+const TITLE_ROW: Pixels = px(34.);
+/// How close to the window's edge a press can start a resize in a window that draws its own frame
+/// (Linux).
+const EDGE: Pixels = px(8.);
+
+/// A click beside the sheet closes it. A drag of the window's edge or title bar starts with a press
+/// there too, and must not: the window's bounds then differ from those at the press. Nor does it
+/// close a sheet that needs an answer.
+fn closes_on_scrim(
+    press: Option<Bounds<Pixels>>,
+    release: Bounds<Pixels>,
+    needs_answer: bool,
+) -> bool {
+    press == Some(release) && !needs_answer
+}
+
 impl Workspace {
     pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
         if sheet == Sheet::Preferences {
@@ -67,12 +92,21 @@ impl Workspace {
             self.ensure_network_inputs(window, cx);
             self.ensure_settings_search(window, cx);
         }
+        if sheet != Sheet::Preferences && self.sheet == Some(Sheet::Preferences) {
+            // The Settings sidebar goes away with its focus, and Esc must still close the sheet.
+            window.focus(&self.focus, cx);
+        }
+        // Settings opens the firmware import over itself, and closing it returns there.
+        self.sheet_returns = sheet == Sheet::Firmware && self.sheet == Some(Sheet::Preferences);
         if sheet == Sheet::Preferences {
             if shows_usage(self.settings.settings_pane) {
                 self.request_usage();
             }
             if self.settings.settings_pane == SettingsPane::Export {
                 self.check_scan_default(cx);
+            }
+            if self.settings.settings_pane == SettingsPane::Application {
+                self.check_cli_tool(cx);
             }
             self.open_key_editor(window, cx);
             // The sidebar takes the keys, so Up and Down move between panes at once.
@@ -83,7 +117,8 @@ impl Workspace {
     }
 
     pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sheet.take() == Some(Sheet::QuitWhileBusy) {
+        let closed = self.sheet.take();
+        if closed == Some(Sheet::QuitWhileBusy) {
             self.keep_running();
         }
         clear_hit(cx);
@@ -91,6 +126,11 @@ impl Workspace {
         self.round.clear_prompts();
         self.open_key_editor(window, cx);
         window.focus(&self.focus, cx);
+        // Esc has already taken the sheet away.
+        let firmware = matches!(closed, None | Some(Sheet::Firmware));
+        if std::mem::take(&mut self.sheet_returns) && firmware {
+            self.open_sheet(Sheet::Preferences, window, cx);
+        }
         cx.notify();
     }
 
@@ -98,6 +138,12 @@ impl Workspace {
     pub(super) fn output_pane_open(&self) -> bool {
         self.sheet == Some(Sheet::Preferences)
             && self.settings.settings_pane == SettingsPane::Export
+    }
+
+    /// Settings is open at the Application pane (which has the `flexctl` row).
+    pub(super) fn application_pane_open(&self) -> bool {
+        self.sheet == Some(Sheet::Preferences)
+            && self.settings.settings_pane == SettingsPane::Application
     }
 
     /// Creates the search field the first time Settings opens.
@@ -209,6 +255,9 @@ impl Workspace {
         if pane == SettingsPane::Export {
             self.check_scan_default(cx);
         }
+        if pane == SettingsPane::Application {
+            self.check_cli_tool(cx);
+        }
         // Keys being recorded belong to a row that is no longer shown.
         self.stop_recording(cx);
         self.settings.save();
@@ -237,7 +286,7 @@ impl Workspace {
             Sheet::Preferences => (
                 t!("sheet-settings"),
                 self.preferences(window, cx).into_any_element(),
-                780.,
+                808.,
             ),
             Sheet::About => (t!("sheet-about"), scrolled(self.about(cx)), 420.),
             Sheet::Firmware => (
@@ -325,6 +374,7 @@ impl Workspace {
                 scrolled(self.host_compat_sheet(cx)),
                 480.,
             ),
+            Sheet::Update => (t!("sheet-update"), scrolled(self.update_sheet(cx)), 480.),
             Sheet::Pair => (t!("sheet-pair"), scrolled(self.pairing_sheet(cx)), 440.),
             Sheet::RestoreScan => (
                 t!("sheet-restore-scan"),
@@ -332,19 +382,20 @@ impl Workspace {
                 460.,
             ),
         };
-        let card = sheet_surface(cx)
-            .id("sheet-card")
+        // Nothing behind the card reacts to the pointer: not its scroll, nor a button that a click on
+        // the card would press. The file drop is on the window under it, so the card needs its own.
+        let card = self
+            .file_drop_target(sheet_surface(cx).id("sheet-card"), cx)
+            .occlude()
             .v_flex()
             .w(px(width))
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .when(sheet == Sheet::Export, |d| d.h(px(560.)))
-            .when(sheet == Sheet::Setup, |d| {
-                d.h(px(if self.setup.notice_alone() {
-                    500.
-                } else {
-                    580.
-                }))
+            // The notice alone is as tall as its text; the guide keeps one size for its questions,
+            // and is a little taller for its notice, which has more text.
+            .when(sheet == Sheet::Setup && !self.setup.notice_alone(), |d| {
+                d.h(px(if self.setup_at_notice() { 600. } else { 580. }))
             })
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -365,10 +416,22 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .bg(gpui_kit::black().opacity(0.5))
+                // The scrim does not occlude what is behind it, because the title bar must still
+                // move the window. So a scroll beside the card stops here.
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .on_pinch(|_, _, cx| cx.stop_propagation())
+                // Any new press forgets an earlier one whose release the system took (a window move).
+                .capture_any_mouse_down(cx.listener(|this, _, _, _| this.scrim_press = None))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
+                    cx.listener(|this, ev, window, cx| this.press_scrim(ev, window, cx)),
                 )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let press = this.scrim_press.take();
+                    if closes_on_scrim(press, window.bounds(), this.setup_needs_answer()) {
+                        this.close_sheet(window, cx);
+                    }
+                }))
                 // Esc closes the sheet even while one of its text fields has focus, but not when
                 // it only stopped a shortcut recording (GPUI still calls this listener then).
                 .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
@@ -380,6 +443,26 @@ impl Workspace {
                 .child(card)
                 .into_any_element(),
         )
+    }
+
+    /// A press beside the open sheet. It stops here, so that the controls behind the sheet do not
+    /// react, but not on the title bar and the window's edges: those move and resize the window.
+    fn press_scrim(&mut self, ev: &MouseDownEvent, window: &Window, cx: &mut Context<Self>) {
+        // The second press of a double-click on the button that opened the sheet does not close it.
+        self.scrim_press = (ev.click_count == 1).then(|| window.bounds());
+        let rows = if self.menu_bar.is_some() { 2. } else { 1. };
+        let edge = match window.window_decorations() {
+            Decorations::Client { .. } => EDGE,
+            Decorations::Server => px(0.),
+        };
+        let size = window.viewport_size();
+        let inside = Bounds::from_corners(
+            point(edge, TITLE_ROW * rows),
+            point(size.width - edge, size.height - edge),
+        );
+        if inside.contains(&ev.position) {
+            cx.stop_propagation();
+        }
     }
 
     /// Settings: the pane list on the left, the chosen pane on the right.
@@ -476,6 +559,7 @@ impl Workspace {
                     .child(self.appearance_pane(cx))
                     .child(self.performance_pane(cx))
                     .child(self.download_rows(cx))
+                    .child(self.cli_tool_rows(cx))
                     .child(self.welcome_guide_rows(cx)),
             ),
             SettingsPane::Notifications => (None, self.notifications_pane(cx)),
@@ -498,6 +582,10 @@ impl Workspace {
                     .flex_shrink_0()
                     .px_5()
                     .pt_4()
+                    // Rows that scroll under the title stop at a line. Fixed rows have their own.
+                    .when(fixed.is_none(), |d| {
+                        d.pb_2().border_b_1().border_color(p.border)
+                    })
                     .child(div().text_role(TextRole::Title, cx).child(current.title()))
                     .children(fixed.map(|f| div().pt_2().child(f))),
             )
@@ -532,20 +620,8 @@ impl Workspace {
             .items_center()
             .gap_2()
             .pt_4()
-            .child(
-                div()
-                    .size(px(56.))
-                    .rounded(px(14.))
-                    .bg(p.accent)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        theme::icon(IconName::Aperture)
-                            .size(px(32.))
-                            .text_color(p.accent_fg),
-                    ),
-            )
+            // The tile fills 80 % of the picture: 56 pt.
+            .child(img(ImageSource::Image(APP_ICON.clone())).size(px(70.)))
             .child(
                 div()
                     .text_role(TextRole::Title, cx)
@@ -574,14 +650,7 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(t!("about-license")),
             )
-            // jpeg-encoder's IJG license asks for this notice.
-            .child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_center()
-                    .text_color(p.muted)
-                    .child(t!("about-ijg")),
-            )
+            .child(self.credits_section(cx))
     }
 }
 
@@ -594,5 +663,22 @@ fn shows_usage(pane: SettingsPane) -> bool {
 fn clear_hit(cx: &mut App) {
     if cx.has_global::<SearchHit>() {
         cx.remove_global::<SearchHit>();
+    }
+}
+
+#[cfg(test)]
+mod scrim_tests {
+    use gpui_kit::{Bounds, point, px, size};
+
+    use super::closes_on_scrim;
+
+    #[test]
+    fn a_window_resize_or_move_does_not_close_the_sheet() {
+        let at = |x: f32, w: f32| Bounds::new(point(px(x), px(0.)), size(px(w), px(900.)));
+        assert!(closes_on_scrim(Some(at(0., 1440.)), at(0., 1440.), false));
+        assert!(!closes_on_scrim(Some(at(0., 1440.)), at(0., 1200.), false));
+        assert!(!closes_on_scrim(Some(at(0., 1440.)), at(50., 1440.), false));
+        assert!(!closes_on_scrim(None, at(0., 1440.), false));
+        assert!(!closes_on_scrim(Some(at(0., 1440.)), at(0., 1440.), true));
     }
 }

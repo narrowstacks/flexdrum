@@ -232,6 +232,7 @@ impl Workspace {
         image: Image,
         info: ScanInfo,
         rows: u32,
+        cx: &App,
     ) {
         let planned = info.plan.lines;
         // Before the job's failure is logged, so its log line says rows were kept.
@@ -248,7 +249,7 @@ impl Workspace {
             plan: self.job_plans.get(job).unwrap_or_default(),
         };
         self.partials.hold(job, image, lost);
-        self.trim_pixels();
+        self.trim_pixels(cx);
     }
 
     /// Saves job `job`'s partial scan as a 3F named like the scan, its height the rows received.

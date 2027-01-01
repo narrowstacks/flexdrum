@@ -1,20 +1,25 @@
 //! Software updates in the window: starts the OS's updater (Sparkle, WinSparkle), or on Linux
-//! runs `crate::updates`' own check, and draws the Updates part of the About sheet. The rules
-//! (feed parsing, versions, when a check is due) live in `crate::updates`.
+//! runs `crate::updates`' own check. Draws the badge in the status bar, the sheet that says how to
+//! update on Linux, and the Updates part of the About sheet. The rules (feed parsing, versions,
+//! when a check is due, how this copy was installed) live in `crate::updates`.
 
 use std::sync::OnceLock;
 
-use gpui_kit::component::StyledExt;
+use flexdrum_session::remote::compat::Install;
+use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::Workspace;
+use super::prefs::AppSettings;
+use super::scanner_access::command_box;
 use super::testid::tid;
+use super::{Sheet, Workspace};
 use crate::icons::IconName;
-use crate::platform;
+use crate::platform::{self, UpdaterEvent};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::updates::{self, Outcome};
+use crate::updates::{self, Found, Outcome, Release, Steps};
+use crate::widgets::status::{Status, status_caption};
 use crate::widgets::{ButtonKind, ButtonSize, button, switch};
 
 /// What the window knows about updates.
@@ -26,14 +31,40 @@ pub(super) struct UpdateState {
     checking: bool,
     /// What our own check last found.
     last: Option<Outcome>,
+    /// The update to show the badge for.
+    found: Option<Found>,
+    /// What the Update sheet shows, worked out when it opens. With its release, because a check
+    /// can end while the sheet is open.
+    steps: Option<(Release, Steps)>,
+    /// Copy Command was clicked: its label says so.
+    copied: bool,
+    /// Test hook: the steps are as the test set them, not as this computer is.
+    pinned: bool,
 }
 
-/// The updater asked the app to quit (WinSparkle, from its own thread).
-static QUIT: OnceLock<async_channel::Sender<()>> = OnceLock::new();
+/// What the OS updater says, from its own thread.
+static EVENTS: OnceLock<async_channel::Sender<UpdaterEvent>> = OnceLock::new();
 
-fn updater_quit() {
-    if let Some(tx) = QUIT.get() {
-        let _ = tx.try_send(());
+fn updater_tell(event: UpdaterEvent) {
+    if let Some(tx) = EVENTS.get() {
+        let _ = tx.try_send(event);
+    }
+}
+
+fn updater_event(event: UpdaterEvent, cx: &mut App) {
+    let found = match event {
+        UpdaterEvent::Quit => return super::tasks::request_quit(cx),
+        UpdaterEvent::Found => Some(Found::new(None)),
+        UpdaterEvent::NotFound => None,
+    };
+    match super::main_window::workspace(cx) {
+        Some(ws) => ws.update(cx, |w, cx| w.set_update_found(found, cx)),
+        // The window is closed (macOS): the next one reads it from the settings.
+        None => {
+            let mut settings = AppSettings::load();
+            settings.update_found = found;
+            settings.save();
+        }
     }
 }
 
@@ -45,21 +76,22 @@ impl Workspace {
         let (Some(feed), Some(key)) = (updates::feed_url(), updates::PUBLIC_KEY) else {
             return;
         };
+        self.updates.found = self.settings.update_found.clone().filter(Found::is_current);
         if let Some(&native) = NATIVE.get() {
             self.updates.native = native;
             return;
         }
-        let (tx, rx) = async_channel::bounded(1);
-        if QUIT.set(tx).is_ok() {
+        let (tx, rx) = async_channel::unbounded();
+        if EVENTS.set(tx).is_ok() {
             cx.spawn(async move |_, cx| {
-                while rx.recv().await.is_ok() {
-                    cx.update(super::tasks::request_quit);
+                while let Ok(event) = rx.recv().await {
+                    cx.update(|cx| updater_event(event, cx));
                 }
             })
             .detach();
         }
         self.updates.native =
-            platform::updater_start(&feed, key, self.settings.check_updates, updater_quit);
+            platform::updater_start(&feed, key, self.settings.check_updates, updater_tell);
         let _ = NATIVE.set(self.updates.native);
         log::info!(
             "updates: {}",
@@ -118,16 +150,24 @@ impl Workspace {
                 }
                 match &outcome {
                     Outcome::Available(r) => {
+                        w.set_update_found(Some(Found::new(Some(r.clone()))), cx);
                         w.status = t!("updates-available-status", version = r.version.to_string());
+                        if user && w.sheet.is_none() {
+                            w.show_update(cx);
+                        }
                     }
-                    Outcome::UpToDate if user => w.status = t!("updates-up-to-date-status"),
+                    Outcome::UpToDate => {
+                        w.set_update_found(None, cx);
+                        if user {
+                            w.tell_done(t!("updates-up-to-date-status"));
+                        }
+                    }
                     Outcome::Failed(e) => {
                         log::warn!("updates: {e}");
                         if user {
-                            w.status = t!("updates-failed-status", error = e.to_string());
+                            w.tell_failed(t!("updates-failed-status", error = e.to_string()));
                         }
                     }
-                    Outcome::UpToDate => {}
                 }
                 w.updates.last = Some(outcome);
                 cx.notify();
@@ -135,6 +175,179 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    fn set_update_found(&mut self, found: Option<Found>, cx: &mut Context<Self>) {
+        if self.updates.found == found {
+            return;
+        }
+        self.settings.update_found = found.clone();
+        self.settings.save();
+        self.updates.found = found;
+        cx.notify();
+    }
+
+    /// The green badge at the right end of the status bar, while there is an update.
+    pub(super) fn update_badge(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        self.updates.found.as_ref()?;
+        let p = palette(cx);
+        Some(tid(
+            "update-badge",
+            div()
+                .id("update-badge")
+                .flex_shrink_0()
+                .h_flex()
+                .gap_1()
+                .px_1p5()
+                .rounded(px(4.))
+                .cursor_pointer()
+                // Every theme keeps its green readable on a panel, so the reverse is too.
+                .bg(p.ok)
+                .text_color(p.panel)
+                .hover(|d| d.bg(p.ok.opacity(0.85)))
+                .child(icon(IconName::ArrowDownToLine).xsmall())
+                .child(t!("updates-badge"))
+                .on_click(cx.listener(|this, _, _, cx| this.show_update(cx))),
+        ))
+    }
+
+    /// Opens the way to update: the OS updater's window, or on Linux the Update sheet.
+    fn show_update(&mut self, cx: &mut Context<Self>) {
+        if self.updates.native {
+            platform::updater_check();
+            return;
+        }
+        let release = self.updates.found.as_ref().and_then(|f| f.release.as_ref());
+        let Some(release) = release else { return };
+        if !self.updates.pinned {
+            self.updates.steps = Some((release.clone(), updates::steps_here(release)));
+        }
+        self.updates.copied = false;
+        self.sheet = Some(Sheet::Update);
+        cx.notify();
+    }
+
+    /// The sheet that says how to update a copy that no updater updates.
+    pub(super) fn update_sheet(&self, cx: &mut Context<Self>) -> Div {
+        let Some((release, steps)) = self.updates.steps.clone() else {
+            return div();
+        };
+        let how = match steps.install {
+            Install::Homebrew => t!("updates-how-homebrew"),
+            Install::SystemPackage => t!("updates-how-deb"),
+            Install::AppImage => t!("updates-how-appimage"),
+            _ => t!("updates-how-other"),
+        };
+        let text = |s: String| div().text_role(TextRole::Body, cx).child(s);
+        // The first step is the main button: the download, else the command, else the page.
+        let kind = |first: bool| match first {
+            true => ButtonKind::Primary,
+            false => ButtonKind::Secondary,
+        };
+        let page = release.url.clone();
+        let mut buttons = div().h_flex().justify_end().gap_2().pt_2().child(tid(
+            "update-page",
+            button(
+                "update-page",
+                kind(steps.command.is_none()),
+                ButtonSize::Small,
+                cx,
+            )
+            .label(t!("updates-page"))
+            .on_click(move |_, _, cx| cx.open_url(&page)),
+        ));
+        if let Some(command) = steps.command.clone() {
+            let (glyph, label) = match self.updates.copied {
+                true => (IconName::Check, t!("host-compat-copied")),
+                false => (IconName::Copy, t!("host-compat-copy")),
+            };
+            buttons = buttons.child(tid(
+                "update-copy",
+                button(
+                    "update-copy",
+                    kind(steps.download.is_none()),
+                    ButtonSize::Small,
+                    cx,
+                )
+                .icon(icon(glyph))
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
+                    this.updates.copied = true;
+                    this.status = t!("host-compat-copied");
+                    cx.notify();
+                })),
+            ));
+        }
+        if let Some(url) = steps.download {
+            buttons = buttons.child(tid(
+                "update-download",
+                button(
+                    "update-download",
+                    ButtonKind::Primary,
+                    ButtonSize::Small,
+                    cx,
+                )
+                .icon(icon(IconName::ArrowDownToLine))
+                .label(t!("updates-download"))
+                .on_click(move |_, _, cx| cx.open_url(&url)),
+            ));
+        }
+        div()
+            .v_flex()
+            .gap_2()
+            .pt_2()
+            .child(text(t!(
+                "updates-versions",
+                version = release.version,
+                ours = updates::VERSION
+            )))
+            .child(text(how))
+            .when_some(steps.command, |d, command| {
+                d.child(command_box("update-command", command, cx))
+                    .child(text(t!("updates-then-restart")))
+            })
+            .child(buttons)
+    }
+
+    /// Test hook: as if a check found an update, for a copy installed as `how` says.
+    pub fn pin_update_found(&mut self, how: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let install = match how {
+            "none" => {
+                self.set_update_found(None, cx);
+                return Ok(());
+            }
+            "homebrew" => Install::Homebrew,
+            "deb" => Install::SystemPackage,
+            "appimage" => Install::AppImage,
+            "other" => Install::Unknown,
+            _ => return Err("update-found none|homebrew|deb|appimage|other".into()),
+        };
+        let at = "https://github.com/narrowstacks/flexdrum/releases";
+        let release = Release {
+            version: "9.0.0".into(),
+            url: format!("{at}/tag/v9.0.0"),
+            file: Some(format!(
+                "{at}/download/v9.0.0/Flexdrum-9.0.0-linux-x86_64.AppImage"
+            )),
+        };
+        let old = std::path::Path::new("/home/ana/Applications/Flexdrum.AppImage");
+        let steps = updates::steps(&release, install, Some(old), "x86_64");
+        self.updates.steps = Some((release.clone(), steps));
+        self.updates.pinned = true;
+        self.set_update_found(Some(Found::new(Some(release))), cx);
+        Ok(())
+    }
+
+    /// The part of the state dump about updates.
+    pub(super) fn update_state(&self) -> String {
+        let steps = self.updates.steps.as_ref();
+        format!(
+            "update: found={} install={:?} copied={}\n",
+            self.updates.found.is_some(),
+            steps.map(|(_, s)| s.install),
+            self.updates.copied
+        )
     }
 
     fn toggle_auto_updates(&mut self, cx: &mut Context<Self>) {
@@ -153,18 +366,23 @@ impl Workspace {
                 .child(t!("updates-none"))
                 .into_any_element();
         }
-        let found = match &self.updates.last {
-            Some(Outcome::Available(r)) => Some(r.clone()),
-            _ => None,
-        };
+        let found = self.updates.found.as_ref().and_then(|f| f.release.clone());
         let note = match &self.updates.last {
-            _ if self.updates.checking => Some(t!("updates-checking")),
-            Some(Outcome::Available(r)) => {
-                Some(t!("updates-available", version = r.version.to_string()))
+            _ if self.updates.checking => Some((Status::Busy, t!("updates-checking"))),
+            Some(Outcome::Available(r)) => Some((
+                Status::Ok,
+                t!("updates-available", version = r.version.to_string()),
+            )),
+            Some(Outcome::UpToDate) => Some((Status::Ok, t!("updates-up-to-date"))),
+            Some(Outcome::Failed(e)) => {
+                Some((Status::Error, t!("updates-failed", error = e.to_string())))
             }
-            Some(Outcome::UpToDate) => Some(t!("updates-up-to-date")),
-            Some(Outcome::Failed(e)) => Some(t!("updates-failed", error = e.to_string())),
-            None => None,
+            None => found.as_ref().map(|r| {
+                (
+                    Status::Ok,
+                    t!("updates-available", version = r.version.to_string()),
+                )
+            }),
         };
         div()
             .v_flex()
@@ -197,19 +415,13 @@ impl Workspace {
                                 cx,
                             )
                             .icon(icon(IconName::ArrowDownToLine))
-                            .label(t!("updates-download", version = r.version.to_string()))
-                            .tooltip(r.url.clone())
-                            .on_click(move |_, _, cx| cx.open_url(&r.url)),
+                            .label(t!("updates-get", version = r.version.to_string()))
+                            .on_click(cx.listener(|this, _, _, cx| this.show_update(cx))),
                         ))
                     }),
             )
-            .when_some(note, |d, n| {
-                d.child(
-                    div()
-                        .text_role(TextRole::Caption, cx)
-                        .text_color(p.muted)
-                        .child(n),
-                )
+            .when_some(note, |d, (mark, text)| {
+                d.child(status_caption(mark, text, cx))
             })
             .child(tid(
                 "about-auto-updates",

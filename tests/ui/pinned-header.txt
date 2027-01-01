@@ -8,13 +8,17 @@ click-id tool-pin-noise
 open-tool dust
 click-id dust-on
 idle 30
+# A third tool gives the panel enough to scroll, also where the text is taller (macOS).
+click-id tool-pin-dust
+open-tool curves
+idle 10
 scroll-to section-noise
 idle 10
 expect inspector pinned: none
 expect undo=1 redo=0
 expect-hidden pinned-section-noise
 # Scroll the Noise reduction header out of view: a copy of it stays at the top.
-scroll 1290 500 60
+scroll 1290 500 80
 idle 10
 expect inspector pinned: Noise
 expect-visible pinned-section-noise
@@ -27,7 +31,7 @@ expect inspector pinned: none
 expect undo=1 redo=0
 expect-visible section-noise
 # When the tool closes, the copy of its title goes away.
-scroll 1290 500 60
+scroll 1290 500 80
 idle 10
 expect inspector pinned: Noise
 click-id rail-noise

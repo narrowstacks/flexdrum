@@ -42,9 +42,9 @@ wait-for firmware: Checked (not a known release) R185 v10 v3
 expect firmware error: None
 expect real scanner: enabled
 shot firmware-sheet-imported.png
+# Done returns to Settings, which opened the sheet.
 click-id fw-done
-expect sheet: None
-keys secondary-,
+expect sheet: Some(Preferences)
 scroll-to pref-fw-reveal
 expect-visible pref-fw-reveal
 # Three buttons now: the last one must not be cut off (it wraps to a new line).

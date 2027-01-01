@@ -32,7 +32,7 @@ const STATUS_H: Pixels = px(24.);
 /// How long the popover stays open on its own when a scan starts.
 const AUTO_OPEN: Duration = Duration::from_secs(4);
 
-/// "3200 dpi · 5518 x 5304 px · 176 MB · 3 min", or why the job can't be planned. `time`
+/// "3200 dpi · 5518 × 5304 px · 176 MB · 3 min", or why the job can't be planned. `time`
 /// replaces the model's estimate (a measured one, or how long the job took).
 pub(in crate::workspace) fn job_line(
     job: &PlannedJob,
@@ -45,7 +45,7 @@ pub(in crate::workspace) fn job_line(
     let mut line = format!("{:.0} dpi", plan.dpi);
     if let Some(e) = job.estimate(out) {
         line += &format!(
-            " \u{b7} {} x {} px \u{b7} {} \u{b7} {}",
+            " \u{b7} {} × {} px \u{b7} {} \u{b7} {}",
             e.output.0,
             e.output.1,
             batch::format_bytes(e.bytes_3f),

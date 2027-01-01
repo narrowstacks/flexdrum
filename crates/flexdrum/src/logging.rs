@@ -4,14 +4,15 @@
 //!
 //! The file rotates at [`MAX_BYTES`], keeping [`KEEP`] older files. The last lines written are
 //! also kept in memory for "Copy diagnostics". Records from other crates (GPUI and its
-//! dependencies) reach the file at warning level at most.
+//! dependencies) reach the file at warning level at most. Panics always reach it.
 
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, TryLockError};
+use std::time::Duration;
 
 use log::{LevelFilter, Log, Metadata, Record};
 
@@ -152,6 +153,19 @@ impl Default for LogConfig {
 }
 
 impl LogConfig {
+    /// The log has what a report about a scanner problem needs: each command to the scanner, and
+    /// the details of the transport.
+    pub fn records_scanner(&self) -> bool {
+        self.level >= Level::Debug && self.transport && self.scsi_trace
+    }
+
+    /// Turns that on, and leaves the rest as it is.
+    pub fn record_scanner(&mut self) {
+        self.level = self.level.max(Level::Debug);
+        self.transport = true;
+        self.scsi_trace = true;
+    }
+
     fn area_bits(&self) -> u8 {
         [
             (self.transport, Area::Transport),
@@ -272,27 +286,70 @@ impl Log for Logger {
         if !self.filter.allows(record.target(), record.level()) {
             return;
         }
-        let line = format!(
-            "{} {:5} {}: {}\n",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
-            record.level(),
-            record.target(),
-            record.args()
-        );
+        let line = line(record.level(), record.target(), record.args());
         self.sink
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .write(&line);
-        let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
-        if recent.len() == RECENT {
-            recent.pop_front();
-        }
-        recent.push_back(line.trim_end().to_string());
+        remember(
+            &mut self.recent.lock().unwrap_or_else(|e| e.into_inner()),
+            &line,
+        );
     }
 
     fn flush(&self) {
         self.stderr.flush();
     }
+}
+
+fn line(level: log::Level, target: &str, message: &dyn std::fmt::Display) -> String {
+    format!(
+        "{} {level:5} {target}: {message}\n",
+        chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+    )
+}
+
+fn remember(recent: &mut VecDeque<String>, line: &str) {
+    if recent.len() == RECENT {
+        recent.pop_front();
+    }
+    recent.push_back(line.trim_end().to_string());
+}
+
+/// Writes each panic, with its file and line, to the log file, besides what the default hook
+/// prints: an app started from the Finder or Explorer has no stderr to read.
+fn log_panics(logger: &'static Logger) {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default(info);
+        let thread = std::thread::current();
+        let message = format!(
+            "thread '{}' panicked at {}: {}",
+            thread.name().unwrap_or("<unnamed>"),
+            info.location().map_or("?".into(), ToString::to_string),
+            info.payload_as_str().unwrap_or("(no message)"),
+        );
+        let line = line(log::Level::Error, "panic", &message);
+        if let Some(mut sink) = lock_in_panic(&logger.sink) {
+            sink.write(&line);
+        }
+        if let Some(mut recent) = lock_in_panic(&logger.recent) {
+            remember(&mut recent, &line);
+        }
+    }));
+}
+
+/// The lock, or nothing after 100 ms: the thread that panicked may hold it itself, and waiting
+/// for that would hang the app.
+fn lock_in_panic<T>(m: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
+    for _ in 0..20 {
+        match m.try_lock() {
+            Ok(g) => return Some(g),
+            Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    None
 }
 
 static LOGGER: OnceLock<Logger> = OnceLock::new();
@@ -323,6 +380,7 @@ pub fn init(dir: Option<PathBuf>) {
     if log::set_logger(logger).is_ok() {
         configure(&LogConfig::default());
     }
+    log_panics(logger);
 }
 
 /// Applies Settings > Developer > Log; takes effect for the next record.
@@ -424,6 +482,15 @@ mod tests {
         c.level = Level::Error;
         c.scsi_trace = true;
         assert!(filter(&c).allows(SCSI_TARGET, log::Level::Debug));
+    }
+
+    #[test]
+    fn a_panic_does_not_wait_for_a_lock_its_own_thread_holds() {
+        let m = Mutex::new(());
+        let held = m.lock().unwrap();
+        assert!(lock_in_panic(&m).is_none());
+        drop(held);
+        assert!(lock_in_panic(&m).is_some());
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::time::Duration;
 use flexdrum_imaging::document::Rounding8;
 use flexdrum_imaging::export::ExportSpec;
 use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace, ViewAccuracy};
-use flexdrum_imaging::workflow::{EngineKind, Film};
+use flexdrum_imaging::workflow::EngineKind;
 use flexdrum_library::ConfigDir;
 use flextight::calib_cache::CalPolicy;
 
@@ -165,6 +165,9 @@ pub struct SavedScanner {
     /// The name the host announced when it paired, so a found host still matches the entry
     /// after its address changes (DHCP).
     pub host_name: String,
+    /// The [`flextight::model::Model::key`] of its scanner at the last connection; empty when not
+    /// known. An older host does not announce its scanner.
+    pub model: String,
     /// The secret, filled from the credential store when the app starts.
     #[serde(skip)]
     pub secret: String,
@@ -228,6 +231,8 @@ pub struct AppSettings {
     pub check_updates: bool,
     /// When our own update check last got an answer (Unix seconds); Linux only.
     pub update_checked_at: Option<i64>,
+    /// The update that the last check found, for the badge in the status bar.
+    pub update_found: Option<crate::updates::Found>,
     pub auto_detect_holder: bool,
     /// Read the holder before each job of a batch and stop if it changed. Off: FlexColor does
     /// not re-identify the holder between batch items.
@@ -281,9 +286,9 @@ pub struct AppSettings {
     pub output_space: OutputSpace,
     /// Gray space of gray (B&W) TIFF exports.
     pub gray_output: GrayOutput,
-    pub default_film: Film,
-    /// Conversion for negatives (positives always use FlexColor's).
-    pub default_engine: EngineKind,
+    /// The photo engine that new previews and scans start with. None is Automatic: Print for
+    /// negatives, FlexColor for slides.
+    pub photo_engine: Option<EngineKind>,
     pub show_left: bool,
     pub show_right: bool,
     /// Help opens in a window of its own, not docked beside the inspector.
@@ -740,6 +745,7 @@ impl Default for AppSettings {
         AppSettings {
             check_updates: true,
             update_checked_at: None,
+            update_found: None,
             auto_detect_holder: true,
             check_holder: false,
             autofocus: true,
@@ -769,8 +775,7 @@ impl Default for AppSettings {
             max_flexcolor_compat: false,
             output_space: OutputSpace::default(),
             gray_output: GrayOutput::default(),
-            default_film: Film::ColorNegative,
-            default_engine: EngineKind::Print,
+            photo_engine: None,
             show_left: true,
             show_right: true,
             help_window: false,
@@ -850,6 +855,16 @@ impl Default for AppSettings {
     }
 }
 
+/// The conversion for negatives in a file from before the default photo engine, when it was not the
+/// default of that time.
+fn engine_before_photo_engine(file: &serde_json::Value) -> Option<EngineKind> {
+    if file.get("photo_engine").is_some() {
+        return None;
+    }
+    let old: EngineKind = serde_json::from_value(file.get("default_engine")?.clone()).ok()?;
+    (old != EngineKind::Print).then_some(old)
+}
+
 impl AppSettings {
     fn path() -> PathBuf {
         config_dir().settings()
@@ -864,10 +879,14 @@ impl AppSettings {
         let unprofiled = value
             .as_ref()
             .is_some_and(|v| v.get("performance").is_none());
+        let old_engine = value.as_ref().and_then(engine_before_photo_engine);
         let not_asked = value.as_ref().is_some_and(before_scanner_question);
         let mut s: AppSettings = value
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
+        if old_engine.is_some() {
+            s.photo_engine = old_engine;
+        }
         if not_asked {
             s.scanners = vec![flextight::model::Model::F848.key().into()];
         }
@@ -1168,24 +1187,29 @@ mod tests {
         );
     }
 
-    /// settings.json keeps today's names for the default film and engine.
+    /// A file from before the default photo engine keeps a conversion that the person chose for
+    /// negatives. Print was the default, so it becomes Automatic.
     #[test]
-    fn default_film_and_engine_keep_their_names_on_disk() {
-        use flexdrum_imaging::workflow::{EngineKind, Film};
-        let old: AppSettings =
-            serde_json::from_str(r#"{"default_film": "BwNegative", "default_engine": "Classic"}"#)
-                .unwrap();
+    fn an_old_negative_conversion_becomes_the_photo_engine() {
+        use flexdrum_imaging::workflow::EngineKind;
+        let old =
+            |text: &str| super::engine_before_photo_engine(&serde_json::from_str(text).unwrap());
         assert_eq!(
-            (old.default_film, old.default_engine),
-            (Film::BwNegative, EngineKind::Classic)
+            old(r#"{"default_film": "BwNegative", "default_engine": "Flat"}"#),
+            Some(EngineKind::Flat)
+        );
+        assert_eq!(
+            old(r#"{"default_engine": "Classic"}"#),
+            Some(EngineKind::Classic)
+        );
+        assert_eq!(old(r#"{"default_engine": "Print"}"#), None);
+        assert_eq!(old("{}"), None);
+        // The new setting wins, also when it is Automatic.
+        assert_eq!(
+            old(r#"{"default_engine": "Flat", "photo_engine": null}"#),
+            None
         );
         let json = serde_json::to_value(AppSettings::default()).unwrap();
-        assert_eq!(json["default_film"], "ColorNegative");
-        assert_eq!(json["default_engine"], "Print");
-        let back: AppSettings = serde_json::from_value(json).unwrap();
-        assert_eq!(
-            (back.default_film, back.default_engine),
-            (Film::ColorNegative, EngineKind::Print)
-        );
+        assert!(json["photo_engine"].is_null() && json.get("photo_engine").is_some());
     }
 }

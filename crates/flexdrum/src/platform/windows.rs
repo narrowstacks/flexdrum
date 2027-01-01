@@ -39,6 +39,29 @@ pub const FALLBACK_FONTS: &[&[u8]] = &[];
 /// `.SystemUIFont` is the OS's own UI font.
 pub const SYSTEM_UI_FAMILY: Option<&str> = None;
 
+/// The folder of `install.ps1`, which a `PATH` from before it does not have.
+pub fn more_terminal_dirs() -> Vec<std::path::PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    local
+        .map(|d| d.join("Programs").join("flexctl"))
+        .into_iter()
+        .collect()
+}
+
+/// `install.ps1` puts its folder in the `PATH` itself.
+pub fn home_bin() -> Option<std::path::PathBuf> {
+    None
+}
+
+pub fn shell_finds(_name: &str) -> bool {
+    true
+}
+
+pub fn flexctl_command() -> String {
+    // Command Prompt runs this too.
+    r#"powershell -c "irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex""#.into()
+}
+
 /// The chosen program, or Explorer for the default app: `cmd /c start` would read `&` or `^` in
 /// an unquoted path as shell syntax.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
@@ -571,6 +594,7 @@ mod winsparkle {
     use std::ffi::{CString, c_char, c_int, c_void};
     use std::sync::OnceLock;
 
+    use super::super::UpdaterEvent;
     use windows_sys::Win32::System::LibraryLoader::{
         GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
         LoadLibraryExW,
@@ -585,11 +609,14 @@ mod winsparkle {
         pub set_automatic_check_for_updates: unsafe extern "C" fn(c_int),
         pub set_can_shutdown_callback: unsafe extern "C" fn(extern "C" fn() -> c_int),
         pub set_shutdown_request_callback: unsafe extern "C" fn(extern "C" fn()),
+        pub set_did_find_update_callback: unsafe extern "C" fn(extern "C" fn()),
+        pub set_did_not_find_update_callback: unsafe extern "C" fn(extern "C" fn()),
+        pub set_update_skipped_callback: unsafe extern "C" fn(extern "C" fn()),
         pub check_update_with_ui: unsafe extern "C" fn(),
     }
 
     static API: OnceLock<Option<Api>> = OnceLock::new();
-    static QUIT: OnceLock<fn()> = OnceLock::new();
+    static TELL: OnceLock<fn(UpdaterEvent)> = OnceLock::new();
 
     /// The DLL's functions, when it is installed beside the program.
     pub fn api() -> Option<&'static Api> {
@@ -637,6 +664,9 @@ mod winsparkle {
             set_automatic_check_for_updates: f!("win_sparkle_set_automatic_check_for_updates"),
             set_can_shutdown_callback: f!("win_sparkle_set_can_shutdown_callback"),
             set_shutdown_request_callback: f!("win_sparkle_set_shutdown_request_callback"),
+            set_did_find_update_callback: f!("win_sparkle_set_did_find_update_callback"),
+            set_did_not_find_update_callback: f!("win_sparkle_set_did_not_find_update_callback"),
+            set_update_skipped_callback: f!("win_sparkle_set_update_skipped_callback"),
             check_update_with_ui: f!("win_sparkle_check_update_with_ui"),
         })
     }
@@ -646,17 +676,30 @@ mod winsparkle {
         1
     }
 
-    extern "C" fn shutdown_request() {
-        if let Some(quit) = QUIT.get() {
-            quit();
+    fn tell(event: UpdaterEvent) {
+        if let Some(tell) = TELL.get() {
+            tell(event);
         }
     }
 
-    pub fn start(api: &Api, feed: &str, key: &str, auto: bool, quit: fn()) -> bool {
+    extern "C" fn shutdown_request() {
+        tell(UpdaterEvent::Quit);
+    }
+
+    extern "C" fn found() {
+        tell(UpdaterEvent::Found);
+    }
+
+    /// Also after Skip this version.
+    extern "C" fn not_found() {
+        tell(UpdaterEvent::NotFound);
+    }
+
+    pub fn start(api: &Api, feed: &str, key: &str, auto: bool, tell: fn(UpdaterEvent)) -> bool {
         let (Ok(feed), Ok(key)) = (CString::new(feed), CString::new(key)) else {
             return false;
         };
-        let _ = QUIT.set(quit);
+        let _ = TELL.set(tell);
         let name = super::wide("Flexdrum".as_ref());
         let version = super::wide(env!("CARGO_PKG_VERSION").as_ref());
         // SAFETY: WinSparkle's setup calls with NUL-terminated strings it copies, made on the
@@ -671,6 +714,9 @@ mod winsparkle {
             (api.set_automatic_check_for_updates)(auto as c_int);
             (api.set_can_shutdown_callback)(can_shutdown);
             (api.set_shutdown_request_callback)(shutdown_request);
+            (api.set_did_find_update_callback)(found);
+            (api.set_did_not_find_update_callback)(not_found);
+            (api.set_update_skipped_callback)(not_found);
             (api.init)();
         }
         true
@@ -696,14 +742,19 @@ fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
 
 pub const APPCAST: &str = "appcast-windows.xml";
 
-pub fn updater_start(feed: &str, public_key: &str, auto: bool, quit: fn()) -> bool {
+pub fn updater_start(
+    feed: &str,
+    public_key: &str,
+    auto: bool,
+    tell: fn(super::UpdaterEvent),
+) -> bool {
     if winsparkle().is_some() {
         return true;
     }
     let Some(api) = winsparkle::api() else {
         return false;
     };
-    let ok = winsparkle::start(api, feed, public_key, auto, quit);
+    let ok = winsparkle::start(api, feed, public_key, auto, tell);
     WINSPARKLE_STARTED.store(ok, std::sync::atomic::Ordering::Relaxed);
     ok
 }

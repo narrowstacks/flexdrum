@@ -52,7 +52,7 @@ use windows as imp;
 
 pub use disk::free_bytes;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -223,6 +223,39 @@ pub fn play_done_sound() {
     });
 }
 
+/// The folders where a new terminal looks for a program. The app's own `PATH` is not enough: macOS
+/// starts it with a short one, and Windows keeps the one from its start.
+pub fn terminal_dirs() -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    dirs.extend(imp::more_terminal_dirs());
+    dirs.retain(|d| d.is_absolute());
+    dirs
+}
+
+/// The folder of one user's programs, which not every shell has in its `PATH`.
+pub fn home_bin() -> Option<PathBuf> {
+    imp::home_bin()
+}
+
+/// Whether a new terminal finds the program `name`. Blocking.
+pub fn shell_finds(name: &str) -> bool {
+    imp::shell_finds(name)
+}
+
+/// The command that puts `flexctl` where a terminal finds it.
+pub fn flexctl_command() -> String {
+    imp::flexctl_command()
+}
+
+/// What `program arg` prints; None when it does not run or fails.
+pub fn output_of(program: &Path, arg: &str) -> Option<String> {
+    let mut cmd = Command::new(program);
+    imp::no_console_window(&mut cmd);
+    let out = cmd.arg(arg).stdin(Stdio::null()).output().ok()?;
+    (out.status.success()).then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// The secret stored under `account` in the OS credential store (macOS Keychain, Windows
 /// Credential Manager, the Secret Service on Linux), or None when there is none. Secrets are
 /// keyed by an account name such as `network-host`; the app name is the service.
@@ -258,17 +291,30 @@ pub fn secret_delete(account: &str) -> Result<(), String> {
 // Software updates (see `crate::updates`). macOS hands them to Sparkle and Windows to WinSparkle.
 // Both are loaded at run time from the installed app (`Contents/Frameworks/Sparkle.framework`,
 // `WinSparkle.dll` beside the program), so a build without them has no updater and still runs.
-// Linux has no updater: the app reads the appcast itself and links to the download.
+// Linux has no updater: the app reads the appcast itself and says how to update.
+
+/// What the OS's updater tells the app, from any thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Linux has no updater to send them.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub enum UpdaterEvent {
+    /// It has started an installer, and the app must quit.
+    Quit,
+    /// A check found an update.
+    Found,
+    /// A check found none, or the person skipped the one it found.
+    NotFound,
+}
 
 /// This OS's appcast file beside each release: `appcast.xml` (macOS, Sparkle's usual name),
 /// `appcast-windows.xml`, `appcast-linux.xml`.
 pub const APPCAST: &str = imp::APPCAST;
 
 /// Starts the OS's updater with the appcast at `feed`, verified with the base64 Ed25519
-/// `public_key`, checking once a day when `auto`. `quit` is called, from any thread, when the
-/// updater has started an installer and the app must quit. False when there is no updater.
-pub fn updater_start(feed: &str, public_key: &str, auto: bool, quit: fn()) -> bool {
-    imp::updater_start(feed, public_key, auto, quit)
+/// `public_key`, checking once a day when `auto`. `tell` gets its events, from any thread. False
+/// when there is no updater.
+pub fn updater_start(feed: &str, public_key: &str, auto: bool, tell: fn(UpdaterEvent)) -> bool {
+    imp::updater_start(feed, public_key, auto, tell)
 }
 
 /// Checks for updates now, with the updater's own window. Does nothing without one.

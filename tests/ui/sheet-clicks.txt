@@ -1,0 +1,128 @@
+# A click on a sheet belongs to the sheet, also where a button is behind it. With recent files, Edit
+# with nothing open has a list of buttons behind the middle of the window.
+library-fixture scans
+click-id mode-edit
+open out:scans/loose.fff
+wait-for doc 0:
+open out:scans/2026-041/2026-041 01.fff
+wait-for doc 1:
+open out:scans/2026-041/2026-041 02.fff
+wait-for doc 2:
+open out:scans/2026-041/2026-041 03.fff
+wait-for doc 3:
+open tests/ui/fixtures/imported.tif
+wait-for doc 4:
+keys secondary-w
+keys secondary-w
+keys secondary-w
+keys secondary-w
+keys secondary-w
+idle 30
+expect-not doc 0:
+expect-visible empty-recent-4
+# The whole row of each pane in the Settings sidebar reacts, not only its text.
+keys secondary-,
+shot settings-over-recent-files.png
+click-id pref-pane-view
+click-part pref-pane-shortcuts 5
+expect settings pane: Shortcuts
+click-id pref-pane-view
+click-part pref-pane-shortcuts 25
+expect settings pane: Shortcuts
+click-id pref-pane-view
+click-part pref-pane-shortcuts 45
+expect settings pane: Shortcuts
+click-id pref-pane-view
+click-part pref-pane-shortcuts 60
+expect settings pane: Shortcuts
+click-id pref-pane-view
+click-part pref-pane-shortcuts 75
+expect settings pane: Shortcuts
+click-id pref-pane-view
+click-part pref-pane-shortcuts 90
+expect settings pane: Shortcuts
+click-id pref-pane-view
+click-part pref-pane-shortcuts 97
+expect settings pane: Shortcuts
+click-id pref-pane-view
+click-part pref-pane-notifications 5
+expect settings pane: Notifications
+click-id pref-pane-view
+click-part pref-pane-notifications 25
+expect settings pane: Notifications
+click-id pref-pane-view
+click-part pref-pane-notifications 45
+expect settings pane: Notifications
+click-id pref-pane-view
+click-part pref-pane-notifications 60
+expect settings pane: Notifications
+click-id pref-pane-view
+click-part pref-pane-notifications 75
+expect settings pane: Notifications
+click-id pref-pane-view
+click-part pref-pane-notifications 90
+expect settings pane: Notifications
+click-id pref-pane-view
+click-part pref-pane-notifications 97
+expect settings pane: Notifications
+click-id pref-pane-view
+click-part pref-pane-application 5
+expect settings pane: Application
+click-id pref-pane-view
+click-part pref-pane-application 25
+expect settings pane: Application
+click-id pref-pane-view
+click-part pref-pane-application 45
+expect settings pane: Application
+click-id pref-pane-view
+click-part pref-pane-application 60
+expect settings pane: Application
+click-id pref-pane-view
+click-part pref-pane-application 75
+expect settings pane: Application
+click-id pref-pane-view
+click-part pref-pane-application 90
+expect settings pane: Application
+click-id pref-pane-view
+click-part pref-pane-application 97
+expect settings pane: Application
+keys escape
+expect sheet: None
+expect-not doc 0:
+# The text of each box in the beta notice checks it, as the box does.
+keys secondary-,
+click-id pref-pane-application
+click-id pref-welcome-guide
+click-part setup-agree-0 2
+expect agreed=[true, false]
+click-part setup-agree-0 15
+expect agreed=[false, false]
+click-part setup-agree-0 30
+expect agreed=[true, false]
+click-part setup-agree-0 45
+expect agreed=[false, false]
+click-part setup-agree-0 60
+expect agreed=[true, false]
+click-part setup-agree-0 75
+expect agreed=[false, false]
+click-part setup-agree-0 90
+expect agreed=[true, false]
+click-part setup-agree-0 97
+expect agreed=[false, false]
+click-part setup-agree-1 2
+expect agreed=[false, true]
+click-part setup-agree-1 15
+expect agreed=[false, false]
+click-part setup-agree-1 30
+expect agreed=[false, true]
+click-part setup-agree-1 45
+expect agreed=[false, false]
+click-part setup-agree-1 60
+expect agreed=[false, true]
+click-part setup-agree-1 75
+expect agreed=[false, false]
+click-part setup-agree-1 90
+expect agreed=[false, true]
+click-part setup-agree-1 97
+expect agreed=[false, false]
+expect-not doc 0:

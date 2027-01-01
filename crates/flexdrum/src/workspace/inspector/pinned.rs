@@ -61,8 +61,8 @@ pub(in crate::workspace) type Pins = Rc<RefCell<PinState>>;
 pub(in crate::workspace) fn pinned(headers: &[PinHeader], scroll_y: f32) -> Option<usize> {
     let i = headers.iter().rposition(|h| h.y <= scroll_y)?;
     let h = &headers[i];
-    // Its own header still shows at the top (one point of slack for rounding).
-    if scroll_y <= h.y + 1.0 {
+    // A part of its own header still shows at the top: a copy over it would look like a double image.
+    if scroll_y < h.y + h.h {
         return None;
     }
     // The next header comes up under the copy: let it scroll in rather than hide it.
@@ -139,6 +139,13 @@ fn row_scroll(top: f32, bottom: f32, h: f32) -> Option<f32> {
     (top < COVERED || bottom > h).then_some(top - h / 3.)
 }
 
+/// How far the content is scrolled when it is drawn, from the scroll area's `offset` (negative) and
+/// how far it can go. A wheel can move the offset past the ends, and GPUI takes it back only while
+/// it draws, after the pinned header is chosen.
+fn drawn_scroll_y(offset: f32, max: f32) -> f32 {
+    (-offset).clamp(0., max.max(0.))
+}
+
 impl Workspace {
     /// Fills a row's box and brings the row into view when [`PinState::show_row`] asked for it.
     pub(in crate::workspace) fn row_marker(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -187,7 +194,8 @@ impl Workspace {
     }
 
     fn inspector_scroll_y(&self) -> f32 {
-        -self.inspector_scroll.offset().y.as_f32()
+        let scroll = &self.inspector_scroll;
+        drawn_scroll_y(scroll.offset().y.as_f32(), scroll.max_offset().y.as_f32())
     }
 
     /// Draws the inspector again when the pinned header it shows is no longer the right one.
@@ -303,7 +311,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{PinHeader, in_view, pinned, row_scroll};
+    use super::{PinHeader, drawn_scroll_y, in_view, pinned, row_scroll};
 
     fn h(y: f32) -> PinHeader {
         PinHeader {
@@ -321,8 +329,20 @@ mod tests {
     }
 
     #[test]
+    fn a_wheel_past_the_end_pins_nothing_that_still_shows() {
+        let hs = [h(0.0), h(200.0)];
+        // Nothing to scroll, however hard the wheel turns.
+        assert_eq!(pinned(&hs, drawn_scroll_y(-600., 0.)), None);
+        assert_eq!(drawn_scroll_y(600., 300.), 0.);
+        assert_eq!(drawn_scroll_y(-40., 300.), 40.);
+        assert_eq!(drawn_scroll_y(-900., 300.), 300.);
+    }
+
+    #[test]
     fn the_section_above_pins_once_its_header_is_gone() {
         let hs = [h(0.0), h(200.0), h(500.0)];
+        assert_eq!(pinned(&hs, 6.0), None);
+        assert_eq!(pinned(&hs, 29.0), None);
         assert_eq!(pinned(&hs, 40.0), Some(0));
         assert_eq!(pinned(&hs, 250.0), Some(1));
         assert_eq!(pinned(&hs, 900.0), Some(2));

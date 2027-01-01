@@ -2,15 +2,22 @@
 //! copied settings.
 
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix, Sharpening};
-use flexdrum_imaging::knobs::{KNOBS, KnobId, Section, knob};
+use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId, Section, knob};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::tools::reset_value;
 use crate::batch::Orient;
 use crate::doc::{self, Kind, Step};
 use crate::t;
+
+/// The engines that negatives and positives start with. None (Automatic): Print for negatives,
+/// FlexColor for slides.
+pub(super) fn default_engines(photo: Option<EngineKind>) -> [EngineKind; 2] {
+    photo.map_or([EngineKind::Print, EngineKind::Classic], |e| [e; 2])
+}
 
 impl Workspace {
     // ---- adjustments ---------------------------------------------------------------------
@@ -95,6 +102,13 @@ impl Workspace {
             return self.apply_match_amount(step, cx);
         }
         let v = self.sliders[&id].read(cx).value().start();
+        if id == KnobId::DarkDetail
+            && let Some(i) = self.selected
+            && develop::needs_shadow_noise(&self.docs[i].setting())
+            && self.lacks_full_view(&[i], cx)
+        {
+            return;
+        }
         // A slide saved before Dark detail existed has no measured noise yet.
         let measured = (id == KnobId::DarkDetail)
             .then(|| self.with_shadow_noise())
@@ -118,9 +132,17 @@ impl Workspace {
         }
     }
 
-    /// Sets one knob back to its neutral value.
+    /// Where a reset of `k` puts it on the selected picture.
+    pub(super) fn reset_of(&self, k: &Knob) -> f32 {
+        self.selected.map_or(k.neutral, |i| {
+            let d = &self.docs[i];
+            reset_value(k, &d.setting(), d.start())
+        })
+    }
+
+    /// Sets one knob back to its value on a new picture.
     pub(super) fn reset_knob(&mut self, id: KnobId, window: &mut Window, cx: &mut Context<Self>) {
-        let neutral = knob(id).neutral;
+        let neutral = self.reset_of(knob(id));
         self.sliders[&id].update(cx, |st, cx| st.set_value(neutral, window, cx));
         self.apply_knob(id, Step::New, cx);
     }
@@ -164,6 +186,9 @@ impl Workspace {
 
     /// Picks a film type by hand: this also ends film type Auto.
     pub(super) fn set_film(&mut self, f: Film, cx: &mut Context<Self>) {
+        if self.film != f && self.selection_lacks_full_view(cx) {
+            return;
+        }
         let was_auto = self.film_auto;
         self.film_auto = false;
         self.film_guess = None;
@@ -181,12 +206,38 @@ impl Workspace {
         }
         self.remember_engine();
         self.film = f;
-        self.engine = if f.is_positive() {
+        self.take_default_engine();
+        true
+    }
+
+    /// The engine that the film's kind (positive or negative) had last, or starts with.
+    fn take_default_engine(&mut self) {
+        self.engine = if self.film.is_positive() {
             self.positive_engine
         } else {
             self.negative_engine
         };
-        true
+    }
+
+    /// Settings > Scan > Default photo engine: for new previews and scans, from now on. A picture
+    /// that is open keeps its own.
+    pub(super) fn set_photo_engine(&mut self, e: Option<EngineKind>, cx: &mut Context<Self>) {
+        self.settings.photo_engine = e;
+        self.default_engine_changed = true;
+        if self.selected.is_none() {
+            self.follow_default_engine();
+        }
+        self.refresh_menus(cx);
+        self.save_settings(cx);
+    }
+
+    /// A new preview starts: see [`Workspace::default_engine_changed`].
+    pub(super) fn follow_default_engine(&mut self) {
+        if std::mem::take(&mut self.default_engine_changed) {
+            [self.negative_engine, self.positive_engine] =
+                default_engines(self.settings.photo_engine);
+            self.take_default_engine();
+        }
     }
 
     /// Film type Auto: guesses the film of `image` (a preview) and takes it, unless the guess
@@ -263,11 +314,17 @@ impl Workspace {
     }
 
     pub(super) fn set_engine(&mut self, e: EngineKind, cx: &mut Context<Self>) {
-        if self.engine == e {
+        let same = self.engine == e;
+        if !same && self.selection_lacks_full_view(cx) {
             return;
         }
+        // The last choice counts, also when it is what the picture has.
+        self.default_engine_changed = false;
         self.engine = e;
         self.remember_engine();
+        if same {
+            return;
+        }
         self.refit(cx);
     }
 
@@ -297,7 +354,7 @@ impl Workspace {
         if self.keep_roll(i, &old, &mut s) {
             self.status = t!("status-roll-other-output");
         }
-        // Positives always use the classic engine; keep the panel in step with what was applied.
+        // Keep the panel in step with what was applied.
         self.engine = develop::engine(&s);
         self.edit_selected(Step::New, cx, |cur| {
             *cur = s;

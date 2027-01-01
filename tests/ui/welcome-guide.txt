@@ -4,16 +4,16 @@
 # env: FLEXDRUM_SKIP_ONBOARDING=0
 expect sheet: Some(Setup)
 # The notice comes first: Continue does nothing until both boxes are checked.
-expect setup: q=Notice step=None of 7
+expect setup: q=Notice step=None of 8
 expect-whole setup-agree-1
 expect-whole setup-issues
 expect-hidden setup-skip
 shot welcome-guide-notice.png
 click-id setup-notice-continue
-expect setup: q=Notice step=None of 7
+expect setup: q=Notice step=None of 8
 click-id setup-agree-0
 click-id setup-notice-continue
-expect setup: q=Notice step=None of 7
+expect setup: q=Notice step=None of 8
 click-id setup-agree-1
 shot welcome-guide-notice-agreed.png
 click-id setup-notice-continue
@@ -72,6 +72,10 @@ keys escape
 click-id pref-glow
 shot welcome-guide-appearance-no-glow.png
 click-id setup-continue
+# The 848 is tested: no warning, and the log can stay as it is.
+expect setup: q=Logging step=Some(8) of 8
+expect-visible setup-log-note
+click-id setup-continue
 expect-visible setup-notify
 expect-visible setup-open
 shot welcome-guide-done.png
@@ -84,16 +88,21 @@ click-id pref-pane-application
 scroll-to pref-welcome-guide
 click-id pref-welcome-guide
 expect sheet: Some(Setup)
-expect setup: q=Notice step=None of 7
+expect setup: q=Notice step=None of 8
 click-id setup-notice-continue
 expect-visible setup-choice-network
 # On Another Computer: pairing first, then the host's firmware.
 host-start TEST1-SECRT-FOR22-THE33-HOST4 pair=24681357
+# The host tells its scanner's model, so the guide does not ask for it.
 click-id setup-choice-network
-expect-visible scanner-model-848
-click-id setup-continue
+expect setup: q=Pairing step=Some(2) of 8
+expect-hidden scanner-model-848
 expect-visible setup-back
+# An older host does not say its scanner.
 net-found Scan-PC host pair
+expect-hidden setup-host-model-0
+net-found Scan-PC host pair model=848
+expect-visible setup-host-model-0
 click-id setup-host-0
 expect-visible pair-code
 click-id pair-code
@@ -102,6 +111,8 @@ shot welcome-guide-pairing.png
 click-id pair-go
 wait-for connected: Imacon Flextight 848
 expect remote=true
+expect scanners: ["848"]
+expect setup: q=Firmware step=Some(3) of 8
 expect-visible setup-fw-choose
 shot welcome-guide-network-firmware.png
 click-id setup-back

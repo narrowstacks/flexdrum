@@ -222,8 +222,9 @@ holder's (`frames::intern_name`, each distinct name once).
 
 A host started with `--lan` advertises `_flexdrum._tcp` over mDNS/DNS-SD (`mdns-sd`, pure Rust on
 std sockets; no Bonjour SDK, so the same code runs on macOS, Windows and old Intel Macs) with
-TXT `v` (major protocol version), `name` and `pair` (1 while in pairing mode; flexctl re-announces 0
-when pairing ends). Without `--lan` it does not advertise. The app browses while running once
+TXT `v` (major protocol version), `name`, `pair` (1 while in pairing mode; flexctl re-announces 0
+when pairing ends), and once the host found its scanner `model` (the model's key, such as `848`) and
+`sim` (1 for the simulator). Without `--lan` it does not advertise. The app browses while running once
 Settings has been opened and lists each host with its address (a routable IPv4 address first,
 then IPv6, never link-local), marked "pairing", "update flexctl on the host" or "update Flexdrum". Manual entry stays.
 UI-test builds never browse; the harness injects hosts (`net-found`). Firewalls: mDNS is UDP 5353

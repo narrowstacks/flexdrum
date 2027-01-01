@@ -5,7 +5,7 @@ section: flexcolor
 order: 0
 elements: save, save-menu
 ---
-Flexdrum opens the 3F files (.fff and .3f) that FlexColor makes. It reads the FlexColor settings in the file and develops the scan with the FlexColor engine, so the picture looks as it did in FlexColor.
+Flexdrum opens the 3F files (.fff and .3f) that FlexColor makes. It reads the FlexColor settings in the file and develops the scan with the FlexColor conversion, so the picture looks as it did in FlexColor.
 
 ## Open a file
 

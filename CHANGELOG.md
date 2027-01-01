@@ -6,6 +6,15 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- If Flexdrum closes because of an error in its code, the log now usually shows where the error occurred. Add the log to your report ([#964](https://github.com/narrowstacks/flexdrum/pull/964)).
+- The app and `flexctl` take up much less disk space, and the downloads are smaller ([#962](https://github.com/narrowstacks/flexdrum/pull/962)).
+- When you open a large scan for the first time, a smaller picture shows at once while the full scan loads. Loading is also several times faster, and Flexdrum keeps a working copy, so the scan opens quickly the next time ([#957](https://github.com/narrowstacks/flexdrum/pull/957)).
+- **Settings > Scan** has **Default photo engine**: the conversion that new previews and scans start with. It replaces **Film type** and **Negative conversion**. If you had set **Negative conversion**, Flexdrum keeps your choice and now uses it for slides too ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- You cannot select a scanner that Flexdrum cannot scan with yet, and a warning shows if you select one that nobody tested ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- For a network scanner, the Welcome Guide no longer asks which Flextight you have: the host tells it. Each host on the network also shows its scanner, here and in **Settings > Connect** ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- Results are easier to see: messages in the status bar, the archive check in the Library, scan warnings and the holder list show a green check, an amber triangle or a red cross next to the text. After the connection to a scanner breaks, the status bar says **Connection lost** ([#956](https://github.com/narrowstacks/flexdrum/pull/956)).
+- **Conversion** is now the only name for what makes a picture from the scan (**FlexColor**, **Print** or **Flat**). Some places said "engine" ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- **About Flexdrum** has a **Credits** list with the projects that Flexdrum uses, such as the AI dust detector, automatic rotation and Sparkle. **All Licenses** opens a file with their licenses, and `flexctl licenses` prints it. The icon there is now the app's own ([#958](https://github.com/narrowstacks/flexdrum/pull/958)).
 - **Sets** below the tools in Edit opens the tools for a job with one click. **Color** and **Cleanup** are there at the start, and you can save your own ([#945](https://github.com/narrowstacks/flexdrum/pull/945)).
 - Click **Bend on picture** in **Curves**, then drag up or down on the picture to move the curve at that tone ([#944](https://github.com/narrowstacks/flexdrum/pull/944)).
 - Click the eye in the title of a tool in Edit to see the picture without that tool. Your files and exports do not change ([#943](https://github.com/narrowstacks/flexdrum/pull/943)).
@@ -25,6 +34,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - Text across the app is shorter and clearer. Warnings about files, exports and linked scans say what you can lose, and errors say what to do next ([#858](https://github.com/narrowstacks/flexdrum/pull/858)).
 - `flexctl inspect` now reads only the file information and the previews it needs, so it can check large 3F files faster ([#577](https://github.com/narrowstacks/flexdrum/issues/577)).
 - **Auto** and a change of conversion keep a scan on its roll. After **Auto**, select **Use roll fit** to go back to the fit of the roll. With one scan marked, **Fit roll** now uses all open scans of its roll ([#578](https://github.com/narrowstacks/flexdrum/issues/578)).
+- Compressed TIFF exports are about three times as fast on a computer with four cores. The files stay the same ([#959](https://github.com/narrowstacks/flexdrum/pull/959)).
 - The **Flat positive** export preset and `flexctl --flat` now also give slides a flat picture with no clipping. Before, slides went out as developed ([#315](https://github.com/narrowstacks/flexdrum/issues/315)).
 - The **Flat positive** export of a color negative is no longer much too flat when the scan shows the holder. Negatives that use the **FlexColor** conversion no longer get a blue cast in it. In **Flat**, the clear film around the picture now stays lighter than black. Pictures that you already have keep their **Flat** look until you click **Auto** ([#917](https://github.com/narrowstacks/flexdrum/pull/917)).
 - **Auto** dust removal keeps small real things that it used to erase, such as stage lights, lamps, reflections, microphone stands and cables, and it finds more long fibers ([#219](https://github.com/narrowstacks/flexdrum/issues/219)).
@@ -50,6 +60,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - With the Flat conversion, the Tone group says that Levels is only for the other conversions. The curve shows the histogram of the picture behind it and the input and output values under the pointer ([#723](https://github.com/narrowstacks/flexdrum/issues/723)).
 - The Info tab opens with its first section, now called Scan details, open, so the tab no longer looks empty ([#726](https://github.com/narrowstacks/flexdrum/issues/726)).
 - With no scanner connected and no preview, the Scan panel shows one line instead of a holder, size and time that nobody set ([#708](https://github.com/narrowstacks/flexdrum/issues/708)).
+- The export of a picture with a fine rotation uses much less memory. The picture stays the same ([#960](https://github.com/narrowstacks/flexdrum/pull/960)).
 - The Export window shows the folder and file name before you click **Export...**, with **Change...** to use a different folder, shows about how large TIFF, PNG and raw files are without compression, shows preset notes in full on two lines, and calls the first preset **Default (from Settings)** ([#740](https://github.com/narrowstacks/flexdrum/issues/740)).
 - The firmware import copies the firmware for all Flextight scanners from FlexColor at the same time, not only for the scanners that you selected. If you use another scanner later, you do not import again ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - **Open Welcome Guide** moved from **Settings > Connect** to **Settings > Application**, and **Connect** shows the holders as a count with **Show list** instead of one long line of names ([#742](https://github.com/narrowstacks/flexdrum/issues/742)).
@@ -68,6 +79,9 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- **Settings > Application** tells you if a terminal finds `flexctl`, and shows the command that installs or updates it ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- The Welcome Guide has a step for the log, and asks you to turn on the scanner log if nobody tested your scanner yet ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- When there is a new version, a green **Update available** button shows at the bottom right of the window. On macOS and Windows, it opens the updater. On Linux, it shows how to update for the way that you installed Flexdrum: Homebrew, the .deb package or the AppImage ([#934](https://github.com/narrowstacks/flexdrum/pull/934)).
 - Edit can keep several tools open at once. The pin in the title of a tool keeps it at the top of the inspector, and the button next to it moves the tool to a card over the picture ([#935](https://github.com/narrowstacks/flexdrum/pull/935)).
 - A scanner host on Linux can run `flexctl serve` over SSH or as a service, and find a SCSI scanner that you turn on after the computer, after you run a command one time on the host. When Linux does not let the host search for the scanner or use it, Flexdrum now says so and shows the command ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).
 - **Settings > Developer > Recording** records the commands to the scanner and its replies, for a developer who looks into a problem with your scanner ([#631](https://github.com/narrowstacks/flexdrum/issues/631)).
@@ -117,7 +131,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - In the Library, the virtual copies of a scan stay under it as a stack. Click the stack to see the scan and its copies, or click **Show in grid** to show them as separate scans ([#685](https://github.com/narrowstacks/flexdrum/issues/685)).
 - **Settings > Application > Animations** turns off all animations in Flexdrum ([#685](https://github.com/narrowstacks/flexdrum/issues/685)).
 - Previews stay at the left end of the filmstrip, so you can select a preview when the scans are scrolled ([#678](https://github.com/narrowstacks/flexdrum/pull/678)).
-- The Welcome Guide has a new last step, **Appearance**: select the theme, **Flat** or **Rich**, the effect on the unscanned area during a scan, and the glow around the scan line, with a live preview that runs a sample scan ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
+- The Welcome Guide has a new step, **Appearance**: select the theme, **Flat** or **Rich**, the effect on the unscanned area during a scan, and the glow around the scan line, with a live preview that runs a sample scan ([#670](https://github.com/narrowstacks/flexdrum/pull/670)).
 - In **Print** and **Flat**, the Develop tab has **Temperature** and **Tint** sliders to set the white balance in kelvin, and a **Saturation** slider. The **Cyan / Red**, **Magenta / Green** and **Yellow / Blue** sliders move with Temperature and Tint, and reach further ([#680](https://github.com/narrowstacks/flexdrum/pull/680)).
 - Click the status line, or **Details** on a failed scan in the queue, to see all of a message that is too long for its line, with the scanner, the holder and the time. **Copy details** puts it on the clipboard for a bug report ([#755](https://github.com/narrowstacks/flexdrum/issues/755)).
 - The Scan panel has a **Roll** row that shows the roll new scans go on, with its film, camera and next frame number. **Change...** opens the roll fields in Scan, so you do not have to go to **Edit > Info** before you scan ([#752](https://github.com/narrowstacks/flexdrum/issues/752)).
@@ -127,6 +141,17 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Fixed
 
+- When you scroll in Settings or the Welcome Guide, the picture and the panels behind the window no longer move or zoom ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- In Edit, a scroll over tools that all fit no longer makes the title of a tool flicker at the top ([#965](https://github.com/narrowstacks/flexdrum/pull/965)).
+- When you open the firmware import from Settings, Flexdrum goes back to Settings after it ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- **Find Scanners** shows its result long enough to read it ([#953](https://github.com/narrowstacks/flexdrum/pull/953)).
+- When you resize or move the window, an open sheet such as **Settings** or the beta notice no longer closes. The check boxes of the notice are always in view ([#947](https://github.com/narrowstacks/flexdrum/pull/947)).
+- The unit in **Settings > View > Units** now applies to all crop sizes: also the labels on the picture, the crop list, the filmstrip and **Info**, which always showed centimeters ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- In a narrow window, all buttons stay in the toolbar: some show only their icon. The main window has a minimum size ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- With the **FlexColor** conversion, the reset button of a slider goes back to the value that a new picture starts with, and it shows only when the value is different ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- The label of a crop stays next to the crop and off its buttons, also when a strip has many frames. The densitometer and the tool cards no longer open behind each other ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- The AI dust detector shows a progress bar while it reads a scan ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
+- A message about one mode or picture, such as "Preview ready", goes away from the status bar when you go to another mode or picture ([#948](https://github.com/narrowstacks/flexdrum/pull/948)).
 - For the 24x36x4 holder on a Flextight X1, Flexdrum now sets the focus to the same position as FlexColor. Nobody has tried Flexdrum with a real X1 yet ([#926](https://github.com/narrowstacks/flexdrum/issues/926)).
 - **History** names more steps: saturation, crosstalk, sharpening, dust, curves, levels, LUT, **Auto** and roll fits. Before, many edits, most of all with **Flat**, showed only as "Edit" ([#925](https://github.com/narrowstacks/flexdrum/pull/925)).
 - On Windows and Linux, the firmware import lets you select a file: the FlexColor .zip, the installer or one firmware file. Before, it showed only folders. A new button, **Select folder...**, selects a folder. In a folder, Flexdrum uses the firmware files that are there before it opens a .zip or an installer ([#851](https://github.com/narrowstacks/flexdrum/issues/851)).

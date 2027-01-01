@@ -11,8 +11,8 @@ one-item-appcast-per-release model.
 | macOS 11+ (universal) | `Flexdrum-<v>-macos.dmg`: `Flexdrum.app` with `flexctl`, Quick Look extensions and Sparkle inside | Sparkle 2, from `appcast.xml` |
 | Windows 10 1809+ (x64, arm64) | `Flexdrum-<v>-windows-<arch>-setup.exe` (Inno Setup 7, per-user by default) | WinSparkle, from `appcast-windows.xml` |
 | Linux x86_64, aarch64 | `Flexdrum-<v>-linux-<arch>.AppImage` and `flexdrum_<v>_<arch>.deb` | the app checks `appcast-linux.xml` and links to the release; it installs nothing |
-
 | macOS 10.13+, Windows, Linux | `flexctl-<v>-<platform>.zip`: `flexctl` alone, for machines without the app (platform `macos`, `windows-x64`, `windows-arm64`, `linux-x86_64`, `linux-aarch64`) | `flexctl self-update`, from `flexctl.json` |
+| For developers | `symbols-<v>-<platform>.zip`: the function names of the programs, to read crash reports (below) | none |
 
 Every release also carries `SHA256SUMS`, and the install scripts `install.sh` and `install.ps1`
 (from `packaging/install/`) that the one-line commands in `docs/cli.md` run. The `.deb` installs the udev rule
@@ -50,6 +50,29 @@ finds a SCSI scanner that was turned on late. For the other installs,
   `platform/macos.rs` postpones the relaunch and asks the app to quit. When the guard lets it
   quit, the app hands Sparkle its install block, and Sparkle quits, installs and relaunches. If the
   person keeps the app open, the update waits for their next quit.
+- While there is an update, the status bar has a green Update available badge. On macOS and Windows
+  the updater's callbacks set it (`platform::UpdaterEvent`), Skip This Version removes it, and a
+  click opens the updater's window, also for a Homebrew install (the cask has `auto_updates`). On
+  Linux our own check sets it, and a click opens a sheet with the steps for how this copy was
+  installed (`updates::steps`): Homebrew, the `.deb` or the AppImage, else the release page. The
+  steps build the `.deb`'s address from the AppImage's, so both must stay in the same release with
+  the names from `tools/release/linux.sh`.
+
+## Reading a crash report
+
+The programs ship without function names, to be smaller. The names, files and lines are in
+`symbols-<v>-<platform>.zip`, which the release scripts take from the same build. They stop when the
+two do not match, because names from a different build can be wrong. Download the zip of the exact version, then:
+
+- **macOS.** The zip has a `.dSYM` per architecture and program. In a `.ips` report, take the load
+  address of the `flexdrum` image and the addresses of its frames:
+  `atos -arch arm64 -o aarch64-apple-darwin/flexdrum.dSYM -l <load address> <address ...>`
+  (for Intel, `-arch x86_64` and `x86_64-apple-darwin`). `dwarfdump --uuid` shows the UUID, which must
+  be the one in the report.
+- **Windows.** Put `flexdrum.pdb` in a folder and add it to the symbol path of WinDbg or Visual
+  Studio (`.sympath+ <folder>`), then open the crash dump.
+- **Linux.** `addr2line -Cfipe flexdrum.debug <offset ...>`, with the offsets that `coredumpctl info` or
+  the backtrace gives for `flexdrum`. For gdb, put the `.debug` file next to the program.
 
 ## Changelog
 
@@ -163,12 +186,18 @@ SPARKLE_ED_PRIVATE_KEY=... tools/release/appcast.py macos --version <v> --build 
 key: `FLEXDRUM_UPDATE_KEY=<base64 public key> tools/release/macos.sh` (the environment wins over
 `update.env`).
 
+The scripts build with the `dist` profile, which is smaller and slower to link than `release`
+(`docs/perf/binary-size.md`).
+
 The Release workflow builds the two Mac architectures at once on separate runners
 (`tools/release/macos-slice.sh <target>`, which writes `dist/slices/<target>/`) and runs
 `macos.sh` with `UNIVERSAL_SLICES=dist/slices`, so it merges those instead of building.
 
 Pinned third-party downloads (Sparkle, WinSparkle, appimagetool) are in `tools/release/pins.env`
-with their SHA-256 and cached in `target/release-deps`.
+with their SHA-256 and cached in `target/release-deps`. After a version change there, copy the
+license file of the new version to `packaging/licenses/` and run `just licenses`, which writes
+`THIRD-PARTY-LICENSES.txt` (in every package, About and `flexctl licenses`). CI fails when a new
+crate is not in that file.
 
 ## flexctl on its own
 

@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn a_new_set_has_the_tool_from_the_rail_and_the_cards_too() {
         let mut o = open(Some(Tool::Light), &[Tool::Curves, Tool::Dust]);
-        o.pop_out(Tool::Curves, 300., 900.);
+        o.pop_out(Tool::Curves, 300., (0., 900.));
         let mut sets = ToolSets::default();
         sets.add("  Portrait ", &o).unwrap();
         let s = sets.get(2).unwrap();

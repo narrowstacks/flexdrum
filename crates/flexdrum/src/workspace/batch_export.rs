@@ -23,12 +23,14 @@ use gpui_kit::*;
 
 use super::export_draft;
 use super::library::{InUse, refreshed};
+use super::status::outcome;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Kind;
 use crate::joblog::{self, Record, Status};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::widgets::status::Status as MarkStatus;
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, checkbox};
 
 /// What a batch export wrote before presets (FlexColor's Batch Save choices), still read from
@@ -271,10 +273,20 @@ fn export_one(
     });
     let auto = matches!(&checked, Ok(done) if done.auto_dust);
     let note = match (auto.then(|| crate::t!("ai-dust-export-auto")), note) {
-        (Some(a), Some(n)) => Some(format!("{a} {n}")),
+        (Some(a), Some(n)) => Some(crate::t!("status-with-note", status = n, note = a)),
         (a, n) => a.or(n),
     };
     (checked, note)
+}
+
+/// The status line of an export with the note of [`export_one`] after it. What happened to the
+/// source goes on in the same sentence; the note about the dust is a sentence of its own.
+fn with_note(status: &str, note: &str) -> String {
+    if note.starts_with(&crate::t!("ai-dust-export-auto")) {
+        t!("status-with-note", status = status, note = note)
+    } else {
+        t!("status-with-source-note", status = status, note = note)
+    }
 }
 
 /// Moves `src` to the Trash; into `$FLEXDRUM_TRASH_DIR` instead when that is set (the UI test
@@ -528,12 +540,12 @@ impl Workspace {
                 }
             }
         }
-        self.status = if queued > 0 {
-            t!("status-batch-exporting", count = queued)
+        if queued > 0 {
+            self.status = t!("status-batch-exporting", count = queued);
         } else {
             let failed = failed_since(&self.bx.items, self.bx.batch_from);
-            t!("status-batch-done-failed", failed = failed)
-        };
+            self.tell_failed(t!("status-batch-done-failed", failed = failed));
+        }
         self.peek_drawer(cx);
         self.run_exports(cx);
     }
@@ -573,7 +585,7 @@ impl Workspace {
             self.status = t!("status-exporting", name = item.name.clone());
             cx.spawn(async move |this, cx| {
                 let (path, spec) = (item.path.clone(), item.spec.clone());
-                let (result, note) = cx
+                let (result, note, source_stays) = cx
                     .background_executor()
                     .spawn(async move {
                         let doc = match &held {
@@ -591,9 +603,15 @@ impl Workspace {
                                 .as_ref()
                                 .map(|(path, scan)| Source { path, scan: *scan }),
                         };
-                        export_one(&job, lib.as_deref(), trash.as_deref())
+                        let (result, note) = export_one(&job, lib.as_deref(), trash.as_deref());
+                        let stays = trash.as_deref().is_some_and(Path::exists);
+                        (result, note, stays)
                     })
                     .await;
+                // The export is there, but its source did not go to the Trash as asked, or Auto
+                // found the dust in place of the AI detector.
+                let differs =
+                    source_stays || kept.is_some() || matches!(&result, Ok(done) if done.auto_dust);
                 let note = match (note.or(kept), unlinked) {
                     (Some(n), true) => Some(format!("{n}; {}", unlinked_note())),
                     (n, _) => n,
@@ -620,6 +638,10 @@ impl Workspace {
                         let done = e.clone();
                         w.log_export(&done, result.clone().map(|_| ()), crate::clock::now());
                     }
+                    let mark = match &result {
+                        Ok(_) if differs => MarkStatus::Warn,
+                        result => outcome(result),
+                    };
                     w.status = match &result {
                         Ok(_) => t!("status-exported", path = item.path.display().to_string()),
                         Err(e) => t!(
@@ -629,16 +651,13 @@ impl Workspace {
                         ),
                     };
                     if let Some(n) = &note {
-                        w.status = t!(
-                            "status-with-note",
-                            status = w.status.clone(),
-                            note = n.clone()
-                        );
+                        w.status = with_note(&w.status, n);
                     }
+                    w.mark_status(mark);
                     if !w.bx.items.iter().any(|e| e.state == ExportState::Waiting) {
                         let failed = failed_since(&w.bx.items, w.bx.batch_from);
                         if failed > 0 {
-                            w.status = t!("status-batch-done-failed", failed = failed);
+                            w.tell_failed(t!("status-batch-done-failed", failed = failed));
                         }
                     }
                     w.run_exports(cx);

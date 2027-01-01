@@ -38,8 +38,8 @@ overlay or the slow-frame log is on; off, the check is one atomic load per viewe
 The log file is `Logs/flexdrum.log` in the config folder
 (`~/Library/Application Support/Flexdrum` on macOS, `~/.config/Flexdrum` on Linux,
 `%APPDATA%\Flexdrum` on Windows). It rotates at 5 MB and keeps three older
-files (`flexdrum.1.log` newest). Show log in Finder (Show log in folder on Windows
-and Linux) and Open log open it.
+files (`flexdrum.1.log` newest). Show Log in Finder (Show Log in Folder on Windows
+and Linux) and Open Log open it.
 
 - **Level**: Error, Warn (default), Info, Debug or Trace, applied at once.
 - **Detail for**: areas that get the chosen level: scanner and transport (`flextight*`),
@@ -54,10 +54,10 @@ and Linux) and Open log open it.
 
 ## Bug reports
 
-- **Copy diagnostics** puts a text report on the clipboard: app version and commit, OS,
+- **Copy Diagnostics** puts a text report on the clipboard: app version and commit, OS,
   architecture, the connected scanner and its firmware revision, the settings that change
   behavior, and the last 40 lines of the log.
-- **Save diagnostics bundle** asks for a place and writes a folder with the report (500 log
+- **Save Diagnostics Bundle** asks for a place and writes a folder with the report (500 log
   lines), `settings.json` and every log file. A network secret in `settings.json` is always
   written as `<removed>`, and a `settings.json` that is not valid JSON is left out.
 - **Privacy**, on by default: the home folder becomes `~`, the user name `<user>`, and the serial
@@ -69,7 +69,7 @@ No image data is ever included.
 
 ## Not done
 
-- A live log pane in the window: the file and Open log cover it for now.
+- A live log pane in the window: the file and Open Log cover it for now.
 - Per-frame GPU time: GPUI does not expose it; the overlay shows the build time on the main
   thread and the GPU image uploads instead.
 - A zip instead of a folder for the bundle (no archive crate in the app yet).

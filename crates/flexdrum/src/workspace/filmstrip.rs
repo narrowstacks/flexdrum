@@ -8,6 +8,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::library::STRIP_PIC_H;
 use super::scan_progress::JobPhase;
 use super::strip_menu::StripCell;
 use super::testid::tid;
@@ -220,8 +221,13 @@ impl Workspace {
                 }
             };
             let badges = self.badges(d, cx);
-            // Inside a tray (a preview with crops) the picture gives up the tray's padding.
-            let thumb_h = if d.crops().is_empty() { 78.0 } else { 70.0 };
+            // Inside a tray (a preview with crops) the picture gives up the tray's padding, so that
+            // the tray is as high as a cell.
+            let thumb_h = if d.crops().is_empty() {
+                STRIP_PIC_H
+            } else {
+                TRAY_PIC_H
+            };
             let thumb = match d.whole_picture() {
                 Some(r) => div()
                     .w_full()
@@ -456,30 +462,7 @@ impl Workspace {
         )
         .when(has_files, |row| {
             // Where the previews end and the output files begin.
-            row.child(
-                div()
-                    .flex_shrink_0()
-                    .v_flex()
-                    .items_center()
-                    .gap_1()
-                    .h(px(104.))
-                    .ml_2()
-                    .px_1()
-                    .child(div().w(px(1.)).flex_1().bg(p.border))
-                    .child(
-                        icon(IconName::HardDriveDownload)
-                            .small()
-                            .text_color(p.muted),
-                    )
-                    .child(
-                        div()
-                            .text_role(TextRole::Caption, cx)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.muted)
-                            .child("FILES"),
-                    )
-                    .child(div().w(px(1.)).flex_1().bg(p.border)),
-            )
+            row.child(separator(IconName::HardDriveDownload, t!("strip-files"), cx).ml_2())
         })
         .child(strip)
     }
@@ -503,11 +486,13 @@ impl Workspace {
             .is_some_and(|(doc, lc)| doc == d.id && lc == c);
         let (wcm, hcm) = d.size_cm();
         let (ow, oh) = c.output_cm((wcm, hcm));
+        let (ppm, units) = self.crop_units(d, c);
+        let size = units.show_size((ow * 10.0, oh * 10.0), ppm);
         let turn = crate::labels::orient(c.relative_to(d.output_orientation()));
         let thumb = match d.crop_thumb(n, 220) {
             Some(r) => div()
                 .w_full()
-                .h(px(64.))
+                .h(px(TRAY_PIC_H))
                 .rounded(px(4.))
                 .overflow_hidden()
                 .bg(p.viewer)
@@ -517,7 +502,11 @@ impl Workspace {
                         .h_full()
                         .object_fit(ObjectFit::Contain),
                 ),
-            None => div().w_full().h(px(64.)).rounded(px(4.)).bg(p.raised),
+            None => div()
+                .w_full()
+                .h(px(TRAY_PIC_H))
+                .rounded(px(4.))
+                .bg(p.raised),
         };
         // Picked for Scan (issue 787): the crop number shows in the accent color.
         let picked = self.docs[i].is_preview()
@@ -599,9 +588,9 @@ impl Workspace {
                     .child(if scanning {
                         "scanning...".to_string()
                     } else if turn.is_empty() {
-                        format!("{ow:.1} x {oh:.1} cm")
+                        size
                     } else {
-                        format!("{ow:.1} x {oh:.1} cm, {turn}")
+                        format!("{size}, {turn}")
                     }),
             )
             .child(tid(
@@ -630,6 +619,33 @@ impl Workspace {
         let cell = tid(format_args!("crop-cell-{i}-{n}"), cell);
         self.with_strip_menu(cell, StripCell::Crop(d.id, n), cx)
     }
+}
+
+/// The height of the pictures in a tray, a preview with its crops, in points.
+const TRAY_PIC_H: f32 = 62.0;
+
+/// The line between two kinds of pictures in the strip, with what comes after it.
+pub(super) fn separator(glyph: IconName, name: String, cx: &App) -> Div {
+    let p = palette(cx);
+    let line = || div().w(px(1.)).flex_1().bg(p.border);
+    div()
+        .flex_shrink_0()
+        .v_flex()
+        .items_center()
+        .gap_1()
+        .h(px(104.))
+        .max_w(px(96.))
+        .px_1()
+        .child(line())
+        .child(icon(glyph).small().text_color(p.muted))
+        .child(
+            div()
+                .text_role(TextRole::Caption, cx)
+                .text_color(p.muted)
+                .text_center()
+                .child(name),
+        )
+        .child(line())
 }
 
 /// The child of the scrolling strip to scroll to so that document `i` shows whole, given whether

@@ -37,6 +37,9 @@ pub struct Shown {
     pub view: Arc<Image>,
     /// Focus measurements, when made (always on landing) or found in the cache.
     pub focus: Option<Arc<Focus>>,
+    /// `view` is only the small preview stored in the file ([`open_quick`]): the real one is to be
+    /// made from the full pixels.
+    pub quick: bool,
 }
 
 /// A received scan, finished: its view, its setting fitted on the view (not the full scan), its
@@ -58,6 +61,7 @@ pub fn land(
         doc,
         view: Arc::new(view),
         focus: Some(Arc::new(focus)),
+        quick: false,
     }
 }
 
@@ -93,6 +97,20 @@ impl Store {
         if let Some(f) = focus {
             put(FOCUS, &|| encode_focus(f));
         }
+    }
+
+    /// The scan at `path` from its entry, with its pixels left in the file; None without one.
+    fn open(&self, path: &Path, view_side: usize) -> Option<Shown> {
+        let key = self.key(path, view_side)?;
+        let doc = ScanDocument::open_unloaded(path).ok()?;
+        let view = self.view(&key, &doc, view_side)?;
+        let focus = self.focus(&key, &doc, &view);
+        Some(Shown {
+            doc,
+            view: Arc::new(view),
+            focus,
+            quick: false,
+        })
     }
 
     fn key(&self, path: &Path, view_side: usize) -> Option<String> {
@@ -131,17 +149,8 @@ pub fn open(
     store: Option<&Store>,
     view_side: usize,
 ) -> flexdrum_imaging::Result<Shown> {
-    if let Some(store) = store
-        && let Some(key) = store.key(path, view_side)
-        && let Ok(doc) = ScanDocument::open_unloaded(path)
-        && let Some(view) = store.view(&key, &doc, view_side)
-    {
-        let focus = store.focus(&key, &doc, &view);
-        return Ok(Shown {
-            doc,
-            view: Arc::new(view),
-            focus,
-        });
+    if let Some(shown) = store.and_then(|s| s.open(path, view_side)) {
+        return Ok(shown);
     }
     let doc = workflow::open_scan_file(path)?;
     let view = Arc::new(doc.image.load()?.downscale(view_side));
@@ -149,8 +158,47 @@ pub fn open(
         doc,
         view,
         focus: None,
+        quick: false,
     })
 }
+
+/// [`open`] for the window, which wants a picture at once: a 3F with no entry in `store` opens
+/// with the small linear preview in the file as its view (`Shown::quick`) and its pixels left in
+/// the file, which takes milliseconds however large the scan is. The caller then loads the pixels
+/// and makes the real view. Files without such a preview open as [`open`] opens them.
+pub fn open_quick(
+    path: &Path,
+    store: Option<&Store>,
+    view_side: usize,
+) -> flexdrum_imaging::Result<Shown> {
+    if let Some(shown) = store.and_then(|s| s.open(path, view_side)) {
+        return Ok(shown);
+    }
+    if let Ok(doc) = ScanDocument::open_unloaded(path)
+        && let Ok(view) = ScanDocument::read_linear_preview(path)
+        && stands_in(&view, &doc, view_side)
+    {
+        return Ok(Shown {
+            doc,
+            view: Arc::new(view),
+            focus: None,
+            quick: true,
+        });
+    }
+    open(path, None, view_side)
+}
+
+/// Whether the stored preview is a copy of the whole scan (its shape, to a pixel of rounding), and
+/// smaller than the view that takes its place.
+fn stands_in(preview: &Image, doc: &ScanDocument, view_side: usize) -> bool {
+    let (w, h) = (doc.image.width(), doc.image.height());
+    let long = preview.width.max(preview.height);
+    let off = (preview.width * h).abs_diff(preview.height * w);
+    long >= MIN_PREVIEW_SIDE && long < w.max(h).min(view_side) && off <= w.max(h)
+}
+
+/// The smallest stored preview worth showing, on its long side: FlexColor's are 400 or more.
+const MIN_PREVIEW_SIDE: usize = 300;
 
 /// What every entry starts with: a tag and the format version.
 const HEADER: [u8; 8] = [b'F', b'D', b's', b'c', VERSION, 0, 0, 0];
@@ -277,6 +325,34 @@ mod tests {
                 .resident()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn a_first_open_shows_the_stored_preview_and_leaves_the_pixels() {
+        let (path, lib, _cache, store) = setup("quick");
+        // As small as they are, the fixtures have no preview worth showing.
+        let small = open_quick(&path, Some(&store), SIDE).unwrap();
+        assert!(!small.quick && small.doc.image.resident().is_some());
+
+        let mut img = Image::new(1500, 1200);
+        for (i, v) in img.data.iter_mut().enumerate() {
+            *v = (i % 1500 * 8) as u16;
+        }
+        let mut doc = fixtures::scan(3, Film::ColorNegative);
+        doc.image = img.into();
+        doc.save(&path, Flavor::Flexdrum).unwrap();
+        let side = 1400;
+        let quick = open_quick(&path, Some(&store), side).unwrap();
+        assert!(quick.quick && quick.doc.image.resident().is_none());
+        assert_eq!((quick.view.width, quick.view.height), (1024, 819));
+
+        // Once its view is kept, that one opens.
+        lib.register_file(&path, 0, None).unwrap();
+        let view = quick.doc.image.load().unwrap().downscale(side);
+        store.keep(&path, side, &view, None);
+        let kept = open_quick(&path, Some(&store), side).unwrap();
+        assert!(!kept.quick && kept.doc.image.resident().is_none());
+        assert_eq!(*kept.view, view);
     }
 
     #[test]

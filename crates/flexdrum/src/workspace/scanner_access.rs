@@ -13,7 +13,7 @@ use crate::icons::IconName;
 use crate::session::StepError;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button};
+use crate::widgets::{ButtonKind, ButtonSize, Status, button};
 
 /// Installs what the `.deb` does. The same command as in `docs/help/troubleshooting.md`.
 const COMMAND: &str = "curl -fsSL https://raw.githubusercontent.com/narrowstacks/flexdrum/main/packaging/linux/scanner-access.sh | sudo sh";
@@ -35,6 +35,30 @@ pub(super) struct ScannerAccess {
     copied: bool,
     /// Test hook: `missing` is as the test set it, not as this computer is.
     pinned: bool,
+    /// Why the last connection to a scanner or a scanner host failed, until another starts.
+    pub(super) failed: Option<String>,
+    /// It failed because the scanner host found no scanner.
+    pub(super) no_scanner: bool,
+}
+
+/// A command for a terminal, in a frame.
+pub(super) fn command_box(
+    id: impl std::fmt::Display,
+    command: impl Into<SharedString>,
+    cx: &App,
+) -> AnyElement {
+    let p = palette(cx);
+    tid(id, div())
+        .px_2()
+        .py_1p5()
+        .rounded(px(6.))
+        .bg(p.app)
+        .border_1()
+        .border_color(p.border)
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_role(TextRole::Caption, cx)
+        .child(command.into())
+        .into_any_element()
 }
 
 impl Workspace {
@@ -72,7 +96,7 @@ impl Workspace {
         self.access.copied = false;
         // A search that runs, or that found a scanner, has its own message.
         if !missing && !self.search.looking && self.devices.is_empty() {
-            self.search.ended = Some(t!("scanner-access-done"));
+            self.search.ended = Some((Status::Ok, t!("scanner-access-done")));
             if self.connected.is_none() {
                 self.status = t!("scanner-access-done");
             }
@@ -94,6 +118,9 @@ impl Workspace {
 
     /// A connection starts or is there, or failed with `error`.
     pub(super) fn host_access(&mut self, error: Option<&StepError>) {
+        self.access.failed =
+            error.map(|e| crate::labels::step_error(crate::session::Step::Connect, e));
+        self.access.no_scanner = matches!(error, Some(StepError::NoScannerOnHost));
         self.access.host = matches!(
             error,
             Some(StepError::HostMayNotSearch | StepError::HostMayNotUse)
@@ -189,18 +216,7 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(body),
             )
-            .child(
-                tid(format!("{id}-command"), div())
-                    .px_2()
-                    .py_1p5()
-                    .rounded(px(6.))
-                    .bg(p.app)
-                    .border_1()
-                    .border_color(p.border)
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_role(TextRole::Caption, cx)
-                    .child(command),
-            )
+            .child(command_box(format!("{id}-command"), command, cx))
             .child(buttons)
     }
 
@@ -218,6 +234,16 @@ impl Workspace {
             let steps = self.access_steps(id, host, false, cx);
             tid(id.to_string(), steps.p_3().rounded(px(8.)).bg(p.raised))
         })
+    }
+
+    /// The card for the scanner host alone, while it needs setup.
+    pub(in crate::workspace) fn host_access_card(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        (self.host_needs_access())
+            .then(|| self.access_card("setup-host-access", true, cx))
+            .flatten()
     }
 
     /// The toolbar's button, where the scanners show, with the same steps in a popover. A person

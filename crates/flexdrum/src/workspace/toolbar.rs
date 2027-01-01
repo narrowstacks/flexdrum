@@ -1,7 +1,7 @@
 //! The toolbar above the workspace and the status bar below it.
 
 use gpui_kit::component::menu::DropdownMenu;
-use gpui_kit::component::{Disableable, StyledExt, TitleBar};
+use gpui_kit::component::{Disableable, Sizable, StyledExt, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -21,6 +21,18 @@ use crate::widgets::{
 
 /// The room that gpui-kit's title bar keeps at its left end: for the traffic lights on macOS.
 const TITLE_BAR_INSET: Pixels = px(if crate::platform::MAC { 80. } else { 12. });
+
+/// The buttons with an icon and a name lose the name in a window narrower than this, so that all
+/// controls stay in the bar. A tooltip has the name too.
+const NAMES_FROM: Pixels = px(1180. + LEFT_END);
+/// The room that the bar's left end takes on macOS over other systems: more inset, and the name of
+/// the app.
+const LEFT_END: f32 = if crate::platform::MAC { 150. } else { 0. };
+
+/// Whether the toolbar has room for the names on its buttons.
+pub(super) fn has_names(window: &Window) -> bool {
+    window.viewport_size().width >= NAMES_FROM
+}
 
 /// A clickable control in the toolbar, tagged like [`tid`]. The toolbar is the window's drag
 /// area, and on Windows GPUI reports every point of it to the OS as the caption, buttons
@@ -96,6 +108,7 @@ impl Workspace {
     ) -> AnyElement {
         let p = palette(cx);
         let doc = self.selected.is_some();
+        let names = has_names(window);
         // Without the word mark, the tabs keep the same inset from the window edge as its padding.
         let mut bar = div()
             .h_flex()
@@ -269,7 +282,8 @@ impl Workspace {
             .children(self.regions.as_ref().map(|r| r.job_pill()))
             .child(self.save_split(doc, cx))
             .when(mode == super::Mode::Edit, |b| {
-                b.child(self.find_button(cx)).child(self.side_buttons(cx))
+                b.child(self.find_button(names, cx))
+                    .child(self.side_buttons(names, cx))
             })
             .child(control(
                 "export",
@@ -277,7 +291,7 @@ impl Workspace {
                     "export",
                     button("export", ButtonKind::Secondary, ButtonSize::Small, cx)
                         .icon(icon(IconName::ImageDown))
-                        .label(t!("toolbar-export"))
+                        .when(names, |b| b.label(t!("toolbar-export")))
                         .tooltip(shortcuts::with_hint(
                             &t!("toolbar-export-tooltip"),
                             "ExportTiff",
@@ -382,6 +396,9 @@ impl Workspace {
     /// has crops, it names the Scan button instead, until another message takes the line
     /// (issue 714).
     pub(in crate::workspace) fn status_line(&self) -> String {
+        if self.status_is_elsewhere() {
+            return String::new();
+        }
         // The sentence the preview set, still first: detection or any other message that
         // replaced the line does not start with it.
         let Some(notes) = self
@@ -412,6 +429,7 @@ impl Workspace {
         // The Details link shows when the text is probably cut short; a click on the text
         // opens the same card either way (issue 755).
         let status = self.status_line();
+        let mark = self.status_mark();
         let cut = super::message_details::status_cut(
             &status,
             f32::from(window.viewport_size().width),
@@ -431,18 +449,16 @@ impl Workspace {
                 div()
                     .h_flex()
                     .gap_1p5()
-                    .child(
-                        div()
-                            .size(px(7.))
-                            .rounded_full()
-                            .bg(if self.connected.is_some() {
-                                p.ok
-                            } else {
-                                p.muted.opacity(0.5)
-                            }),
-                    )
+                    .child(div().size(px(7.)).rounded_full().bg(
+                        match (&self.connected, self.lost) {
+                            (Some(_), _) => p.ok,
+                            (None, Some(_)) => p.warn,
+                            (None, None) => p.muted.opacity(0.5),
+                        },
+                    ))
                     .child(match &self.connected {
                         Some((n, s)) => format!("{n} {s}"),
+                        None if self.lost.is_some() => t!("status-connection-lost"),
                         None => t!("status-not-connected"),
                     }),
             )
@@ -452,11 +468,19 @@ impl Workspace {
                     .id("status-text")
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .text_color(p.muted)
+                    .h_flex()
+                    .gap_1()
+                    // A result reads stronger than routine feedback, and has its mark.
+                    .text_color(if mark.is_some() { p.fg } else { p.muted })
                     .cursor_pointer()
                     .hover(|d| d.text_color(p.fg))
-                    .child(status)
+                    .children(mark.map(|m| {
+                        icon(m.icon())
+                            .xsmall()
+                            .flex_shrink_0()
+                            .text_color(m.color(&p))
+                    }))
+                    .child(div().min_w_0().truncate().child(status))
                     .on_click(cx.listener(|this, _, _, cx| this.open_status_details(cx))),
             ))
             .when(cut, |bar| {
@@ -490,6 +514,7 @@ impl Workspace {
             );
         }
         bar.child(self.drawer_toggle(cx))
+            .children(self.update_badge(cx))
     }
 }
 

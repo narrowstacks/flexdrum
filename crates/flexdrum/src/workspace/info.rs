@@ -8,6 +8,7 @@ use gpui_kit::*;
 use super::Workspace;
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::units::Units;
 use flexdrum_imaging::ScanDocumentExt;
 
 impl Workspace {
@@ -26,7 +27,7 @@ impl Workspace {
         if !open {
             return panel;
         }
-        let Some(rows) = info_rows(self.docs[i].doc()) else {
+        let Some(rows) = info_rows(self.docs[i].doc(), self.settings.units) else {
             return panel.child(
                 div()
                     .text_role(TextRole::Caption, cx)
@@ -84,7 +85,7 @@ fn info_label(key: &str) -> String {
 
 /// Key and value rows for the Info section, keys in English (see [`info_label`]); None when
 /// the document has no provenance.
-pub(super) fn info_rows(doc: &ScanDocument) -> Option<Vec<(&'static str, String)>> {
+pub(super) fn info_rows(doc: &ScanDocument, units: Units) -> Option<Vec<(&'static str, String)>> {
     let v = doc.provenance()?;
     let mut rows: Vec<(&'static str, String)> = Vec::new();
     let mut add = |k: &'static str, val: Option<String>| rows.extend(val.map(|val| (k, val)));
@@ -102,13 +103,13 @@ pub(super) fn info_rows(doc: &ScanDocument) -> Option<Vec<(&'static str, String)
     add(
         "Crop",
         v.crop_cm.map(|c| {
-            let d = |v: f64| crate::i18n::decimal(v, 2);
+            let ppm = Some((doc.dpi / 25.4) as f32);
+            let mm = |cm: f64| (cm * 10.0) as f32;
             t!(
                 "info-crop-value",
-                width = d(c.width),
-                height = d(c.height),
-                left = d(c.left),
-                top = d(c.top)
+                size = units.show_size((mm(c.width), mm(c.height)), ppm),
+                left = units.show(mm(c.left), ppm),
+                top = units.show(mm(c.top), ppm)
             )
         }),
     );
@@ -150,7 +151,7 @@ pub(super) fn info_rows(doc: &ScanDocument) -> Option<Vec<(&'static str, String)
 
 #[cfg(test)]
 mod tests {
-    use super::info_rows;
+    use super::{Units, info_rows};
     use flexdrum_imaging::document::ScanDocument;
     use flexdrum_imaging::workflow::Film;
     use flexdrum_imaging::workflow::{ScanDetails, default_setting, document_from_scan};
@@ -179,14 +180,14 @@ mod tests {
 
     #[test]
     fn info_rows_list_provenance_and_skip_blanks() {
-        let rows = info_rows(&doc("SIM1")).unwrap();
+        let rows = info_rows(&doc("SIM1"), Units::Mm).unwrap();
         let get = |k: &str| rows.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("Serial"), Some("SIM1"));
         assert_eq!(get("Optical dpi"), Some("3200"));
         assert_eq!(get("Holder code"), Some("55"));
         assert_eq!(get("Firmware"), None);
         assert_eq!(
-            info_rows(&doc(""))
+            info_rows(&doc(""), Units::Mm)
                 .unwrap()
                 .iter()
                 .find(|(n, _)| *n == "Serial"),
@@ -197,7 +198,7 @@ mod tests {
     #[test]
     fn a_partial_scan_says_how_much_was_received() {
         let get = |d: &ScanDocument| {
-            info_rows(d)
+            info_rows(d, Units::Mm)
                 .unwrap()
                 .into_iter()
                 .find(|(n, _)| *n == "Partial")
@@ -225,6 +226,6 @@ mod tests {
     fn documents_without_provenance_have_no_rows() {
         let mut d = doc("x");
         d.settings.metadata = None;
-        assert!(info_rows(&d).is_none());
+        assert!(info_rows(&d, Units::Mm).is_none());
     }
 }

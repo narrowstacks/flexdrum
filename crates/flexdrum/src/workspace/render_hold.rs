@@ -1,37 +1,50 @@
-//! For the UI scripts (`render-hold`): keeps the viewer's finished renders from landing, so that
-//! a script can look at what shows until a new picture is ready.
+//! For the UI scripts: keeps finished background work from landing, so that a script can look at
+//! what shows until it is ready. `render-hold` keeps the viewer's renders back, `load-hold` the
+//! full pixels read from a file.
 
 use std::sync::{Mutex, PoisonError};
 use std::task::{Poll, Waker};
 
-struct Hold {
+struct State {
     on: bool,
     waiting: Vec<Waker>,
 }
 
-static HOLD: Mutex<Hold> = Mutex::new(Hold {
-    on: false,
-    waiting: Vec::new(),
-});
+/// One kind of work that can be held.
+pub struct Hold(Mutex<State>);
 
-/// Holds the renders that finish from now on, or lets them land.
-pub fn hold_renders(on: bool) {
-    let mut hold = HOLD.lock().unwrap_or_else(PoisonError::into_inner);
-    hold.on = on;
-    if !on {
-        hold.waiting.drain(..).for_each(Waker::wake);
+/// The viewer's renders.
+pub static RENDERS: Hold = Hold::new();
+/// Full pixels read back from their file.
+pub static LOADS: Hold = Hold::new();
+
+impl Hold {
+    const fn new() -> Hold {
+        Hold(Mutex::new(State {
+            on: false,
+            waiting: Vec::new(),
+        }))
     }
-}
 
-/// Waits while renders are held.
-pub(super) async fn released() {
-    std::future::poll_fn(|cx| {
-        let mut hold = HOLD.lock().unwrap_or_else(PoisonError::into_inner);
-        if !hold.on {
-            return Poll::Ready(());
+    /// Holds what finishes from now on, or lets it land.
+    pub fn set(&self, on: bool) {
+        let mut hold = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        hold.on = on;
+        if !on {
+            hold.waiting.drain(..).for_each(Waker::wake);
         }
-        hold.waiting.push(cx.waker().clone());
-        Poll::Pending
-    })
-    .await;
+    }
+
+    /// Waits while the work is held.
+    pub(super) async fn released(&self) {
+        std::future::poll_fn(|cx| {
+            let mut hold = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if !hold.on {
+                return Poll::Ready(());
+            }
+            hold.waiting.push(cx.waker().clone());
+            Poll::Pending
+        })
+        .await;
+    }
 }
