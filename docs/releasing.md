@@ -15,7 +15,7 @@ one-item-appcast-per-release model.
 | For developers | `symbols-<v>-<platform>.zip`: the function names of the programs, to read crash reports (below) | none |
 
 Every release also carries `SHA256SUMS`, and the install scripts `install.sh` and `install.ps1`
-(from `packaging/install/`) that the README's one-line commands run. The `.deb` installs the udev rule
+(from `packaging/install/`) that the one-line commands in `docs/cli.md` run. The `.deb` installs the udev rule
 (`packaging/linux/60-flexdrum.rules`) that lets the logged-in user reach the scanner; and what
 finds a SCSI scanner that was turned on late. For the other installs,
 `packaging/linux/scanner-access.sh` installs the same files.
