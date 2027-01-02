@@ -13,6 +13,7 @@ use gpui_kit::*;
 use super::LiveEffect;
 use super::fx::{BURST_LIFE, Burst};
 use super::live::{LiveDraw, Orientation, draw_live};
+use super::ridgelines;
 use crate::icons::IconName;
 use crate::render;
 use crate::theme::{Palette, Style, effects, icon, palette};
@@ -273,6 +274,23 @@ impl Render for AppearancePreview {
                 jump: BAND_SECONDS / SWEEP_SECONDS,
             })
             .collect();
+        // The rows that landed lately, for Ridgelines. They go back into the pass before this
+        // one, so the hills roll on when the line starts again at the top.
+        let history: Vec<_> = if effect == LiveEffect::Ridgelines {
+            let back = ((ridgelines::LIFE + 1.0) / BAND_SECONDS) as i32;
+            (-back..=landed as i32)
+                .map(|k| band(k as f32))
+                .filter(|&at| clock - at < ridgelines::LIFE + 1.0)
+                .map(|at| {
+                    (
+                        at,
+                        self.row_tint(at.rem_euclid(SWEEP_SECONDS) / SWEEP_SECONDS),
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let tint = self.row_tint(fraction);
         let draw = LiveDraw {
             orientation: Orientation::default(),
@@ -291,6 +309,7 @@ impl Render for AppearancePreview {
             frame: None,
             tint: &tint,
             bursts: &bursts,
+            history: &history,
         };
         let layers = draw_live(&draw, &p, (0., 0., PICTURE_W, PICTURE_H));
         if !still {

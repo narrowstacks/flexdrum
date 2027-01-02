@@ -503,7 +503,7 @@ scan-unavailable-host-firmware-send = Not available: the scanner host has no fir
 scan-unavailable-host-firmware = Not available: the scanner host has no firmware. Import the firmware from { -flexcolor }, then send it to the host.
 scan-unavailable-host-firmware-refused = Not available: the scanner host has no firmware. On the scanner host, run flexctl firmware import.
 scan-unavailable-no-preview = Not available: make a preview first.
-scan-preview-and-scan-tooltip = Make a preview, then scan immediately. This scans the full frame, or each frame if Detect frames after each preview is on.
+scan-preview-and-scan-tooltip = Make a preview, then scan immediately. This scans the full frame, or each frame if Detect frames after each preview is on. If detection is not sure, it stops after the preview.
 scan-size-limit-none = No size limit
 # $size: the largest 3F a scan may write, formatted (500 MB).
 scan-size-limit = Size limit: { $size }
@@ -856,6 +856,7 @@ prefs-viewer-live-blur = Blur
 prefs-viewer-live-shimmer = Shimmer
 prefs-viewer-live-aurora = Aurora
 prefs-viewer-live-embers = Embers
+prefs-viewer-live-ridgelines = Ridgelines
 prefs-viewer-quality-auto = Auto
 prefs-viewer-quality-light = Light
 prefs-viewer-quality-full = Full
@@ -896,7 +897,7 @@ prefs-scanning-batch-fit = Batch fit
 prefs-scanning-fit-each-scan-alone = Fit each scan on its own
 prefs-scanning-group-frame-detection = Frame detection
 prefs-scanning-after-preview = After preview
-    .info = { -app-name } crops each frame that it finds, ready to scan. If detection is not sure, the preview stays without crops and the status line tells you.
+    .info = { -app-name } crops each frame that it finds, ready to scan. If detection is not sure, the preview stays without crops and the status line tells you. Preview and Scan then stops after the preview.
 prefs-scanning-detect-after-preview = Detect frames after each preview
 prefs-scanning-keep-film-base = Keep film base
     .info = The film base to keep around each detected frame. A value below zero cuts into the picture.
@@ -2908,6 +2909,9 @@ focus-axis-steps = +{ $steps } steps
 
 frames-ready-none = Preview ready. No frames found. Draw crops, or scan the full frame.
 frames-ready-unsure = Preview ready, but not cropped. Frame detection is not sure of frame { $frames }. Check the preview, then use Detect frames or draw crops.
+# Preview and Scan stopped after the preview, because there are no sure frames to scan.
+frames-not-scanned-none = Not scanned: no frames found. Draw crops, or click Scan to scan the full frame.
+frames-not-scanned-unsure = Not scanned: frame detection is not sure of frame { $frames }. Check the preview, then use Detect frames or draw crops.
 frames-ready-found = { $count ->
     [one] Preview ready. Cropped { $count } frame.
    *[other] Preview ready. Cropped { $count } frames.

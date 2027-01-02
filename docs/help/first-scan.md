@@ -41,7 +41,7 @@ Click **Scan**. The scan rows show in the viewer as they come from the scanner. 
 
 After the scan, the crops stay on the preview. If you scanned all the crops with the same settings, the button shows **Scan 2 crops again** (with the number of your crops). If some crops are not scanned, for example because a scan failed, **Scan** scans only those crops. Change a crop or a setting to make a new scan.
 
-**Preview and Scan** does the two steps in one.
+**Preview and Scan** does the two steps in one. It scans the full frame. If **Detect frames after each preview** is on in **Settings > Scan**, it scans each frame that Flexdrum finds. If Flexdrum finds no frames or is not sure of them, it stops after the preview and the status line tells you. Draw crops or click **Detect frames**, then click **Scan**.
 
 When **Check focus**, **Scan detail** or **Preview and scan** is gray, it is not available now. Put the pointer on it to see why, for example "make a preview first".
 

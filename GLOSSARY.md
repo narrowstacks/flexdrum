@@ -29,7 +29,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Resolution %**: a share of native (75, 50 or 25 %), FlexColor's Scan 3F resolution; scanned at
   the take at or above it.
 - **Preview and scan**: one action that previews and, once the preview lands, scans its crops (or
-  the frames found after the preview, or the whole frame): for holder after holder.
+  the frames found after the preview, or the whole frame): for holder after holder. If detection
+  after the preview is on but not sure of the frames, it stops after the preview.
 - **Disk space check**: before a scan, batch or batch export, its estimated bytes plus a margin (a
   tenth, at least 1 GB) are compared with the space free on the output folder's disk; short of
   room, a sheet asks first.
