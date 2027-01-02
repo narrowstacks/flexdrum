@@ -131,6 +131,7 @@ fn reconnect(
 
 fn remote(addr: SocketAddr, secret: &str) -> Source {
     Source::Remote(RemoteHost {
+        wake: None,
         address: addr.to_string(),
         secret: Secret::parse(secret).unwrap(),
     })
@@ -839,13 +840,14 @@ fn pairing_by_code_hands_over_the_secret_and_then_connects() {
     // One code pairs once.
     let err = try_pair(&host, "12345678").unwrap_err();
     assert!(matches!(err, LinkError::NotPairing), "{err:?}");
-    assert!(err.to_string().contains("--pair"), "{err}");
+    assert!(err.to_string().contains("new pairing code"), "{err}");
     // The paired secret connects with the normal handshake.
     let (session, events) = Session::start_with(SimSpeed::new(0.0));
     connect(
         &session,
         &events,
         Source::Remote(RemoteHost {
+            wake: None,
             address: host.addr().to_string(),
             secret: paired.secret,
         }),
@@ -1120,6 +1122,7 @@ fn a_remote_session_whose_connection_dropped_between_calls_says_so() {
 
 fn remote_host(addr: SocketAddr, secret: &str) -> RemoteHost {
     RemoteHost {
+        wake: None,
         address: addr.to_string(),
         secret: Secret::parse(secret).unwrap(),
     }

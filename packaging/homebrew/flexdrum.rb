@@ -24,11 +24,18 @@ cask "flexdrum" do
     app "Flexdrum.app"
     binary "#{appdir}/Flexdrum.app/Contents/MacOS/flexctl"
 
-    zap trash: [
-      "~/Library/Application Support/Flexdrum",
-      "~/Library/Caches/Flexdrum",
-      "~/Library/Preferences/org.flexdrum.app.plist",
-    ]
+    # The launchctl entries start the scanner sharing at login. Not under `uninstall`, which an
+    # upgrade runs too: that would turn the sharing off.
+    zap launchctl: [
+          "org.flexdrum.app.host",
+          "org.flexdrum.host-service",
+        ],
+        quit:      "org.flexdrum.app.host",
+        trash:     [
+          "~/Library/Application Support/Flexdrum",
+          "~/Library/Caches/Flexdrum",
+          "~/Library/Preferences/org.flexdrum.app.plist",
+        ]
   end
   on_linux do
     # The AppImage has no updater of its own (the app only says when a release is out), so

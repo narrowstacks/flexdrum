@@ -271,7 +271,9 @@ mod tests {
     fn every_english_message_is_used() {
         let (english, _) = parse_locale(&i18n_dir().join(FALLBACK));
         let mut source = String::new();
-        let mut stack = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        // The sharing program reads the same file.
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut stack = vec![here.join("src"), here.join("../flexdrum-host/src")];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();

@@ -104,6 +104,7 @@
 //!                                 start: ok, on every OS)
 //!   flexctl none|same|broken|V   as if a terminal finds no flexctl, one of the app's version, one
 //!                          that does not run, or version V (the default is none)
+//!   sharing-look           look at Share this scanner now (the app does it each second)
 //!   host-access search|use        as if a connection failed because Linux does not let the
 //!                                 scanner host search for its scanner, or use it
 //!   scanner-driver missing|refused|fails|ok  as if Windows has no driver for the scanner (what
@@ -1703,6 +1704,12 @@ impl Harness {
                     self.entity
                         .update(cx, |w, cx| w.pin_update_found(rest.trim(), cx))
                 })?;
+                self.pump(50);
+            }
+            "sharing-look" => {
+                let e = self.entity.clone();
+                self.cx
+                    .update(|cx| e.update(cx, |w, cx| w.look_at_sharing(cx)));
                 self.pump(50);
             }
             "flexctl" => {

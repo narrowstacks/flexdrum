@@ -1,0 +1,54 @@
+[package]
+name = "flexdrum-host"
+description = "The menu bar and tray program of Flexdrum's Share this scanner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# Part of the app, not a library for others: not published to crates.io.
+publish = false
+
+[dependencies]
+flextight.workspace = true
+flexdrum-library.workspace = true
+# The scanner host itself, shared with flexctl serve.
+flexdrum-session.workspace = true
+log.workspace = true
+env_logger = "0.11"
+serde_json = "1"
+# The icon and its menu. On Linux over D-Bus (StatusNotifierItem), without GTK.
+tray-icon = { version = "0.29", default-features = false, features = ["ksni"] }
+# The app's own strings (../flexdrum/i18n), read as the app reads them.
+i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
+i18n-embed-fl = "0.10"
+rust-embed = "8"
+
+# Nothing here may need a macOS newer than 10.13, which old Macs next to a scanner run.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSAlert",
+    "NSApplication",
+    "NSButton",
+    "NSControl",
+    "NSEvent",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSView",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSDate",
+    "NSObjCRuntime",
+    "NSProcessInfo",
+    "NSRunLoop",
+    "NSString",
+] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }

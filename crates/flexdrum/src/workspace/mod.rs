@@ -113,6 +113,7 @@ mod settings_links;
 mod setup_preview;
 mod setup_sheet;
 mod setups;
+mod sharing;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
@@ -779,6 +780,8 @@ pub struct Workspace {
     access: scanner_access::ScannerAccess,
     /// Whether `flexctl` works in a terminal (`cli_tool.rs`).
     cli: cli_tool::CliTool,
+    /// Sharing the scanner of this computer with others (`sharing.rs`).
+    sharing: sharing::Sharing,
     /// Windows: whether it has a driver for a scanner (`scanner_driver.rs`).
     driver: scanner_driver::ScannerDriver,
     frame: Frame,
@@ -1198,6 +1201,7 @@ impl Workspace {
             search: Default::default(),
             access: Default::default(),
             cli: Default::default(),
+            sharing: Default::default(),
             driver: Default::default(),
             frame: scanner_models::first_frame(flextight::model::Model::F848),
             profiles,
@@ -1344,6 +1348,7 @@ impl Workspace {
         ws.start_updates(cx);
         // Look for scanner hosts on the network from the start, for the toolbar.
         ws.ensure_network_inputs(window, cx);
+        ws.follow_sharing(window, cx);
         ws.restore_help(window, cx);
         ws.check_recent_files(cx);
         ws

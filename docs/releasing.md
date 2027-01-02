@@ -8,7 +8,7 @@ one-item-appcast-per-release model.
 
 | OS | Package | Updates |
 |---|---|---|
-| macOS 11+ (universal) | `Flexdrum-<v>-macos.dmg`: `Flexdrum.app` with `flexctl`, Quick Look extensions and Sparkle inside | Sparkle 2, from `appcast.xml` |
+| macOS 11+ (universal) | `Flexdrum-<v>-macos.dmg`: `Flexdrum.app` with `flexctl`, the sharing program (`Contents/Helpers/Flexdrum Host.app`), Quick Look extensions and Sparkle inside | Sparkle 2, from `appcast.xml` |
 | Windows 10 1809+ (x64, arm64) | `Flexdrum-<v>-windows-<arch>-setup.exe` (Inno Setup 7, per-user by default) | WinSparkle, from `appcast-windows.xml` |
 | Linux x86_64, aarch64 | `Flexdrum-<v>-linux-<arch>.AppImage` and `flexdrum_<v>_<arch>.deb` | the app checks `appcast-linux.xml` and links to the release; it installs nothing |
 | macOS 10.13+, Windows, Linux | `flexctl-<v>-<platform>.zip`: `flexctl` alone, for machines without the app (platform `macos`, `windows-x64`, `windows-arm64`, `linux-x86_64`, `linux-aarch64`) | `flexctl self-update`, from `flexctl.json` |
@@ -198,6 +198,15 @@ with their SHA-256 and cached in `target/release-deps`. After a version change t
 license file of the new version to `packaging/licenses/` and run `just licenses`, which writes
 `THIRD-PARTY-LICENSES.txt` (in every package, About and `flexctl licenses`). CI fails when a new
 crate is not in that file.
+
+## The sharing program
+
+`flexdrum-host` runs Share this scanner while the app is closed, so it can run during an update. On
+Windows, which cannot replace a running program, the installer ends it (`--stop-for-update`, which
+refuses during a scan and then stops the setup) and starts it again after (`--after-update`). On
+macOS and Linux the files are replaced under it, and the new app restarts an older one when nobody
+uses the scanner. The uninstaller on Windows also removes its entry at login.
+`just test-host` tries the startup entries for real; CI runs it on macOS and Windows.
 
 ## flexctl on its own
 

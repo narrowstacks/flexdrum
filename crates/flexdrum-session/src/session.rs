@@ -350,6 +350,11 @@ impl Session {
             .is_some_and(|l| !l.closed())
     }
 
+    /// The hardware address of the scanner host in use, when it said one: to wake it with later.
+    pub fn host_mac(&self) -> Option<crate::remote::wake::Mac> {
+        self.remote.lock().unwrap().as_ref()?.host_mac()
+    }
+
     /// Test hook: cuts the connection to the scanner host as a network failure would.
     pub fn sever_remote(&self) {
         if let Some(link) = self.remote.lock().unwrap().as_ref() {

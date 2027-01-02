@@ -540,6 +540,7 @@ impl Workspace {
             dev.record_scanner,
         );
         out += &self.network_state();
+        out += &self.sharing_state();
         out += &format!(
             "scanner prefs: calibrate_every_scan={} idle_minutes={} include_serial={}\ninfo_section: {}\n",
             self.settings.calibrate_every_scan,

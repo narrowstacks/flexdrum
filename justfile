@@ -76,6 +76,10 @@ test *args:
 check-platform:
     tools/check-platform.sh
 
+# Installs and removes the scanner host's startup service for real, with the simulator.
+test-host:
+    tools/test-host.sh
+
 # Fail if a Rust crate in the release builds is not in THIRD-PARTY-LICENSES.txt.
 [group('check')]
 check-licenses:

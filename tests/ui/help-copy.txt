@@ -5,12 +5,12 @@ wait 100
 click-id help-topics
 click-id help-topic-network-host
 expect help: open=true topic=Some("network-host")
-scroll-to help-code-3-0-1
+scroll-to help-code-18-0-1
 shot help-copy-away.png
-hover-id help-code-3-0-1
+hover-id help-code-18-0-1
 wait 100
 shot help-copy-hover.png
-click-id help-copy-3-0-1
+click-id help-copy-18-0-1
 wait 100
 expect-clipboard releases/latest/download/install.sh | sh
 shot help-copy-done.png

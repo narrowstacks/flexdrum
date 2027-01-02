@@ -7,6 +7,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - A plugin for the Elgato Stream Deck puts commands, sliders, setups and the progress of a scan on its keys and dials. Flexdrum must run on the same computer. The **Stream Deck** help topic tells you how to get the plugin ([#986](https://github.com/narrowstacks/flexdrum/pull/986)).
+- **Share this scanner** in **Settings > Connect** and the Welcome Guide lets other computers on your network scan with the scanner of this computer, with no terminal. A small program in the menu bar or the system tray shares it while Flexdrum is closed, and it can start when you log in. For computers without the app, `flexctl service install` and `flexctl service remove` do the same ([#952](https://github.com/narrowstacks/flexdrum/issues/952)).
+- **Wake it when I connect**, a new option of a saved network scanner, wakes the sleeping computer of the scanner with Wake on LAN when you click **Connect** ([#963](https://github.com/narrowstacks/flexdrum/issues/963)).
 - New effect for the area not scanned yet: **Ridgelines** draws the rows that arrive as hills that roll out from the scan line. Select it in **Settings > View > Unscanned area** ([#983](https://github.com/narrowstacks/flexdrum/pull/983)).
 
 ### Changed
