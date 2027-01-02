@@ -436,6 +436,7 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
             positive,
         },
         &usual,
+        opts.nominal_cm.map(|n| n.1),
     );
     if let Some(s) = &strip {
         map.classify(positive, s.rebate);
@@ -2222,6 +2223,61 @@ mod tests {
         check_in("120", "60x45");
         check_in("120,positive", "60x90");
         check_in("35mm-wide", "60x170");
+    }
+
+    #[test]
+    fn a_plain_band_does_not_cut_a_picture_in_two() {
+        let holders = [
+            ("60x90", (6.344, 9.8), (5.6, 8.4), 1, 0.0),
+            ("24x36x6", (3.222, 23.2), (2.4, 3.6), 6, 3.8),
+        ];
+        for (holder, size, pic, n, pitch) in holders {
+            let y0 = (size.1 - pitch * (n - 1) as f32 - pic.1) / 2.0;
+            let x0 = (size.0 - pic.0) / 2.0;
+            // The band is as clear as the base, or nearly. One of 1 cm in each picture of a strip
+            // is left out: it looks the same as a strip of shorter pictures.
+            for (band, over) in [
+                (0.15, 0.0),
+                (0.3, 0.0),
+                (1.0, 0.0),
+                (0.3, 0.12),
+                (1.0, 0.12),
+            ] {
+                if n > 1 && band > 0.5 {
+                    continue;
+                }
+                let img = render(size, 200.0, |x, y, c| {
+                    let base = [0.70, 0.40, 0.22][c];
+                    let at = (0..n).map(|i| y - y0 - pitch * i as f32);
+                    let Some(v) = at.into_iter().find(|v| (0.0..pic.1).contains(v)) else {
+                        return base;
+                    };
+                    if !(x0..x0 + pic.0).contains(&x) {
+                        return base;
+                    }
+                    let d = if (v - pic.1 / 2.0).abs() < band / 2.0 {
+                        over
+                    } else {
+                        0.9 + 0.5 * (x * 3.0 + v).sin()
+                    };
+                    base * 10f32.powf(-d)
+                });
+                let d = detect(
+                    &img,
+                    &DetectOptions::for_film(size, false, Some(holder), false),
+                );
+                let long: Vec<f32> = d.pictures().map(|f| f.size.1).collect();
+                assert!(
+                    long.len() == n && long.iter().all(|l| (l - pic.1).abs() < 0.1),
+                    "{holder}, band {band} cm, {over} over the base: {long:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn half_frames_in_a_full_frame_holder_stay_half_frames() {
+        check_in("half", "24x36x6");
     }
 
     #[test]

@@ -69,8 +69,8 @@ pub(crate) struct Film<'a> {
 
 /// Divides the strip into pictures of one length. None when it does not hold at least two whole
 /// pictures, or no length is clearly better than the others. Lengths in `usual` (cm) get a
-/// small lead, once for each time they are listed.
-pub(crate) fn divide(film: &Film, usual: &[f32]) -> Option<Strip> {
+/// small lead, once for each time they are listed. `given` is the holder's picture length, cm.
+pub(crate) fn divide(film: &Film, usual: &[f32], given: Option<f32>) -> Option<Strip> {
     let wide = (film.cols.1 - film.cols.0) as f32 * film.pixel.0;
     let rows = film.t.len() / film.width.max(1);
     // Two pictures of any format are longer than the film is wide.
@@ -90,8 +90,37 @@ pub(crate) fn divide(film: &Film, usual: &[f32]) -> Option<Strip> {
             .into_iter()
             .filter_map(|t| t.join().ok().flatten())
             .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|b| b.1)
+            .and_then(|b| b.1)
+            .filter(|b| !given.is_some_and(|g| b.is_halves(g, film.pixel.1)))
     })
+}
+
+impl Strip {
+    /// Whether the runs are pairs that each make one picture `length` cm long: a plain band
+    /// across the middle of a picture looks like the room between two. Two real pictures with
+    /// room between them are mostly longer than that, and a strip of them is evenly spaced.
+    fn is_halves(&self, length: f32, pixel: f32) -> bool {
+        let (pairs, rest) = self.runs.as_chunks::<2>();
+        let one_picture = rest.is_empty()
+            && pairs
+                .iter()
+                .map(|p| (p[1].1 - p[0].0) as f32 * pixel)
+                .all(|l| (l / length - 1.0).abs() < 0.02);
+        let gaps: Vec<f32> = self
+            .runs
+            .windows(2)
+            .map(|w| w[1].0 as f32 * pixel - w[0].1 as f32 * pixel)
+            .collect();
+        let mean = |first: usize| {
+            let g: Vec<f32> = gaps.iter().skip(first).step_by(2).copied().collect();
+            (!g.is_empty()).then(|| g.iter().sum::<f32>() / g.len() as f32)
+        };
+        let even = match (mean(0), mean(1)) {
+            (Some(inside), Some(between)) => (inside - between).abs() < 0.03,
+            _ => false,
+        };
+        one_picture && !even
+    }
 }
 
 /// The strip as rows of [`PIECES`] densities, straightened.
@@ -269,8 +298,9 @@ impl Grid {
         out
     }
 
-    /// The best division with this rebate and its score, when it is clear.
-    fn divide(&self, rebate: Rgb, usual: &[f32]) -> Option<(f32, Strip)> {
+    /// The best score with this rebate, and the division when it is clear and holds at least two
+    /// whole pictures. A score without one still counts against the other rebates.
+    fn divide(&self, rebate: Rgb, usual: &[f32]) -> Option<(f32, Option<Strip>)> {
         let cost = Cost::new(self, rebate);
         let whole = self.rows as f32 * self.mm / 10.0;
         let mut length = SHORTEST_CM;
@@ -293,7 +323,7 @@ impl Grid {
             .map(|t| t.0)
             .fold(f32::MIN, f32::max);
         if *score < MIN_SCORE || score - second < MIN_LEAD {
-            return None;
+            return Some((*score, None));
         }
         let size = |r: &Run| (r.1 - r.0) as f32 * self.mm / 10.0;
         // Pictures that the film's end cuts short do not say how long they are.
@@ -303,18 +333,18 @@ impl Grid {
             .filter(|s| *s >= length * (1.0 - LENGTH_TOL * 2.0))
             .collect();
         if full.len() < 2 {
-            return None;
+            return Some((*score, None));
         }
         Some((
             *score,
-            Strip {
+            Some(Strip {
                 length: percentile(&mut full, 0.5)?,
                 runs: runs
                     .iter()
                     .map(|r| (r.0 * self.per_row, r.1 * self.per_row))
                     .collect(),
                 rebate,
-            },
+            }),
         ))
     }
 }
