@@ -5,7 +5,7 @@ use std::time::Duration;
 use tray_icon::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
 };
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::face::{Act, Face, Look};
 use crate::{icon, system, t};
@@ -107,7 +107,22 @@ impl Tray {
 
     /// Waits at most `time` for a click in the menu.
     pub fn next(&mut self, time: Duration) -> Option<Act> {
-        let e = system::next_event(MenuEvent::receiver(), time)?;
-        act(&e.id.0)
+        let chosen = system::next_event(MenuEvent::receiver(), time);
+        // Where a left click does not open the menu (Linux), it opens the app.
+        let clicked = TrayIconEvent::receiver().try_iter().any(|e| {
+            matches!(
+                e,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            )
+        });
+        match chosen {
+            Some(e) => act(&e.id.0),
+            None if clicked && cfg!(target_os = "linux") => Some(Act::OpenApp),
+            None => None,
+        }
     }
 }

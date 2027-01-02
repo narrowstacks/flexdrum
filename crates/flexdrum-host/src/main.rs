@@ -88,10 +88,9 @@ fn init_log(config: &ConfigDir) {
         env_logger::Env::default().default_filter_or("info,mdns_sd=error"),
     );
     let _ = std::fs::create_dir_all(config.logs());
-    // The installer's calls leave the log of the host that runs.
-    if std::env::args().len() == 1
-        && let Ok(f) = std::fs::File::create(config.logs().join("host.log"))
-    {
+    // Those calls of an installer leave the log of the host that runs.
+    let ends = std::env::args().any(|a| a == "--stop-for-update" || a == "--uninstall");
+    if !ends && let Ok(f) = std::fs::File::create(config.logs().join("host.log")) {
         log.target(env_logger::Target::Pipe(Box::new(f)));
     }
     log.init();
