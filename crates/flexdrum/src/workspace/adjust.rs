@@ -325,7 +325,12 @@ impl Workspace {
         if same {
             return;
         }
-        self.refit(cx);
+        // The levels, curves and gray point of the FlexColor conversion cannot be fitted again:
+        // they can be a person's work in FlexColor.
+        let before = (e == EngineKind::Classic)
+            .then(|| self.docs[self.selected?].last_flexcolor(self.film).cloned())
+            .flatten();
+        self.refit_from(before, cx);
     }
 
     /// Keeps the engine as the one the film's kind (positive or negative) returns to.
@@ -337,8 +342,14 @@ impl Workspace {
         }
     }
 
-    /// Film type or engine changed: rebuild the setting from defaults and fit it to the image.
+    /// Film type changed: rebuild the setting from defaults and fit it to the image.
     pub(super) fn refit(&mut self, cx: &mut Context<Self>) {
+        self.refit_from(None, cx);
+    }
+
+    /// Film type or engine changed: takes the look of `before`, or without one rebuilds the
+    /// setting from defaults and fits it to the image.
+    fn refit_from(&mut self, before: Option<ImageSetting>, cx: &mut Context<Self>) {
         let Some(i) = self.selected else {
             self.refresh_menus(cx);
             cx.notify();
@@ -346,10 +357,9 @@ impl Workspace {
         };
         // Keep the orientation and gray mix the user chose.
         let old = self.docs[i].setting();
-        let mut s = develop::keep_orientation(
-            &old,
-            self.fit_doc(self.engine, workflow::default_setting(self.film), i),
-        );
+        let look = before
+            .unwrap_or_else(|| self.fit_doc(self.engine, workflow::default_setting(self.film), i));
+        let mut s = develop::keep_orientation(&old, look);
         develop::set_gray_mix(&mut s, develop::gray_mix(&old));
         if self.keep_roll(i, &old, &mut s) {
             self.status = t!("status-roll-other-output");

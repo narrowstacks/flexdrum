@@ -414,7 +414,8 @@ fn fit_negative(
 /// Highlight and Shadow from the region's histogram, with the setting's Auto % and cast choices
 /// (§I.3); Print and Flat get the film base (from the rebate when `hints` have it) and the
 /// region's density ranges, keeping exposure, balance, contrast, tone and crosstalk (a fit of the
-/// region alone leaves any roll).
+/// region alone leaves any roll). On a color negative the holder and open light in the region do
+/// not count ([`rebate::film_in`]).
 pub fn auto_correct(
     s: &ImageSetting,
     image: &Image,
@@ -445,26 +446,34 @@ fn auto_fit(
     roll: Option<negative::Roll>,
 ) -> ImageSetting {
     let mut out = s.clone();
+    let preview = image.downscale(1024);
+    // On other film, the holder looks the same as a dense sky or an unexposed edge.
+    let film_only = region
+        .filter(|_| film(s) == Film::ColorNegative)
+        .and_then(|r| rebate::film_in(&preview, r));
     match choice(s) {
         EngineChoice::Classic => match region {
             Some(r) => {
-                let area = crate::tone::crop(image, r).downscale(1024);
+                let area = match film_only {
+                    Some(px) => Image::from_interleaved(px.len(), px.concat()),
+                    None => crate::tone::crop(image, r).downscale(1024),
+                };
                 pipeline::auto_levels(&mut out.correction, &area);
             }
             None => {
-                let preview = image.downscale(1024);
                 let source = levels_source(&preview, film(s), hints);
                 pipeline::auto_levels(&mut out.correction, &source);
             }
         },
         EngineChoice::Modern(old) => {
-            let preview = image.downscale(1024);
             let owned;
             let hints = match region {
                 Some(r) => {
                     owned = FilmSample {
                         base: film_sample(&preview, hints).base,
-                        pictures: vec![crate::tone::patch(&preview, r)],
+                        pictures: vec![
+                            film_only.unwrap_or_else(|| crate::tone::patch(&preview, r)),
+                        ],
                     };
                     FitHints {
                         sample: Some(&owned),
@@ -496,7 +505,6 @@ fn auto_fit(
             let _ = set_choice(&mut out, &EngineChoice::Modern(p));
         }
         EngineChoice::Slide(old) => {
-            let preview = image.downscale(1024);
             let area = match region {
                 Some(r) => crate::tone::patch(&preview, r),
                 None => fit_area(&preview, hints),
@@ -3519,6 +3527,48 @@ mod tests {
         );
         assert_eq!(adjustments(&crop), a);
         assert_ne!(negative_params(&crop), negative_params(&neg));
+    }
+
+    /// A crop that takes in some of the holder gets the fit of the film in it, with every
+    /// conversion.
+    #[test]
+    fn auto_on_a_crop_leaves_the_holder_out() {
+        let film = negative_scan();
+        let mut scan = Image::from_interleaved(80, vec![40; 80 * 48 * 3]);
+        for y in 0..48 {
+            scan.data[y * 240..][..192].copy_from_slice(&film.data[y * 192..][..192]);
+        }
+        // Past the film, and up to where the light from it no longer spills.
+        let (with_holder, film_only) = ((0.0, 0.0, 0.9, 1.0), (0.0, 0.0, 0.76, 1.0));
+        for engine in [EngineKind::Classic, EngineKind::Print, EngineKind::Flat] {
+            let s = fit(default_setting(Film::ColorNegative), engine, &film, true).unwrap();
+            let auto = |r| auto_correct(&s, &scan, Some(r), FitHints::default());
+            let (a, b) = (auto(with_holder), auto(film_only));
+            match (negative_params(&a), negative_params(&b)) {
+                (Some(a), Some(b)) => {
+                    for c in 0..3 {
+                        assert!(
+                            (a.d_max[c] - b.d_max[c]).abs() < 0.05,
+                            "{engine:?} {a:?} {b:?}"
+                        );
+                        assert!(
+                            (a.d_min[c] - b.d_min[c]).abs() < 0.05,
+                            "{engine:?} {a:?} {b:?}"
+                        );
+                    }
+                }
+                _ => {
+                    for (a, b) in a
+                        .correction
+                        .highlight4()
+                        .iter()
+                        .zip(b.correction.highlight4())
+                    {
+                        assert!((a - b).abs() <= 128, "{a} {b}");
+                    }
+                }
+            }
+        }
     }
 
     /// Auto again on a strip gives the same fit, so the setting stays equal, roll id included.

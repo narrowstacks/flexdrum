@@ -110,13 +110,15 @@ For negatives, **Sample neutral** sets the color balance from a gray or white in
 
 **Auto** gives a scan its own fit, but the scan stays on its roll. To go back to the fit of the roll, select **Use roll fit**. If you change the conversion, the scan also stays on its roll. After a change from **Print** to **Flat**, click **Fit roll** to make a new fit for **Flat**. It keeps more of the darkest and lightest tones. The **FlexColor** conversion does not use the roll fit, but **Print** and **Flat** use it again when you change back.
 
+When you change back to **FlexColor**, the picture gets the last **FlexColor** settings that it had. These can be the levels and curves from the FlexColor file. To fit the levels again, click **Auto**.
+
 After a match, **Strength** sets how much of it applies. Changes that you make after the match stay. **Auto** and a new roll fit end the match, and then the slider goes away. **Compare with reference** shows the reference on the left of the viewer and the picture on the right. Move the divider to compare the same place in the two. Flexdrum does not save the reference, so after you close the picture, match it again to compare.
 
 **Export look as LUT** saves the color and tone of this develop as a .cube 3D LUT, for Resolve, Photoshop, darktable and other applications. A LUT does not contain sharpening or dust repair.
 
 ## Light
 
-**Exposure** and **Contrast** change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. A new preview already has this fit, so **Auto** does not change it. With **Print** and **Flat**, if a preview of one negative has only one crop, its scan keeps the fit of the preview. The colors then match the preview. Click **Auto** or **Reset** to fit that scan again on its own. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast, tone and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
+**Exposure** and **Contrast** change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. On color negatives, it ignores the film holder in the crop. A new preview already has this fit, so **Auto** does not change it. With **Print** and **Flat**, if a preview of one negative has only one crop, its scan keeps the fit of the preview. The colors then match the preview. Click **Auto** or **Reset** to fit that scan again on its own. The button then shows a check mark until the next change. **Auto** keeps your exposure, contrast, tone and color changes. On negatives, it fits the film base and the ranges. On color negatives, it also looks for the grays in the picture and makes them neutral. If the picture has no grays, a color cast can stay: use **Sample neutral** or the color sliders.
 
 With **Print**, on negatives and on positives, four more sliders change one part of the tones each. At 0 a slider changes nothing. A positive value makes its tones brighter, and a negative value makes them darker.
 
@@ -164,7 +166,7 @@ The levels change the picture first, and the curves then change the result. Thus
 
 With **FlexColor**, **Auto** sets Shadow and Highlight from the histogram of the selected crop. With **Print**, the conversion fits the picture before the levels. Thus the levels start at 0 and 255, and **Auto** keeps the levels that you set. **Sample neutral** gives all channels the same levels, because different levels would put a color cast back. A match to a reference removes the levels.
 
-When you change the conversion, the levels start again.
+When you change the conversion, the levels start again. A change back to **FlexColor** brings back its last levels.
 
 Select **Red**, **Green** or **Blue** to set the levels of one channel. The gray handle is then the **Neutral point**: it sets the gray of that channel. With **FlexColor**, the **Gray** picker sets the same value.
 

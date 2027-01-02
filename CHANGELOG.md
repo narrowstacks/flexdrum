@@ -4,6 +4,11 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- **Auto** on a crop of a color negative no longer makes the picture dark and blue when the crop shows some of the film holder ([#970](https://github.com/narrowstacks/flexdrum/issues/970)).
+- A change to **Print** or **Flat** and back to **FlexColor** now brings back the FlexColor levels, curves and gray point that the picture had. Before, they were lost ([#970](https://github.com/narrowstacks/flexdrum/issues/970)).
+
 ## [0.2.0] - 2027-01-01
 
 ### Before you update
