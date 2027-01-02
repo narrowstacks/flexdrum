@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Changed
+
+- Flexdrum saves a 3F several times faster after a scan. The file stays the same ([#961](https://github.com/narrowstacks/flexdrum/pull/961)).
+
 ### Fixed
 
 - **Auto** on a crop of a color negative no longer makes the picture dark and blue when the crop shows some of the film holder ([#970](https://github.com/narrowstacks/flexdrum/issues/970)).
