@@ -707,7 +707,8 @@ impl Workspace {
     }
 
     /// Starts a preview and scans its crops (or whole frame) as soon as it lands, for feeding
-    /// holder after holder. With "Detect frames after each preview" on, the detected frames.
+    /// holder after holder. With "Detect frames after each preview" on, the detected frames;
+    /// if detection finds none or is not sure, nothing (`detect_after_preview`).
     pub(super) fn preview_and_scan(&mut self, cx: &mut Context<Self>) {
         if !self.can_scan() {
             return;

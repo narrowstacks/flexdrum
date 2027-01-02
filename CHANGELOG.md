@@ -7,10 +7,15 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Added
 
 - A plugin for the Elgato Stream Deck puts commands, sliders, setups and the progress of a scan on its keys and dials. Flexdrum must run on the same computer. The **Stream Deck** help topic tells you how to get the plugin ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- New effect for the area not scanned yet: **Ridgelines** draws the rows that arrive as hills that roll out from the scan line. Select it in **Settings > View > Unscanned area** ([#983](https://github.com/narrowstacks/flexdrum/pull/983)).
 
 ### Changed
 
 - Flexdrum saves a 3F several times faster after a scan. The file stays the same ([#961](https://github.com/narrowstacks/flexdrum/pull/961)).
+
+### Fixed
+
+- **Preview and Scan** no longer scans the full frame when **Detect frames after each preview** is on and Flexdrum finds no frames or is not sure of them. It stops after the preview, and the status line tells you why ([#973](https://github.com/narrowstacks/flexdrum/issues/973)).
 
 ## [0.2.0] - 2027-01-01
 
