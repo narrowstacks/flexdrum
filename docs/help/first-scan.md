@@ -14,7 +14,7 @@ Until a scanner is connected, the **Scan** panel does not show the holder, the r
 ## Preview
 
 1. Put the film in a holder. Put the holder in the scanner.
-2. Click **Preview**. Flexdrum reads the code strip on the holder and finds the frames. Flexdrum measures the pictures on the film. Thus, a strip can have a different number of pictures than the name of the holder shows, for example four 6x4.5 pictures in the 60x60x3 holder.
+2. Click **Preview**. Flexdrum reads the code strip on the holder and finds the frames.
 3. The preview shows in the viewer. The **Holder** menu in the **Scan** panel shows the holder that Flexdrum found.
 
 If Flexdrum cannot read the holder, remove the holder and make sure that the code strip is clean. You can also select the frame manually in the **Holder** menu.
@@ -22,6 +22,8 @@ If Flexdrum cannot read the holder, remove the holder and make sure that the cod
 ## Crops
 
 Drag on the preview to add a crop. If there are no crops, Flexdrum scans the full frame. Each crop becomes one scan.
+
+**Detect Frames** adds a crop for each picture that it finds on the film. It measures the pictures, so a strip can have more or fewer pictures than the name of the holder shows. For example, you can put four 6x4.5 pictures in the 60x60x3 holder.
 
 To scan only some of the crops, hold Shift and click each crop on the preview. You can also hold Cmd (on a Mac) or Ctrl (on Windows and Linux) and click a crop in the filmstrip. A selected crop shows a check on the preview and its number in the accent color in the filmstrip. The **Scan** button then counts only the selected crops, and the **Crops** section shows, for example, "Scan: 2 of 3 crops". Click a selected crop again with Shift to remove it. To select all crops again, click **Select All** in the **Crops** section, or press Shift+Cmd+A on a Mac or Ctrl+Shift+A on Windows and Linux. After you click **Scan**, all crops are selected again.
 
