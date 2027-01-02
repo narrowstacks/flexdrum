@@ -98,11 +98,13 @@ mod imp {
 
     fn entries() -> Vec<(Vec<u8>, Entry)> {
         let mut out = Vec::new();
-        let mut first = std::ptr::null_mut();
-        // SAFETY: `first` gets a list that stays valid until freeifaddrs below.
-        if unsafe { libc::getifaddrs(&mut first) } != 0 {
+        let mut list = std::mem::MaybeUninit::uninit();
+        // SAFETY: writes the list's first entry to `list` when it succeeds.
+        if unsafe { libc::getifaddrs(list.as_mut_ptr()) } != 0 {
             return out;
         }
+        // SAFETY: it succeeded. The list stays valid until freeifaddrs below.
+        let first = unsafe { list.assume_init() };
         let mut next = first;
         while !next.is_null() {
             // SAFETY: a live entry of the list; its name is a C string.
