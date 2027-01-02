@@ -50,6 +50,7 @@ fn secrets_ignore_dashes_and_case_and_must_be_long() {
     assert!(Secret::parse("short-secret").is_none());
     assert_eq!(format!("{s:?}"), "Secret(..)");
     let h = RemoteHost {
+            wake: None,
         address: "scanpc".into(),
         secret: s,
     };
@@ -61,6 +62,7 @@ fn secrets_ignore_dashes_and_case_and_must_be_long() {
         ("[::1]:9000", "[::1]:9000"),
     ] {
         let h = RemoteHost {
+            wake: None,
             address: a.into(),
             secret: secret(),
         };

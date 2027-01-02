@@ -2443,8 +2443,13 @@ dependencies = [
  "flexdrum-imaging",
  "flextight",
  "flextight-remote",
+ "if-addrs",
+ "libc",
  "log",
+ "serde",
+ "serde_json",
  "spake2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2485,12 +2490,13 @@ dependencies = [
 
 [[package]]
 name = "flextight-remote"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-channel",
  "fff-format",
  "flextight",
  "getrandom 0.4.4",
+ "if-addrs",
  "log",
  "mdns-sd",
  "serde",

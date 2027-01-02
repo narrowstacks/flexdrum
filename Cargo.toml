@@ -19,7 +19,7 @@ flexdrum-pool = { path = "crates/flexdrum-pool", version = "0.1.0" }
 flexdrum-library = { path = "crates/flexdrum-library" }
 flexdrum-acquisition = { path = "crates/flexdrum-acquisition" }
 flexdrum-session = { path = "crates/flexdrum-session" }
-flextight-remote = { path = "crates/flextight-remote", version = "0.2.0" }
+flextight-remote = { path = "crates/flextight-remote", version = "0.3.0" }
 flexdrum-update = { path = "crates/flexdrum-update" }
 thiserror = "2"
 log = "0.4"

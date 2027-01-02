@@ -4,12 +4,16 @@
 //! pairing live in the MIT crate [`flextight_remote`], re-exported here; the host stays here.
 //! Design and protocol: docs/roadmap/network-scanning.md.
 
+pub mod computer;
+pub mod control;
 mod held;
 pub mod host;
+pub mod serve;
+pub mod startup;
 
 pub use flextight_remote::{
     ClientId, DEFAULT_PORT, MIN_SECRET, RemoteHost, Secret, client, compat, discovery, pairing,
-    socket_address, update, wire,
+    socket_address, update, wake, wire,
 };
 
 #[cfg(test)]

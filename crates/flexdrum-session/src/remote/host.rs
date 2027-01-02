@@ -31,7 +31,7 @@ use super::wire::{
     self, HEARTBEAT, Intent, LinkError, Opener, Outgoing, RowsSent, Sealer, ToClient, ToHost,
     WireEvent,
 };
-use super::{ClientId, Secret};
+use super::{ClientId, Secret, wake::Mac};
 use crate::{Command, Event, HostFirmware, LiveTarget, RowBand, Session, Source, Step, StepError};
 
 /// The longest a host waits for a canceled scan to stop before taking the next client anyway.
@@ -107,11 +107,35 @@ struct Inner {
     stop: AtomicBool,
     /// Connections in their hello or handshake.
     pending: AtomicUsize,
-    pairing: Mutex<Option<PairingMode>>,
+    pairing: Mutex<Pairing>,
     /// An update of this flexctl is running.
     updating: AtomicBool,
     /// Held while a search has the scanner open: one at a time.
     looking: Mutex<()>,
+}
+
+/// The pairing mode, if one was started, and how many were before it: an attempt that outlives
+/// its mode must not touch the next one.
+#[derive(Default)]
+struct Pairing {
+    nth: u64,
+    mode: Option<PairingMode>,
+}
+
+impl Pairing {
+    /// The mode that attempt `nth` belongs to, while it is still the one that runs.
+    fn of(&mut self, nth: u64) -> Option<&mut PairingMode> {
+        self.mode.as_mut().filter(|_| self.nth == nth)
+    }
+}
+
+/// What the scanner of this host does now.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Activity {
+    /// A preview, a scan or another step that moves the scanner runs, or a batch has more to scan.
+    pub busy: bool,
+    /// How far that step is, 0 to 1.
+    pub fraction: f32,
 }
 
 /// Where the session's events go (the client's writer, the finisher, a drain, or nowhere), and
@@ -126,6 +150,40 @@ struct Route {
     scanner: Option<Model>,
     /// The scanner that the last search found; None when it found none, or tells only its family.
     found: Option<Model>,
+    /// The last search ended, with or without a scanner.
+    searched: Option<bool>,
+    activity: Activity,
+}
+
+impl Route {
+    /// Follows what the scanner does in the session's events.
+    fn note_activity(&mut self, e: &Event) {
+        match e {
+            Event::JobStarted { .. } => {
+                self.activity = Activity {
+                    busy: true,
+                    fraction: 0.0,
+                }
+            }
+            Event::Progress { fraction, .. } => {
+                self.activity = Activity {
+                    busy: true,
+                    fraction: *fraction,
+                }
+            }
+            Event::Idle
+            | Event::Connected { .. }
+            | Event::Disconnected { .. }
+            | Event::Error { .. } => self.activity = Activity::default(),
+            _ => {}
+        }
+    }
+
+    fn note_search(&mut self, found: &flextight::discovery::Discovery) {
+        let first = found.candidates.first();
+        self.found = first.and_then(|c| c.exact_model());
+        self.searched = Some(first.is_some());
+    }
 }
 
 struct Slot {
@@ -160,10 +218,11 @@ impl Host {
         config.hold.spill.remove_stale();
         let (session, events) = Session::start_with(config.sim_speed.clone());
         session.send(Command::SetFirmwareRoot(config.firmware.clone()));
-        let pairing = config
-            .pairing
-            .clone()
-            .map(|code| PairingMode::new(code, Instant::now(), PAIR_WINDOW));
+        let pairing = Pairing {
+            nth: 0,
+            mode: (config.pairing.clone())
+                .map(|code| PairingMode::new(code, Instant::now(), PAIR_WINDOW)),
+        };
         let inner = Arc::new(Inner {
             pairing: Mutex::new(pairing),
             held: Mutex::new(Store::new(config.hold.clone())),
@@ -183,6 +242,7 @@ impl Host {
             .spawn(move || {
                 while let Ok(e) = events.recv_blocking() {
                     let mut route = pump.route.lock().unwrap();
+                    route.note_activity(&e);
                     match &e {
                         Event::JobStarted { job } => route.job = Some(*job),
                         Event::Scanned { job, .. } | Event::JobFailed { job, .. }
@@ -194,6 +254,7 @@ impl Host {
                         Event::Connected { model, .. } => {
                             route.needs_firmware = false;
                             route.found = model.or(route.found);
+                            route.searched = Some(true);
                         }
                         Event::Error {
                             during: Step::Connect,
@@ -280,8 +341,7 @@ impl Host {
                 return;
             }
             let found = flextight::discover(&[&ScsiSource]);
-            let model = found.candidates.first().and_then(|c| c.exact_model());
-            inner.route.lock().unwrap().found = model;
+            inner.route.lock().unwrap().note_search(&found);
         });
     }
 
@@ -297,9 +357,44 @@ impl Host {
 
     /// Whether the host is in pairing mode, and how it ended.
     pub fn pairing(&self) -> PairingStatus {
-        match self.inner.pairing.lock().unwrap().as_mut() {
+        match self.inner.pairing.lock().unwrap().mode.as_mut() {
             Some(p) => p.status(Instant::now()),
             None => PairingStatus::Off,
+        }
+    }
+
+    /// Starts pairing mode with `code` for [`PAIR_WINDOW`]. A mode that is still open ends, and
+    /// its code with it.
+    pub fn start_pairing(&self, code: PairingCode) {
+        let mut p = self.inner.pairing.lock().unwrap();
+        *p = Pairing {
+            nth: p.nth + 1,
+            mode: Some(PairingMode::new(code, Instant::now(), PAIR_WINDOW)),
+        };
+    }
+
+    /// Whether the last search found a scanner. None before the first search ends.
+    pub fn has_scanner(&self) -> Option<bool> {
+        match self.inner.config.source {
+            HostSource::Simulator => Some(true),
+            HostSource::Scanner => self.inner.route.lock().unwrap().searched,
+        }
+    }
+
+    /// The scanner did not connect for want of its firmware.
+    pub fn needs_firmware(&self) -> bool {
+        self.inner.route.lock().unwrap().needs_firmware
+    }
+
+    /// What the scanner does now, also for a client whose connection dropped.
+    pub fn activity(&self) -> Activity {
+        let (now, job) = {
+            let route = self.inner.route.lock().unwrap();
+            (route.activity, route.job.is_some())
+        };
+        Activity {
+            busy: now.busy || job || self.inner.finishing.lock().unwrap().is_some(),
+            ..now
         }
     }
 
@@ -397,7 +492,8 @@ impl Inner {
             Err(None) => return sealer.shutdown(),
         }
         log::info!("serving {peer} (client {id:?})");
-        let lost = self.serve(id, &features, sealer, opener);
+        let mac = (stream.local_addr().ok()).and_then(|a| super::computer::mac_of(a.ip()));
+        let lost = self.serve(id, &features, mac, sealer, opener);
         if let Some(lost) = lost {
             self.finish(id, lost);
         }
@@ -446,9 +542,13 @@ impl Inner {
 
     /// One pairing attempt by `peer`; the connection closes after it either way.
     fn pair(&self, stream: &TcpStream, peer: SocketAddr, until: Instant) {
-        let begun = match self.pairing.lock().unwrap().as_mut() {
-            Some(p) => p.begin(Instant::now()),
-            None => Err(wire::HELLO_NOT_PAIRING),
+        let (nth, begun) = {
+            let mut p = self.pairing.lock().unwrap();
+            let begun = match p.mode.as_mut() {
+                Some(p) => p.begin(Instant::now()),
+                None => Err(wire::HELLO_NOT_PAIRING),
+            };
+            (p.nth, begun)
         };
         let code = match begun {
             Ok(code) => code,
@@ -459,7 +559,7 @@ impl Inner {
             }
         };
         let charge = || {
-            if let Some(p) = self.pairing.lock().unwrap().as_mut() {
+            if let Some(p) = self.pairing.lock().unwrap().of(nth) {
                 p.charge();
             }
         };
@@ -468,7 +568,7 @@ impl Inner {
         let settled = std::cell::Cell::new(false);
         let finish = |paired: bool| {
             settled.set(true);
-            if let Some(p) = self.pairing.lock().unwrap().as_mut() {
+            if let Some(p) = self.pairing.lock().unwrap().of(nth) {
                 p.finish(paired.then_some(peer));
             }
         };
@@ -554,6 +654,7 @@ impl Inner {
         &self,
         id: ClientId,
         features: &[String],
+        mac: Option<Mac>,
         mut sealer: Sealer,
         mut opener: Opener,
     ) -> Option<Lost> {
@@ -564,6 +665,7 @@ impl Inner {
             info: Some(self.config.info.clone()),
             features: compat::features(),
             firmware: self.firmware_report(None),
+            mac,
         };
         if sealer.send(&welcome, &[]).is_err() {
             return None;
@@ -706,8 +808,7 @@ impl Inner {
                     let _one = self.looking.lock().unwrap();
                     flextight::discover_rescanning(Prompt::Never)
                 };
-                self.route.lock().unwrap().found =
-                    found.candidates.first().and_then(|c| c.exact_model());
+                self.route.lock().unwrap().note_search(&found);
                 match found.candidates.into_iter().next() {
                     Some(c) => {
                         self.route.lock().unwrap().scanner = Some(c.model);
