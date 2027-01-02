@@ -6,7 +6,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
-- A plugin for the Elgato Stream Deck puts commands, sliders, setups and the progress of a scan on its keys and dials. Flexdrum must run on the same computer. The **Stream Deck** help topic tells you how to get the plugin ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+- A plugin for the Elgato Stream Deck puts commands, sliders, setups and the progress of a scan on its keys and dials. Flexdrum must run on the same computer. The **Stream Deck** help topic tells you how to get the plugin ([#986](https://github.com/narrowstacks/flexdrum/pull/986)).
 - New effect for the area not scanned yet: **Ridgelines** draws the rows that arrive as hills that roll out from the scan line. Select it in **Settings > View > Unscanned area** ([#983](https://github.com/narrowstacks/flexdrum/pull/983)).
 
 ### Changed
