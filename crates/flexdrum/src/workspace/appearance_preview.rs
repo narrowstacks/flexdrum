@@ -13,6 +13,7 @@ use gpui_kit::*;
 use super::LiveEffect;
 use super::fx::{BURST_LIFE, Burst};
 use super::live::{LiveDraw, Orientation, draw_live};
+use super::ridgelines;
 use crate::icons::IconName;
 use crate::render;
 use crate::theme::{Palette, Style, effects, icon, palette};
@@ -273,6 +274,12 @@ impl Render for AppearancePreview {
                 jump: BAND_SECONDS / SWEEP_SECONDS,
             })
             .collect();
+        // The rows of the bands that landed in this pass, as the real scan keeps them.
+        let history: Vec<_> = (0..=landed as i32)
+            .map(|k| band(k as f32))
+            .filter(|&at| effect == LiveEffect::Ridgelines && clock - at < ridgelines::LIFE + 1.0)
+            .map(|at| (at, self.row_tint((at - pass) / SWEEP_SECONDS)))
+            .collect();
         let tint = self.row_tint(fraction);
         let draw = LiveDraw {
             orientation: Orientation::default(),
@@ -291,7 +298,7 @@ impl Render for AppearancePreview {
             frame: None,
             tint: &tint,
             bursts: &bursts,
-            history: &[],
+            history: &history,
         };
         let layers = draw_live(&draw, &p, (0., 0., PICTURE_W, PICTURE_H));
         if !still {
