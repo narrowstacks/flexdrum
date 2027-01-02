@@ -8,9 +8,11 @@
 //! 2. Background: open light (no film), the film's rebate (a negative's base, or the dense
 //!    unexposed base of slide film) and the holder mask. Everything else is picture.
 //! 3. The pictures' extent across the film from the column profile of picture pixels, then the
-//!    frames along it from the row profile: gaps are rows of background across the whole
-//!    width. The holder's nominal frame size, when known, splits frames whose gap does not show
-//!    and joins halves of a frame split by a dark band.
+//!    frames along it. A strip says itself how long its pictures are ([`strip`]), whatever the
+//!    holder is named for. Where it does not (one picture, or no clear answer), frames come from
+//!    the row profile: gaps are rows of background across the whole width, and the holder's
+//!    nominal frame size, when known, splits frames whose gap does not show and joins halves of a
+//!    frame split by a dark band.
 //! 4. Each frame's four edges at sub-pixel precision (the step in transmittance, located by
 //!    its centroid), a robust line through each; skew from the edges' angles. Frames on one strip
 //!    share the strip's skew.
@@ -25,6 +27,7 @@
 use crate::density::{self, DensityScale};
 use crate::helpers::{Pages, percentile};
 use crate::image::Image;
+use crate::strip;
 
 /// Long side of the work copy, pixels.
 pub const WORK_SIDE: usize = 1400;
@@ -168,46 +171,49 @@ impl Map {
             let dense = d.iter().filter(|p| mean(p) > 2.2).count();
             dense * 6 > d.len()
         });
-        let mut e = Pages::<f32>::zeroed(d.len());
-        if positive {
+        let rebate = if positive {
             // Slide rebate and the holder mask are the densest things on the film.
             let mut m: Vec<f32> = d.iter().filter(|p| !open(p)).map(mean).collect();
-            let rebate = percentile(&mut m, 0.97).unwrap_or(3.0);
-            let floor = (rebate - 0.45).max(1.4);
-            for (e, p) in e.iter_mut().zip(d.iter()) {
-                *e = if open(p) {
-                    0.0
-                } else {
-                    (floor - mean(p)).max(0.0)
-                };
-            }
+            [percentile(&mut m, 0.97).unwrap_or(3.0); 3]
         } else {
-            let base = negative_base(&d, w);
-            for (e, p) in e.iter_mut().zip(d.iter()) {
-                *e = if open(p) || mean(p) > 2.5 {
-                    0.0
-                } else {
-                    let dist = (0..3).map(|c| (p[c] - base[c]).abs()).fold(0.0, f32::max);
-                    (dist - BASE_TOL).max(0.0)
-                };
-            }
-        }
+            negative_base(&d, w)
+        };
         drop(d);
+        let mut map = Map {
+            w,
+            h,
+            sx: opts.size_cm.0 / w as f32,
+            sy: opts.size_cm.1 / h as f32,
+            e: Pages::<f32>::zeroed(t.len()),
+            t,
+            pic: Vec::new(),
+        };
+        map.classify(positive, rebate);
+        (map, positive)
+    }
+
+    /// Tells picture from background, given the density of the film's rebate.
+    fn classify(&mut self, positive: bool, rebate: [f32; 3]) {
+        let mean = |p: &[f32; 3]| (p[0] + p[1] + p[2]) / 3.0;
+        let open = |p: &[f32; 3]| p.iter().all(|&x| x < OPEN_D);
+        let floor = (mean(&rebate) - 0.45).max(1.4);
+        for (e, t) in self.e.iter_mut().zip(self.t.iter()) {
+            let p = &t.map(|x| density::from_transmittance(x).clamp(0.0, 4.0));
+            *e = if open(p) {
+                0.0
+            } else if positive {
+                (floor - mean(p)).max(0.0)
+            } else if mean(p) > 2.5 {
+                0.0
+            } else {
+                let dist = (0..3).map(|c| (p[c] - rebate[c]).abs()).fold(0.0, f32::max);
+                (dist - BASE_TOL).max(0.0)
+            };
+        }
         // Mixed pixels where dense film meets open light look like picture; an opening (3x3
         // erosion, then dilation) drops such lines, two pixels thin at most.
-        let pic = open3(&e.iter().map(|&v| v > 0.0).collect::<Vec<_>>(), w, h);
-        (
-            Map {
-                w,
-                h,
-                sx: opts.size_cm.0 / w as f32,
-                sy: opts.size_cm.1 / h as f32,
-                t,
-                e,
-                pic,
-            },
-            positive,
-        )
+        let pic: Vec<bool> = self.e.iter().map(|&v| v > 0.0).collect();
+        self.pic = open3(&pic, self.w, self.h);
     }
 
     fn pic(&self, x: usize, y: usize) -> bool {
@@ -403,7 +409,7 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
     if image.width < 8 || image.height < 8 {
         return Detection::default();
     }
-    let (map, positive) = Map::build(image, opts);
+    let (mut map, positive) = Map::build(image, opts);
     // Across: where pictures are, over the whole length.
     let cols = smooth(&map.col_profile(0, map.h), 1);
     let bridge_x = (map.w / 30).max(2);
@@ -413,20 +419,48 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
             positive,
         };
     };
-    // Along: frames between gaps.
+    // Along: the strip's own evidence of how long its pictures are beats a holder that says
+    // otherwise.
+    let width = (x1 - x0) as f32 * map.sx;
+    let usual: Vec<f32> = formats_as_wide(width)
+        .map(|f| f.0)
+        .chain(opts.nominal_cm)
+        .map(|f| f.1)
+        .collect();
+    let strip = strip::divide(
+        &strip::Film {
+            t: &map.t,
+            width: map.w,
+            cols: (x0, x1),
+            pixel: (map.sx, map.sy),
+            positive,
+        },
+        &usual,
+        opts.nominal_cm.map(|n| n.1),
+    );
+    if let Some(s) = &strip {
+        map.classify(positive, s.rebate);
+    }
     // Unsmoothed: a gap may be only a few pixels long.
     let rows = map.row_profile(x0, x1);
-    let mut segs = runs(&rows, 0.35, 0.12);
-    // The strip's own evidence of its format beats a holder that says otherwise.
-    let format = format_of_strip(&segs, (x1 - x0) as f32 * map.sx, map.sy, opts.nominal_cm);
-    let nominal_cm = format
-        .or(opts.nominal_cm)
-        .filter(|n| n.0 > 0.0 && n.1 > 0.0);
-    let nominal = nominal_cm.map(|(a, b)| (a / map.sx, b / map.sy));
-    segs = merge_and_split(segs, &rows, nominal.map(|n| n.1), map.sy);
+    // The length the pictures share, where the strip shows the whole of them.
+    let mut shared = None;
+    let (segs, nominal_cm) = if let Some(s) = strip {
+        let (size, whole) = size_on_strip(&s, width, map.sy, opts.nominal_cm);
+        shared = whole.then_some(s.length);
+        (s.runs, Some(size))
+    } else {
+        let segs = runs(&rows, 0.35, 0.12);
+        let nominal = format_of_strip(&segs, width, map.sy, opts.nominal_cm)
+            .or(opts.nominal_cm)
+            .filter(|n| n.0 > 0.0 && n.1 > 0.0);
+        let along = nominal.map(|n| n.1 / map.sy);
+        (merge_and_split(segs, &rows, along, map.sy), nominal)
+    };
     let mut frames: Vec<FoundFrame> = Vec::new();
     let mut edges: Vec<Option<f32>> = Vec::new();
     let mut support: Vec<[f32; 4]> = Vec::new();
+    let mut ends: Vec<(f32, f32)> = Vec::new();
     for &(y0, y1) in &segs {
         let cols = smooth(&map.col_profile(y0, y1), 1);
         let Some(span) = main_span(&cols, bridge_x) else {
@@ -438,15 +472,29 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
         frames.push(f);
         edges.push(skew);
         support.push(sides);
+        ends.push((y0 as f32 * map.sy, y1 as f32 * map.sy));
     }
     share_strip_skew(&mut frames, &edges);
+    // The fitted edges place a picture's ends better than the strip's division does.
+    if let Some(length) = &mut shared {
+        let mut fitted: Vec<f32> = frames.iter().map(|f| f.size.1).collect();
+        let mid = percentile(&mut fitted, 0.5).unwrap_or(*length);
+        let same = fitted.iter().filter(|l| (**l / mid - 1.0).abs() < 0.015);
+        if same.count() * 2 > fitted.len() && (mid / *length - 1.0).abs() < 0.06 {
+            *length = mid;
+        }
+        for (f, ends) in frames.iter_mut().zip(&ends) {
+            use_strip_ends(f, *ends, *length);
+        }
+    }
     recover_open_sides(&map, positive, &mut frames, &mut support, nominal_cm);
-    align_strip_sides(&mut frames);
+    align_strip_sides(&mut frames, shared.and(nominal_cm).map(|n| n.0));
     let typical = nominal_cm.map(|n| n.1).or_else(|| {
         let mut l: Vec<f32> = frames.iter().map(|f| f.size.1).collect();
         (l.len() >= 3).then(|| percentile(&mut l, 0.5)).flatten()
     });
-    if let Some(len) = typical {
+    // On a strip that shows the whole length, a shorter picture is cut off by the film's end.
+    if let Some(len) = typical.filter(|_| shared.is_none()) {
         // A holder that expects more than what was found says less for the frame than a strip
         // whose own pictures do.
         let keep = if opts.nominal_cm.is_some() { 0.5 } else { 0.7 };
@@ -457,8 +505,100 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
             f.confidence *= size_fit(f.size, n);
         }
     }
+    if let Some(length) = shared {
+        trust_alike(&mut frames, (nominal_cm.map(|n| n.0), length));
+    }
     add_blank_frames(&mut frames);
     Detection { frames, positive }
+}
+
+/// The formats that a picture `width` cm across may have: a dark side can hide part of it, but
+/// not most of it.
+fn formats_as_wide(width: f32) -> impl Iterator<Item = &'static ((f32, f32), (f32, f32))> {
+    FORMATS
+        .iter()
+        .filter(move |f| (0.5..1.05).contains(&(width / f.0.0)))
+}
+
+/// The size of the pictures on a divided strip, and whether the strip shows their whole length:
+/// a camera format's where one fits, else as measured.
+fn size_on_strip(
+    strip: &strip::Strip,
+    width: f32,
+    sy: f32,
+    given: Option<(f32, f32)>,
+) -> ((f32, f32), bool) {
+    let length = strip.length;
+    let mut pitch: Vec<f32> = strip
+        .runs
+        .windows(2)
+        .map(|r| (r[1].0 - r[0].0) as f32 * sy)
+        .collect();
+    let least = pitch.iter().copied().fold(f32::MAX, f32::min);
+    // With an unexposed picture between, the distance says nothing about the length.
+    pitch.retain(|p| *p < length * 1.9);
+    let usual = percentile(&mut pitch, 0.5).unwrap_or(0.0);
+    let off = |f: &(f32, f32)| (length / f.1 - 1.0).abs();
+    // Spaced much wider than its length allows, it is a longer picture cut short.
+    let format = formats_as_wide(width)
+        .filter(|(f, room)| usual <= f.1 + room.1 * 1.3)
+        .map(|f| f.0)
+        .filter(|f| off(f) < 0.05)
+        .min_by(|a, b| off(a).total_cmp(&off(b)));
+    if let Some(f) = format {
+        return (f, true);
+    }
+    // No camera's length, but spaced as one's: a dark band hides part of each.
+    let cut = format_of_strip(&strip.runs, width, sy, None)
+        .or(given)
+        .filter(|f| (0.6..1.0 - FORMAT_TOL).contains(&(length / f.1)) && least > f.1);
+    match cut {
+        Some(f) => (f, false),
+        None => ((width, length), true),
+    }
+}
+
+/// A picture whose fitted ends do not give it the strip's `length`, while the `ends` the strip
+/// was divided at do, gets those: the fit followed detail in the picture, or stopped at a part
+/// as clear as the base. One that the film's end cuts off gets them where the fit lost more.
+fn use_strip_ends(f: &mut FoundFrame, ends: (f32, f32), length: f32) {
+    let divided = ends.1 - ends.0;
+    let tol = length * 0.03;
+    let fits = if divided < length - tol {
+        f.size.1 > divided - tol
+    } else {
+        (f.size.1 - length).abs() < tol
+    };
+    if fits || divided > length + tol {
+        return;
+    }
+    let half = f.size.1 / 2.0 * f.skew_deg.to_radians().cos();
+    let (top, bottom) = (f.center.1 - half, f.center.1 + half);
+    f.move_side(Side::Top, top - ends.0);
+    f.move_side(Side::Bottom, ends.1 - bottom);
+}
+
+/// A picture as long as its strip's others, in line with them and of the camera's `width` (when
+/// known), is a sure find even where one of its sides shows poorly.
+fn trust_alike(frames: &mut [FoundFrame], (width, length): (Option<f32>, f32)) {
+    if frames.len() < 2 {
+        return;
+    }
+    let (s, c) = frames[0].skew_deg.to_radians().sin_cos();
+    let across = |f: &FoundFrame| f.center.0 * c + f.center.1 * s;
+    let middle = |v: &dyn Fn(&FoundFrame) -> f32| {
+        let mut v: Vec<f32> = frames.iter().map(v).collect();
+        percentile(&mut v, 0.5).unwrap_or(0.0)
+    };
+    let (width, line) = (width.unwrap_or(middle(&|f| f.size.0)), middle(&across));
+    for f in frames.iter_mut() {
+        let alike = (f.size.1 / length - 1.0).abs() < 0.03
+            && (f.size.0 / width - 1.0).abs() < 0.03
+            && (across(f) - line).abs() < width * 0.03;
+        if alike {
+            f.confidence = f.confidence.max(0.6);
+        }
+    }
 }
 
 /// Leaves out a thin dense line at the scan's border (the film's edge, the holder) that
@@ -890,17 +1030,24 @@ fn faint_edge(map: &Map, positive: bool, f: &FoundFrame, side: Side, reach: f32)
 }
 
 /// The pictures on one strip share the camera gate's width: with three or more frames, a frame
-/// whose side lies inside the others' (a dark picture edge) gets the strip's.
-fn align_strip_sides(frames: &mut [FoundFrame]) {
+/// whose side lies inside the others' (a dark picture edge) gets the strip's. With the strip's
+/// picture `width` known, the frames that have it say where the sides are, however few they are.
+fn align_strip_sides(frames: &mut [FoundFrame], width: Option<f32>) {
     if frames.len() < 3 {
         return;
     }
     // Side positions across, in each frame's own axes, relative to a common origin.
-    let theta = frames[0].skew_deg;
+    let whole = |f: &&FoundFrame| width.is_some_and(|w| (f.size.0 / w - 1.0).abs() < FORMAT_TOL);
+    let first_whole = frames.iter().find(whole);
+    let some = first_whole.is_some();
+    let theta = first_whole.unwrap_or(&frames[0]).skew_deg;
     let (s, c) = theta.to_radians().sin_cos();
     let across = |f: &FoundFrame| f.center.0 * c + f.center.1 * s;
-    let mut lefts: Vec<f32> = frames.iter().map(|f| across(f) - f.size.0 / 2.0).collect();
-    let mut rights: Vec<f32> = frames.iter().map(|f| across(f) + f.size.0 / 2.0).collect();
+    let (mut lefts, mut rights): (Vec<f32>, Vec<f32>) = frames
+        .iter()
+        .filter(|f| !some || whole(f))
+        .map(|f| (across(f) - f.size.0 / 2.0, across(f) + f.size.0 / 2.0))
+        .unzip();
     let (Some(l), Some(r)) = (percentile(&mut lefts, 0.5), percentile(&mut rights, 0.5)) else {
         return;
     };
@@ -1519,7 +1666,7 @@ mod tests {
         }
 
         impl Strip {
-            /// `35mm`, `120` or `single`, options `positive`, `bw`, `skew=D`, `darktop`,
+            /// `35mm`, `120`, `645` or `single`, options `positive`, `bw`, `skew=D`, `darktop`,
             /// `darkside`, `lostside`, `blank=I`, `pitch=CM`, `jitter` (uneven spacing).
             pub fn parse(spec: &str) -> (Strip, (f32, f32)) {
                 let mut p = spec.split(',');
@@ -1528,6 +1675,8 @@ mod tests {
                     "half" => ((3.222, 23.2), 3.5, (2.4, 1.8), 6, 1.9),
                     "pano" => ((3.222, 23.2), 3.5, (2.4, 6.5), 3, 6.9),
                     "120" => ((6.344, 18.85), 6.15, (5.6, 5.6), 3, 6.0),
+                    "645" => ((6.344, 18.85), 6.15, (5.6, 4.15), 4, 4.6),
+                    "35mm-wide" => ((6.344, 17.7), 3.5, (2.4, 3.6), 4, 3.8),
                     _ => ((6.344, 7.8), 6.15, (5.6, 6.8), 1, 7.0),
                 };
                 let opts: Vec<&str> = p.collect();
@@ -2034,6 +2183,115 @@ mod tests {
 
     /// Picture detail beside part of an edge (a quarter of the points, all at one end) does not
     /// tilt the line away from the edge.
+    /// Finds the pictures of `spec` in a holder named `holder`: all of them, whole, sure.
+    fn check_in(spec: &str, holder: &str) {
+        let (s, size) = strip(spec);
+        let img = render(size, 200.0, |x, y, c| s.at(x, y, c));
+        let d = detect(
+            &img,
+            &DetectOptions::for_film(size, s.positive, Some(holder), false),
+        );
+        let found: Vec<&FoundFrame> = d.pictures().collect();
+        let truth = s.truth();
+        assert_eq!(found.len(), truth.len(), "{spec} in {holder}: {found:#?}");
+        for (f, (c, want)) in found.iter().zip(&truth) {
+            let near = |a: f32, b: f32| (a - b).abs() < 0.1;
+            assert!(
+                near(f.center.1, c.1) && near(f.size.0, want.0) && near(f.size.1, want.1),
+                "{spec} in {holder}: {f:?} want {c:?} {want:?}"
+            );
+            assert!(f.confidence >= 0.5, "{spec} in {holder}: {f:?}");
+        }
+    }
+
+    #[test]
+    fn the_holder_does_not_set_how_many_pictures() {
+        for spec in [
+            "645",
+            "645,positive",
+            "645,bw",
+            "645,skew=1",
+            // Hardly any room between the pictures.
+            "645,pitch=4.2",
+            "645,positive,pitch=4.25",
+            "645,jitter",
+            "645,blank=1",
+            "645,blank=1,blank=2",
+        ] {
+            check_in(spec, "60x60x3");
+        }
+        check_in("120", "60x45");
+        check_in("120,positive", "60x90");
+        check_in("35mm-wide", "60x170");
+    }
+
+    #[test]
+    fn a_plain_band_does_not_cut_a_picture_in_two() {
+        let holders = [
+            ("60x90", (6.344, 9.8), (5.6, 8.4), 1, 0.0),
+            ("24x36x6", (3.222, 23.2), (2.4, 3.6), 6, 3.8),
+        ];
+        for (holder, size, pic, n, pitch) in holders {
+            let y0 = (size.1 - pitch * (n - 1) as f32 - pic.1) / 2.0;
+            let x0 = (size.0 - pic.0) / 2.0;
+            // The band is as clear as the base, or nearly. One of 1 cm in each picture of a strip
+            // is left out: it looks the same as a strip of shorter pictures.
+            for (band, over) in [
+                (0.15, 0.0),
+                (0.3, 0.0),
+                (1.0, 0.0),
+                (0.3, 0.12),
+                (1.0, 0.12),
+            ] {
+                if n > 1 && band > 0.5 {
+                    continue;
+                }
+                let img = render(size, 200.0, |x, y, c| {
+                    let base = [0.70, 0.40, 0.22][c];
+                    let at = (0..n).map(|i| y - y0 - pitch * i as f32);
+                    let Some(v) = at.into_iter().find(|v| (0.0..pic.1).contains(v)) else {
+                        return base;
+                    };
+                    if !(x0..x0 + pic.0).contains(&x) {
+                        return base;
+                    }
+                    let d = if (v - pic.1 / 2.0).abs() < band / 2.0 {
+                        over
+                    } else {
+                        0.9 + 0.5 * (x * 3.0 + v).sin()
+                    };
+                    base * 10f32.powf(-d)
+                });
+                let d = detect(
+                    &img,
+                    &DetectOptions::for_film(size, false, Some(holder), false),
+                );
+                let long: Vec<f32> = d.pictures().map(|f| f.size.1).collect();
+                assert!(
+                    long.len() == n && long.iter().all(|l| (l - pic.1).abs() < 0.1),
+                    "{holder}, band {band} cm, {over} over the base: {long:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn half_frames_in_a_full_frame_holder_stay_half_frames() {
+        check_in("half", "24x36x6");
+    }
+
+    #[test]
+    fn an_unexposed_picture_does_not_shift_a_strip_in_another_holder() {
+        let (s, size) = strip("645,blank=1");
+        let img = render(size, 200.0, |x, y, c| s.at(x, y, c));
+        let d = detect(
+            &img,
+            &DetectOptions::for_film(size, false, Some("60x60x3"), false),
+        );
+        let blank: Vec<bool> = d.frames.iter().map(|f| f.blank).collect();
+        assert_eq!(blank, [false, true, false, false], "{:#?}", d.frames);
+    }
+
     #[test]
     fn edge_line_ignores_detail_along_one_end() {
         let pts: Vec<(f32, f32)> = (0..160)

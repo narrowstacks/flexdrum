@@ -56,6 +56,7 @@ pub mod sharpness;
 pub mod slide;
 pub mod stocks;
 pub mod straighten;
+mod strip;
 pub mod tile;
 pub mod tone;
 pub mod verify;

@@ -300,8 +300,8 @@ impl SimDx {
 
 impl SimStrip {
     /// A strip by name, with the code of the holder it goes in: `35mm` (six 24x36 on the
-    /// 24x36x6 holder), `120` (three 6x6 on the 60x60x3 holder) or `single` (one 6x7 on the
-    /// 60x70 holder). Options follow after commas: `positive`, `bw`, `bwpos`, `skew=DEGREES`,
+    /// 24x36x6 holder), `120` (three 6x6 on the 60x60x3 holder), `645` (four 6x4.5 on that same
+    /// holder) or `single` (one 6x7 on the 60x70 holder). Options follow after commas: `positive`, `bw`, `bwpos`, `skew=DEGREES`,
     /// `blank=INDEX`, `pitch=CM` (frame spacing), e.g. `35mm,positive,skew=1.5`.
     ///
     /// `35mm-rebate` is four 35 mm frames on the 60x170 holder, so the whole width of the film
@@ -313,6 +313,7 @@ impl SimStrip {
             "35mm" => ("24x36x6", 0x770c, 3.5, (2.4, 3.6), 6, 3.8),
             "35mm-rebate" => ("60x170", 0x7708, 3.5, (2.4, 3.6), 4, 3.8),
             "120" => ("60x60x3", 0x770b, 6.15, (5.6, 5.6), 3, 6.0),
+            "645" => ("60x60x3", 0x770b, 6.15, (5.6, 4.15), 4, 4.6),
             "single" => ("60x70", 0x7603, 6.15, (5.6, 6.8), 1, 7.0),
             _ => return None,
         };

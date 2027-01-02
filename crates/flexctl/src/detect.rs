@@ -22,7 +22,7 @@ use crate::Result;
 pub struct SourceArgs {
     /// A 3F or TIFF to look at. Without it, --sim-strip is previewed in the simulator.
     input: Option<PathBuf>,
-    /// Preview a synthetic strip in the simulator instead: `35mm`, `120` or `single`, with
+    /// Preview a synthetic strip in the simulator instead: `35mm`, `120`, `645` or `single`, with
     /// options such as `35mm,positive,skew=1.5,blank=2` (see `SimStrip::parse`).
     #[arg(long, conflicts_with = "input")]
     sim_strip: Option<String>,

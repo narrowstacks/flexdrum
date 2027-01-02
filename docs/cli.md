@@ -224,7 +224,7 @@ The app, `flexctl` and the Python package read the `FLEXDRUM_SIM_*` variables th
 | Variable | Used by | Effect |
 |---|---|---|
 | `FLEXDRUM_SIM_IMAGE` | `scan --sim` | A 3F or TIFF file the simulator scans instead of its test chart. A warning and the chart are used if it cannot be read, and always from the Python package, which cannot read scan files. |
-| `FLEXDRUM_SIM_STRIP` | `scan --sim` | A synthetic strip in its own holder: `35mm`, `120` or `single`, then options: `positive`, `bw`, `bwpos`, `skew=DEGREES`, `blank=INDEX`, `pitch=CM`. Example: `35mm,positive,skew=1.5,blank=2`. `35mm-rebate` is four 35 mm frames in the 60x170 holder with the whole film width showing; add `dx=PART1-PART2` for a DX edge code and `dxframe=N` for the first picture's edge number (default 1). |
+| `FLEXDRUM_SIM_STRIP` | `scan --sim` | A synthetic strip in its own holder: `35mm`, `120`, `645` (four 6x4.5 pictures in the 60x60x3 holder) or `single`, then options: `positive`, `bw`, `bwpos`, `skew=DEGREES`, `blank=INDEX`, `pitch=CM`. Example: `35mm,positive,skew=1.5,blank=2`. `35mm-rebate` is four 35 mm frames in the 60x170 holder with the whole film width showing; add `dx=PART1-PART2` for a DX edge code and `dxframe=N` for the first picture's edge number (default 1). |
 | `FLEXDRUM_SIM_MODEL` | `scan --sim` | The simulated scanner, as `--sim-model`: `848` (the default), `photo`, `precision`, `precision2`, `precision3`, `progression`, `progression3`, or another model's name such as `x5`. |
 | `FLEXDRUM_SIM_COLD` | `scan --sim` | `1` starts an older scanner as after power-on, without its firmware. |
 | `FLEXDRUM_SIM_HOLDER` | `scan --sim` | The inserted holder by hex code, or `none`. |
@@ -625,7 +625,7 @@ are in cm from the top-left and can be passed straight to `scan --crop`.
 |---|---|
 | `--sim-strip SPEC` | With no `INPUT`, preview a synthetic strip in the simulator, for example `35mm,skew=1.5,blank=2`. Same syntax as `FLEXDRUM_SIM_STRIP`. |
 | `--margin MM` | Keep this much film base around each picture. Negative values trim into the picture. |
-| `--nominal WxH` | Nominal picture size across x along the film, mm (for example `24x36`). Default: from the frame name. |
+| `--nominal WxH` | Nominal picture size across x along the film, mm (for example `24x36`). Default: from the frame name. A strip that shows its own picture length overrules it. |
 | `--no-nominal` | Detect from pixels only. |
 | `--positive true\|false` | Slide film (dense rebate). Default: from the file's setting. |
 | `--dpi N` | Resolution of the input when its own is missing or wrong. |

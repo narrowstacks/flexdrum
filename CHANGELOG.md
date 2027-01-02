@@ -12,6 +12,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ### Changed
 
+- **Detect Frames** finds the pictures on a strip whatever holder the strip is in. For example, it finds four 6x4.5 pictures in the 60x60x3 holder, where it looked for three 6x6 pictures before ([#574](https://github.com/narrowstacks/flexdrum/issues/574)).
 - Flexdrum saves a 3F several times faster after a scan. The file stays the same ([#961](https://github.com/narrowstacks/flexdrum/pull/961)).
 
 ### Fixed
