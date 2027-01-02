@@ -14,7 +14,7 @@ Until a scanner is connected, the **Scan** panel does not show the holder, the r
 ## Preview
 
 1. Put the film in a holder. Put the holder in the scanner.
-2. Click **Preview**. Flexdrum reads the code strip on the holder and finds the frames.
+2. Click **Preview**. Flexdrum reads the code strip on the holder and finds the frames. Flexdrum measures the pictures on the film. Thus, a strip can have a different number of pictures than the name of the holder shows, for example four 6x4.5 pictures in the 60x60x3 holder.
 3. The preview shows in the viewer. The **Holder** menu in the **Scan** panel shows the holder that Flexdrum found.
 
 If Flexdrum cannot read the holder, remove the holder and make sure that the code strip is clean. You can also select the frame manually in the **Holder** menu.
