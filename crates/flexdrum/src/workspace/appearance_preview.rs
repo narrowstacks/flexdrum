@@ -291,6 +291,7 @@ impl Render for AppearancePreview {
             frame: None,
             tint: &tint,
             bursts: &bursts,
+            history: &[],
         };
         let layers = draw_live(&draw, &p, (0., 0., PICTURE_W, PICTURE_H));
         if !still {

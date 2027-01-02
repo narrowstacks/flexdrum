@@ -454,6 +454,7 @@ pub(in crate::workspace) fn live_effect_name(e: LiveEffect) -> String {
         LiveEffect::Shimmer => t!("prefs-viewer-live-shimmer"),
         LiveEffect::Aurora => t!("prefs-viewer-live-aurora"),
         LiveEffect::Embers => t!("prefs-viewer-live-embers"),
+        LiveEffect::Ridgelines => t!("prefs-viewer-live-ridgelines"),
     }
 }
 

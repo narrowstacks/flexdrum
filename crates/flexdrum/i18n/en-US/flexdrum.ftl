@@ -856,6 +856,7 @@ prefs-viewer-live-blur = Blur
 prefs-viewer-live-shimmer = Shimmer
 prefs-viewer-live-aurora = Aurora
 prefs-viewer-live-embers = Embers
+prefs-viewer-live-ridgelines = Ridgelines
 prefs-viewer-quality-auto = Auto
 prefs-viewer-quality-light = Light
 prefs-viewer-quality-full = Full

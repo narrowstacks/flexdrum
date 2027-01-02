@@ -415,6 +415,112 @@ pub fn line_segments(
         .collect()
 }
 
+/// Seconds a ridge takes to roll out and fade.
+pub const RIDGE_LIFE: f32 = 5.2;
+
+/// One ridge. They are drawn from the scan line outward, so a near one hides those behind it.
+pub struct Ridge {
+    /// Where the crest is at evenly spaced places along the line (fraction of the scan).
+    pub crest: Vec<f32>,
+    pub colors: Vec<[f32; 3]>,
+    pub body: [f32; 3],
+    pub alpha: f32,
+    pub width: f32,
+}
+
+/// Ridgelines: every 0.26 s the newest row leaves the scan line as a curve, high where the row
+/// is bright. The scan line is the horizon: the curves roll out from it, growing and spreading
+/// apart as they come closer, like flying over hills.
+pub fn ridgelines(
+    t: f32,
+    boost: f32,
+    history: &[(f32, Vec<[f32; 3]>)],
+    f: f32,
+    down: f32,
+    accent: [f32; 3],
+) -> Vec<Ridge> {
+    const SLOT: f32 = 0.26;
+    const POINTS: usize = 60;
+    let Some(first) = history.first() else {
+        return Vec::new();
+    };
+    if down <= 0.0 {
+        return Vec::new();
+    }
+    let reach = (down * 0.75).min(480.0);
+    // The row as it was at a moment, eased from one band to the next.
+    let row = |at: f32| -> Vec<[f32; 3]> {
+        let i = history.partition_point(|(b, _)| *b <= at);
+        let new = &history[i.saturating_sub(1)];
+        let old = &history[i.saturating_sub(2)];
+        let k = ((at - new.0) / 0.35).clamp(0.0, 1.0);
+        (0..=POINTS)
+            .map(|p| {
+                // Averaged over its neighbors, so grain and dust do not make spikes.
+                let u = p as f32 / POINTS as f32;
+                let mut c = [0.0; 3];
+                for (j, w) in [(-2.0, 0.1), (-1.0, 0.2), (0.0, 0.4), (1.0, 0.2), (2.0, 0.1)] {
+                    let v = u + j / 80.0;
+                    let m = mix(tint_at(&old.1, v, accent), tint_at(&new.1, v, accent), k);
+                    for q in 0..3 {
+                        c[q] += w * m[q];
+                    }
+                }
+                c
+            })
+            .collect()
+    };
+    let now = (t / SLOT).floor() as i64;
+    let mut out = Vec::new();
+    for s in now - (RIDGE_LIFE / SLOT) as i64..=now {
+        let born = s as f32 * SLOT;
+        let age = t - born;
+        if born < first.0 || !(0.0..RIDGE_LIFE).contains(&age) {
+            continue;
+        }
+        let life = age / RIDGE_LIFE;
+        // Slow at the horizon, faster as it comes closer.
+        let far = 0.35 * life + 0.65 * life.powf(1.9);
+        let amp = (14.0 + 92.0 * far) * (age / 0.9).min(1.0) * (1.0 + 0.1 * boost * (1.0 - life));
+        let colors = row(born);
+        let luma = |c: [f32; 3]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+        let (lo, hi) = colors
+            .iter()
+            .map(|&c| luma(c))
+            .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v), h.max(v)));
+        // Flat rows stay low hills; contrast is stretched up to a limit.
+        let gain = 1.0 / (hi - lo).max(0.25);
+        let crest = colors
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
+                let u = i as f32 / POINTS as f32;
+                let sway = 0.05 * (TAU * (u * 2.0 + t * 0.12 + s as f32 * 0.07)).sin();
+                let edge = (u.min(1.0 - u) / 0.08).min(1.0);
+                let h = ((luma(c) - lo) * gain + 0.06 + sway) * (0.8 + 0.2 * edge);
+                f + (far * reach + amp * 0.35 - h * amp) / down
+            })
+            .collect();
+        let fade = ((1.0 - life) / 0.45).min(1.0) * (age / 0.5).min(1.0);
+        out.push(Ridge {
+            crest,
+            body: glow_color(average(&colors).unwrap_or(accent), accent),
+            colors: colors
+                .iter()
+                .map(|&c| {
+                    let l = ((luma(c) - lo) * gain).clamp(0.0, 1.0);
+                    let g = mix(vivid(c), vivid(accent), 0.15);
+                    whiten(g.map(|v| v * (0.55 + 0.45 * l)), 0.25 * l * (1.0 - life))
+                })
+                .collect(),
+            alpha: fade,
+            width: 0.9 + 1.5 * far,
+        });
+    }
+    out.reverse();
+    out
+}
+
 /// Strength of the glow behind the line, on the rows just developed (0..1).
 pub fn develop_flash(boost: f32) -> f32 {
     0.05 + 0.15 * boost.clamp(0.0, 1.0)

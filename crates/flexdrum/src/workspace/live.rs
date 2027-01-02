@@ -55,6 +55,14 @@ fn lag_step(late: u32, gap: Duration, interval: Duration, auto_full: bool) -> (u
     }
 }
 
+/// Demo only: slows the effects' clock (FLEXDRUM_FX_RATE=0.25), so a slow capture can be sped up.
+fn demo_rate() -> f32 {
+    std::env::var("FLEXDRUM_FX_RATE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1.0)
+}
+
 /// Segments of the reactive scan line.
 const LINE_SEGMENTS: usize = 24;
 /// Dark noise level used for live development (the documents' default).
@@ -124,15 +132,18 @@ pub enum LiveEffect {
     /// Sparks thrown off the scan line as rows land, cooling from white to the rows' colors.
     /// Full effects only (Shimmer otherwise).
     Embers,
+    /// Curves shaped by the arriving rows, rolling out ahead of the scan line like hills.
+    Ridgelines,
 }
 
 impl LiveEffect {
-    pub const ALL: [LiveEffect; 5] = [
+    pub const ALL: [LiveEffect; 6] = [
         LiveEffect::None,
         LiveEffect::Blur,
         LiveEffect::Shimmer,
         LiveEffect::Aurora,
         LiveEffect::Embers,
+        LiveEffect::Ridgelines,
     ];
 
     pub fn label(self) -> &'static str {
@@ -142,6 +153,7 @@ impl LiveEffect {
             LiveEffect::Shimmer => "Shimmer",
             LiveEffect::Aurora => "Aurora",
             LiveEffect::Embers => "Embers",
+            LiveEffect::Ridgelines => "Ridgelines",
         }
     }
 
@@ -163,7 +175,7 @@ impl LiveEffect {
     pub fn animates(self) -> bool {
         matches!(
             self,
-            LiveEffect::Shimmer | LiveEffect::Aurora | LiveEffect::Embers
+            LiveEffect::Shimmer | LiveEffect::Aurora | LiveEffect::Embers | LiveEffect::Ridgelines
         )
     }
 }
@@ -533,6 +545,8 @@ pub struct LiveScan {
     pub last_band: Instant,
     /// Recent jumps of the scan line, for the Embers effect.
     pub bursts: Vec<fx::Burst>,
+    /// Recent rows' colors and when they came, for the Ridgelines effect.
+    pub history: Vec<(f32, Vec<[f32; 3]>)>,
     /// Where a batch job sits on its preview: (document id, crop).
     pub on_preview: Option<(u64, Crop)>,
 }
@@ -652,6 +666,7 @@ impl Workspace {
             started: Instant::now(),
             last_band: Instant::now(),
             bursts: Vec::new(),
+            history: Vec::new(),
             on_preview,
         });
         match (band.target, on_preview) {
@@ -755,8 +770,13 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 if let Some(l) = w.live.as_mut().filter(|l| l.target == target) {
                     l.rendering = false;
+                    let (at, t) = (
+                        l.fraction(),
+                        l.started.elapsed().as_secs_f32() * demo_rate(),
+                    );
+                    l.history.retain(|(b, _)| t - b < fx::RIDGE_LIFE + 1.0);
+                    l.history.push((t, tint.clone()));
                     l.frame = Some(LiveFrame { image, smear, tint });
-                    let (at, t) = (l.fraction(), l.started.elapsed().as_secs_f32());
                     l.shown = rows;
                     l.bursts.retain(|b| t - b.t < fx::BURST_LIFE);
                     l.bursts.push(fx::Burst {
@@ -887,8 +907,8 @@ impl Workspace {
             (0.0, 0.0)
         } else {
             (
-                l.started.elapsed().as_secs_f32(),
-                (-l.last_band.elapsed().as_secs_f32() / 0.3).exp(),
+                l.started.elapsed().as_secs_f32() * demo_rate(),
+                (-l.last_band.elapsed().as_secs_f32() * demo_rate() / 0.3).exp(),
             )
         };
         let draw = LiveDraw {
@@ -904,6 +924,7 @@ impl Workspace {
             frame: l.frame.as_ref(),
             tint: l.frame.as_ref().map(|fr| fr.tint.as_slice()).unwrap_or(&[]),
             bursts: &l.bursts,
+            history: &l.history,
         };
         draw_live(&draw, &palette(cx), area)
     }
@@ -931,6 +952,7 @@ pub(super) struct LiveDraw<'a> {
     /// The newest row's colors (scanner order), for the effects that take them.
     pub tint: &'a [[f32; 3]],
     pub bursts: &'a [fx::Burst],
+    pub history: &'a [(f32, Vec<[f32; 3]>)],
 }
 
 /// The live scan drawn over `area` (x, y, w, h in points): rows so far, the effect on the rest,
@@ -1099,6 +1121,7 @@ pub(super) fn draw_live(
             out.push(glow_canvas(glows, o, area, Some(rest)));
         }
         LiveEffect::Embers => {}
+        LiveEffect::Ridgelines => out.push(ridge_canvas(d, accent, placeholder, area, rest)),
     }
     if let Some(fr) = d.frame {
         out.push(
@@ -1191,6 +1214,134 @@ pub(super) fn scan_line_layers(full: bool, glow: bool) -> &'static [(f32, f32)] 
         (false, true) => &[(22.0, 0.06), (12.0, 0.12), (6.0, 0.25), (2.0, 1.0)],
         (_, false) => &[(2.0, 0.95)],
     }
+}
+
+/// The Ridgelines effect: each ridge is a filled curve that hides the ones behind it, with its
+/// crest stroked in pieces so the color follows the row (a path takes two gradient stops).
+fn ridge_canvas(
+    d: &LiveDraw,
+    accent: [f32; 3],
+    ground: Hsla,
+    area: (f32, f32, f32, f32),
+    rest: NRect,
+) -> AnyElement {
+    const PIECES: usize = 10;
+    let (ax, ay, aw, ah) = area;
+    let o = d.orientation;
+    let full = o.rect(NRect {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    });
+    let down = if o.swaps() { full.w * aw } else { full.h * ah };
+    let ridges = fx::ridgelines(d.t, d.boost, d.history, d.fraction, down, accent);
+    let ahead = o.advance_angle();
+    // The gradient along the scan line, from u = 0 to u = 1.
+    let (p0, p1) = (o.point((0.0, 0.5)), o.point((1.0, 0.5)));
+    let across = match ((p1.0 - p0.0).round() as i32, (p1.1 - p0.1).round() as i32) {
+        (1, _) => 90.0,
+        (-1, _) => 270.0,
+        (_, 1) => 180.0,
+        _ => 0.0,
+    };
+    let f = d.fraction;
+    let rgb = |c: [f32; 3], a: f32| {
+        Hsla::from(Rgba {
+            r: c[0],
+            g: c[1],
+            b: c[2],
+            a,
+        })
+    };
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let started = Instant::now();
+            let at = |u: f32, y: f32| {
+                let (x, y) = o.point((u, y));
+                bounds.origin + point(px(x * aw), px(y * ah))
+            };
+            let mask = Bounds::new(
+                bounds.origin + point(px(rest.x * aw), px(rest.y * ah)),
+                size(px(rest.w * aw), px(rest.h * ah)),
+            );
+            // A smooth curve through the crest's points: quadratics between their midpoints.
+            let crest = |p: &mut PathBuilder, pts: &[Point<Pixels>]| {
+                for w in pts.windows(2).skip(1) {
+                    let mid = point((w[0].x + w[1].x) / 2.0, (w[0].y + w[1].y) / 2.0);
+                    p.curve_to(mid, w[0]);
+                }
+                if let Some(&last) = pts.last() {
+                    p.line_to(last);
+                }
+            };
+            window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                for r in &ridges {
+                    let n = r.crest.len() - 1;
+                    let pts: Vec<_> = r
+                        .crest
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &y)| at(i as f32 / n as f32, y))
+                        .collect();
+                    // Deep enough to reach under the next ridge; its foot is the ground's color.
+                    let low = r.crest.iter().copied().fold(f, f32::max);
+                    let bottom = low + 46.0 / down;
+                    let mut body = PathBuilder::fill();
+                    body.move_to(pts[0]);
+                    crest(&mut body, &pts);
+                    body.line_to(at(1.0, bottom));
+                    body.line_to(at(0.0, bottom));
+                    body.close();
+                    if let Ok(path) = body.build() {
+                        let top = ground.blend(rgb(r.body, 0.3 * r.alpha));
+                        window.paint_path(
+                            path,
+                            linear_gradient(
+                                ahead,
+                                linear_color_stop(top, 0.0),
+                                linear_color_stop(ground, 1.0),
+                            ),
+                        );
+                    }
+                    for (wide, a) in [(r.width * 4.5, 0.16), (r.width, 1.0)] {
+                        for k in 0..PIECES {
+                            let (i0, i1) = (k * n / PIECES, (k + 1) * n / PIECES);
+                            let piece = &pts[i0..=i1];
+                            let mut line = PathBuilder::stroke(px(wide));
+                            line.move_to(piece[0]);
+                            crest(&mut line, piece);
+                            if let Ok(path) = line.build() {
+                                let a = a * r.alpha;
+                                window.paint_path(
+                                    path,
+                                    linear_gradient(
+                                        across,
+                                        linear_color_stop(rgb(r.colors[i0], a), 0.0),
+                                        linear_color_stop(rgb(r.colors[i1], a), 1.0),
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
+            });
+            if std::env::var_os("FLEXDRUM_FX_TIMES").is_some() {
+                eprintln!(
+                    "ridges {} {} us",
+                    ridges.len(),
+                    started.elapsed().as_micros()
+                );
+            }
+        },
+    )
+    .absolute()
+    .left(px(ax))
+    .top(px(ay))
+    .w(px(aw))
+    .h(px(ah))
+    .into_any_element()
 }
 
 /// Soft glows painted straight onto the GPU (no layout): each a quad filled as its
