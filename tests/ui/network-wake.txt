@@ -1,0 +1,14 @@
+# Wake on LAN (#963): off for a saved scanner until the person turns it on, and Settings says that
+# the host must connect one time first.
+keys secondary-,
+click-id pref-pane-connect
+click-id pref-net-add
+click-id pref-net-name
+type Darkroom 848
+click-id pref-net-address
+type scanpc.local
+scroll-to pref-net-wake
+expect-hidden pref-net-wake-note
+click-id pref-net-wake
+expect-visible pref-net-wake-note
+shot network-wake.png

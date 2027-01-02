@@ -273,6 +273,7 @@ mod tests {
         include_str!("../auto_rotate.rs"),
         include_str!("../downloads.rs"),
         include_str!("../cli_tool.rs"),
+        include_str!("../sharing.rs"),
     ];
 
     /// The message ids that the sources pass as a row label or a group title.

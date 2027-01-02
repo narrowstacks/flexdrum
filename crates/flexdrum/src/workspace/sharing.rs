@@ -250,6 +250,11 @@ impl Workspace {
         }
     }
 
+    /// Test hook: the look that the clock starts in the app; the tests' clock stands still.
+    pub fn look_at_sharing(&mut self, cx: &mut Context<Self>) {
+        self.sharing_work(None, |_| Ok(()), cx);
+    }
+
     /// The app uses a scanner on another computer.
     pub(super) fn on_network(&self) -> bool {
         self.session.is_remote() && !self.sharing.used

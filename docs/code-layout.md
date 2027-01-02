@@ -8,6 +8,7 @@ Where things are in this repository. Each crate has its own README.
 | [`flexctl`](../crates/flexctl/README.md) | The command line tool and scanner host ([docs](cli.md)) | GPL |
 | [`flexdrum-imaging`](../crates/flexdrum-imaging/README.md) | Correction engines, developing and saving scan documents, color management, exports | GPL |
 | [`flexdrum-library`](../crates/flexdrum-library/README.md) | The scan library in SQLite, the one export path, fixity and statistics | GPL |
+| [`flexdrum-host`](../crates/flexdrum-host) | The menu bar and tray program of Share this scanner: runs the scanner host without the app (macOS 10.13 and later, no GPUI) | GPL |
 | [`flexdrum-session`](../crates/flexdrum-session/README.md) | The scanner session worker and the network scanner host | GPL |
 | [`flexdrum-acquisition`](../crates/flexdrum-acquisition/README.md) | Turns a finished acquisition into a scan document; shared by the app and `flexctl` | GPL |
 | [`flexdrum-quicklook`](../crates/flexdrum-quicklook/README.md) | Finder thumbnails and Quick Look previews for 3F files | GPL |

@@ -1,0 +1,22 @@
+# The welcome guide for a computer that has the scanner and shares it (#952): the sharing takes the
+# place of the question which scanner it is, then the firmware as for a local scanner.
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+click-id setup-agree-0
+click-id setup-agree-1
+click-id setup-notice-continue
+expect-visible setup-choice-none
+shot welcome-guide-share-choice.png
+click-id setup-choice-share
+expect setup: q=Sharing step=Some(2) of 8
+expect-hidden setup-continue
+click-id pref-share
+wait-for sharing: helper
+wait-for code=true
+expect-visible pref-share-code
+expect-visible setup-continue
+shot welcome-guide-share.png
+click-id setup-continue
+expect setup: q=Firmware step=Some(3) of 8
+click-id setup-back
+expect setup: q=Sharing
+expect-visible pref-share-login

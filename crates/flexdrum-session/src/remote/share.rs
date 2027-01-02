@@ -52,10 +52,12 @@ impl Shared {
     }
 }
 
-/// How to start the helper at `exe`. In an AppImage (`APPIMAGE` names the image) through it.
+/// How to start the helper at `exe`. In an AppImage (`APPIMAGE` names the image, `APPDIR` the
+/// temporary folder with its files) through the image.
 pub fn helper(exe: &Path) -> Program {
+    let inside = std::env::var_os("APPDIR").is_some_and(|d| exe.starts_with(d));
     match std::env::var_os("APPIMAGE") {
-        Some(image) if exe.starts_with("/tmp/.mount_") => Program {
+        Some(image) if inside => Program {
             path: image.into(),
             args: vec![APPIMAGE_ARG.into()],
         },

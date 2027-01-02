@@ -40,7 +40,7 @@ The full list of what Flexdrum does. The [README](../README.md) has the short ve
   and virtual copies. It finds moved files by content hash, re-checks files for damage and
   restores them from a backup folder, follows the folders that you imported, reports
   a roll's exposure frame by frame, and keeps scanner usage and calibration statistics.
-- **Network scanning:** the scanner on one machine (`flexctl serve`, which also runs on
+- **Network scanning:** the scanner on one machine (Share this scanner in the app, or `flexctl serve`, which also runs on
   FireWire-era Intel Macs back to macOS 10.13), the app on another, found on the LAN and paired
   by a short code.
 - **Interface:** a native menu bar on macOS (and a menu bar above the toolbar on Windows and

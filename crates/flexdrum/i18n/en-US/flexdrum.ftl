@@ -1997,7 +1997,7 @@ setup-scanner-none =
     Turn on the scanner, then click Find Scanners.
 setup-connect = Connect
 setup-share-title = Share your scanner.
-setup-share-body = Other computers on your network can then scan with it. On the other computer, install { -app-name }, and select On Another Computer in its welcome guide.
+setup-share-body = Other computers on your network can then scan with it. On the other computer, install { -app-name }, and select On Another Computer in its Welcome Guide.
 setup-pair-title = Which computer has the scanner?
 setup-pair-body = Select the computer, then type the code that it shows.
 setup-pair-none-found = { -app-name } found no scanner host on this network. On that computer, open Settings > Connect in { -app-name } and turn on Share this scanner.

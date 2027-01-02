@@ -25,7 +25,12 @@ keeps it for the app to collect when it reconnects. #286: hosts are found on the
   `flextight::discover` finds when the client connects (firmware and calibration stay on the
   host; the app can send the host its firmware, see [Firmware](#firmware)). It uses only std networking, `flextight` and the session crate, no GPUI and no
   OS-specific code, so it builds for Windows and for old Intel Macs.
-- **Client**: `Session::send(Command::Connect(Source::Remote(RemoteHost { address, secret })))`.
+- **Sharing (#952)**: `remote::serve::Serving` runs the `Host` for `flexctl serve`, for the entry of
+  `flexctl service install` and for `flexdrum-host`, the menu bar or tray program that the app's
+  Share this scanner starts. One of them runs per computer and user: it writes where to reach it to
+  `host-control.json`, and the others ask it over loopback (`remote::control`). `remote::startup`
+  has the entry at login of each OS.
+- **Client**: `Session::send(Command::Connect(Source::Remote(RemoteHost { address, secret, wake })))`.
   From then on the session's commands, `cancel`, `skip` and `reorder` go to the host until the
   user disconnects or connects a local scanner. Connecting a host first disconnects a local
   scanner that is connected or being waited for. The app keeps its one event loop: the host's

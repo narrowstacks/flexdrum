@@ -150,6 +150,8 @@ fn run(config: ConfigDir, exe: PathBuf, sim: bool) -> std::io::Result<()> {
     let restarts = Arc::new(AtomicBool::new(false));
     let start = |name: String| share(&config, &exe, sim, name, restarts.clone());
     let mut name = Shared::load(config.root()).shown_name();
+    // The name at the last look: a name that somebody still types is not used yet.
+    let mut typed = name.clone();
     let mut serving = start(name.clone())?;
     let program = share::helper(&exe);
     let mut at_login = startup::installed(Entry::Helper);
@@ -161,13 +163,20 @@ fn run(config: ConfigDir, exe: PathBuf, sim: bool) -> std::io::Result<()> {
             looked = Instant::now();
             at_login = startup::installed(Entry::Helper);
             let wanted = Shared::load(config.root()).shown_name();
-            let idle = status.client.is_none() && !status.busy && status.pairing.is_none();
-            if wanted != name && idle {
+            let idle = status.client.is_none() && !status.busy;
+            let done = std::mem::replace(&mut typed, wanted.clone()) == wanted;
+            if wanted != name && done && idle {
                 name = wanted;
                 restarts.store(true, Ordering::Relaxed);
                 drop(serving);
                 restarts.store(false, Ordering::Relaxed);
                 serving = start(name.clone())?;
+                // The code went with the old host.
+                if status.pairing.is_some()
+                    && let Err(e) = serving.pair()
+                {
+                    log::warn!("no new pairing code: {e}");
+                }
                 continue;
             }
         }

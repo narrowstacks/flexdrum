@@ -11,7 +11,7 @@
 set -eu
 . "$(dirname "$0")/common.sh"
 
-FLEXDRUM_BUILD=$build tools/build-universal.sh flexctl flexdrum
+FLEXDRUM_BUILD=$build tools/build-universal.sh flexctl flexdrum-host flexdrum
 symbols="dist/symbols-$version-macos.zip"
 rm -f "$symbols"
 ditto -c -k dist/symbols "$symbols"
@@ -45,7 +45,7 @@ else
     sign() { codesign --force --sign "$identity" --options runtime --timestamp "$@"; }
 fi
 # Inside out: Sparkle's helpers (as Sparkle's documentation lists them), the Quick Look
-# extensions with their sandbox entitlement, flexctl, then the app.
+# extensions with their sandbox entitlement, flexctl, the sharing program, then the app.
 fw="$app/Contents/Frameworks/Sparkle.framework"
 if [ -d "$fw" ]; then
     sign "$fw/Versions/B/XPCServices/Installer.xpc"
@@ -58,6 +58,7 @@ for appex in "$app"/Contents/PlugIns/*.appex; do
     [ -d "$appex" ] && sign --entitlements crates/flexdrum-quicklook/macos/extension.entitlements "$appex"
 done
 sign "$app/Contents/MacOS/flexctl"
+sign "$app/Contents/Helpers/Flexdrum Host.app"
 sign "$app"
 codesign --verify --deep --strict "$app"
 

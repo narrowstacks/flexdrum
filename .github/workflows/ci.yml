@@ -56,7 +56,7 @@ jobs:
           # Crates the macOS and Windows jobs never build (the Python bindings: python-wheels.yml).
           not_native='^crates/flextight-py/'
           # Crates the app does not depend on.
-          not_app='^crates/(flexctl|flexdrum-quicklook|flextight-py)/'
+          not_app='^crates/(flexctl|flexdrum-host|flexdrum-quicklook|flextight-py)/'
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             git diff --name-only "$BASE" HEAD > "$RUNNER_TEMP/changed"
           else
@@ -192,9 +192,9 @@ jobs:
       - name: Test
         run: cargo test --locked --workspace
 
-  # The crates with per-OS code: the app (platform/), flexctl, imaging (host/ and the aarch64
-  # kernels), the transport and remote (sockets, discovery); plus the Quick Look library on macOS
-  # and the library (Windows paths) on Windows.
+  # The crates with per-OS code: the app (platform/), flexctl, the session and flexdrum-host (startup
+  # entries, the tray), imaging (host/ and the aarch64 kernels), the transport and remote (sockets,
+  # discovery); plus the Quick Look library on macOS and the library (Windows paths) on Windows.
   test-native:
     name: Test ${{ matrix.name }}
     needs: [changes, lint]
@@ -207,10 +207,10 @@ jobs:
         include:
           - name: macOS
             os: macos-15
-            packages: -p flexdrum -p flexctl -p flexdrum-imaging -p flextight-transport -p flextight-remote -p flexdrum-quicklook
+            packages: -p flexdrum -p flexctl -p flexdrum-host -p flexdrum-session -p flexdrum-imaging -p flextight-transport -p flextight-remote -p flexdrum-quicklook
           - name: Windows
             os: windows-2025
-            packages: -p flexdrum -p flexctl -p flexdrum-imaging -p flextight-transport -p flextight-remote -p flexdrum-library
+            packages: -p flexdrum -p flexctl -p flexdrum-host -p flexdrum-session -p flexdrum-imaging -p flextight-transport -p flextight-remote -p flexdrum-library
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
@@ -225,15 +225,21 @@ jobs:
         run: cargo clippy --locked --all-targets ${{ matrix.packages }} -- -D warnings
       - name: Test
         run: cargo test --locked ${{ matrix.packages }}
-      - name: flexctl minimum macOS (arm64)
+      # Against the real launchd and Task Scheduler.
+      - name: Scanner host at startup
+        shell: bash
+        run: tools/test-host.sh
+      - name: flexctl and flexdrum-host minimum macOS (arm64)
         if: runner.os == 'macOS'
         run: |
-          cargo build --locked -p flexctl
+          cargo build --locked -p flexctl -p flexdrum-host
           tools/check-macos-min.sh target/debug/flexctl arm64 11.0
+          tools/check-macos-min.sh target/debug/flexdrum-host arm64 11.0
 
   # The Intel half of the universal build: lints every crate for x86_64 macOS (the macOS-only
   # code on the other architecture; its tests' logic runs on Linux x86_64), and checks
-  # flexctl's x86_64 slice still targets macOS 10.13, as tools/build-universal.sh builds it.
+  # the x86_64 slices of flexctl and flexdrum-host still target macOS 10.13, as
+  # tools/build-universal.sh builds them.
   macos-x86_64:
     name: macOS x86_64
     needs: [changes, lint]
@@ -250,13 +256,14 @@ jobs:
           env-vars: ImageOS
       - name: Clippy
         run: cargo clippy --locked --workspace --exclude flextight-py --all-targets --target x86_64-apple-darwin -- -D warnings
-      - name: flexctl minimum macOS (x86_64)
+      - name: flexctl and flexdrum-host minimum macOS (x86_64)
         env:
           MACOSX_DEPLOYMENT_TARGET: "10.13"
         run: |
           # Own target dir, as in build-universal.sh: cargo does not track the deployment target.
-          cargo build --locked -p flexctl --target x86_64-apple-darwin --target-dir target/min-10.13
+          cargo build --locked -p flexctl -p flexdrum-host --target x86_64-apple-darwin --target-dir target/min-10.13
           tools/check-macos-min.sh target/min-10.13/x86_64-apple-darwin/debug/flexctl x86_64 10.13
+          tools/check-macos-min.sh target/min-10.13/x86_64-apple-darwin/debug/flexdrum-host x86_64 10.13
 
   ui:
     name: macOS UI suite
