@@ -536,7 +536,12 @@ A successful inspection does not check the full-size image for damage.
 
 `--compare DIR` also compares the classic engine with FlexColor's own corrected preview stored
 in the file, prints the mean difference per channel and a histogram of differences, and writes
-`preview-flexcolor.tif` and `preview-ours-classic.tif` to `DIR`.
+`preview-flexcolor.tif` and `preview-ours-classic.tif` to `DIR`. A file that was edited in
+FlexColor stores the preview as FlexColor showed it on screen: converted to sRGB, without
+sharpening and without the gray point. The command finds out which preview a file has, compares
+with that one and prints its name. The on-screen preview needs the scanner profile that the setting
+names (for example `Flextight Input`, installed with FlexColor) in the system's profile folder. If
+it is not there, the command says so and the differences are too large.
 
 ### profile
 

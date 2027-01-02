@@ -11,7 +11,7 @@
 //!
 //! The comparison follows `flexctl inspect --compare`: render IFD2 (uncorrected preview) the way
 //! the FlexColor that wrote the file made IFD1 (`flexcolor_preview::reproduce`: the classic engine
-//! with the stored setting, as FlexColor for Mac or for Windows does it) and compare with IFD1
+//! with the stored setting, as the closest of FlexColor's own previews) and compare with IFD1
 //! (FlexColor's corrected preview) in 8-bit levels. A single-directory RGB16 file without
 //! FlexColor tags gets a structure check only. It contributes no preview error samples.
 
@@ -34,8 +34,10 @@ use flexdrum_imaging::verify;
 /// §W).
 const MAX_MEAN: f64 = 0.1;
 
-/// A Windows file reproduced without Windows ICM (another OS, or its profiles not installed) is
-/// only held to this: Little CMS evaluates the input profile a level or two away from ICM.
+/// An on-screen preview reproduced without the color management that made it (a Windows file
+/// without Windows ICM, or a file edited in FlexColor for Mac) is only held to this: Little CMS
+/// evaluates the input profile a level or two away. Unedited Mac files do not pass
+/// as on-screen ones: on the 7 tried, that version is 5 levels or more away in some channel.
 const MAX_MEAN_APPROXIMATE: f64 = 2.5;
 
 /// Structural differences we know a strict re-save still has (see roadmap item
@@ -181,13 +183,12 @@ fn check_file(path: &Path, tmp: &Path) -> Result<Report, String> {
     // The strict save loads the original pixels once. Comparing the previews and
     // checking the settings do not need to keep the full image in memory.
     let doc = ScanDocument::open_unloaded(path).map_err(|e| e.to_string())?;
-    let ours = flexcolor_preview::reproduce(&doc, &uncorrected);
-    let stats = flexcolor_preview::compare(&ours.image, &theirs)
-        .map_err(|e| e.to_string())?
-        .channels;
+    let ours =
+        flexcolor_preview::reproduce(&doc, &uncorrected, &theirs).map_err(|e| e.to_string())?;
+    let stats = ours.comparison.channels;
     let how = match &ours.note {
-        Some(n) => format!("{:?}, {n}", ours.flavor),
-        None => format!("{:?}", ours.flavor),
+        Some(n) => format!("{}, {n}", ours.flavor.label()),
+        None => ours.flavor.label().into(),
     };
 
     let resaved = tmp.join("resave.3f");

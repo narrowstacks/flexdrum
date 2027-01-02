@@ -46,7 +46,7 @@ use flexdrum_imaging::document::{
     ExportOptions, Flavor, PixelEncoding, Rounding8, SaveOptions, ScanDocument,
 };
 use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
-use flexdrum_imaging::flexcolor_preview::{self, Comparison};
+use flexdrum_imaging::flexcolor_preview::{self, Reproduced};
 use flexdrum_imaging::icc::{self, ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::lut::{self, LutOptions};
@@ -1632,17 +1632,11 @@ fn credit(out: &Output, base: &Credit) -> Credit {
     }
 }
 
-fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comparison> {
+fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Reproduced> {
     std::fs::create_dir_all(dir)?;
     let (theirs, uncorrected) =
         ScanDocument::read_previews(input).map_err(|e| format!("{}: {e}", input.display()))?;
-    let reproduced = flexcolor_preview::reproduce(doc, &uncorrected);
-    match &reproduced.note {
-        Some(n) => eprintln!("FlexColor for {:?} preview, {n}", reproduced.flavor),
-        None => eprintln!("FlexColor for {:?} preview", reproduced.flavor),
-    }
-    let ours = reproduced.image;
-    let comparison = flexcolor_preview::compare(&ours, &theirs)?;
+    let reproduced = flexcolor_preview::reproduce(doc, &uncorrected, &theirs)?;
     flexdrum_imaging::document::write_plain(
         &dir.join("preview-flexcolor.tif"),
         &theirs,
@@ -1652,13 +1646,13 @@ fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comp
     )?;
     flexdrum_imaging::document::write_plain(
         &dir.join("preview-ours-classic.tif"),
-        &ours,
+        &reproduced.image,
         false,
         8,
         0.0,
     )?;
     eprintln!("wrote previews to {}", dir.display());
-    Ok(comparison)
+    Ok(reproduced)
 }
 
 /// A number for JSON, rounded to 4 decimals (an f32 would print as 0.4112217426300049).
@@ -1926,7 +1920,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "roll": catalog.as_ref().map(|c| &c.roll),
                     "frame": catalog.as_ref().map(|c| &c.frame),
                     "provenance": doc.provenance().map(|p| p.lines()),
-                    "compare": compared.as_ref().map(|c| serde_json::json!({
+                    "compare": compared.as_ref().map(|r| (r, &r.comparison)).map(|(r, c)| serde_json::json!({
+                        "preview": r.flavor.label(),
+                        "exact": r.exact,
+                        "note": r.note,
                         "mean_difference": c.channels.map(|e| num(e.mean)),
                         "p99_difference": c.channels.map(|e| e.p99),
                         "max_difference": c.channels.map(|e| e.max),
@@ -2008,9 +2005,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
                 None => println!("provenance none"),
             }
-            if let Some(c) = compared {
+            if let Some(r) = compared {
+                let c = &r.comparison;
+                println!("compare   preview: {}", r.flavor.label());
+                if let Some(n) = &r.note {
+                    println!("          {n}");
+                }
                 println!(
-                    "compare   mean |ours - FlexColor| per channel (8-bit levels): R {:.2} G {:.2} B {:.2}",
+                    "          mean |ours - FlexColor| per channel (8-bit levels): R {:.2} G {:.2} B {:.2}",
                     c.channels[0].mean, c.channels[1].mean, c.channels[2].mean
                 );
                 println!(
