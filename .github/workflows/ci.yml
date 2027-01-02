@@ -228,11 +228,15 @@ jobs:
       # Against the real launchd and Task Scheduler.
       - name: Scanner host at startup
         shell: bash
+        timeout-minutes: 15
+        env:
+          # The packages of the tests: fewer of them select other features, and build all again.
+          PACKAGES: ${{ matrix.packages }}
         run: tools/test-host.sh
       - name: flexctl and flexdrum-host minimum macOS (arm64)
         if: runner.os == 'macOS'
         run: |
-          cargo build --locked -p flexctl -p flexdrum-host
+          cargo build --locked ${{ matrix.packages }}
           tools/check-macos-min.sh target/debug/flexctl arm64 11.0
           tools/check-macos-min.sh target/debug/flexdrum-host arm64 11.0
 

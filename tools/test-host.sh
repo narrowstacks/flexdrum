@@ -5,7 +5,10 @@
 # macOS and Windows. It refuses when this user already has a scanner host at login.
 set -eu
 cd "$(dirname "$0")/.."
-cargo build -q --locked -p flexctl -p flexdrum-host
+# PACKAGES holds cargo's -p options when more than the two are built already (CI).
+# shellcheck disable=SC2086
+cargo build --locked ${PACKAGES:--p flexctl -p flexdrum-host}
+echo "built"
 bin=${CARGO_TARGET_DIR:-target}/debug
 dir=$(mktemp -d)
 # Windows programs need a Windows path.
