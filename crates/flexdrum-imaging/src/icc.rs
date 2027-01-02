@@ -50,7 +50,8 @@ pub enum ProfileOrigin {
     /// Chosen: a file the user picked, `$FLEXDRUM_INPUT_PROFILE` or a command line flag. It
     /// overrides the profile a setting names.
     File(PathBuf),
-    /// Found in the system profile folders a FlexColor install fills, not chosen.
+    /// Found in the system profile folders a FlexColor install fills, or kept from a FlexColor
+    /// download ([`set_kept_profiles`]), not chosen.
     Installed(PathBuf),
     /// Flexdrum's own stand-in, used when no scanner profile is found.
     Approximate,
@@ -126,8 +127,8 @@ impl InputProfile {
     }
 
     /// The 848's profile from `$FLEXDRUM_INPUT_PROFILE`, else the first of [`FLEXTIGHT_848_FILES`]
-    /// in `extra` folders, then the system profile folders a FlexColor install uses
-    /// ([`host::system_profile_dirs`]); [`InputProfile::approximate`] when none is found or readable.
+    /// in `extra` folders, then where FlexColor's profiles can be ([`profile_dirs`]);
+    /// [`InputProfile::approximate`] when none is found or readable.
     pub fn locate(extra: &[PathBuf]) -> InputProfile {
         if let Some(p) = std::env::var_os(INPUT_PROFILE_ENV) {
             match InputProfile::from_file(Path::new(&p)) {
@@ -138,7 +139,7 @@ impl InputProfile {
         extra
             .iter()
             .cloned()
-            .chain(host::system_profile_dirs())
+            .chain(profile_dirs())
             .find_map(|dir| {
                 let path = find_848(&dir)?;
                 InputProfile::installed(&path)
@@ -148,11 +149,12 @@ impl InputProfile {
             .unwrap_or_else(InputProfile::approximate)
     }
 
-    /// [`InputProfile::locate`] without extra folders, looked up once per process.
+    /// [`InputProfile::locate`] without extra folders, looked up once until the next
+    /// [`set_kept_profiles`].
     pub fn default_848() -> Arc<InputProfile> {
-        static DEFAULT: OnceLock<Arc<InputProfile>> = OnceLock::new();
-        DEFAULT
-            .get_or_init(|| Arc::new(InputProfile::locate(&[])))
+        let mut found = DEFAULT_848.lock().unwrap();
+        found
+            .get_or_insert_with(|| Arc::new(InputProfile::locate(&[])))
             .clone()
     }
 
@@ -212,6 +214,29 @@ impl InputProfile {
     }
 }
 
+static DEFAULT_848: Mutex<Option<Arc<InputProfile>>> = Mutex::new(None);
+
+/// The folder of [`set_kept_profiles`].
+static KEPT: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Names the folder with the profiles that the firmware import kept from a FlexColor download.
+/// Call it again after an import: what was looked up before is then looked up again.
+pub fn set_kept_profiles(dir: PathBuf) {
+    *KEPT.lock().unwrap() = Some(dir);
+    *DEFAULT_848.lock().unwrap() = None;
+    if let Some(named) = NAMED.get() {
+        named.lock().unwrap().ids.clear();
+    }
+}
+
+/// Where FlexColor's profiles can be: the system profile folders that a FlexColor install fills,
+/// then the ones kept from a download.
+pub(crate) fn profile_dirs() -> Vec<PathBuf> {
+    let mut dirs = host::system_profile_dirs();
+    dirs.extend(KEPT.lock().unwrap().clone());
+    dirs
+}
+
 /// The 848 profile in `dir` (one level of subfolders too, as ColorSync allows), any letter case.
 fn find_848(dir: &Path) -> Option<PathBuf> {
     find_profile(dir, &FLEXTIGHT_848_FILES)
@@ -250,11 +275,10 @@ struct Named {
 static NAMED: OnceLock<Mutex<Named>> = OnceLock::new();
 
 /// The installed input profile a setting names (FlexColor's InputProfile, e.g. "Flextight
-/// Input"), as an id for [`Source::Named`], looked up once per name in the system profile
-/// folders a FlexColor install fills. None for an empty name, FlexColor's placeholders (".dp:")
+/// Input"), as an id for [`Source::Named`], looked up once per name in [`profile_dirs`]. None for an empty name, FlexColor's placeholders (".dp:")
 /// and profiles not installed. FlexColor 4.8.9 for Windows converts from this profile.
 pub fn named_input(name: &str) -> Option<u64> {
-    named_in(name, &host::system_profile_dirs())
+    named_in(name, &profile_dirs())
 }
 
 /// [`named_input`], searching `dirs`.
@@ -2071,6 +2095,20 @@ mod tests {
         };
         let c = chosen.conversion(Source::Named(id), false).unwrap();
         assert_eq!(c.key.input, chosen.input().id(), "a chosen profile wins");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_profile_kept_from_a_download_is_found_after_the_import() {
+        let dir = std::env::temp_dir().join(format!("flexdrum-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = "Flextight Kept Test";
+        set_kept_profiles(dir.clone());
+        assert_eq!(named_input(name), None);
+        let approximate = InputProfile::approximate();
+        std::fs::write(dir.join(format!("{name}.icc")), approximate.icc()).unwrap();
+        set_kept_profiles(dir.clone());
+        assert_eq!(named_input(name), Some(approximate.id()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

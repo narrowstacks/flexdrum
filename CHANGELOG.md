@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- The firmware import also keeps the scanner profiles of FlexColor, so the **FlexColor** conversion and slides get the FlexColor colors without an installed FlexColor. To get them, import your FlexColor download again. Pictures that use one of these profiles then change color ([#976](https://github.com/narrowstacks/flexdrum/issues/976)).
+
 ### Changed
 
 - Flexdrum saves a 3F several times faster after a scan. The file stays the same ([#961](https://github.com/narrowstacks/flexdrum/pull/961)).

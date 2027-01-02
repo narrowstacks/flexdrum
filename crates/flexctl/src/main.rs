@@ -2130,6 +2130,8 @@ fn main() -> ExitCode {
         }
     }
     logger.init();
+    let firmware = flexdrum_library::ConfigDir::resolve().firmware_root();
+    flexdrum_imaging::icc::set_kept_profiles(flextight::firmware::profiles::folder(&firmware));
     match run(cli) {
         Ok(code) => code,
         Err(e) if out::is_broken_pipe_error(e.as_ref()) => ExitCode::from(out::BROKEN_PIPE_EXIT),

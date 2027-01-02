@@ -458,11 +458,12 @@ impl Workspace {
             self.settings.batch.fit_each_scan_alone
         );
         out += &format!(
-            "color: rgb={:?} gray={:?} input={:?} approximate={}\n",
+            "color: rgb={:?} gray={:?} input={:?} approximate={} kept_profiles={}\n",
             self.settings.output_space,
             self.settings.gray_output,
             self.input_profile.name(),
             self.input_profile.is_approximate(),
+            self.fw.profiles,
         );
         out += &format!(
             "output profiles: rgb={:?} gray={:?}\n",

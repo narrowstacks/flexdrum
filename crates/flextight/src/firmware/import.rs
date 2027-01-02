@@ -3,9 +3,10 @@
 //! manifest for each [`Kit`]. The user's own scanners decide only what must be there.
 //!
 //! Nothing here downloads anything. The user gets FlexColor from Hasselblad's own page
-//! ([`DOWNLOAD_PAGE`]) and points the app at it; only the firmware files are copied out,
-//! never FlexColor's program, help or other resources. On Windows the import also keeps
-//! Hasselblad's scanner driver from the same download ([`super::driver`]).
+//! ([`DOWNLOAD_PAGE`]) and points the app at it; only the firmware files and the scanners' ICC
+//! profiles ([`super::profiles`]) are copied out, never FlexColor's program, help or other
+//! resources. On Windows the import also keeps Hasselblad's scanner driver from the same download
+//! ([`super::driver`]).
 //!
 //! Hasselblad serves both downloads as a `.zip`: the Mac one holds `FlexColor 4.8.13
 //! Installer.mpkg`, the Windows one `SetupFlexColor4891.exe`. Either zip as downloaded, the bare
@@ -681,7 +682,26 @@ pub fn look(
     driver: bool,
     progress: &mut dyn FnMut(&str),
 ) -> Result<(Vec<Checked>, Option<super::driver::Package>)> {
+    let seen = search(source, models, driver, progress)?;
+    Ok((seen.sets, seen.driver))
+}
+
+/// What a source has for an import.
+struct Searched {
+    sets: Vec<Checked>,
+    driver: Option<super::driver::Package>,
+    profiles: super::profiles::Seen,
+}
+
+/// [`look`], and the scanner profiles that come along. Nothing more is read to find those.
+fn search(
+    source: &Path,
+    models: &[Model],
+    driver: bool,
+    progress: &mut dyn FnMut(&str),
+) -> Result<Searched> {
     let mut scan = Scanner {
+        profiles: Default::default(),
         drivers: driver.then(Default::default),
         found: Vec::new(),
         notes: Vec::new(),
@@ -720,6 +740,7 @@ pub fn look(
         notes,
         progress,
         drivers,
+        profiles,
         ..
     } = scan;
     let sets = choose(&name, &found, &notes, models)?;
@@ -733,14 +754,18 @@ pub fn look(
         }
         package
     });
-    Ok((sets, package))
+    Ok(Searched {
+        sets,
+        driver: package,
+        profiles,
+    })
 }
 
 /// Imports the firmware of every scanner from `source` into `root`, a folder for each kit. Writes
 /// nothing when a set that `models` need is not complete. A set that none of `models` needs does not
 /// replace a stored one, unless it is known and has no warning, and does not fail the import when
-/// it cannot be stored. `progress` hears about both. Returns the manifests written. A Windows
-/// that can use the scanner driver also gets that, when the source has it.
+/// it cannot be stored. `progress` hears about both. Returns the manifests written. The scanner
+/// profiles in the source are stored too, and a Windows that can use the scanner driver gets that.
 pub fn import(
     source: &Path,
     root: &Path,
@@ -767,8 +792,17 @@ pub fn import_with(
     driver: bool,
     progress: &mut dyn FnMut(&str),
 ) -> Result<Imported> {
-    let (sets, package) = look(source, models, driver, progress)?;
+    let Searched {
+        sets,
+        driver: package,
+        profiles,
+    } = search(source, models, driver, progress)?;
     progress("Storing");
+    // The firmware is of use without the profiles, so this does not fail the import.
+    if let Err(e) = super::profiles::store(profiles, root) {
+        log::warn!("the scanner profiles were not stored: {e}");
+        progress(&format!("The scanner profiles were not stored: {e}"));
+    }
     // The firmware is of use without the driver, so this does not fail the import.
     let driver_error = package.and_then(|p| super::driver::store(&p, root).err());
     if let Some(e) = &driver_error {
@@ -996,6 +1030,7 @@ struct Scanner<'a> {
     entries: usize,
     /// The parts of the Windows driver package, when the import wants it.
     drivers: Option<super::driver::Seen>,
+    profiles: super::profiles::Seen,
 }
 
 impl Scanner<'_> {
@@ -1009,9 +1044,12 @@ impl Scanner<'_> {
         Ok(())
     }
 
-    /// The file is firmware, or part of the Windows driver package that this import wants.
+    /// The file is firmware, a scanner profile, or part of the Windows driver package that this
+    /// import wants.
     fn wants(&self, name: &str) -> bool {
-        Role::for_name(name).is_some() || self.drivers.is_some() && super::driver::wanted(name)
+        Role::for_name(name).is_some()
+            || super::profiles::wanted(name)
+            || self.drivers.is_some() && super::driver::wanted(name)
     }
 
     /// The import wants the driver package and has not come across all of it.
@@ -1104,6 +1142,17 @@ impl Scanner<'_> {
                 log::debug!("skipping {origin}: {e}");
             } else if data.len() as u64 <= super::driver::MAX_FILE {
                 seen.add(base, origin, data);
+            }
+            return Ok(());
+        }
+        if super::profiles::wanted(base) {
+            let mut data = Vec::new();
+            let read = r.take(super::profiles::MAX_FILE + 1).read_to_end(&mut data);
+            // The firmware after it is of use without the profile.
+            if let Err(e) = read {
+                log::debug!("skipping {origin}: {e}");
+            } else if data.len() as u64 <= super::profiles::MAX_FILE {
+                self.profiles.add(base, origin, data);
             }
             return Ok(());
         }

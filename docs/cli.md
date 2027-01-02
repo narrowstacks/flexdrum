@@ -232,7 +232,7 @@ The app, `flexctl` and the Python package read the `FLEXDRUM_SIM_*` variables th
 | `FLEXDRUM_SIM_SPEED` | `scan --sim` | `instant` (the default in `flexctl`), `1` (realistic timing), `4x`, `16x`. |
 | `FLEXDRUM_CONFIG_DIR` | `library`, `roll`, `names`, `firmware`, `contact-sheet`, `stats`, `serve`, `export-info`, `update-export` | Use this folder instead of the app's config folder (`~/Library/Application Support/Flexdrum` on macOS, `~/.config/Flexdrum` on Linux, `%APPDATA%\Flexdrum` on Windows). It holds `library.sqlite`, `stats.sqlite`, `stocks.toml` and the firmware. Point it at a temporary folder to keep scripts away from your real library. |
 | `FLEXDRUM_NO_APP_SETTINGS` | `scan`, `preview`, `convert`, `names` | `1` (or `true`, `yes`, `on`) does what `--no-app-settings` does; `0`, `false`, `no`, `off` or unset does not. |
-| `FLEXDRUM_INPUT_PROFILE` | exports, `contact-sheet` | The scanner's ICC input profile. Otherwise a FlexColor install is searched, then an approximate profile is used (a note says so). |
+| `FLEXDRUM_INPUT_PROFILE` | exports, `contact-sheet` | The scanner's ICC input profile. Otherwise a FlexColor install is searched, then the profiles from `firmware import`, then an approximate profile is used (a note says so). |
 
 ## Scanner commands
 
@@ -413,6 +413,10 @@ verifies the files and writes nothing. `show` prints the imported sets and their
 to download FlexColor when there is none. `--root` overrides the firmware folder
 (default: `Firmware` in the config folder). Both print status, source, and for each file its
 name, version, size and SHA-256. Neither needs a scanner. Flexdrum does not ship firmware.
+
+`import` also keeps the ICC profiles of the scanners that the source has, in `profiles` in the same
+folder, and `show` lists them. The FlexColor conversion and all slides use them when no FlexColor is
+installed.
 
 On 64-bit Windows for Intel and AMD processors, `import` also keeps Hasselblad's scanner driver when
 the source is the Windows FlexColor. `add-driver` gives it to Windows, so you do not need to install
@@ -1173,8 +1177,8 @@ and `convert` then:
 `names` lists and previews with the built-in presets only and no counters. Every other command ignores the flag.
 Except LUTs, nothing in the config folder is read or written by these commands then: a picture that
 has a LUT from the app's **LUT** section needs it there, or the export stops with an error. (The
-scanner's input profile still comes from `--input-profile`, `FLEXDRUM_INPUT_PROFILE` or a FlexColor
-install, as before; `scan` never records usage statistics.)
+scanner's input profile still comes from `--input-profile`, `FLEXDRUM_INPUT_PROFILE`, a FlexColor
+install or `firmware import`; `scan` never records usage statistics.)
 
 **File names**
 

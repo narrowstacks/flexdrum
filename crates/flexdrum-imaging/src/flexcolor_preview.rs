@@ -126,9 +126,9 @@ fn to_display(s: &ImageSetting, img: &mut Image) -> (bool, Option<String>) {
     }
 }
 
-/// `file` in the system profile folders, any letter case.
+/// `file` where FlexColor's profiles can be, any letter case.
 fn find_profile(file: &str) -> Option<PathBuf> {
-    host::system_profile_dirs().into_iter().find_map(|dir| {
+    icc::profile_dirs().into_iter().find_map(|dir| {
         std::fs::read_dir(dir).ok()?.flatten().find_map(|e| {
             e.file_name()
                 .to_string_lossy()

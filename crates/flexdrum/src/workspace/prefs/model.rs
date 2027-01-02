@@ -9,6 +9,7 @@ use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace, ViewAcc
 use flexdrum_imaging::workflow::EngineKind;
 use flexdrum_library::ConfigDir;
 use flextight::calib_cache::CalPolicy;
+use flextight::firmware::profiles;
 
 use crate::icons::IconName;
 use crate::naming::NamePresets;
@@ -27,8 +28,10 @@ pub(in crate::workspace) fn user_profile_path() -> PathBuf {
 }
 
 /// The scanner profile for exports: `$FLEXDRUM_INPUT_PROFILE`, else the user's chosen copy,
-/// else the 848 profile from a FlexColor install, else Flexdrum's approximate one.
+/// else the 848 profile from a FlexColor install or download, else Flexdrum's approximate one.
+/// Looks again for the profiles that the firmware import kept, which settings name too.
 pub(in crate::workspace) fn load_input_profile() -> InputProfile {
+    icc::set_kept_profiles(profiles::folder(&config_dir().firmware_root()));
     let user = user_profile_path();
     if std::env::var_os(icc::INPUT_PROFILE_ENV).is_none() && user.is_file() {
         match InputProfile::from_file(&user) {

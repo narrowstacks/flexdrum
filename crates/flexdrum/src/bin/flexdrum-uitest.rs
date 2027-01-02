@@ -109,6 +109,7 @@
 //!   scanner-driver missing|refused|fails|ok  as if Windows has no driver for the scanner (what
 //!                                 it does with one the app adds: takes it, gets no permission,
 //!                                 or fails), or has one
+//!   profile-fixture DIR           write a stand-in scanner profile to DIR, which must exist
 //!   driver-fixture DIR            write a made-up scanner driver to DIR (relative: in the output
 //!                                 folder), for import-firmware
 //!   net-found NAME ADDRESS [pair] [model=KEY]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
@@ -1748,6 +1749,15 @@ impl Harness {
                         .update(cx, |w, cx| w.pin_scanner_driver(missing, added, cx))
                 });
                 self.pump(50);
+            }
+            "profile-fixture" => {
+                // Flexdrum's own stand-in, under the name of FlexColor's profile.
+                let file = output_path(&unquote(rest)).join("Flextight X1 848 & 646.icc");
+                std::fs::write(
+                    file,
+                    flexdrum_imaging::icc::InputProfile::approximate().icc(),
+                )
+                .map_err(|e| format!("profile-fixture: {e}"))?;
             }
             "driver-fixture" => {
                 flextight::firmware::driver::write_synthetic(&output_path(&unquote(rest)))
