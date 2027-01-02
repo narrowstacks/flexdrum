@@ -111,7 +111,8 @@ Holders: the 646, X1, 949, X5 and 2848 use nearly all of the 848's codes
 - 24x36 frames at 8000 dpi: 848, 949 and X5 only.
 - A4 and 4x6 reflective: not the X1 or 2848.
 - 120x170: not the 949 or X5.
-- Slide holders: not the 646 or 2848. The slide feeder: 949 and X5.
+- Slide holders: not the 646 or 2848. The slide feeder: 949 and X5. The batch feeder: 848, 949 and X5
+  ([`feeders.md`](feeders.md)).
 - 343: its own codes. RF: roll holders, no code strip. 2848: also flatbed frames, no code strip.
 
 ## 5. Flextight 4800
@@ -142,7 +143,8 @@ differently from the 848. Left out:
 |---|---|
 | RF | all of it: the roll feeder needs a transport path (advance, search for the start of the roll) that is not worked out |
 | 2848 | the flatbed |
-| 949, X5 | the slide feeder |
+| 848, 949, X5 | the batch feeder ([`feeders.md`](feeders.md)) |
+| 949, X5 | the slide feeder ([`feeders.md`](feeders.md)) |
 | X1, X5 | the scan button |
 | 646, X1, 343 | the dark level's temperature compensation at takes 1 and 2 |
 

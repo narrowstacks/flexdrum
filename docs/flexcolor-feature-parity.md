@@ -73,15 +73,15 @@ Counts over the 131 rows below (the "Beyond FlexColor" list is not counted).
 |---|---|
 | done | 93 |
 | partial | 10 |
-| planned | 1 |
+| planned | 2 |
 | not started | 8 |
-| won't do | 19 |
+| won't do | 18 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
 | Must | 58 | 56 | 2 | 0 | 0 | 0 |
-| Should | 53 | 36 | 8 | 1 | 8 | 0 |
-| Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
+| Should | 54 | 36 | 8 | 2 | 8 | 0 |
+| Not needed | 19 | 1 | 0 | 0 | 0 | 18 |
 
 Most Must rows are done in code. The 848 has scanned on the Windows PC (preview, final scans,
 autofocus, detail scans) and over FireWire on a Big Sur era iMac, but most scanner rows are **not yet verified on it**: hardware bring-up
@@ -153,7 +153,7 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-MNT-07 | Scanner info (serials, firmware, FPGA ids) | rsrc View 1062, `TScannerInfoWindow`; STR# 1014 "MB S/N / CCD S/N" | done | Settings > Connect shows model, serial (masked unless 3F files include it), firmware, connection, holders, resolutions and calibration age (`app/workspace/prefs/scanner.rs`); `flexctl info` adds FPGA ids | Should | Support requests, bug reports, firmware checks | Cheap and helpful | [scanner-stats](roadmap/scanner-stats.md) |
 | FC-MNT-08 | Lamp-off and power-down timers | rsrc STR# 7000 "Power down after / Light off after", STR# 7600; Timing page 0x28 `UpdatePowerTiming` ([re/scsi-commands.md](re/scsi-commands.md) §3.2) | not started | Lamp CDB exists but is unused (`ft/cdb.rs:119-121`) | Should | Save lamp life between sessions | The lamp is hard to replace; page semantics need hardware checks | none |
 | FC-MNT-09 | Lamp warm-up wait | msg ScannerProgress "Waiting for light warmup" | partial | Calibration cache dropped after idle because a cold lamp is not trusted (`ft/calib_cache.rs:65`); Settings "Recalibrate after idle" (`app/workspace/prefs/scanning.rs:122`) | Should | Stable color from the first scan of a session | Exposure drifts while the lamp warms | [calibration-reuse-and-black-offset](roadmap/calibration-reuse-and-black-offset.md) |
-| FC-MNT-10 | Feeder mount, align, unmount, test, slot range, film spooling | rsrc CMNU 4 Feeder…, View 1044, 1045, 1064; msg Scanner feeder steps; STR# 2300 "Rewind one frame / Spool forward" | won't do | none | Not needed | none for the 848 | Feeders belong to other models (msg ModelSpec "No feeder / Batch Feeder / Mounted Slide Feeder"); see Open questions | none |
+| FC-MNT-10 | Feeder mount, align, unmount, test, slot range, film spooling | rsrc CMNU 4 Feeder…, View 1044, 1045, 1064; msg Scanner feeder steps; STR# 2300 "Rewind one frame / Spool forward"; [re/feeders.md](re/feeders.md) | planned | Feeder type parsed only (`ft/pages.rs`); nothing loads a slot | Should | Scan up to 10 holders (848, 949, X5) or 50 slides (949, X5) unattended | The slot range comes first; mounting and alignment need a tester. Film spooling is the RF's roll feeder and stays out | [batch-feeders](roadmap/batch-feeders.md) |
 | FC-MNT-11 | Service tools: motor and service positions, monitor, focus dump, factory flash, debug parameters | rsrc View 1028, 1037, 1050, 1053, 1061, 1063; CMNU 1030, 1037; `IsAuthorisedTo` | won't do | none | Not needed | none | Service-only and able to destroy per-unit calibration; a read-only backup is the safe replacement | [scanner-state-backup](roadmap/scanner-state-backup.md) |
 
 ### Calibration and focus per scan (FC-CAL)
@@ -441,9 +441,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 
 - **Everything marked "(sim)"** needs the real 848: firmware download, calibration, exposure,
   holder detection, drum moves ([hardware-bring-up-848](roadmap/hardware-bring-up-848.md)).
-- **Feeders on the 848**: msg ModelSpec lists "No feeder / Batch Feeder / Mounted Slide
-  Feeder"; confirm from the model table that no feeder applies to model 5 before closing
-  FC-MNT-10 for good.
+- **Feeders** (FC-MNT-10): the model table answers it: the 848 takes the batch feeder and not the slide
+  feeder ([re/feeders.md](re/feeders.md)). No feeder has been tried on hardware.
 - **Secure for transport** (FC-MNT-05): which motor position ("Parking" in rsrc CMNU 1037) and
   power-off command FlexColor sends; not reverse-engineered yet.
 - **Lamp-off and power-down timers** (FC-MNT-08): whether writing the Timing page persists in
@@ -535,3 +534,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - 2026-12-23: FC-TON-19 and FC-TON-20 added, both done: output levels with endpoints, and switches for
   levels, curves and the gradation sliders. FC-TON-02, 08, 09, 10 and FC-RES-05 take FlexColor's
   full ranges, read from the controls in `Localized.rsrc`. Counts adjusted by those two rows.
+- 2026-12-31: FC-MNT-10 (feeders) from won't do to planned, and from Not needed to Should: the 848
+  takes the batch feeder. Counts adjusted by that row.

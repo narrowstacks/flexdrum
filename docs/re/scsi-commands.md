@@ -56,7 +56,7 @@ Notation: `aa` = argument byte, `LL..` = length, all CDB multi-byte fields big-e
 | D8 | Flash command | `D8 00 cc ss 00 00` | out if buffer given | `FlashCommand(cmd, sector, buf)` 00392696, `WriteFlashSector` 003927ae | Data length depends on sector: 0x00-0x0F 0x10000, 0x10 0x8000, 0x11-0x12 0x2000, 0x13 0x4000, >0x13 0x10000. Retries up to 3 times on sense errors. `WriteFlashSector` = cmd 0 (no data), then cmd 2 with data. Only `DownloadFirst128K` uses it (P2 with firmware < 130). **C**. cmd 0 = erase, 2 = program: **I** |
 | DB | Abort / stop scan | `DB 00 00 00 00 00` | none | `StopScan` 003a4d1a and many scan loops (`FocusCorrection`, `WhiteCalibrationReflexOnFly`, `ListFrameCrops`, `FrameApertureUsed`, `SweepCCD`, `StartScanCalibrate`, `SearchStartOfRoll`) | P2 only. P1 stops by sending two all-zero SET WINDOWs. **C** |
 | DF | Scanner status / busy | `DF 00 00 00 02 00` | in, 2 | `TestScannerReady` 0038fdba, `UnitReady(false)` 00391f34 | Ready when byte 0 == 0 and task status GOOD. Byte 1 bit 7 set makes `WaitUnitReady` show message (0x15,0x13). `TestScannerReady` returns `b0 | b1<<8` and sleeps 5 ticks if busy. `ScanMode` spins on it until 0. **C**. Byte meanings beyond that: **I** |
-| E0 | Move motor | `E0 00 oo mm pp 00 00 00 04 00` | out, 4: LE32 target position | `MoveMotor(motor, pos, opt, p4)` 00396c62 | motor 1 becomes 8 under the same base-2/category-5 rule as `1B`. Observed (motor,opt,p4): (1,5,0), (1,3,0), (8,5,0), (8,7,1), (8,7,0). Followed by `WaitUnitReady`. **C** |
+| E0 | Move motor | `E0 00 oo mm pp 00 00 00 04 00` | out, 4: LE32 target position | `MoveMotor(motor, pos, opt, p4)` 00396c62 | motor 1 becomes 8 under the same base-2/category-5 rule as `1B`. Observed (motor,opt,p4): (1,5,0), (1,3,0), (8,5,0), (8,7,1), (8,7,0), and (8,3,0), (8,7,4) from the feeder windows. Motor 8 is the feeder ([`feeders.md`](feeders.md)). Followed by `WaitUnitReady`. **C** |
 | E1 | Read motor position | `E1 00 00 00 ff mm 00 00 04 00` | in, 4: **LE32** | `CurrentMotorPos(motor, flag)` 003956ee (P2) | Result parsed LSB-first. **C** |
 | E3 | Read register | `E3 00 RRhi RRlo ww 00 00 00 nn 00` | in, `nn` = 1 or 2 | `ReadRegisterValue(reg, word)` 00393a52 (P2) | `ww`=1 for 16-bit read. The 16-bit result is assembled **big-endian** (`b0<<8|b1`). Only seen with reg 0x31C (feeder switches). **C** |
 | E4 | Write register list | `E4 00 00 00 01 00 00 00 LL 00` | out, LL = 4*n | `SetCCDShutterTime` 00392350, `LowLevelPowerDown` 003933e8 (both P2) | Payload is 4-byte records. Shutter: `05 04 1h ll`, `05 04 2h ll`, `05 04 3h ll` (one per channel, 16-bit value added into bytes 2-3, BE). Power-down: `07 03 00 01`. Records = `{device, register, BE16 value}`: **I** |
@@ -235,7 +235,7 @@ Types: `u8/u16/s16` read native (LE) unless marked; `LE32` = explicit LSB-first 
 **0x27 ScannerStatus**: len 0x0C, buffer 0x14. All u8. **C** (00334102-003341b6)
 - 0B table down (==1).
 - 0C slide mode (==1).
-- 0D feeder type (nonzero = connected).
+- 0D feeder type: 0 none, 1 batch feeder, 2 slide feeder ([`feeders.md`](feeders.md)).
 - 0E drawer state.
 - 0F zoom box state.
 - 10 foil mounted (==1).
