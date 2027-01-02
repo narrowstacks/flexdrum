@@ -13,9 +13,19 @@
 
 use std::path::PathBuf;
 
-use flexdrum_app::{single_instance, workspace};
+use flexdrum_app::{platform, single_instance, workspace};
+use flexdrum_session::remote::share::{APPIMAGE_ARG, HELPER};
 
 fn main() {
+    // An AppImage starts its sharing program through the app, which is its one entry point.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == APPIMAGE_ARG)
+    {
+        let why = platform::become_host(&platform::host_program(HELPER));
+        eprintln!("cannot start {HELPER}: {why}");
+        std::process::exit(1);
+    }
     let config = flexdrum_library::ConfigDir::resolve();
     flexdrum_app::logging::init(Some(config.logs()));
     let mut simulator = false;

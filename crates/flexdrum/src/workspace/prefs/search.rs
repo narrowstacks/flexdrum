@@ -16,6 +16,11 @@ use Kind::*;
 /// Every group title and row label in Settings (message ids), by pane, in pane order.
 /// `index_names_every_row_in_the_pane_files` fails when a row is added without an entry here.
 pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
+    (Connect, Group, "share-title"),
+    (Connect, Row, "share-scanner"),
+    (Connect, Row, "share-login"),
+    (Connect, Row, "share-name"),
+    (Connect, Row, "share-pairing"),
     (Connect, Group, "network-title"),
     (Connect, Row, "network-on-lan"),
     (Connect, Row, "network-saved"),

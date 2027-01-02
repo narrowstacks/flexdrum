@@ -3,8 +3,8 @@
 use gpui_kit::Window;
 
 pub use super::posix::{
-    INSTALL_FLEXCTL, claim_instance, home_bin, path_from_bytes, path_to_bytes, physical_memory,
-    process_cpu_time, shell_finds, thread_cpu_time,
+    INSTALL_FLEXCTL, become_host, claim_instance, home_bin, path_from_bytes, path_to_bytes,
+    physical_memory, process_cpu_time, shell_finds, thread_cpu_time,
 };
 
 pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
@@ -479,6 +479,30 @@ fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub fn host_program(exe: &std::path::Path, name: &str) -> std::path::PathBuf {
+    exe.with_file_name(name)
+}
+
+/// In a process group of its own, so Ctrl+C in the terminal of the app does not end it.
+pub fn host_command(path: &std::path::Path) -> std::process::Command {
+    use std::os::unix::process::CommandExt as _;
+    let mut c = std::process::Command::new(path);
+    c.process_group(0);
+    c
+}
+
+/// Whether something on the desktop takes tray icons. Without an answer, as if it does.
+pub fn tray_missing() -> bool {
+    let out = std::process::Command::new("gdbus")
+        .args(["call", "--session", "--dest", "org.freedesktop.DBus"])
+        .args(["--object-path", "/org/freedesktop/DBus"])
+        .args(["--method", "org.freedesktop.DBus.NameHasOwner"])
+        .arg("org.kde.StatusNotifierWatcher")
+        .stdin(std::process::Stdio::null())
+        .output();
+    out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("false"))
 }
 
 #[cfg(test)]

@@ -221,7 +221,10 @@ impl Workspace {
         // It is the person's scanner from here on, so an import must have its firmware.
         self.select_connecting(&scanner, cx);
         if self.fw.usable(false, scanner.model) {
-            self.connect_when_free(scanner, cx);
+            // The program that shares the scanner has it, so the app uses it through that.
+            if !self.connect_shared(cx) {
+                self.connect_when_free(scanner, cx);
+            }
         } else {
             self.status = t!("status-firmware-needed");
             self.open_sheet(Sheet::Firmware, window, cx);

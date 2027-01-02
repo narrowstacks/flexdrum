@@ -228,6 +228,7 @@ impl Workspace {
     pub(super) fn connect_when_free(&mut self, scanner: Candidate, cx: &mut Context<Self>) {
         // No search starts from here on.
         self.search.connecting = true;
+        self.sharing.used = false;
         let connect = Command::Connect(Source::Device(scanner));
         let gate = self.search.gate.clone();
         if !matches!(gate.try_lock(), Err(TryLockError::WouldBlock)) {
@@ -248,7 +249,8 @@ impl Workspace {
     /// a scanner was lost the person can still look, for one that comes back under another id.
     fn may_look(&self) -> bool {
         let idle = !self.search.connecting && !self.search.looking;
-        idle && (self.search.remote || self.connected.is_none() || self.simulated)
+        idle && !self.sharing.in_use()
+            && (self.search.remote || self.connected.is_none() || self.simulated)
     }
 
     /// `model` is plugged in to this computer. A scanner that tells only its family counts as

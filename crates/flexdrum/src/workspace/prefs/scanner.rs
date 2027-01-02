@@ -94,6 +94,7 @@ impl Workspace {
                 self.driver_card("pref-driver", cx)
                     .map(|c| help_area("pref-driver", c)),
             )
+            .child(self.sharing_rows(cx))
             .child(self.network_rows(cx))
             .child(self.scanner_model_rows(cx))
             .child(self.firmware_prefs(cx))

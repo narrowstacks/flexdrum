@@ -11,6 +11,11 @@ use std::time::Duration;
 
 use super::InstanceClaim;
 
+pub fn become_host(path: &Path) -> std::io::Error {
+    use std::os::unix::process::CommandExt as _;
+    std::process::Command::new(path).exec()
+}
+
 pub fn physical_memory() -> Option<u64> {
     // SAFETY: sysconf only reads system configuration.
     let (pages, size) = unsafe {

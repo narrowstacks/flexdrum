@@ -241,6 +241,7 @@ impl Workspace {
                             })),
                     ));
                 }
+                bar = bar.children(self.shared_toolbar_button(cx));
                 bar = bar.children(
                     self.access_toolbar_button(cx)
                         .map(|b| control("access-button", help_area("access-button", b))),

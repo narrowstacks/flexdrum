@@ -49,7 +49,7 @@ impl Workspace {
                 self.simulated = simulated;
                 self.search.connecting = false;
                 self.host_access(None);
-                self.search.remote = self.session.is_remote();
+                self.search.remote = self.on_network();
                 self.search.model = model;
                 // An older host sends only the name.
                 let known = model.or_else(|| flextight::model::Model::from_name(&name));

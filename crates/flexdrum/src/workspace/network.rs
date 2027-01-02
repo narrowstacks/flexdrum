@@ -642,12 +642,15 @@ impl Workspace {
         self.network_inputs.as_ref()?.pair_with.as_ref()
     }
 
-    /// The scanner hosts found on the network, by name.
+    /// The scanner hosts found on the network, by name, without the one on this computer.
     pub(in crate::workspace) fn found_hosts(&self) -> Vec<FoundHost> {
-        self.network_inputs
+        let mut hosts = self
+            .network_inputs
             .as_ref()
             .map(|n| n.browser.hosts())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        hosts.retain(|h| !self.sharing.is_own(h));
+        hosts
     }
 
     /// Opens the pairing sheet for `host`. The sheet asks for the code the host shows, pairs,
@@ -921,7 +924,7 @@ impl Workspace {
         let p = palette(cx);
         let open = self.network_editing() == e.id;
         let net = &self.settings.network;
-        let used = net.current == e.id && self.session.is_remote();
+        let used = net.current == e.id && self.on_network();
         // What its host announces now, when it is on this network.
         let hosts = self.found_hosts();
         let host = (hosts.iter()).find(|h| net.find_for(&h.address, &h.name) == Some(e.id));
@@ -1024,7 +1027,7 @@ impl Workspace {
             }))
         };
         let inputs = self.network_inputs.as_ref();
-        let found = inputs.map(|n| n.browser.hosts()).unwrap_or_default();
+        let found = self.found_hosts();
         let found_list = if found.is_empty() {
             div().child(Self::note(t!("network-none-found"), cx))
         } else {
@@ -1200,6 +1203,7 @@ impl Workspace {
         if let Some(n) = &mut self.network_inputs {
             n.say_unsaved = false;
         }
+        self.sharing.used = false;
         match remote_host(&self.settings.network) {
             Some(Ok(host)) => {
                 self.status = t!("network-connecting", address = host.address.as_str());
@@ -1224,7 +1228,7 @@ impl Workspace {
 
     /// " on <host>" while a scanner host is the scanner, for the status line.
     pub(in crate::workspace) fn network_note(&self) -> String {
-        if self.session.is_remote() {
+        if self.on_network() {
             let host = self
                 .settings
                 .network
