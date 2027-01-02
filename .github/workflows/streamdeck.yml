@@ -1,0 +1,40 @@
+# Checks, tests and packs the Stream Deck plugin (integrations/streamdeck) on the two systems that
+# it runs on. The packed plugin is a workflow artifact; nothing is published.
+name: Stream Deck plugin
+
+on:
+  pull_request:
+    paths:
+      - "integrations/streamdeck/**"
+      - "tools/streamdeck.sh"
+      - ".github/workflows/streamdeck.yml"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/streamdeck/**"
+      - "tools/streamdeck.sh"
+      - ".github/workflows/streamdeck.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  plugin:
+    name: Plugin (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: tools/streamdeck.sh
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: streamdeck-plugin
+          path: dist/org.flexdrum.streamdeck.streamDeckPlugin

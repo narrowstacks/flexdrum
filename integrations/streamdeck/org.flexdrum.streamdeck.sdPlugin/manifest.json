@@ -1,0 +1,106 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "org.flexdrum.streamdeck",
+  "Name": "Flexdrum",
+  "Version": "0.1.0.0",
+  "Author": "Flexdrum",
+  "Description": "Scan and edit in Flexdrum from your Stream Deck. Keys for the commands and setups, dials for the sliders, and a key that shows how far a scan is. Flexdrum must run on the same computer.",
+  "Category": "Flexdrum",
+  "CategoryIcon": "imgs/category",
+  "Icon": "imgs/plugin",
+  "URL": "https://github.com/narrowstacks/flexdrum",
+  "CodePath": "bin/plugin.js",
+  "PropertyInspectorPath": "ui/settings.html",
+  "SDKVersion": 3,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "Nodejs": {
+    "Version": "24"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "org.flexdrum.streamdeck.command",
+      "Name": "Command",
+      "Tooltip": "Does a command of Flexdrum's menus",
+      "Icon": "imgs/command",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/command-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ]
+    },
+    {
+      "UUID": "org.flexdrum.streamdeck.slider",
+      "Name": "Adjust slider",
+      "Tooltip": "Moves a slider of the selected picture",
+      "Icon": "imgs/slider",
+      "Controllers": [
+        "Encoder",
+        "Keypad"
+      ],
+      "Encoder": {
+        "layout": "$B1",
+        "Icon": "imgs/slider-dial",
+        "TriggerDescription": {
+          "Rotate": "Adjust",
+          "Push": "Reset"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/slider-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ]
+    },
+    {
+      "UUID": "org.flexdrum.streamdeck.setup",
+      "Name": "Apply setup",
+      "Tooltip": "Applies a setup to the selected pictures",
+      "Icon": "imgs/setup",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/setup-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ]
+    },
+    {
+      "UUID": "org.flexdrum.streamdeck.scan",
+      "Name": "Scan",
+      "Tooltip": "Starts a preview or a scan, and shows how far the scan is",
+      "Icon": "imgs/scan",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/scan-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ]
+    }
+  ]
+}

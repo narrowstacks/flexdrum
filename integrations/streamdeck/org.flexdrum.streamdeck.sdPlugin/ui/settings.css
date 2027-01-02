@@ -1,0 +1,9 @@
+/* The look of Stream Deck's own settings. */
+body { margin: 0; padding: 8px 12px; background: #2d2d2d; color: #d8d8d8; font: 12px system-ui, sans-serif; }
+label { display: flex; align-items: center; min-height: 32px; }
+label[hidden] { display: none; }
+label span { width: 92px; flex: none; color: #b8b8b8; }
+select { flex: 1; min-width: 0; height: 26px; padding: 0 6px; border: 1px solid transparent; border-radius: 3px; background: #3d3d3d; color: #e8e8e8; font: inherit; }
+select:focus-visible { outline: none; border-color: #f2a93b; }
+p { margin: 8px 0; line-height: 1.45; color: #a8a8a8; }
+#note { padding: 8px 10px; border-left: 3px solid #f2a93b; background: #373737; color: #e8e8e8; }

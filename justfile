@@ -106,6 +106,11 @@ bench name *args:
     cargo build -q --release -p flexdrum --features "ui-test ${UITEST_FEATURES:-}" --bin flexdrum-uitest
     FLEXDRUM_BENCH_NATURAL=1 "${CARGO_TARGET_DIR:-target}/release/flexdrum-uitest" "$@" "$script"
 
+# Check, test and pack the Stream Deck plugin into dist/ (needs Node 22.18 or later).
+[group('check')]
+streamdeck:
+    tools/streamdeck.sh
+
 # ---------------------------------------------------------------------------------------------
 # Assets
 

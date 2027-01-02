@@ -232,7 +232,8 @@ impl Format {
 #[derive(Clone, Copy, Debug)]
 pub struct Knob {
     pub id: KnobId,
-    /// The row's id, which the UI tests address it by.
+    /// The row's id, which the UI tests address it by. Programs on the control connection (the
+    /// Stream Deck plugin) keep it in their settings too, so a new name breaks their keys.
     pub test_id: &'static str,
     pub label: &'static str,
     pub section: Section,
@@ -262,6 +263,16 @@ impl Knob {
             (self.min + ((v - self.min) / self.step).round() * self.step).clamp(min, max)
         } else {
             v
+        }
+    }
+
+    /// `v` moved by whole steps of the slider, up or down. It stops at the ends of the slider; a
+    /// value that was typed past an end only moves back.
+    pub fn stepped(&self, v: f32, steps: i32) -> f32 {
+        let (low, high) = (self.min.min(v), self.max.max(v));
+        match steps {
+            0 => v,
+            n => self.fit(v + n as f32 * self.step).clamp(low, high),
         }
     }
 
@@ -1795,5 +1806,19 @@ mod tests {
             Some(c.max),
             "crosstalk clamps to MAX_CROSSTALK"
         );
+    }
+
+    #[test]
+    fn steps_land_on_the_sliders_steps_and_stop_at_its_ends() {
+        let exp = knob(KnobId::Exposure);
+        assert!((exp.stepped(0.0, 3) - 0.15).abs() < 1e-6);
+        // A typed value between two steps goes to a step.
+        assert!((exp.stepped(0.02, 1) - 0.05).abs() < 1e-6);
+        assert_eq!(exp.stepped(1.9, 50), 2.0);
+        // Amount takes typed values past its slider: a step up keeps them, a step down moves.
+        let amount = knob(KnobId::UsmAmount);
+        assert_eq!(amount.stepped(800.0, 1), 800.0);
+        assert_eq!(amount.stepped(800.0, -1), 795.0);
+        assert_eq!(amount.stepped(500.0, 1), 500.0);
     }
 }

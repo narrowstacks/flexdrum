@@ -1,0 +1,50 @@
+# The control connection (Stream Deck plugin): requests go by the same rules as the menus and
+# the sliders, and a run of steps is one undo step.
+# env: FLEXDRUM_UITEST_ANIMATE=1
+control-refused NotNow {"do":"step","slider":"exp","steps":1}
+control-refused Unknown {"do":"step","slider":"nothing","steps":1}
+control-refused Unknown {"do":"command","name":"Erase"}
+control-refused NotNow {"do":"command","name":"Undo"}
+sim
+idle 60
+expect preview 60x60
+expect undo=0
+control {"do":"step","slider":"exp","steps":5}
+control {"do":"step","slider":"exp","steps":3}
+expect exposure=+0.40
+expect undo=1 redo=0
+# Another slider starts an undo step of its own. One name works for both engines.
+control {"do":"step","slider":"sat","steps":-10}
+expect saturation=0.90
+expect undo=2 redo=0
+# So does the same slider after a pause.
+idle 60
+wait 800
+control {"do":"step","slider":"sat","steps":-10}
+expect saturation=0.80
+expect undo=3 redo=0
+control {"do":"reset","slider":"sat"}
+expect saturation=1.00
+expect undo=4 redo=0
+control {"do":"command","name":"Undo"}
+expect saturation=0.80
+expect undo=3 redo=1
+control {"do":"setup","id":"flexdrum/vivid"}
+expect undo=4 redo=0
+control-refused Unknown {"do":"setup","id":"flexdrum/none"}
+# Not under a sheet, and not in the Library, where no picture shows.
+control {"do":"command","name":"Preferences"}
+control-refused NotNow {"do":"step","slider":"exp","steps":1}
+keys escape
+control {"do":"command","name":"ModeLibrary"}
+control-refused NotNow {"do":"step","slider":"exp","steps":1}
+control-refused NotNow {"do":"setup","id":"flexdrum/soft"}
+control {"do":"command","name":"ModeEdit"}
+control {"do":"reset","slider":"exp"}
+expect exposure=+0.00
+# The holder editor hides the picture.
+control {"do":"command","name":"ModeScan"}
+control {"do":"command","name":"NewHolder"}
+idle 30
+expect editor: true
+control-refused NotNow {"do":"step","slider":"exp","steps":1}

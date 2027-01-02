@@ -49,7 +49,7 @@ pub(super) struct NegUi {
     matching: bool,
     /// The match strength a drag set, for the rest of the picture's roll on release, and the
     /// picture's document id: another one can be selected by then.
-    roll_amount: Option<(u64, f32)>,
+    pub roll_amount: Option<(u64, f32)>,
     /// What before/after showed before "Compare with reference".
     pub before_was: Option<BeforeKind>,
     /// The last reference match's result, by document id, for the Negative section's note.

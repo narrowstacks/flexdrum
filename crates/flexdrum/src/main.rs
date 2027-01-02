@@ -45,6 +45,7 @@ fn main() {
     {
         return;
     }
+    let control_root = config.root().to_path_buf();
     let app = gpui_kit::application().with_assets(flexdrum_app::icons::Assets);
     // Open With, Lightroom's Edit In and drops on the Dock icon arrive as URLs.
     app.on_open_urls(workspace::queue_open_urls);
@@ -65,6 +66,7 @@ fn main() {
         workspace::bind_keys(cx);
         cx.set_menus(workspace::menus());
         workspace::listen_for_open_requests(cx);
+        workspace::control::serve_control(control_root, cx);
         workspace::reset_menus_when_closed(cx);
         workspace::open_main_window(files, simulator, cx);
     });

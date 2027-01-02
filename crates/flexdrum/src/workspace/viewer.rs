@@ -582,6 +582,7 @@ impl Workspace {
     }
 
     fn on_down(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.end_nudge(cx);
         // This click only closes the More menu.
         if std::mem::take(&mut self.view_more_open) {
             return;

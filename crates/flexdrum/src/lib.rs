@@ -1,5 +1,6 @@
 pub mod batch;
 pub mod clock;
+pub mod control;
 pub mod diagnostics;
 pub mod display;
 pub mod doc;

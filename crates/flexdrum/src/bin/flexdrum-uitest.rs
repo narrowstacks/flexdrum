@@ -2107,6 +2107,32 @@ impl Harness {
                     ));
                 }
             }
+            // A request as the control connection gets it: it must work, or be refused for a
+            // reason (`control-refused NotNow {...}`).
+            "control" | "control-refused" => {
+                let (want, json) = match cmd {
+                    "control" => ("Ok(())".to_string(), rest),
+                    _ => {
+                        let (why, json) = rest.split_once(' ').ok_or("control-refused WHY JSON")?;
+                        (format!("Err({why})"), json)
+                    }
+                };
+                let request = serde_json::from_str(json).map_err(|e| format!("control: {e}"))?;
+                let done = self
+                    .cx
+                    .update(|cx| flexdrum_app::workspace::control::perform(&request, cx));
+                if format!("{done:?}") != want {
+                    return Err(format!("control {json}: {done:?}, not {want}"));
+                }
+                self.pump(50);
+            }
+            // The real control connection of this run's config folder, for a program outside.
+            "control-listen" => {
+                let root = flexdrum_library::ConfigDir::resolve().root().to_path_buf();
+                self.cx
+                    .update(|cx| flexdrum_app::workspace::control::serve_control(root, cx));
+                self.pump(50);
+            }
             "echo" => println!("{rest}"),
             other => return Err(format!("unknown command {other:?}")),
         }

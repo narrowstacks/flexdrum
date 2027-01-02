@@ -20,6 +20,7 @@ use crate::icons::IconName;
 use crate::t;
 use crate::theme::icon;
 use crate::widgets::{ButtonKind, ButtonSize, button, float};
+pub(super) use index::levels_tab;
 use index::{Entry, Goal, Picture};
 use view::{Finder, FinderEvent};
 
@@ -53,7 +54,7 @@ impl Workspace {
         };
         let mut out = index::places(&picture);
         let binds = self.key_binds();
-        self.each_command(|menu, name, action, disabled| {
+        self.each_command(|menu, name, action, state| {
             let id = action.name().trim_start_matches("flexdrum::");
             if is_action(id) && id != "FindTool" {
                 out.push(Entry {
@@ -61,7 +62,7 @@ impl Workspace {
                     place: t!("find-in-menu", menu = menu),
                     words: String::new(),
                     keys: shown_keys(&binds, id),
-                    why: disabled.then(|| t!("find-not-now")),
+                    why: state.disabled.then(|| t!("find-not-now")),
                     goal: Goal::Command(action.boxed_clone()),
                 });
             }

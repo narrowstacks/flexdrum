@@ -434,6 +434,24 @@ pub fn claim_instance(
     imp::claim_instance(name, dir, message, on_message)
 }
 
+/// The two directions of a program connected to [`listen_control`]. On Windows a write waits for
+/// a read under way on the same connection, so read and write in turns.
+pub struct ControlClient {
+    pub read: Box<dyn std::io::Read + Send>,
+    pub write: Box<dyn std::io::Write + Send>,
+}
+
+/// Listens for programs of the same user on this computer, next to [`claim_instance`]'s own
+/// socket or pipe and by the same rules, and calls `on_client` on a thread of its own for each.
+/// Returns the address that they connect to. Fails when another copy already listens.
+pub fn listen_control(
+    name: &str,
+    dir: &Path,
+    on_client: std::sync::Arc<dyn Fn(ControlClient) + Send + Sync>,
+) -> std::io::Result<String> {
+    imp::listen_control(name, dir, on_client)
+}
+
 /// A path as bytes that [`path_from_bytes`] turns back into the same path on this OS, including
 /// names that are not valid Unicode.
 pub fn path_to_bytes(path: &Path) -> Vec<u8> {

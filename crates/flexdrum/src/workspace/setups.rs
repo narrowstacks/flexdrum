@@ -145,6 +145,11 @@ impl Workspace {
         }
     }
 
+    /// Every setup, as the list has them without a search.
+    pub(super) fn all_setups(&self) -> impl Iterator<Item = &Setup> {
+        self.setups.store.all().into_iter()
+    }
+
     /// Applies a setup to the selected documents, one undo step each.
     pub(super) fn apply_setup(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(setup) = self.setups.store.get(id).cloned() else {

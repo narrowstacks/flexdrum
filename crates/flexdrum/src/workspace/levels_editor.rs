@@ -195,6 +195,7 @@ impl Workspace {
     }
 
     fn levels_down(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.end_nudge(cx);
         cx.stop_propagation();
         let Some(i) = self.selected else { return };
         let setting = self.docs[i].setting();

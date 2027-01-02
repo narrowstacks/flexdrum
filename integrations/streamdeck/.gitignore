@@ -1,0 +1,4 @@
+node_modules/
+/org.flexdrum.streamdeck.sdPlugin/bin/
+/org.flexdrum.streamdeck.sdPlugin/logs/
+/org.flexdrum.streamdeck.sdPlugin/THIRD-PARTY-LICENSES.txt
