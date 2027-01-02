@@ -72,14 +72,16 @@ pub fn helper(exe: &Path) -> Program {
 const STOPPED: &str = "host-stopped";
 
 /// For an installer, which on Windows cannot replace a running program: ends the helper, or the
-/// service of a `flexctl` in `folder`. Refused during a scan.
+/// service of a `flexctl` in `folder`. Refused when that loses a scan.
 pub fn stop_for_update(config: &Path, folder: &Path) -> Result<(), Refusal> {
+    // From an update that never ended.
+    let _ = std::fs::remove_file(config.join(STOPPED));
     let Some(s) = control::status(config) else {
         return Ok(());
     };
     let what = match s.kind {
         Kind::Helper => "helper",
-        Kind::Service if startup::starts_from(Entry::Service, folder) => "service",
+        Kind::Service if startup::service_in(folder) => "service",
         Kind::Service | Kind::Serve => return Ok(()),
     };
     if let Some(Err(e)) = control::ask(config, Request::Stop { force: false }) {
@@ -111,7 +113,7 @@ pub fn uninstall(config: &Path, folder: &Path) {
         (Kind::Helper, Entry::Helper),
         (Kind::Service, Entry::Service),
     ] {
-        if kind == Kind::Service && !startup::starts_from(entry, folder) {
+        if kind == Kind::Service && !startup::service_in(folder) {
             continue;
         }
         if control::status(config).is_some_and(|s| s.kind == kind) {

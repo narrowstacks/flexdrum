@@ -62,9 +62,9 @@ pub fn installed(entry: Entry) -> bool {
     imp::installed(entry)
 }
 
-/// Whether the entry starts a program inside `folder`.
-pub fn starts_from(entry: Entry, folder: &Path) -> bool {
-    imp::text(entry).is_some_and(|t| t.contains(&*folder.to_string_lossy()))
+/// Whether the service is a program inside `folder`.
+pub fn service_in(folder: &Path) -> bool {
+    imp::service_in(folder)
 }
 
 /// Starts an installed service that does not run.
@@ -97,6 +97,18 @@ fn run(program: &str, args: &[&str]) -> Result<String, String> {
         .unwrap_or_else(|| out.status.to_string());
     Err(format!("{program} {}: {said}", args.join(" ")))
 }
+
+/// Where the system writes what the service prints; `log` is the file that [`install`] got.
+pub fn service_log(log: &Path) -> String {
+    if cfg!(all(unix, not(target_os = "macos"))) {
+        "see why with: journalctl --user -u flexdrum-host".into()
+    } else {
+        format!("see why in {}", log.display())
+    }
+}
+
+/// The service can also start before the login, when the user has lingering on.
+pub const LINGERS: bool = cfg!(all(unix, not(target_os = "macos")));
 
 #[cfg(any(target_os = "macos", windows, test))]
 fn xml(s: &str) -> String {
@@ -342,29 +354,39 @@ mod imp {
         if let Some(dir) = log.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if entry == Entry::Service {
-            unload(entry);
-        }
-        write(&path, &launch_agent(entry, label(entry), program, log))?;
+        let text = launch_agent(entry, label(entry), program, log);
         if entry == Entry::Helper {
-            return Ok(());
+            return write(&path, &text);
         }
+        let old = std::fs::read_to_string(&path).ok();
+        unload(entry);
+        write(&path, &text)
+            .and_then(|()| load(&path))
+            .inspect_err(|_| {
+                let _ = match old {
+                    Some(old) => write(&path, &old).and_then(|()| load(&path)),
+                    None => delete(&path),
+                };
+            })
+    }
+
+    fn load(path: &Path) -> Result<(), String> {
         let text = path.to_string_lossy();
         let mut last = Ok(String::new());
         // Right after an unload, launchd can still be busy with the old one.
         for _ in 0..10 {
             last = run("/bin/launchctl", &["bootstrap", &domain(), &text]);
             if last.is_ok() {
-                return Ok(());
+                break;
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
-        let _ = delete(&path);
         last.map(|_| ())
     }
 
-    pub fn text(entry: Entry) -> Option<String> {
-        std::fs::read_to_string(file(entry).ok()?).ok()
+    pub fn service_in(folder: &Path) -> bool {
+        let text = file(Entry::Service).map(std::fs::read_to_string);
+        matches!(text, Ok(Ok(t)) if t.contains(&xml(&folder.to_string_lossy())))
     }
 
     pub fn start_service() -> Result<(), String> {
@@ -417,18 +439,29 @@ mod imp {
         if entry == Entry::Helper {
             return write(&path, &desktop_entry(program));
         }
-        write(&path, &systemd_unit(program))?;
-        run("systemctl", &["--user", "daemon-reload"])
-            .and_then(|_| run("systemctl", &["--user", "enable", UNIT]))
-            .and_then(|_| run("systemctl", &["--user", "restart", UNIT]))
-            .map(|_| ())
-            .inspect_err(|_| {
-                let _ = remove(entry);
-            })
+        let old = std::fs::read_to_string(&path).ok();
+        load(&path, &systemd_unit(program)).inspect_err(|_| {
+            let _ = match old {
+                Some(old) => load(&path, &old),
+                None => remove(entry),
+            };
+        })
     }
 
-    pub fn text(entry: Entry) -> Option<String> {
-        std::fs::read_to_string(file(entry).ok()?).ok()
+    /// Writes the unit, and starts it now and at login.
+    fn load(path: &Path, unit: &str) -> Result<(), String> {
+        write(path, unit)?;
+        run("systemctl", &["--user", "daemon-reload"])?;
+        // By its path: the service manager can have another XDG_CONFIG_HOME than this shell, and
+        // then finds the unit only through the link that this makes.
+        run("systemctl", &["--user", "enable", &path.to_string_lossy()])?;
+        run("systemctl", &["--user", "restart", UNIT]).map(|_| ())
+    }
+
+    pub fn service_in(folder: &Path) -> bool {
+        let text = file(Entry::Service).map(std::fs::read_to_string);
+        let word = systemd_word(&folder.to_string_lossy());
+        matches!(text, Ok(Ok(t)) if t.contains(word.trim_matches('"')))
     }
 
     pub fn start_service() -> Result<(), String> {
@@ -489,14 +522,33 @@ mod imp {
         let text = file.to_string_lossy().into_owned();
         let made = run("schtasks", &["/Create", "/TN", TASK, "/XML", &text, "/F"]);
         let _ = std::fs::remove_file(&file);
-        made.and_then(|_| start_service())
+        if let Err(e) = made {
+            // The task from before is still there.
+            let _ = super::start_service();
+            return Err(e);
+        }
+        if let Some(note) = service_note() {
+            let _ = note.parent().map(std::fs::create_dir_all);
+            if let Err(e) = std::fs::write(&note, &*program.path.to_string_lossy()) {
+                log::warn!("{}: {e}", note.display());
+            }
+        }
+        start_service()
     }
 
-    pub fn text(entry: Entry) -> Option<String> {
-        match entry {
-            Entry::Service => run("schtasks", &["/Query", "/TN", TASK, "/XML"]).ok(),
-            Entry::Helper => run("reg", &["query", RUN_KEY, "/v", TASK]).ok(),
-        }
+    /// Holds the path of the service's program. schtasks prints it in the code page of the
+    /// console, which cannot hold each path.
+    fn service_note() -> Option<PathBuf> {
+        let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+        Some(base.join("Flexdrum").join("host-service.txt"))
+    }
+
+    pub fn service_in(folder: &Path) -> bool {
+        let text = service_note().map(std::fs::read_to_string);
+        let lower = |s: &str| PathBuf::from(s.to_lowercase());
+        matches!(text, Some(Ok(t))
+            if installed(Entry::Service)
+                && lower(&t).starts_with(lower(&folder.to_string_lossy())))
     }
 
     pub fn start_service() -> Result<(), String> {
@@ -504,6 +556,11 @@ mod imp {
     }
 
     pub fn remove(entry: Entry) -> Result<(), String> {
+        if entry == Entry::Service
+            && let Some(note) = service_note()
+        {
+            let _ = std::fs::remove_file(note);
+        }
         match entry {
             Entry::Service => run("schtasks", &["/Delete", "/TN", TASK, "/F"]),
             Entry::Helper => run("reg", &["delete", RUN_KEY, "/v", TASK, "/f"]),

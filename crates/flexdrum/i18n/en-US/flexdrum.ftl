@@ -3436,6 +3436,7 @@ share-no-answer = The sharing program does not answer. Try again.
 share-program-missing = The sharing program is not installed. Install { -app-name } again.
 share-scans = A scan runs. Wait until it is complete.
 share-confirm = Another computer uses the scanner. Its scan stops if you stop sharing.
+share-confirm-kept = A finished scan waits for another computer. If you stop sharing, the scan is lost.
 share-stop-anyway = Stop Sharing
 share-keep = Keep Sharing
 share-no-tray = Your desktop does not show tray icons, so you cannot see the sharing icon. The sharing works without it.
@@ -3471,6 +3472,8 @@ host-start-at-login = Start at Login
 host-open-app = Open { -app-name }
 host-quit = Stop Sharing and Quit
 host-quit-scan = Stop the Scan and Quit
+host-kept = A finished scan waits for its computer.
+host-quit-kept = Delete the Scan and Quit
 host-pair-title = Pair a computer
 host-pair-text =
     Pairing code: { $code }

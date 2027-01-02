@@ -87,9 +87,26 @@ pub struct Status {
     pub paired: bool,
     #[serde(default)]
     pub problem: Option<Problem>,
+    /// Finished scans that wait for a computer whose connection dropped. They go with the host.
+    #[serde(default)]
+    pub kept: usize,
+    /// Its secret is the one in [`SECRET_FILE`](super::serve::SECRET_FILE), so programs of this
+    /// user can connect.
+    #[serde(default)]
+    pub usual_secret: bool,
 }
 
 impl Status {
+    /// To stop the host loses a scan: one runs, or a finished one waits for its computer.
+    pub fn has_scans(&self) -> bool {
+        self.busy || self.kept > 0
+    }
+
+    /// Somebody uses the scanner, so nothing else may look for it.
+    pub fn in_use(&self) -> bool {
+        self.busy || self.client.is_some()
+    }
+
     /// Another computer uses the scanner.
     pub fn other_client(&self) -> Option<std::net::IpAddr> {
         self.client.filter(|ip| !ip.to_canonical().is_loopback())
@@ -102,7 +119,10 @@ pub enum Request {
     Status,
     /// Start pairing mode with a new code, and answer with the status that has it.
     Pair,
-    /// Stop the host. Refused with [`Refusal::Busy`] while a scan runs, unless `force`.
+    /// Look for the scanner once; the status tells it after a moment.
+    Look,
+    /// Stop the host. Refused with [`Refusal::Busy`] while it [has scans](Status::has_scans),
+    /// unless `force`.
     Stop {
         force: bool,
     },
@@ -112,7 +132,7 @@ pub enum Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Refusal {
-    /// A scan runs.
+    /// A scan runs, or a finished one waits for its computer.
     Busy,
     /// The host takes no other computers, or it does not listen.
     NotOnNetwork,
@@ -124,7 +144,7 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Refusal::Busy => "the scanner scans now",
+            Refusal::Busy => "a scan runs, or a finished scan waits for its computer",
             Refusal::NotOnNetwork => "the host does not take other computers (no --lan)",
             Refusal::Unknown => "the host does not know this request; update it",
         })
@@ -337,6 +357,8 @@ pub(crate) mod tests {
             pairing: None,
             paired: false,
             problem: Some(Problem::Other("why".into())),
+            kept: 0,
+            usual_secret: true,
         }
     }
 

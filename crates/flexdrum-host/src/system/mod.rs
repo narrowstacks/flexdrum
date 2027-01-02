@@ -13,7 +13,7 @@ mod imp;
 #[path = "windows.rs"]
 mod imp;
 
-pub use imp::{TEMPLATE_ICON, init, next_event, set_icon, tell, with_icon};
+pub use imp::{CLICK_OPENS_APP, TEMPLATE_ICON, TITLE, init, next_event, set_icon, tell, with_icon};
 
 /// An icon that brings its own colors.
 #[cfg(not(target_os = "macos"))]

@@ -17,6 +17,7 @@ pub enum Look {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     Pair,
+    Look,
     StartAtLogin,
     OpenApp,
     Quit { force: bool },
@@ -32,6 +33,10 @@ pub struct Face {
     pub at_login: bool,
     /// A scan runs: to quit asks first.
     pub scans: bool,
+    /// A finished scan waits for its computer: to quit asks first too.
+    pub kept: bool,
+    /// The last search found no scanner.
+    pub no_scanner: bool,
 }
 
 /// A scan's progress in the menu moves in these steps, because an open menu can close on a change.
@@ -77,6 +82,9 @@ impl Face {
             let percent = (s.fraction * 100.0) as u32 / STEP * STEP;
             lines.push(t!("host-scanning", percent = percent));
         }
+        if s.kept > 0 {
+            lines.push(t!("host-kept"));
+        }
         if let Some(p) = &s.pairing {
             lines.push(t!("host-pairing-code", code = p.code.as_str()));
         }
@@ -86,6 +94,8 @@ impl Face {
             pairs: s.lan && s.port != 0,
             at_login,
             scans: s.busy,
+            kept: s.kept > 0,
+            no_scanner: s.problem == Some(Problem::NoScanner) && s.client.is_none(),
         }
     }
 
@@ -116,6 +126,8 @@ mod tests {
             pairing: None,
             paired: false,
             problem: None,
+            kept: 0,
+            usual_secret: true,
         }
     }
 
@@ -151,6 +163,19 @@ mod tests {
             false,
         );
         assert!(here.lines[2].contains("this computer"), "{:?}", here.lines);
+    }
+
+    #[test]
+    fn a_scan_that_waits_shows_and_asks_before_quit() {
+        let f = Face::of(
+            &Status {
+                kept: 1,
+                ..status()
+            },
+            false,
+        );
+        assert!(f.kept && !f.scans);
+        assert_eq!(f.lines.len(), 3);
     }
 
     #[test]

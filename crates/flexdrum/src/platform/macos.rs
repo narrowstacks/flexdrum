@@ -657,7 +657,8 @@ pub fn host_command(path: &std::path::Path) -> std::process::Command {
     match bundle {
         Some(b) => {
             let mut c = std::process::Command::new("open");
-            c.arg("-g").arg(b);
+            // `-n`: an older copy that is about to end would count as the one that runs.
+            c.args(["-n", "-g"]).arg(b);
             c
         }
         None => std::process::Command::new(path),

@@ -4,11 +4,12 @@
 //! the scanner through it, without pairing. Nothing here is a setting of the app: whether the
 //! scanner is shared is whether that program runs.
 
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use flexdrum_session::remote::control::{self, Kind, Problem, Request, Status as Host};
-use flexdrum_session::remote::discovery::FoundHost;
+use flexdrum_session::remote::discovery::{FoundHost, announced};
 use flexdrum_session::remote::pairing::CODE_DIGITS;
 use flexdrum_session::remote::serve::SECRET_FILE;
 use flexdrum_session::remote::share::Shared;
@@ -95,15 +96,30 @@ impl Sharing {
 
     /// Somebody uses the scanner through the host, so nothing else may look for it.
     pub(super) fn in_use(&self) -> bool {
-        (self.host.as_ref()).is_some_and(|h| h.busy || h.client.is_some())
+        self.host.as_ref().is_some_and(Host::in_use)
     }
 
     /// `h` is the host on this computer, which the network shows too.
     pub(super) fn is_own(&self, h: &FoundHost) -> bool {
-        self.host
-            .as_ref()
-            .is_some_and(|s| s.name == h.name && h.address.ends_with(&format!(":{}", s.port)))
+        self.host.as_ref().is_some_and(|s| {
+            let here = h
+                .address
+                .parse::<SocketAddr>()
+                .is_ok_and(|a| a.port() == s.port && is_here(a.ip()));
+            here && announced(&s.name) == h.name
+        })
     }
+}
+
+/// `ip` is an address of this computer: only those can be bound.
+fn is_here(ip: IpAddr) -> bool {
+    UdpSocket::bind((ip, 0)).is_ok()
+}
+
+/// Another computer uses the scanner of this one through the host, so a search would disturb it.
+/// Blocking.
+pub(super) fn scanner_in_use() -> bool {
+    control::status(&config()).is_some_and(|h| h.in_use())
 }
 
 /// What the host does, in one line.
@@ -165,8 +181,8 @@ fn renew(config: &Path) {
     let old = control::status(config).filter(|h| {
         h.kind == Kind::Helper
             && h.version != env!("CARGO_PKG_VERSION")
-            && h.client.is_none()
-            && !h.busy
+            && !h.in_use()
+            && h.kept == 0
     });
     if old.is_none() {
         return;
@@ -305,8 +321,8 @@ impl Workspace {
             }
             self.sharing_work(Some(Work::Starting), start, cx);
         } else {
-            let other =
-                (self.sharing.host.as_ref()).is_some_and(|h| h.busy || h.other_client().is_some());
+            let other = (self.sharing.host.as_ref())
+                .is_some_and(|h| h.has_scans() || h.other_client().is_some());
             if other && !force {
                 self.sharing.confirm = true;
                 return cx.notify();
@@ -318,15 +334,15 @@ impl Workspace {
         }
     }
 
-    /// Connects the scanner of this computer through the host that shares it. False when none
-    /// does, and the app opens the scanner itself.
-    pub(super) fn connect_shared(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Connects the scanner of this computer through the host that shares it. With `real`, not to
+    /// a simulated one. False when no host fits, and the app opens the scanner itself.
+    pub(super) fn connect_shared(&mut self, real: bool, cx: &mut Context<Self>) -> bool {
         let Some(port) = self
             .sharing
             .host
             .as_ref()
+            .filter(|h| h.port != 0 && h.usual_secret && !(real && h.simulated))
             .map(|h| h.port)
-            .filter(|p| *p != 0)
         else {
             return false;
         };
@@ -356,7 +372,7 @@ impl Workspace {
     /// Connect for a shared scanner that this app did not find itself: an SCSI scanner before a
     /// search, or the simulator of `flexctl serve`.
     pub(super) fn shared_toolbar_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let host = self.sharing.host.as_ref().filter(|h| h.port != 0)?;
+        let host = (self.sharing.host.as_ref()).filter(|h| h.port != 0 && h.usual_secret)?;
         if self.devices.iter().any(|d| !d.simulated) {
             return None;
         }
@@ -369,7 +385,7 @@ impl Workspace {
                 .label(t!("toolbar-connect", scanner = name.as_str()))
                 .tooltip(t!("share-connect-tooltip"))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.connect_shared(cx);
+                    this.connect_shared(false, cx);
                 })),
         ))
     }
@@ -468,7 +484,32 @@ impl Workspace {
                     .on_click(cx.listener(|_, _, _, cx| cx.open_url(TRAY_EXTENSION))),
                 )
         });
-        let all = div().v_flex().gap_2().child(line).children(tray);
+        // One search for each click: the host does not search by itself.
+        let missing = |h: &Host| h.problem == Some(Problem::NoScanner) && !h.in_use();
+        let look = (s.work.is_none() && s.host.as_ref().is_some_and(missing)).then(|| {
+            tid(
+                "pref-share-look",
+                button(
+                    "pref-share-look",
+                    ButtonKind::Secondary,
+                    ButtonSize::Small,
+                    cx,
+                )
+                .icon(icon(IconName::ScanSearch))
+                .label(t!("action-find-scanners"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let look = |c: &Path| {
+                        control::ask(c, Request::Look);
+                        Ok(())
+                    };
+                    this.sharing_work(None, look, cx)
+                })),
+            )
+        });
+        let all = (div().v_flex().items_start().gap_2())
+            .child(line)
+            .children(look)
+            .children(tray);
         Some(all.into_any_element())
     }
 
@@ -476,10 +517,17 @@ impl Workspace {
         let small = |id: &'static str, kind, cx: &mut Context<Self>| {
             button(id, kind, ButtonSize::Small, cx)
         };
+        // A finished scan that nobody collected yet is the less obvious loss.
+        let waits = (self.sharing.host.as_ref()).is_some_and(|h| h.kept > 0 && !h.in_use());
+        let why = if waits {
+            t!("share-confirm-kept")
+        } else {
+            t!("share-confirm")
+        };
         div()
             .v_flex()
             .gap_2()
-            .child(status_line(Status::Warn, t!("share-confirm"), cx))
+            .child(status_line(Status::Warn, why, cx))
             .child(
                 div()
                     .h_flex()
@@ -717,6 +765,8 @@ mod tests {
             pairing: None,
             paired: false,
             problem: None,
+            kept: 0,
+            usual_secret: true,
         }
     }
 
@@ -751,10 +801,12 @@ mod tests {
             model: None,
             simulated: false,
         };
-        assert!(s.is_own(&found("Studio", "192.168.1.20:48848")));
-        assert!(!s.is_own(&found("Studio", "192.168.1.20:5000")));
-        assert!(!s.is_own(&found("Darkroom", "192.168.1.21:48848")));
-        assert!(!Sharing::default().is_own(&found("Studio", "192.168.1.20:48848")));
+        assert!(s.is_own(&found("Studio", "127.0.0.1:48848")));
+        // Another computer with the same name and port; the address is one for documents.
+        assert!(!s.is_own(&found("Studio", "192.0.2.20:48848")));
+        assert!(!s.is_own(&found("Studio", "127.0.0.1:5000")));
+        assert!(!s.is_own(&found("Darkroom", "127.0.0.1:48848")));
+        assert!(!Sharing::default().is_own(&found("Studio", "127.0.0.1:48848")));
     }
 
     #[test]

@@ -222,7 +222,7 @@ impl Workspace {
         self.select_connecting(&scanner, cx);
         if self.fw.usable(false, scanner.model) {
             // The program that shares the scanner has it, so the app uses it through that.
-            if !self.connect_shared(cx) {
+            if !self.connect_shared(true, cx) {
                 self.connect_when_free(scanner, cx);
             }
         } else {

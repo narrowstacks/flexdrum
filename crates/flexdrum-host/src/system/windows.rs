@@ -11,6 +11,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 pub const TEMPLATE_ICON: bool = false;
+pub const TITLE: Option<&str> = None;
+/// A click opens the menu.
+pub const CLICK_OPENS_APP: bool = false;
 
 pub use super::plain::{set_icon, with_icon};
 

@@ -27,7 +27,7 @@ enum ServiceCmd {
     /// Stop the service and do not start it again. Keeps the secret, the scanner firmware and the
     /// paired computers.
     Remove {
-        /// Also during a scan, which ends it.
+        /// Also when this loses a scan that runs or that waits for its computer.
         #[arg(long)]
         force: bool,
     },
@@ -73,15 +73,17 @@ fn install(config: &ConfigDir, args: &ServeArgs) -> Result<()> {
                 .into(),
         );
     }
-    match control::status(config.root()) {
-        Some(s) if s.kind != Kind::Service => return Err(already_shares(&s).into()),
-        Some(_) => stop(config, false)?,
-        None => {}
-    }
+    // What can fail comes before the service that runs ends.
     let program = Program {
         path: program()?,
         args: args.for_service()?,
     };
+    let runs = control::status(config.root());
+    match runs {
+        Some(s) if s.kind != Kind::Service => return Err(already_shares(&s).into()),
+        Some(_) => stop(config, false)?,
+        None => {}
+    }
     startup::install(Entry::Service, &program, &log_file(config))?;
     let Some(s) = control::wait_running(config.root(), WAIT) else {
         return Err(format!(
@@ -94,7 +96,7 @@ fn install(config: &ConfigDir, args: &ServeArgs) -> Result<()> {
         "{} shares its scanner now, and each time you log in.",
         s.name
     );
-    if cfg!(target_os = "linux") {
+    if startup::LINGERS {
         eprintln!("To start it with the computer, before you log in, run: loginctl enable-linger");
         if !args.simulated() && !Path::new("/etc/udev/rules.d/61-flexdrum-host.rules").exists() {
             eprintln!(
@@ -135,8 +137,8 @@ fn stop(config: &ConfigDir, force: bool) -> Result<()> {
     match control::ask(config.root(), Request::Stop { force }) {
         Some(Err(control::Refusal::Busy)) => {
             return Err(
-                "a scan runs now; wait until it ends, or stop it with flexctl service \
-                        remove --force"
+                "a scan runs, or a finished scan waits for its computer; wait until it has the \
+                        scan, or lose the scan with flexctl service remove --force"
                     .into(),
             );
         }
@@ -170,7 +172,14 @@ fn status(config: &ConfigDir) {
             "not installed"
         }
     );
-    let Some(s) = control::status(config.root()) else {
+    let mut now = control::status(config.root());
+    if matches!(&now, Some(s) if s.problem == Some(Problem::NoScanner)) {
+        // Somebody can have turned it on since the last search.
+        control::ask(config.root(), Request::Look);
+        std::thread::sleep(Duration::from_secs(1));
+        now = control::status(config.root());
+    }
+    let Some(s) = now else {
         println!("Scanner host: not running");
         if startup::installed(Entry::Service) {
             println!("{}", where_log(config));
@@ -228,11 +237,7 @@ pub fn already_shares(s: &Status) -> String {
 }
 
 fn where_log(config: &ConfigDir) -> String {
-    if cfg!(target_os = "linux") {
-        "see why with: journalctl --user -u flexdrum-host".into()
-    } else {
-        format!("see why in {}", log_file(config).display())
-    }
+    startup::service_log(&log_file(config))
 }
 
 /// The flexctl that the service starts: the one on the PATH when it is this program, because a

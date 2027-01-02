@@ -27,11 +27,13 @@ A small program shares the scanner. Its icon is in the menu bar on macOS, and in
 - **Start when I log in:** the sharing also starts when you log in to the computer. This is off until you turn it on.
 - **Shared name:** the name that the other computers see.
 
+If the scanner was off when the sharing started, Flexdrum shows **No scanner found**. Turn on the scanner, then click **Find Scanners** there.
+
 GNOME does not show tray icons. The sharing works without the icon. To see it, install the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/).
 
 Only one computer can use the scanner at a time. Flexdrum on the host uses the shared scanner too, and does not need a code. Click **Disconnect** there before you scan from the other computer.
 
-To stop, turn off **Let other computers scan**. The sharing then also does not start when you log in. Do this before you remove Flexdrum from a Mac.
+To stop, turn off **Let other computers scan**. The sharing then also does not start when you log in. If a computer loses its connection during a scan, the host keeps the finished scan for it. Flexdrum tells you before you stop the sharing and lose that scan. Do this before you remove Flexdrum from a Mac.
 
 ## A host that sleeps
 

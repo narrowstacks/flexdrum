@@ -5,6 +5,10 @@ use std::time::Duration;
 use tray_icon::menu::{MenuEvent, MenuEventReceiver};
 
 pub const TEMPLATE_ICON: bool = false;
+/// Desktops list the icon by it.
+pub const TITLE: Option<&str> = Some("Flexdrum");
+/// A left click does not open the menu, so it opens the app.
+pub const CLICK_OPENS_APP: bool = true;
 
 pub use super::plain::{set_icon, with_icon};
 

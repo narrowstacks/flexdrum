@@ -65,7 +65,7 @@ pub struct ServeArgs {
     /// prints.
     #[arg(long, hide = true)]
     service: bool,
-    /// The config folder of the user who installed the service, when FLEXDRUM_CONFIG_DIR named it.
+    /// The config folder of the user who installed the service, when the environment named it.
     #[arg(long, hide = true)]
     config_dir: Option<PathBuf>,
 }
@@ -131,8 +131,13 @@ impl ServeArgs {
         if let Some(p) = &self.secret_file {
             args.extend(["--secret-file".into(), absolute(p.clone())?]);
         }
-        if let Some(d) = std::env::var_os(flexdrum_library::config::ENV_VAR) {
-            args.extend(["--config-dir".into(), absolute(d.into())?]);
+        // The service does not get this shell's environment.
+        if [flexdrum_library::config::ENV_VAR, "XDG_CONFIG_HOME"]
+            .iter()
+            .any(|v| std::env::var_os(v).is_some())
+        {
+            let root = self.config().root().to_path_buf();
+            args.extend(["--config-dir".into(), absolute(root)?]);
         }
         Ok(args)
     }

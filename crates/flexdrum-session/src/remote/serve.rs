@@ -133,6 +133,8 @@ struct Code {
 
 struct Shared {
     options: Options,
+    /// [`Status::usual_secret`].
+    usual_secret: bool,
     host: Mutex<Option<Host>>,
     code: Mutex<Option<Code>>,
     /// Why there is no host.
@@ -153,7 +155,10 @@ impl Serving {
         options: Options,
         notice: impl Fn(Notice) + Send + Sync + 'static,
     ) -> std::io::Result<Serving> {
+        let usual = std::fs::read_to_string(options.config.join(SECRET_FILE));
+        let usual = usual.ok().and_then(|s| Secret::parse(&s));
         let shared = Arc::new(Shared {
+            usual_secret: usual.is_some_and(|s| s == options.secret),
             options,
             host: Mutex::new(None),
             code: Mutex::new(None),
@@ -215,7 +220,12 @@ impl Serving {
         self.shared.answer(Request::Pair)
     }
 
-    /// Stops the host; refused during a scan unless `force`.
+    /// Looks for the scanner once, in the background.
+    pub fn look(&self) -> Answer {
+        self.shared.answer(Request::Look)
+    }
+
+    /// Stops the host; refused when that loses a scan, unless `force`.
     pub fn stop(&self, force: bool) -> Answer {
         self.shared.answer(Request::Stop { force })
     }
@@ -309,12 +319,15 @@ impl Shared {
             pairing: None,
             paired: false,
             problem: self.failed.lock().unwrap().clone(),
+            kept: 0,
+            usual_secret: self.usual_secret,
         };
         let host = self.host.lock().unwrap();
         let Some(h) = host.as_ref() else {
             return s;
         };
         s.port = h.addr().port();
+        s.kept = h.held().len();
         s.scanner = h.scanner().map(|m| m.key().into());
         s.client = (h.client())
             .and_then(|c| c.parse::<SocketAddr>().ok())
@@ -344,6 +357,11 @@ impl Shared {
     fn answer(&self, r: Request) -> Answer {
         match r {
             Request::Status => {}
+            Request::Look => {
+                if let Some(h) = self.host.lock().unwrap().as_ref() {
+                    h.look_for_scanner();
+                }
+            }
             Request::Pair => {
                 let host = self.host.lock().unwrap();
                 let Some(h) = host.as_ref().filter(|_| self.options.lan) else {
@@ -360,7 +378,7 @@ impl Shared {
             }
             Request::Stop { force } => {
                 let status = self.status();
-                if status.busy && !force {
+                if status.has_scans() && !force {
                     return Err(Refusal::Busy);
                 }
                 *self.stop.lock().unwrap() = true;
@@ -544,6 +562,25 @@ mod tests {
         }
         assert_eq!(serving.status().problem, None);
         drop(serving);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_port_is_free_as_soon_as_a_host_ended() {
+        let dir = temp("serve-again");
+        let first = Serving::start(options(&dir, Kind::Helper), |_| {}).unwrap();
+        assert!(!first.status().usual_secret, "no secret is stored");
+        let port = first.status().port;
+        drop(first);
+        let (secret, _) = Secret::load_or_create(&dir.join(SECRET_FILE), false).unwrap();
+        let again = Options {
+            port,
+            secret,
+            ..options(&dir, Kind::Helper)
+        };
+        let again = Serving::start(again, |_| {}).unwrap();
+        assert!(again.status().usual_secret);
+        drop(again);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

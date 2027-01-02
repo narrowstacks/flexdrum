@@ -8,13 +8,13 @@
 //! scanner and waits for the next client. A preview is canceled instead.
 
 use std::io::Write;
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use flextight::discovery::ScsiSource;
 use flextight::firmware::{Kit, import};
@@ -144,8 +144,8 @@ pub struct Activity {
 struct Route {
     to: Option<mpsc::Sender<Event>>,
     job: Option<u64>,
-    /// The last connection to the scanner failed for want of its firmware.
-    needs_firmware: bool,
+    /// When the last connection to the scanner failed for want of its firmware.
+    needs_firmware: Option<SystemTime>,
     /// The scanner a client last connected to, or tried to.
     scanner: Option<Model>,
     /// The scanner that the last search found; None when it found none, or tells only its family.
@@ -252,14 +252,14 @@ impl Host {
                         }
                         Event::Idle => route.job = None,
                         Event::Connected { model, .. } => {
-                            route.needs_firmware = false;
+                            route.needs_firmware = None;
                             route.found = model.or(route.found);
                             route.searched = Some(true);
                         }
                         Event::Error {
                             during: Step::Connect,
                             error: StepError::Scanner(flextight::Error::Firmware(_)),
-                        } => route.needs_firmware = true,
+                        } => route.needs_firmware = Some(SystemTime::now()),
                         _ => {}
                     }
                     if let Some(tx) = route.to.as_ref() {
@@ -381,9 +381,13 @@ impl Host {
         }
     }
 
-    /// The scanner did not connect for want of its firmware.
+    /// The scanner did not connect for want of its firmware, and none was stored since.
     pub fn needs_firmware(&self) -> bool {
-        self.inner.route.lock().unwrap().needs_firmware
+        let Some(failed) = self.inner.route.lock().unwrap().needs_firmware else {
+            return false;
+        };
+        let root = self.inner.config.firmware.as_deref();
+        !root.is_some_and(|r| changed_since(r, failed))
     }
 
     /// What the scanner does now, also for a client whose connection dropped.
@@ -413,13 +417,35 @@ impl Host {
     }
 }
 
+/// Something in `folder`, or in a folder right inside it, is newer than `time`.
+fn changed_since(folder: &Path, time: SystemTime) -> bool {
+    let newer = |p: &Path| {
+        (std::fs::metadata(p).and_then(|m| m.modified())).is_ok_and(|changed| changed > time)
+    };
+    newer(folder)
+        || std::fs::read_dir(folder)
+            .is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(|e| newer(&e.path()))))
+}
+
 impl Drop for Host {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::Relaxed);
         self.drop_client();
         self.inner.held.lock().unwrap().clear();
-        // Wakes the accept loop so it sees `stop`.
-        let _ = TcpStream::connect_timeout(&self.addr, Duration::from_millis(200));
+        // Wakes the accept loop so it sees `stop`. Windows connects to no unspecified address.
+        let mut to = self.addr;
+        if to.ip().is_unspecified() {
+            to.set_ip(match to {
+                SocketAddr::V4(_) => Ipv4Addr::LOCALHOST.into(),
+                SocketAddr::V6(_) => Ipv6Addr::LOCALHOST.into(),
+            });
+        }
+        if TcpStream::connect_timeout(&to, Duration::from_secs(1)).is_ok()
+            && let Some(t) = self.accept.take()
+        {
+            // The port is free from here on, for the next host.
+            let _ = t.join();
+        }
     }
 }
 
@@ -788,7 +814,7 @@ impl Inner {
                     let _ = out.send(Event::HostFirmware(report));
                 }
                 // An older scanner may have waited for just this.
-                if stored && std::mem::take(&mut self.route.lock().unwrap().needs_firmware) {
+                if stored && self.route.lock().unwrap().needs_firmware.take().is_some() {
                     self.connect(features, out);
                 }
             }

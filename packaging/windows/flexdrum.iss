@@ -99,8 +99,11 @@ Filename: "{app}\flexdrum-host.exe"; Parameters: "--after-update"; Flags: nowait
 Filename: "{app}\flexdrum-host.exe"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "StopHost"
 
 [Code]
+var
+  HostStopped: Boolean;
+
 // Windows cannot replace a program that runs. The program that shares the scanner ends here, but
-// not during a scan (its exit code 2): then the setup stops, and nothing has changed.
+// not when that loses a scan (its exit code 2): then the setup stops, and nothing has changed.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Host: String;
@@ -111,5 +114,23 @@ begin
   if FileExists(Host) then
     if ExecAsOriginalUser(Host, '--stop-for-update', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       if ResultCode = 2 then
-        Result := 'This computer shares its scanner, and a scan runs now. Install Flexdrum after the scan.';
+        Result := 'This computer shares its scanner, and a scan runs or waits for its computer. Install Flexdrum when that computer has the scan.'
+      else
+        HostStopped := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  // The [Run] section starts the program again from here on.
+  if CurStep = ssPostInstall then
+    HostStopped := False;
+end;
+
+// A setup that was canceled or that failed: the scanner is shared again.
+procedure DeinitializeSetup();
+var
+  ResultCode: Integer;
+begin
+  if HostStopped then
+    ExecAsOriginalUser(ExpandConstant('{app}\flexdrum-host.exe'), '--after-update', '', SW_HIDE, ewNoWait, ResultCode);
 end;

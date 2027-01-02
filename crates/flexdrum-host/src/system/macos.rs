@@ -15,6 +15,10 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 /// The menu bar colors the icon itself.
 pub const TEMPLATE_ICON: bool = true;
+/// It would be text beside the icon.
+pub const TITLE: Option<&str> = None;
+/// A click opens the menu.
+pub const CLICK_OPENS_APP: bool = false;
 
 pub fn with_icon(b: TrayIconBuilder, icon: Icon) -> TrayIconBuilder {
     b.with_icon_templated(icon)

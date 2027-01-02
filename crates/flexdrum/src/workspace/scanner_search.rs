@@ -15,6 +15,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::prefs::AppSettings;
+use super::sharing;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::session::{Command, Source};
@@ -165,12 +166,21 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Looks for scanners once, without the person's asking ([`Self::look`]).
+    /// Looks for scanners once, without the person's asking ([`Self::look`]). Not while another
+    /// computer scans with the one here.
     pub(super) fn discover_devices(&self, rescan: Option<Prompt>, cx: &mut Context<Self>) {
         self.check_scanner_access(cx);
         let driver = self.check_scanner_driver(cx);
-        let look = self.look(rescan, cx);
+        let shared = cx
+            .background_executor()
+            .spawn(async { sharing::scanner_in_use() });
         cx.spawn(async move |this, cx| {
+            if shared.await {
+                return;
+            }
+            let Ok(look) = this.update(cx, |w, cx| w.look(rescan, cx)) else {
+                return;
+            };
             let found = look.await;
             // "No scanner" can be because of the driver.
             driver.await;

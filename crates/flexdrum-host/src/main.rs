@@ -163,7 +163,7 @@ fn run(config: ConfigDir, exe: PathBuf, sim: bool) -> std::io::Result<()> {
             looked = Instant::now();
             at_login = startup::installed(Entry::Helper);
             let wanted = Shared::load(config.root()).shown_name();
-            let idle = status.client.is_none() && !status.busy;
+            let idle = !status.in_use() && status.kept == 0;
             let done = std::mem::replace(&mut typed, wanted.clone()) == wanted;
             if wanted != name && done && idle {
                 name = wanted;
@@ -214,6 +214,9 @@ fn run(config: ConfigDir, exe: PathBuf, sim: bool) -> std::io::Result<()> {
                     system::tell(&t!("host-login-title"), &e);
                 }
                 at_login = startup::installed(Entry::Helper);
+            }
+            Some(Act::Look) => {
+                let _ = serving.look();
             }
             Some(Act::OpenApp) => {
                 if let Err(e) = system::open_app(&exe) {
