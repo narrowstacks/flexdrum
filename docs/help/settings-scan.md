@@ -23,7 +23,7 @@ Go to **Settings > Scan**.
 
 ## Frame detection
 
-- **After preview**: Flexdrum crops each frame that it finds, ready to scan. If detection is not sure, the preview stays without crops and the status line tells you. **Preview and Scan** then stops after the preview.
+- **After preview**: Flexdrum crops each frame that it finds, ready to scan. If detection is not sure, the preview stays without crops and the status line tells you. Preview and Scan then stops after the preview.
 - **Keep film base**: The film base to keep around each detected frame. A value below zero cuts into the picture.
 - **Skew**: Skewed frames are straight in Flexdrum and in its exports. Save for FlexColor keeps them skewed, because FlexColor cannot store the angle.
 
