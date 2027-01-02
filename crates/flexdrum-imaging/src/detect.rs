@@ -492,7 +492,8 @@ pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
         let mut l: Vec<f32> = frames.iter().map(|f| f.size.1).collect();
         (l.len() >= 3).then(|| percentile(&mut l, 0.5)).flatten()
     });
-    if let Some(len) = typical {
+    // On a strip that shows the whole length, a shorter picture is cut off by the film's end.
+    if let Some(len) = typical.filter(|_| shared.is_none()) {
         // A holder that expects more than what was found says less for the frame than a strip
         // whose own pictures do.
         let keep = if opts.nominal_cm.is_some() { 0.5 } else { 0.7 };
@@ -558,10 +559,16 @@ fn size_on_strip(
 
 /// A picture whose fitted ends do not give it the strip's `length`, while the `ends` the strip
 /// was divided at do, gets those: the fit followed detail in the picture, or stopped at a part
-/// as clear as the base.
+/// as clear as the base. One that the film's end cuts off gets them where the fit lost more.
 fn use_strip_ends(f: &mut FoundFrame, ends: (f32, f32), length: f32) {
-    let off = |l: f32| (l / length - 1.0).abs();
-    if off(f.size.1) < 0.03 || off(ends.1 - ends.0) > 0.03 {
+    let divided = ends.1 - ends.0;
+    let tol = length * 0.03;
+    let fits = if divided < length - tol {
+        f.size.1 > divided - tol
+    } else {
+        (f.size.1 - length).abs() < tol
+    };
+    if fits || divided > length + tol {
         return;
     }
     let half = f.size.1 / 2.0 * f.skew_deg.to_radians().cos();
