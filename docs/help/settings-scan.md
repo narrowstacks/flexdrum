@@ -24,6 +24,7 @@ Go to **Settings > Scan**.
 ## Frame detection
 
 - **After preview**: Flexdrum crops each frame that it finds, ready to scan. If detection is not sure, the preview stays without crops and the status line tells you.
+- Flexdrum measures the pictures on the film itself. Thus, a strip can have a different number of pictures, or pictures of a different size, than the name of the holder shows. For example, you can put four 6x4.5 pictures in the 60x60x3 holder.
 - **Keep film base**: The film base to keep around each detected frame. A value below zero cuts into the picture.
 - **Skew**: Skewed frames are straight in Flexdrum and in its exports. Save for FlexColor keeps them skewed, because FlexColor cannot store the angle.
 

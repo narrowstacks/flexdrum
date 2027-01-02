@@ -1,0 +1,11 @@
+# Detect Frames on 6x4.5 pictures in the 60x60x3 holder, one of the four unexposed: the strip,
+# not the holder, says how long the pictures are. It is sure of them.
+# env: FLEXDRUM_SIM_STRIP=645,blank=1
+sim
+idle 60
+expect preview 60x60x3
+expect crops=[]
+click-id detect-frames
+expect Found 3 frames
+expect-not not sure of
+expect undo=1 redo=0

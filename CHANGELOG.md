@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Changed
+
+- **Detect Frames** finds the pictures on a strip whatever holder the strip is in. For example, it finds four 6x4.5 pictures in the 60x60x3 holder, where it looked for three 6x6 pictures before ([#574](https://github.com/narrowstacks/flexdrum/issues/574)).
+
 ## [0.2.0] - 2027-01-01
 
 ### Before you update

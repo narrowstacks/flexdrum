@@ -63,6 +63,19 @@ Implemented (2026-12-05):
   a faint straight step averaged along the whole side. If there is none, the side goes to the
   holder's picture size, or to the camera format (35 mm and 120) that the other sides tell. A
   picture that then ends within 3 % of the scan's border runs off the scan and gets it all.
+- A strip says itself how it is divided (`crates/flexdrum-imaging/src/strip.rs`, 2027-01-02): every
+  picture length from a half frame up is tried, and for each one dynamic programming places any
+  number of pictures of that length where the rows between them look like rebate and their ends
+  are straight steps across the film. The length that explains the strip clearly best wins, and
+  the holder's name only breaks near ties. Each plain density the strip shows is tried as the
+  rebate. Needs two whole pictures; otherwise the rules below decide.
+- Real strips (2027-01-02): 12 whole strips from a lab's 848 (35 mm, 6x4.5, 6x6 and 6x7, color
+  negative and slide; #582), told they were in a 60x60x3 holder. Every whole picture's length is
+  right on 12 of 12, and detection is sure of every picture on 8 (7 and 2 with the rules below
+  alone). The others end in a part of a picture or in fogged film. Lengths also hold on 7 of the
+  strips with the room between the pictures cut to 1.4 mm, but one very dark slide strip then
+  loses part of the width. The search was tuned on these strips. The 20 single frames below are
+  unchanged.
 - Without a holder size, a strip of three or more pictures names its own format by its picture
   lengths or its spacing. This puts back a band every picture lost, and keeps half frames and
   panoramics whole in a holder named for another size.
@@ -79,8 +92,10 @@ Implemented (2026-12-05):
 
 ## Follow-ups
 
-- Measure on real previews of whole strips and holders, and on scans the rules were not tuned on;
-  the acceptance target is still open.
+- Measure on real previews of whole holders, and on scans the rules were not tuned on; the
+  acceptance target is still open.
+- Overlapping pictures (a film transport fault) get touching crops: the second starts where the
+  first ends.
 - Rebate only 2 or 3 work pixels wide beside the film's edge is not told from the picture (one
   real scan, 0.35 to 0.5 mm off).
 - A dark band at the same edge of every frame is grown back only on strips of three or more
