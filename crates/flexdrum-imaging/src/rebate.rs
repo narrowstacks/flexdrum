@@ -5,7 +5,7 @@
 //!
 //! Works on the linear scan, in the units of `negative.rs` (values over full scale).
 
-use crate::density::{DensityScale, density_cutoff};
+use crate::density::{DensityScale, PixelRect, density_cutoff};
 use crate::detect::{self, DetectOptions};
 use crate::image::Image;
 
@@ -34,6 +34,9 @@ const HOLDER_D: f32 = 1.75;
 const HOLDER_SPREAD: f32 = 0.35;
 /// How far the light spills over the edges of the holder and of open light, work pixels.
 const SPILL: usize = 3;
+/// The same for a fit that reads only a crop, where a thin line of holder left at the edge is
+/// enough to set the density range: the soft edge can be less neutral than the holder.
+const CROP_SPILL: usize = 2 * SPILL;
 
 /// Which parts of a scan show film: not the holder, and not open light beside the film or in its
 /// perforations.
@@ -49,6 +52,11 @@ impl FilmMask {
     /// scan, so a dense highlight inside a picture stays film. All of the scan is film when
     /// nothing else is left.
     pub fn find(scan: &Image) -> FilmMask {
+        FilmMask::with_spill(scan, SPILL)
+    }
+
+    /// [`FilmMask::find`] with `spill` work pixels left out around the holder and open light.
+    fn with_spill(scan: &Image, spill: usize) -> FilmMask {
         let work = scan.downscale(WORK_SIDE);
         let (w, h) = (work.width, work.height);
         let density: Vec<[f32; 3]> = crate::negative::pixels(&work)
@@ -78,8 +86,8 @@ impl FilmMask {
         let mut film = vec![true; w * h];
         for i in (0..w * h).filter(|&i| other[i]) {
             let (x, y) = (i % w, i / w);
-            for yy in y.saturating_sub(SPILL)..(y + SPILL + 1).min(h) {
-                film[yy * w + x.saturating_sub(SPILL)..yy * w + (x + SPILL + 1).min(w)].fill(false);
+            for yy in y.saturating_sub(spill)..(y + spill + 1).min(h) {
+                film[yy * w + x.saturating_sub(spill)..yy * w + (x + spill + 1).min(w)].fill(false);
             }
         }
         if !film.contains(&true) {
@@ -97,6 +105,19 @@ impl FilmMask {
         let (w, h) = self.size;
         self.film[y * h / self.scan.1 * w + x * w / self.scan.0]
     }
+}
+
+/// The pixels of `scan` inside `rect` (fractions of it) that show film, when the holder or open
+/// light takes up some of it ([`FilmMask`]). None when all of it is film, or nothing is left.
+pub(crate) fn film_in(scan: &Image, rect: (f32, f32, f32, f32)) -> Option<Vec<[u16; 3]>> {
+    let mask = FilmMask::with_spill(scan, CROP_SPILL);
+    let r = PixelRect::from_fractions(rect, scan.width, scan.height);
+    let film: Vec<[u16; 3]> = (r.y0..r.y1)
+        .flat_map(|y| (r.x0..r.x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| mask.is_film(x, y))
+        .map(|(x, y)| scan.pixel(x, y))
+        .collect();
+    (!film.is_empty() && film.len() < r.area()).then_some(film)
 }
 
 /// What sampling the film found.
@@ -369,6 +390,27 @@ mod tests {
         assert!(mask.is_film(25, 40) && mask.is_film(80, 40) && mask.is_film(52, 42));
         let holder = Image::from_interleaved(4, px([0.003; 3]).repeat(4));
         assert!(FilmMask::find(&holder).is_film(0, 0), "never nothing");
+    }
+
+    #[test]
+    fn a_crop_leaves_the_soft_edge_of_the_holder_out() {
+        // Holder, its soft edge (too far from neutral to count as holder), then film.
+        let (holder, edge, film) = (
+            px([0.003; 3]),
+            px([0.009, 0.005, 0.003]),
+            px([0.3, 0.1, 0.05]),
+        );
+        let row: Vec<u16> = (0..100)
+            .flat_map(|x| match x {
+                0..10 => holder,
+                10..15 => edge,
+                _ => film,
+            })
+            .collect();
+        let scan = Image::from_interleaved(100, row.repeat(50));
+        let kept = film_in(&scan, (0.0, 0.0, 1.0, 1.0)).unwrap();
+        assert!(kept.len() > 80 * 50 && kept.iter().all(|&p| p == film));
+        assert_eq!(film_in(&scan, (0.3, 0.0, 1.0, 1.0)), None, "only film");
     }
 
     #[test]

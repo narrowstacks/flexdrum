@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use flexdrum_imaging::crop::{self, clear_crop};
-use flexdrum_imaging::develop;
+use flexdrum_imaging::develop::{self, EngineKind, Film};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::dust_ai::Found;
 use flexdrum_imaging::image::Image;
@@ -251,6 +251,17 @@ impl OpenDoc {
 
     pub fn start(&self) -> &ImageSetting {
         &self.start
+    }
+
+    /// The last setting of this document with the FlexColor conversion for `film`, before the one
+    /// it has now: from its undo steps, else the one it was saved, opened or made with.
+    pub fn last_flexcolor(&self, film: Film) -> Option<&ImageSetting> {
+        self.undo
+            .iter()
+            .rev()
+            .map(|s| &s.setting)
+            .chain([&self.original, &self.start])
+            .find(|s| develop::engine(s) == EngineKind::Classic && develop::film(s) == film)
     }
 
     pub fn set_start(&mut self, s: ImageSetting) {
@@ -1382,6 +1393,33 @@ mod tests {
         assert_eq!(d.crops()[0].look, own);
         assert!(d.undo());
         assert_eq!(d.crops()[0].look, own);
+    }
+
+    #[test]
+    fn the_last_flexcolor_setting_outlives_other_conversions() {
+        let film = Film::ColorNegative;
+        let classic = |contrast| {
+            let mut s = flexdrum_imaging::workflow::default_setting(film);
+            s.correction.contrast = Some(contrast);
+            s
+        };
+        let pixels = flexdrum_imaging::image::Image::from_interleaved(8, vec![900; 8 * 8 * 3]);
+        let print =
+            develop::fit(classic(0), EngineKind::Print, &pixels, false).expect("a Print fit");
+        let set = |d: &mut OpenDoc, s: &ImageSetting| {
+            d.edit(Step::New, |cur| {
+                *cur = s.clone();
+                true
+            })
+        };
+        let mut d = scan();
+        let opened = d.setting();
+        assert!(set(&mut d, &print));
+        assert_eq!(d.last_flexcolor(film), Some(&opened));
+        assert!(set(&mut d, &classic(5)) && set(&mut d, &classic(9)) && set(&mut d, &print));
+        d.mark_saved();
+        assert_eq!(d.last_flexcolor(film), Some(&classic(9)));
+        assert_eq!(d.last_flexcolor(Film::BwNegative), None);
     }
 
     #[test]

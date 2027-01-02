@@ -37,9 +37,26 @@ expect undo=1 redo=0
 click-id reset-edits
 wait-for Reset Edits: nothing to reset.
 expect undo=1 redo=0
+# A change to Print and back keeps the FlexColor adjustments.
+drag-id slider-con 40 0
+idle 30
+expect-not contrast=0 brightness=0
+open-tool film
+click-id eng-print
+idle 30
+expect engine: Print
+click-id eng-classic
+idle 30
+expect engine: Classic
+expect-not contrast=0 brightness=0
+expect undo=4 redo=0
+keys secondary-z
+keys secondary-z
+keys secondary-z
 keys secondary-z
 idle 30
 expect engine: Print
+expect undo=0
 # The picker: the next click in the picture balances on it, as one undo step.
 click-id mode-edit
 open-tool balance

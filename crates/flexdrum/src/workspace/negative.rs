@@ -117,29 +117,35 @@ impl Workspace {
         s
     }
 
-    /// The film sample a fit of document `i` as `film` with `engine` reads, as its first fit did. FlexColor's
-    /// levels take a preview's pictures without the holder and the gaps, but a scan whole
-    /// (`ScanLook::fit`).
+    /// The film sample a fit of document `i` as `film` with `engine` reads: the pictures without the
+    /// holder and the gaps. FlexColor's levels read a positive whole.
     pub(super) fn fit_sample(
         &self,
         engine: EngineKind,
         film: develop::Film,
         i: usize,
     ) -> Option<Arc<FilmSample>> {
-        let reads =
-            engine != EngineKind::Classic || (self.docs[i].is_preview() && !film.is_positive());
+        let reads = engine != EngineKind::Classic || !film.is_positive();
         reads.then(|| self.film_sample(i))
     }
 
     /// `s` fitted to document `i` with `engine`: for the Print and Flat engines the film base
     /// comes from the rebate and the ranges from the pictures when frame detection finds them.
+    /// FlexColor's levels come from the crop of a scan that has one.
     pub(super) fn fit_doc(&self, engine: EngineKind, s: ImageSetting, i: usize) -> ImageSetting {
         let sample = self.fit_sample(engine, develop::film(&s), i);
         let hints = FitHints {
             sample: sample.as_deref(),
             ..FitHints::default()
         };
-        develop::fit_with(s.clone(), engine, self.docs[i].view(), true, hints).unwrap_or(s)
+        let view = self.docs[i].view();
+        let fitted = develop::fit_with(s.clone(), engine, view, true, hints).unwrap_or(s);
+        match self.auto_region(i) {
+            Some(r) if engine == EngineKind::Classic && !self.docs[i].is_preview() => {
+                develop::auto_correct(&fitted, view, Some(r), hints)
+            }
+            _ => fitted,
+        }
     }
 
     /// Balances the Print or Flat engine so a film-space area of document `i` comes out
