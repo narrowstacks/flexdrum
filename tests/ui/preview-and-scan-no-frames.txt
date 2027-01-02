@@ -1,0 +1,26 @@
+# Preview and Scan with "Detect frames after each preview" on and no pictures in the holder: it
+# stops after the preview and does not scan the full frame (issue 973).
+# env: FLEXDRUM_SIM_STRIP=35mm,blank=0,blank=1,blank=2,blank=3,blank=4,blank=5
+sim
+idle 60
+click-id res-dropdown
+click-id res-1600
+keys secondary-,
+click-id pref-pane-scan
+click-id pref-detect-after-preview
+expect after_preview=true
+keys escape
+click-id preview-and-scan
+idle 120
+expect status: Not scanned: no frames found.
+expect crops=[]
+expect-not job 1:
+shot preview-and-scan-no-frames.png
+# The preview alone does not say that a scan is missing.
+click-id preview
+idle 120
+expect status: Preview ready. No frames found.
+# Scan still takes the full frame when the user asks for it.
+click-id scan
+idle 600
+expect job 1: 24x36x6 1 Done

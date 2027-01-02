@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- **Preview and Scan** no longer scans the full frame when **Detect frames after each preview** is on and Flexdrum finds no frames or is not sure of them. It stops after the preview, and the status line tells you why ([#973](https://github.com/narrowstacks/flexdrum/issues/973)).
+
 ## [0.2.0] - 2027-01-01
 
 ### Before you update

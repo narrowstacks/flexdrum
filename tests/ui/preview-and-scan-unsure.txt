@@ -1,0 +1,25 @@
+# Preview and Scan when frame detection is not sure of a frame: with "Detect frames after each
+# preview" on it stops after the preview (issue 973); with it off it scans the full frame.
+# env: FLEXDRUM_SIM_STRIP=35mm,positive
+sim
+idle 60
+click-id res-dropdown
+click-id res-1600
+keys secondary-,
+click-id pref-pane-scan
+click-id pref-detect-after-preview
+expect after_preview=true
+keys escape
+click-id preview-and-scan
+idle 120
+expect status: Not scanned: frame detection is not sure of frame 5.
+expect crops=[]
+expect-not job 1:
+keys secondary-,
+click-id pref-pane-scan
+click-id pref-detect-after-preview
+expect after_preview=false
+keys escape
+click-id preview-and-scan
+idle 600
+expect job 1: 24x36x6 1 Done
