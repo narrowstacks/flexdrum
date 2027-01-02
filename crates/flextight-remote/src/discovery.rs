@@ -219,13 +219,18 @@ pub struct Advertiser {
     scanner: Option<(Model, bool)>,
 }
 
+/// The name that other computers see for a host called `name`.
+pub fn announced(name: &str) -> String {
+    name.chars().take(60).collect()
+}
+
 impl Advertiser {
     /// Advertises a host called `name` listening on `port` on every interface.
     pub fn start(name: &str, port: u16, pairing: bool) -> Result<Advertiser, String> {
         let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
         let mut a = Advertiser {
             daemon,
-            name: name.chars().take(60).collect(),
+            name: announced(name),
             port,
             fullname: String::new(),
             pairing,

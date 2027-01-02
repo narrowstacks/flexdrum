@@ -49,12 +49,17 @@ impl Workspace {
                 self.simulated = simulated;
                 self.search.connecting = false;
                 self.host_access(None);
-                self.search.remote = self.session.is_remote();
+                self.search.remote = self.on_network();
                 self.search.model = model;
                 // An older host sends only the name.
                 let known = model.or_else(|| flextight::model::Model::from_name(&name));
                 if let Some(model) = known.filter(|_| self.search.remote && !simulated)
                     && self.settings.network.note_model(model)
+                {
+                    self.save_settings(cx);
+                }
+                if let Some(mac) = self.session.host_mac().filter(|_| self.search.remote)
+                    && self.settings.network.note_mac(mac)
                 {
                     self.save_settings(cx);
                 }
@@ -707,7 +712,8 @@ impl Workspace {
     }
 
     /// Starts a preview and scans its crops (or whole frame) as soon as it lands, for feeding
-    /// holder after holder. With "Detect frames after each preview" on, the detected frames.
+    /// holder after holder. With "Detect frames after each preview" on, the detected frames;
+    /// if detection finds none or is not sure, nothing (`detect_after_preview`).
     pub(super) fn preview_and_scan(&mut self, cx: &mut Context<Self>) {
         if !self.can_scan() {
             return;

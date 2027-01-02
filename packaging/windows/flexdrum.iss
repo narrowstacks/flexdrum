@@ -1,5 +1,5 @@
 ; Flexdrum installer (Inno Setup 7). Built by tools/release/windows.ps1, which passes:
-;   /DAppVersion=0.2.0 /DArch=x64|arm64 /DSourceDir=<folder with flexdrum.exe, flexctl.exe, WinSparkle.dll>
+;   /DAppVersion=0.2.0 /DArch=x64|arm64 /DSourceDir=<folder with flexdrum.exe, flexctl.exe, flexdrum-host.exe, WinSparkle.dll>
 ; WinSparkle runs this installer for updates with the arguments in the appcast
 ; (sparkle:installerArguments, see tools/release/appcast.py). The AppId must never change, or
 ; updates install side by side.
@@ -57,6 +57,7 @@ SignedUninstaller=yes
 [Files]
 Source: "{#SourceDir}\flexdrum.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\flexctl.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\flexdrum-host.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\WinSparkle.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
 Source: "..\..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"
@@ -89,3 +90,47 @@ Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueNa
 
 [Run]
 Filename: "{app}\flexdrum.exe"; Description: "{cm:LaunchProgram,Flexdrum}"; Flags: nowait postinstall skipifsilent
+; Share this scanner (or the flexctl service) starts again when PrepareToInstall ended it. Without
+; that, this ends at once.
+Filename: "{app}\flexdrum-host.exe"; Parameters: "--after-update"; Flags: nowait runasoriginaluser
+
+[UninstallRun]
+; Ends the program that shares the scanner, and removes what starts it at login.
+Filename: "{app}\flexdrum-host.exe"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "StopHost"
+
+[Code]
+var
+  HostStopped: Boolean;
+
+// Windows cannot replace a program that runs. The program that shares the scanner ends here, but
+// not when that loses a scan (its exit code 2): then the setup stops, and nothing has changed.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Host: String;
+  ResultCode: Integer;
+begin
+  Result := '';
+  Host := ExpandConstant('{app}\flexdrum-host.exe');
+  if FileExists(Host) then
+    if ExecAsOriginalUser(Host, '--stop-for-update', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      if ResultCode = 2 then
+        Result := 'This computer shares its scanner, and a scan runs or waits for its computer. Install Flexdrum when that computer has the scan.'
+      else
+        HostStopped := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  // The [Run] section starts the program again from here on.
+  if CurStep = ssPostInstall then
+    HostStopped := False;
+end;
+
+// A setup that was canceled or that failed: the scanner is shared again.
+procedure DeinitializeSetup();
+var
+  ResultCode: Integer;
+begin
+  if HostStopped then
+    ExecAsOriginalUser(ExpandConstant('{app}\flexdrum-host.exe'), '--after-update', '', SW_HIDE, ewNoWait, ResultCode);
+end;

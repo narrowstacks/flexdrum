@@ -5,8 +5,8 @@ use objc2_app_kit::{NSColor, NSColorSpace, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub use super::posix::{
-    INSTALL_FLEXCTL, claim_instance, home_bin, path_from_bytes, path_to_bytes, physical_memory,
-    process_cpu_time, shell_finds, thread_cpu_time,
+    INSTALL_FLEXCTL, become_host, claim_instance, home_bin, path_from_bytes, path_to_bytes,
+    physical_memory, process_cpu_time, shell_finds, thread_cpu_time,
 };
 
 pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
@@ -634,4 +634,37 @@ pub fn open_scans_here() -> Result<super::ScanDefault, String> {
         }
     }
     Ok(super::ScanDefault::Set)
+}
+
+/// Inside the app's bundle; beside the program in a build without one.
+pub fn host_program(exe: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let inside = exe.parent().and_then(|d| d.parent()).map(|contents| {
+        contents
+            .join("Helpers/Flexdrum Host.app/Contents/MacOS")
+            .join(name)
+    });
+    inside
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| exe.with_file_name(name))
+}
+
+/// As an application of its own, so that macOS asks for the local network in its name.
+pub fn host_command(path: &std::path::Path) -> std::process::Command {
+    let bundle = path
+        .ancestors()
+        .nth(3)
+        .filter(|b| b.extension().is_some_and(|e| e == "app"));
+    match bundle {
+        Some(b) => {
+            let mut c = std::process::Command::new("open");
+            // `-n`: an older copy that is about to end would count as the one that runs.
+            c.args(["-n", "-g"]).arg(b);
+            c
+        }
+        None => std::process::Command::new(path),
+    }
+}
+
+pub fn tray_missing() -> bool {
+    false
 }

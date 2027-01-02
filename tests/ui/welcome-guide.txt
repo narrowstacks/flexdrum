@@ -61,6 +61,8 @@ click-id pref-live-aurora
 shot welcome-guide-appearance-aurora.png
 click-id pref-live-embers
 shot welcome-guide-appearance-embers.png
+click-id pref-live-ridgelines
+shot welcome-guide-appearance-ridgelines.png
 click-id pref-live-blur
 click-id pref-style-rich
 shot welcome-guide-appearance-rich.png

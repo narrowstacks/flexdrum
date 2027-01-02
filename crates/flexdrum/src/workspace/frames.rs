@@ -123,6 +123,7 @@ impl Workspace {
 
     /// Settings > Scan "Detect frames after each preview": crops the new preview `i` when
     /// detection is sure of every frame it found; otherwise leaves it uncropped and says why.
+    /// Without crops, Preview and Scan stops here: it does not scan the full frame instead.
     pub(super) fn detect_after_preview(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((crops, found)) = self.detect_on(i) else {
             return;
@@ -133,10 +134,21 @@ impl Workspace {
             .filter(|(_, f)| f.confidence < LOW_CONFIDENCE)
             .map(|(n, _)| (n + 1).to_string())
             .collect();
+        let cropped = !crops.is_empty() && unsure.is_empty();
+        let scan_stopped = !cropped && self.scan_after_preview.take().is_some();
         self.status = if crops.is_empty() {
-            t!("frames-ready-none")
+            if scan_stopped {
+                t!("frames-not-scanned-none")
+            } else {
+                t!("frames-ready-none")
+            }
         } else if !unsure.is_empty() {
-            t!("frames-ready-unsure", frames = unsure.join(", "))
+            let frames = unsure.join(", ");
+            if scan_stopped {
+                t!("frames-not-scanned-unsure", frames = frames)
+            } else {
+                t!("frames-ready-unsure", frames = frames)
+            }
         } else {
             self.docs[i].replace_crops(crops.clone());
             self.crop_pick.clear();
@@ -145,11 +157,7 @@ impl Workspace {
             t!("frames-ready-found", count = crops.len())
         };
         // Nothing found, or not sure: the crops are the user's to draw or check.
-        self.mark_status(if crops.is_empty() || !unsure.is_empty() {
-            Status::Warn
-        } else {
-            Status::Ok
-        });
+        self.mark_status(if cropped { Status::Ok } else { Status::Warn });
         self.refresh_menus(cx);
     }
 

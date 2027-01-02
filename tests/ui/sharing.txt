@@ -1,0 +1,45 @@
+# Share this scanner (#952): the switch in Settings > Connect starts the host and shows its first
+# pairing code, the app here uses the scanner through it without pairing, and turning it off
+# gives the scanner back. In the harness the host runs inside the app, with the simulator.
+# env: FLEXDRUM_UITEST_NO_TRAY=1
+expect sharing: off
+keys secondary-,
+click-id pref-pane-connect
+expect-hidden pref-share-login
+scroll-to pref-share
+shot sharing-off.png
+click-id pref-share
+wait-for sharing: helper
+wait-for code=true
+wait-for work=None
+expect-visible pref-share-code
+# GNOME without its extension.
+wait-for tray=false
+expect-visible pref-share-no-tray
+click-id pref-share-login
+wait-for login=true
+click-id pref-share-name
+type Studio 848
+shot sharing-on.png
+keys escape
+# This computer connects through the host, and is no network scanner.
+expect-visible dev-shared
+click-id dev-shared
+wait-for connected: Imacon Flextight 848
+sharing-look
+wait-for client=true
+expect used=true
+expect saved=0
+keys secondary-,
+scroll-to pref-share
+wait-for code=true
+shot sharing-used.png
+# Off: the app lets go, the host ends and no longer starts at login.
+click-id pref-share
+wait-for sharing: off
+wait-for work=None
+expect login=false
+wait-for connected: no
+expect-hidden pref-share-login
+keys escape
+expect-hidden dev-shared

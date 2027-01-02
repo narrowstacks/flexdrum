@@ -19,6 +19,8 @@ pub(super) enum Question {
     Firmware,
     /// Network scanner: pair with the host, which tells the model of its scanner.
     Pairing,
+    /// The scanner is here and other computers use it: turn on the sharing, and pair them.
+    Sharing,
     /// Where scans go.
     Output,
     /// Open .fff and .3f files here.
@@ -42,6 +44,7 @@ impl Question {
             Question::Scanners => "scanners",
             Question::Firmware => "firmware",
             Question::Pairing => "pairing",
+            Question::Sharing => "sharing",
             Question::Output => "output",
             Question::Files => "files",
             Question::Extras => "extras",
@@ -55,7 +58,7 @@ impl Question {
     pub(super) fn number(self) -> Option<usize> {
         match self {
             Question::Connection => Some(1),
-            Question::Scanners | Question::Pairing => Some(2),
+            Question::Scanners | Question::Pairing | Question::Sharing => Some(2),
             Question::Firmware => Some(3),
             Question::Output => Some(4),
             Question::Files => Some(5),
@@ -72,7 +75,9 @@ impl Question {
 pub(super) enum Link {
     /// FireWire or SCSI on this computer.
     Local,
-    /// A host that runs `flexctl serve`.
+    /// On this computer, for the other ones on the network.
+    Share,
+    /// Another computer that shares it.
     Network,
     /// No scanner now: files and the simulator.
     NoScanner,
@@ -105,6 +110,7 @@ impl SetupFlow {
         self.link = Some(link);
         self.question = match link {
             Link::Local => Question::Scanners,
+            Link::Share => Question::Sharing,
             Link::Network => Question::Pairing,
             Link::NoScanner => Question::Output,
         };
@@ -120,7 +126,7 @@ impl SetupFlow {
                 Question::Output
             }
             // A network scanner gets the firmware from this computer too.
-            Question::Scanners | Question::Pairing => Question::Firmware,
+            Question::Scanners | Question::Pairing | Question::Sharing => Question::Firmware,
             Question::Firmware => Question::Output,
             Question::Output => Question::Files,
             Question::Files => Question::Extras,
@@ -133,13 +139,14 @@ impl SetupFlow {
     pub(super) fn back(&mut self) {
         self.question = match self.question {
             Question::Notice | Question::Connection => Question::Notice,
-            Question::Scanners | Question::Pairing => Question::Connection,
+            Question::Scanners | Question::Pairing | Question::Sharing => Question::Connection,
             Question::Firmware => match self.link {
                 Some(Link::Network) => Question::Pairing,
+                Some(Link::Share) => Question::Sharing,
                 _ => Question::Scanners,
             },
             Question::Output => match self.link {
-                Some(Link::Local | Link::Network) => Question::Firmware,
+                Some(Link::Local | Link::Share | Link::Network) => Question::Firmware,
                 _ => Question::Connection,
             },
             Question::Files => Question::Output,
@@ -241,6 +248,7 @@ mod tests {
         for (link, q) in [
             (Link::Local, Question::Firmware),
             (Link::Network, Question::Firmware),
+            (Link::Share, Question::Firmware),
             (Link::NoScanner, Question::Files),
         ] {
             let mut f = at_connection();
@@ -250,11 +258,14 @@ mod tests {
                 Link::Local => Question::Scanners,
                 // The host tells which scanner it has.
                 Link::Network => Question::Pairing,
+                Link::Share => Question::Sharing,
             };
             assert_eq!(f.question(), second);
             f.next();
             assert_eq!(f.question(), q);
             assert_eq!(f.link(), Some(link));
+            f.back();
+            assert_eq!(f.question(), second);
         }
     }
 

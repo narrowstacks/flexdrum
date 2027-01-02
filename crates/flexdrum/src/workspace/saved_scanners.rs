@@ -3,6 +3,7 @@
 //! address, and by the name the host announced when the address no longer matches (an address
 //! from DHCP can change).
 
+use flexdrum_session::remote::wake::Mac;
 use flextight::model::Model;
 
 use super::prefs::{NetworkSettings, SavedScanner};
@@ -35,6 +36,16 @@ impl NetworkSettings {
             return false;
         };
         e.model = model.key().into();
+        true
+    }
+
+    /// The computer of the scanner in use has the hardware address `mac`; whether that is new.
+    pub fn note_mac(&mut self, mac: Mac) -> bool {
+        let (id, mac) = (self.current, mac.to_string());
+        let Some(e) = self.get_mut(id).filter(|e| e.mac != mac) else {
+            return false;
+        };
+        e.mac = mac;
         true
     }
 
@@ -94,8 +105,7 @@ impl NetworkSettings {
             .unwrap_or_else(|| self.add(address, host_name));
         if let Some(s) = self.get_mut(id) {
             if !s.host_name.trim().eq_ignore_ascii_case(host_name.trim()) {
-                // Another host, perhaps with another scanner.
-                s.model.clear();
+                s.forget_host();
             }
             s.address = address.trim().to_string();
             s.host_name = host_name.trim().to_string();
@@ -121,6 +131,7 @@ impl NetworkSettings {
 
 #[cfg(test)]
 mod tests {
+    use flexdrum_session::remote::wake::Mac;
     use flextight::model::Model;
 
     use crate::workspace::prefs::NetworkSettings;
@@ -131,11 +142,15 @@ mod tests {
         let id = n.record_pairing("192.168.1.20", "Scan PC", None);
         n.current = id;
         assert!(n.note_model(Model::F848));
+        let mac = Mac::parse("02:00:00:00:00:01").unwrap();
+        assert!(n.note_mac(mac) && !n.note_mac(mac));
         // The same host at a new address (DHCP).
         n.record_pairing("192.168.1.44", "Scan PC", Some(id));
         assert_eq!(n.get(id).unwrap().model, "848");
+        assert_eq!(n.get(id).unwrap().mac, mac.to_string());
         n.record_pairing("192.168.1.50", "Lab PC", Some(id));
         assert_eq!(n.get(id).unwrap().model, "");
+        assert_eq!(n.get(id).unwrap().mac, "");
     }
 
     #[test]

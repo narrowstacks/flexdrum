@@ -4,9 +4,20 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- **Share this scanner** in **Settings > Connect** and the Welcome Guide lets other computers on your network scan with the scanner of this computer, with no terminal. A small program in the menu bar or the system tray shares it while Flexdrum is closed, and it can start when you log in. For computers without the app, `flexctl service install` and `flexctl service remove` do the same ([#952](https://github.com/narrowstacks/flexdrum/issues/952)).
+- **Wake it when I connect**, a new option of a saved network scanner, wakes the sleeping computer of the scanner with Wake on LAN when you click **Connect** ([#963](https://github.com/narrowstacks/flexdrum/issues/963)).
+- New effect for the area not scanned yet: **Ridgelines** draws the rows that arrive as hills that roll out from the scan line. Select it in **Settings > View > Unscanned area** ([#983](https://github.com/narrowstacks/flexdrum/pull/983)).
+
 ### Changed
 
 - **Detect Frames** finds the pictures on a strip whatever holder the strip is in. For example, it finds four 6x4.5 pictures in the 60x60x3 holder, where it looked for three 6x6 pictures before ([#574](https://github.com/narrowstacks/flexdrum/issues/574)).
+- Flexdrum saves a 3F several times faster after a scan. The file stays the same ([#961](https://github.com/narrowstacks/flexdrum/pull/961)).
+
+### Fixed
+
+- **Preview and Scan** no longer scans the full frame when **Detect frames after each preview** is on and Flexdrum finds no frames or is not sure of them. It stops after the preview, and the status line tells you why ([#973](https://github.com/narrowstacks/flexdrum/issues/973)).
 
 ## [0.2.0] - 2027-01-01
 

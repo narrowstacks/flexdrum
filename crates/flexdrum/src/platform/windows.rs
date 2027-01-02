@@ -1123,6 +1123,24 @@ pub fn path_from_bytes(bytes: &[u8]) -> Option<std::path::PathBuf> {
     Some(std::ffi::OsString::from_wide(&units).into())
 }
 
+pub fn host_program(exe: &std::path::Path, name: &str) -> std::path::PathBuf {
+    exe.with_file_name(name)
+}
+
+pub fn host_command(path: &std::path::Path) -> std::process::Command {
+    let mut c = std::process::Command::new(path);
+    no_console_window(&mut c);
+    c
+}
+
+pub fn become_host(_path: &std::path::Path) -> std::io::Error {
+    std::io::ErrorKind::Unsupported.into()
+}
+
+pub fn tray_missing() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

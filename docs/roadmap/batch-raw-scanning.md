@@ -77,7 +77,8 @@ export them later in a batch.
   dpi) instead of resampling to the exact dpi as FlexColor does: Flexdrum scans never resample,
   and the readout shows the dpi a scan really gets.
 - Preview and Scan scans only once the preview it asked for has landed; an error or a missing
-  holder cancels it.
+  holder cancels it. So does detection after the preview that finds nothing or is not sure: it
+  never falls back to a full-frame scan. With detection off, it scans the full frame.
 - The size limit is kept between sessions (Settings file, `batch` section); resolution % is like
   the other resolution choices, per session.
 - Per-crop settings are the film type and the conversion only. A crop with either of its own

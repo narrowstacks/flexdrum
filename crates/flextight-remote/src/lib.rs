@@ -12,6 +12,7 @@ mod messages;
 pub mod pairing;
 mod remote_session;
 pub mod update;
+pub mod wake;
 pub mod wire;
 
 use serde::{Deserialize, Serialize};
@@ -131,6 +132,9 @@ impl std::fmt::Debug for ClientId {
 pub struct RemoteHost {
     pub address: String,
     pub secret: Secret,
+    /// Wake the computer with this hardware address when connecting (see [`wake`]). None only
+    /// connects.
+    pub wake: Option<wake::Mac>,
 }
 
 impl RemoteHost {

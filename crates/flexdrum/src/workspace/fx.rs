@@ -86,7 +86,7 @@ pub fn whiten(c: [f32; 3], k: f32) -> [f32; 3] {
     c.map(|v| v + (1.0 - v) * k.clamp(0.0, 1.0))
 }
 
-fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
+pub fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * k)
 }
 

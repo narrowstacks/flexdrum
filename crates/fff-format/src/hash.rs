@@ -18,6 +18,9 @@ pub struct FileHashes {
     pub size: u64,
 }
 
+/// From this many bytes at once, the two hashes run side by side on the pool.
+const PARALLEL_BYTES: usize = 1 << 18;
+
 /// Hashes a file's bytes as they stream past, in file order.
 pub struct FileHasher {
     whole: Sha256,
@@ -60,7 +63,22 @@ impl FileHasher {
 
     /// The next bytes of the file.
     pub fn update(&mut self, buf: &[u8]) {
-        self.whole.update(buf);
+        if self.strips.is_none() || buf.len() < PARALLEL_BYTES {
+            self.whole.update(buf);
+            self.update_strips(buf);
+            return;
+        }
+        let mut whole = std::mem::take(&mut self.whole);
+        let jobs: [Box<dyn FnOnce() + Send + '_>; 2] = [
+            Box::new(|| whole.update(buf)),
+            Box::new(|| self.update_strips(buf)),
+        ];
+        flexdrum_pool::map(jobs, |job| job());
+        self.whole = whole;
+    }
+
+    /// The scan data's side of [`update`](Self::update).
+    fn update_strips(&mut self, buf: &[u8]) {
         if let Some(r) = &self.strips {
             let (chunk_start, chunk_end) = (self.pos, self.pos + buf.len() as u64);
             while self.at < self.order.len() {
@@ -137,6 +155,36 @@ mod tests {
         assert_eq!(whole.scan_data, Some(hex(&all.finalize())));
         assert_eq!(whole.content, hex(&sha(&file)));
         assert_eq!(whole.size, 5000);
+    }
+
+    /// Pieces large enough for the two hashes to run side by side give the same hashes, with
+    /// strips that start and end inside a piece.
+    #[test]
+    fn large_pieces_do_not_change_the_hashes() {
+        let n = 3 * PARALLEL_BYTES + 777;
+        let file: Vec<u8> = (0..n).map(|i| (i * 7 % 251) as u8).collect();
+        let (a, b) = (PARALLEL_BYTES + 5, PARALLEL_BYTES / 2);
+        let strips = vec![(a, n - a - 10), (100, b)];
+        let mut all = Sha256::new();
+        for &(at, len) in &strips {
+            all.update(sha(&file[at..at + len]));
+        }
+        let want = FileHashes {
+            content: hex(&sha(&file)),
+            scan_data: Some(hex(&all.finalize())),
+            size: n as u64,
+        };
+        let strips: Vec<_> = strips
+            .iter()
+            .map(|&(at, len)| (at as u64, len as u64))
+            .collect();
+        for step in [1000, PARALLEL_BYTES, PARALLEL_BYTES + 1, n] {
+            let mut h = FileHasher::new(Some(strips.clone()));
+            for c in file.chunks(step) {
+                h.update(c);
+            }
+            assert_eq!(h.finish(), want, "chunks of {step}");
+        }
     }
 
     #[test]

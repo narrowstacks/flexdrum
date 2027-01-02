@@ -20,7 +20,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Exit codes and output streams](#exit-codes-and-output-streams)
 - [JSON output](#json-output)
 - [Environment variables](#environment-variables)
-- [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `preview`, `check-focus`, `firmware`, `bringup`, `serve`
+- [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `preview`, `check-focus`, `firmware`, `bringup`, `serve`, `service`
 - [File commands](#file-commands): `convert`, `inspect`, `profile`, `build-profile`
 - [Analysis commands](#analysis-commands): `detect`, `dx`, `focus`, `resolve`, `negative`, `match`
 - [Round-trip editing](#round-trip-editing): `export-info`, `update-export`
@@ -497,6 +497,33 @@ the firmware sheet or in Settings > Connect). The host checks the files as `flex
 import` does and stores them in its own config folder. It refuses them while it scans, and never
 replaces a verified set with files that are not a known release. `--no-remote-firmware` refuses
 firmware from apps.
+
+### service
+
+```sh
+flexctl service install [the options of serve]
+flexctl service status
+flexctl service pair
+flexctl service remove [--force]
+```
+
+Keeps `flexctl serve` running without an open terminal. `install` starts the host now and each time
+you log in, for the user who runs it and without an administrator password; to change its options,
+install it again. With `--lan` it also prints a first pairing code, and `pair` prints a new one
+from any host that runs on this computer. `status` says whether the service is installed and what the host
+does. `remove` stops the host and deletes the startup entry, and keeps the secret, the firmware and
+the paired computers; it refuses during a scan unless `--force` is given.
+
+| System | Startup entry | Log |
+| --- | --- | --- |
+| macOS | `~/Library/LaunchAgents/org.flexdrum.host-service.plist` | `Logs/host-service.log` in the config folder |
+| Linux | `~/.config/systemd/user/flexdrum-host.service` | `journalctl --user -u flexdrum-host` |
+| Windows | the scheduled task "Flexdrum scanner host" | `Logs/host-service.log` in the config folder |
+
+On Linux, `loginctl enable-linger` starts it with the computer, before you log in; the scanner then
+needs the setup for scanner hosts (Scanner access on Linux, above). One host runs per computer: it
+refuses while Flexdrum shares the scanner (Share this scanner in Settings > Connect), and the
+other way around.
 
 ## File commands
 

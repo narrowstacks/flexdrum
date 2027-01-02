@@ -146,6 +146,12 @@ impl Workspace {
             && self.settings.settings_pane == SettingsPane::Application
     }
 
+    /// Settings is open at Connect.
+    pub(in crate::workspace) fn connect_pane_open(&self) -> bool {
+        self.sheet == Some(Sheet::Preferences)
+            && self.settings.settings_pane == SettingsPane::Connect
+    }
+
     /// Creates the search field the first time Settings opens.
     fn ensure_settings_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_search.input.is_some() {

@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "THIRD-PARTY-LICENSES.txt"
-PACKAGES = ["flexdrum", "flexctl", "flexdrum-quicklook"]
+PACKAGES = ["flexdrum", "flexctl", "flexdrum-host", "flexdrum-quicklook"]
 TARGETS = [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
