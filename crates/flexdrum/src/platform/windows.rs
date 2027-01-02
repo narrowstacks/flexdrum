@@ -1008,6 +1008,94 @@ pub fn claim_instance(
         )
 }
 
+pub fn listen_control(
+    name: &str,
+    _dir: &std::path::Path,
+    on_client: std::sync::Arc<dyn Fn(super::ControlClient) + Send + Sync>,
+) -> std::io::Result<String> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{
+        ERROR_PIPE_CONNECTED, GetLastError, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
+    };
+    use windows_sys::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+        PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    };
+
+    let pipe = pipe_name(name);
+    let wide = wide(std::ffi::OsStr::new(&pipe));
+    // One instance of the pipe serves one client. The first fails when another copy has the pipe.
+    let instance = move |first: bool| -> std::io::Result<OwnedHandle> {
+        let first = if first {
+            FILE_FLAG_FIRST_PIPE_INSTANCE
+        } else {
+            0
+        };
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call.
+        let handle = unsafe {
+            CreateNamedPipeW(
+                wide.as_ptr(),
+                PIPE_ACCESS_DUPLEX | first,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_UNLIMITED_INSTANCES,
+                64 * 1024,
+                64 * 1024,
+                0,
+                std::ptr::null(),
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: a valid handle that nothing else owns.
+        Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+    };
+    let mut next = instance(true)?;
+    std::thread::Builder::new()
+        .name("control".into())
+        .spawn(move || {
+            loop {
+                use std::os::windows::io::AsRawHandle;
+                // SAFETY: a synchronous pipe handle that `next` keeps open, no OVERLAPPED.
+                let connected =
+                    unsafe { ConnectNamedPipe(next.as_raw_handle(), std::ptr::null_mut()) } != 0
+                        // SAFETY: reads this thread's last error.
+                        || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+                // The next instance first: with none left, a client finds no pipe at all.
+                let following = loop {
+                    match instance(false) {
+                        Ok(i) => break i,
+                        Err(e) => {
+                            log::warn!("control: pipe: {e}");
+                            std::thread::sleep(Duration::from_secs(1));
+                        }
+                    }
+                };
+                let client = std::mem::replace(&mut next, following);
+                if !connected {
+                    std::thread::sleep(Duration::from_millis(200));
+                    continue;
+                }
+                let write = std::fs::File::from(client);
+                let Ok(read) = write.try_clone() else {
+                    continue;
+                };
+                let (read, write) = (Box::new(read), Box::new(write));
+                let on_client = on_client.clone();
+                let thread = std::thread::Builder::new().name("control-client".into());
+                if let Err(e) =
+                    thread.spawn(move || on_client(super::ControlClient { read, write }))
+                {
+                    log::warn!("control: client thread: {e}");
+                }
+            }
+        })?;
+    Ok(pipe)
+}
+
 /// Serves the pipe instance `handle` for the life of the process: one client at a time, read to
 /// the end, then disconnected for the next.
 fn listen(

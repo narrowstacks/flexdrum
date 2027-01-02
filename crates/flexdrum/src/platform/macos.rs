@@ -5,8 +5,8 @@ use objc2_app_kit::{NSColor, NSColorSpace, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub use super::posix::{
-    INSTALL_FLEXCTL, claim_instance, home_bin, path_from_bytes, path_to_bytes, physical_memory,
-    process_cpu_time, shell_finds, thread_cpu_time,
+    INSTALL_FLEXCTL, claim_instance, home_bin, listen_control, path_from_bytes, path_to_bytes,
+    physical_memory, process_cpu_time, shell_finds, thread_cpu_time,
 };
 
 pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;

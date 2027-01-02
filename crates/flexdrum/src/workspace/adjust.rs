@@ -147,6 +147,34 @@ impl Workspace {
         self.apply_knob(id, Step::New, cx);
     }
 
+    /// Moves a knob by whole steps of its slider, as a key or a dial does: the picture changes as
+    /// when the slider is dragged. A run of steps on one knob is one undo step, until a pause.
+    pub(super) fn step_knob(
+        &mut self,
+        id: KnobId,
+        steps: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(i) = self.selected else { return };
+        if self.stepping != Some(id) {
+            self.end_nudge(cx);
+        }
+        let k = knob(id);
+        let Some(v) = k.get(&self.docs[i].setting()) else {
+            return;
+        };
+        let to = k.stepped(v, steps);
+        if to == v {
+            return;
+        }
+        self.sliders[&id].update(cx, |st, cx| st.set_value(to, window, cx));
+        self.apply_knob(id, Step::Continue, cx);
+        // First the end of a run on another picture, which clears `stepping`.
+        self.end_nudge_after_pause(self.docs[i].id, cx);
+        self.stepping = Some(id);
+    }
+
     /// A press on a knob's slider, `clicks` long. A double-click resets the knob, as one undo step:
     /// its first click can move the thumb, and that move is taken back.
     pub(super) fn press_knob(
@@ -160,6 +188,8 @@ impl Workspace {
             return;
         }
         if clicks < 2 {
+            // A drag is an undo step of its own, also right after a step of a dial.
+            self.end_nudge(cx);
             return self.note_press();
         }
         self.take_back_press(cx);
@@ -470,6 +500,9 @@ impl Workspace {
 
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
+        // A match strength that is undone at once does not go to the rest of the roll.
+        self.neg_ui.roll_amount = None;
+        self.end_nudge(cx);
         if !self.docs[i].undo() {
             self.status = t!("adjust-nothing-undo");
             cx.notify();
@@ -481,6 +514,7 @@ impl Workspace {
 
     pub(super) fn redo(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
+        self.end_nudge(cx);
         if !self.docs[i].redo() {
             self.status = t!("adjust-nothing-redo");
             cx.notify();

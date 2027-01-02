@@ -108,6 +108,45 @@ pub fn claim_instance(
         )
 }
 
+pub fn listen_control(
+    name: &str,
+    dir: &Path,
+    on_client: std::sync::Arc<dyn Fn(super::ControlClient) + Send + Sync>,
+) -> std::io::Result<String> {
+    use std::io::{Error, ErrorKind};
+    let dir = instance_dir(name, dir)
+        .ok_or_else(|| Error::other("no folder with a short enough path"))?;
+    let socket = dir.join(format!("{name}.sock"));
+    // A copy that runs answers; a socket file with nobody behind it is from one that stopped.
+    if UnixStream::connect(&socket).is_ok() {
+        return Err(ErrorKind::AddrInUse.into());
+    }
+    let _ = std::fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket)?;
+    // Only this user can connect, also where the folder is readable by others.
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+    std::thread::Builder::new()
+        .name("control".into())
+        .spawn(move || {
+            for stream in listener.incoming() {
+                let Ok((read, write)) = stream.and_then(|s| Ok((s.try_clone()?, s))) else {
+                    // Out of file descriptors, for example: do not spin on it.
+                    std::thread::sleep(Duration::from_millis(200));
+                    continue;
+                };
+                let (read, write) = (Box::new(read), Box::new(write));
+                let on_client = on_client.clone();
+                let client = std::thread::Builder::new().name("control-client".into());
+                if let Err(e) =
+                    client.spawn(move || on_client(super::ControlClient { read, write }))
+                {
+                    log::warn!("control: client thread: {e}");
+                }
+            }
+        })?;
+    Ok(socket.to_string_lossy().into_owned())
+}
+
 /// The folder for the lock and socket: the runtime folder (private to the user, emptied at
 /// logout) when there is one, else `dir`, else a private folder in the temporary folder, the
 /// first where the socket path fits in `sockaddr_un`.

@@ -17,6 +17,7 @@ mod batch_roll;
 mod batch_start;
 pub mod cli_tool;
 mod contact_sheet;
+pub mod control;
 mod crop_entry;
 mod crop_pick;
 mod cube_look;
@@ -991,6 +992,8 @@ pub struct Workspace {
     sliders: HashMap<KnobId, Entity<SliderState>>,
     syncing_sliders: bool,
     pending_slider_sync: bool,
+    /// The knob that a run of steps moves now (see `step_knob`).
+    stepping: Option<KnobId>,
     /// The document and its undo steps when a slider was last pressed with a first click.
     slider_press: Option<(u64, usize)>,
     _subscriptions: Vec<Subscription>,
@@ -1322,6 +1325,7 @@ impl Workspace {
             sliders,
             syncing_sliders: false,
             pending_slider_sync: false,
+            stepping: None,
             slider_press: None,
             _subscriptions: subs,
             _events: events_task,

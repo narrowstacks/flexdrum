@@ -296,6 +296,13 @@ fn renamed(mut item: MenuItem, to: &str) -> MenuItem {
     item
 }
 
+/// How a menu command shows.
+#[derive(Clone, Copy)]
+pub(super) struct CommandState {
+    pub disabled: bool,
+    pub checked: bool,
+}
+
 impl Workspace {
     /// J (None) turns both overlays on, or both off when either is showing; `Some(true)` toggles
     /// highlights alone, `Some(false)` shadows alone.
@@ -569,9 +576,9 @@ impl Workspace {
     }
 
     /// Calls `f` with each command of the menus: its menu's title, its name there, the action,
-    /// and whether it is disabled now.
-    pub(super) fn each_command(&self, mut f: impl FnMut(&str, &str, &dyn Action, bool)) {
-        fn walk(m: &Menu, off: bool, f: &mut impl FnMut(&str, &str, &dyn Action, bool)) {
+    /// and its state now.
+    pub(super) fn each_command(&self, mut f: impl FnMut(&str, &str, &dyn Action, CommandState)) {
+        fn walk(m: &Menu, off: bool, f: &mut impl FnMut(&str, &str, &dyn Action, CommandState)) {
             let off = off || m.disabled;
             for it in &m.items {
                 match it {
@@ -580,8 +587,15 @@ impl Workspace {
                         name,
                         action,
                         disabled,
+                        checked,
                         ..
-                    } => f(&m.name, name, action.as_ref(), off || *disabled),
+                    } => {
+                        let state = CommandState {
+                            disabled: off || *disabled,
+                            checked: *checked,
+                        };
+                        f(&m.name, name, action.as_ref(), state)
+                    }
                     _ => {}
                 }
             }

@@ -65,7 +65,8 @@ const CURVE_TABS: [(&str, &str); 7] = [
     ("curve-y", "Y"),
 ];
 
-/// Arrow key presses on a curve point or the color pad closer together than this are one undo step.
+/// Arrow key presses on a curve point or the color pad, and steps of a slider, closer together
+/// than this are one undo step.
 const NUDGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
 /// Pointer distance (points) that grabs a curve point.
 const GRAB: f32 = 8.0;
@@ -779,8 +780,10 @@ impl Workspace {
     /// Ends the undo step of a run of arrow key presses now: another edit begins, or the run
     /// paused.
     pub(super) fn end_nudge(&mut self, cx: &mut Context<Self>) {
+        self.stepping = None;
         if let Some((doc, _)) = self.tone.nudge_end.take() {
             self.end_step_of(doc, cx);
+            self.match_amount_to_roll(cx);
         }
     }
 

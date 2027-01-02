@@ -25,6 +25,7 @@ Where things are in this repository. Each crate has its own README.
 | `docs/hardware` | Hardware bring-up session plans |
 | `docs/perf`, `docs/research` | Performance measurements and research notes |
 | `docs/help` | The user guides: the app's Help panel and the website's `/docs` read these files |
+| `integrations/streamdeck` | The Stream Deck plugin (TypeScript), which uses the app's [control connection](control-protocol.md) |
 | `examples/scripts` | Shell and Python scripts that use `flexctl` ([guide](cli-examples.md)) |
 | `tests/ui` | Scripts for the offscreen UI tests |
 | `tools` | Build, test and release scripts (run through the `justfile`); `tools/re` holds the local reverse-engineering tools |

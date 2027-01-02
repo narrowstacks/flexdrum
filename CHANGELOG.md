@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- A plugin for the Elgato Stream Deck puts commands, sliders, setups and the progress of a scan on its keys and dials. Flexdrum must run on the same computer. The **Stream Deck** help topic tells you how to get the plugin ([#PRNUM](https://github.com/narrowstacks/flexdrum/pull/PRNUM)).
+
 ### Changed
 
 - Flexdrum saves a 3F several times faster after a scan. The file stays the same ([#961](https://github.com/narrowstacks/flexdrum/pull/961)).
