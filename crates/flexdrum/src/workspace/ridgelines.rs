@@ -24,6 +24,8 @@ const POINTS: usize = 60;
 /// How far the ridges travel, in points, and their height at the end, where there is room.
 const REACH: f32 = 480.0;
 const HEIGHT: f32 = 106.0;
+/// Ridges that travel less than this are in a small picture (the welcome guide's preview).
+const SMALL: f32 = 160.0;
 /// How far a ridge's body goes below its lowest point, to reach under the next one.
 const DEPTH: f32 = 46.0;
 
@@ -115,10 +117,10 @@ pub fn ridgelines(
     if along <= 0.0 || down <= 0.0 || f >= 1.0 {
         return Vec::new();
     }
-    let slot = if light { SLOT_LIGHT } else { SLOT };
     let reach = (down * 0.75).min(REACH);
-    // Lower hills in a small or narrow picture.
-    let scale = (reach / REACH).min(along / 300.0);
+    // A small picture gets lower hills, and half as many.
+    let scale = (reach / REACH).powf(0.7).min(along / 300.0);
+    let slot = if light { SLOT_LIGHT } else { SLOT } * if reach < SMALL { 2.0 } else { 1.0 };
     let now = (t / slot).floor() as i64;
     let mut out = Vec::new();
     for s in (now - (LIFE / slot) as i64..=now).rev() {
@@ -341,8 +343,14 @@ mod tests {
 
     #[test]
     fn ridges_come_nearest_the_line_first_and_reach_under_the_next() {
-        for light in [false, true] {
-            let ridges = at(8.0, &[(0.0, vec![[0.5; 3]; 80])], 0.1, light);
+        // The viewer's size, and the welcome guide's preview.
+        let sizes = [(600.0, 800.0), (228.0, 86.0)];
+        for (light, (along, down)) in [false, true]
+            .into_iter()
+            .flat_map(|l| sizes.map(|s| (l, s)))
+        {
+            let rows = [(0.0, vec![[0.5; 3]; 80])];
+            let ridges = ridgelines(8.0, 0.0, &rows, 0.1, along, down, ACCENT, light);
             let mean = |r: &Ridge| r.crest.iter().sum::<f32>() / r.crest.len() as f32;
             for w in ridges.windows(2) {
                 assert!(mean(&w[0]) < mean(&w[1]));

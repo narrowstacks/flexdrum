@@ -274,12 +274,23 @@ impl Render for AppearancePreview {
                 jump: BAND_SECONDS / SWEEP_SECONDS,
             })
             .collect();
-        // The rows of the bands that landed in this pass, as the real scan keeps them.
-        let history: Vec<_> = (0..=landed as i32)
-            .map(|k| band(k as f32))
-            .filter(|&at| effect == LiveEffect::Ridgelines && clock - at < ridgelines::LIFE + 1.0)
-            .map(|at| (at, self.row_tint((at - pass) / SWEEP_SECONDS)))
-            .collect();
+        // The rows that landed lately, for Ridgelines. They go back into the pass before this
+        // one, so the hills roll on when the line starts again at the top.
+        let history: Vec<_> = if effect == LiveEffect::Ridgelines {
+            let back = ((ridgelines::LIFE + 1.0) / BAND_SECONDS) as i32;
+            (-back..=landed as i32)
+                .map(|k| band(k as f32))
+                .filter(|&at| clock - at < ridgelines::LIFE + 1.0)
+                .map(|at| {
+                    (
+                        at,
+                        self.row_tint(at.rem_euclid(SWEEP_SECONDS) / SWEEP_SECONDS),
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let tint = self.row_tint(fraction);
         let draw = LiveDraw {
             orientation: Orientation::default(),
