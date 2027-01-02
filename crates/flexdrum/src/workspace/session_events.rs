@@ -58,6 +58,11 @@ impl Workspace {
                 {
                     self.save_settings(cx);
                 }
+                if let Some(mac) = self.session.host_mac().filter(|_| self.search.remote)
+                    && self.settings.network.note_mac(mac)
+                {
+                    self.save_settings(cx);
+                }
                 self.stats_connected(&name, &serial, &firmware, simulated, now);
                 self.firmware_revision = firmware;
                 let name = super::scanner_models::scanner_name(name, model);

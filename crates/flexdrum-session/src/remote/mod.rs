@@ -9,6 +9,7 @@ pub mod control;
 mod held;
 pub mod host;
 pub mod serve;
+pub mod share;
 pub mod startup;
 
 pub use flextight_remote::{

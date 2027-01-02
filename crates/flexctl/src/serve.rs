@@ -312,6 +312,7 @@ fn report(n: Notice, service: bool) {
         Notice::PairingEnded(PairingEnd::TimedOut) => {
             eprintln!("Pairing ended (time is up); for a new code, run flexctl service pair.");
         }
+        Notice::Stopped => {}
         Notice::NotAnnounced(e) => eprintln!(
             "Could not announce the host on the network ({e}); apps can still enter its address."
         ),

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use flexdrum_session::remote::discovery::{Browser, FoundHost, Seen};
 use flexdrum_session::remote::pairing::{self, CODE_DIGITS, Paired, PairingCode};
+use flexdrum_session::remote::wake::{Mac, WAKE_TIME};
 use flexdrum_session::remote::wire::LinkError;
 use flexdrum_session::remote::{MIN_SECRET, RemoteHost, Secret};
 use flextight::model::Model;
@@ -22,7 +23,7 @@ use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::status::{Status, status_caption};
-use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
+use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, switch};
 use crate::workspace::help_panel::help_area;
 use crate::workspace::saved_scanners::same_host;
 use crate::workspace::testid::tid;
@@ -197,6 +198,7 @@ pub(in crate::workspace) fn remote_host(
             .map(|secret| RemoteHost {
                 address: address.to_string(),
                 secret,
+                wake: e.wake.then(|| Mac::parse(&e.mac)).flatten(),
             })
             .ok_or_else(|| t!("network-secret-needed", min = MIN_SECRET)),
     )
@@ -280,8 +282,7 @@ impl Workspace {
                         let address = e.address.clone();
                         *field(e) = v;
                         if e.address != address {
-                            // Another host, perhaps with another scanner.
-                            e.model.clear();
+                            e.forget_host();
                         }
                         this.save_settings(cx);
                         cx.notify();
@@ -1159,7 +1160,39 @@ impl Workspace {
                     None,
                     cx,
                 ))
+                .child(self.wake_row(cx))
             })
+    }
+
+    /// The switch that wakes the host of the saved scanner open in Settings.
+    fn wake_row(&self, cx: &mut Context<Self>) -> Div {
+        let id = self.network_editing();
+        let (on, known) = (self.settings.network.get(id))
+            .map_or((false, false), |e| (e.wake, Mac::parse(&e.mac).is_some()));
+        let wake = tid(
+            "pref-net-wake",
+            switch("pref-net-wake", cx)
+                .label(t!("network-wake-switch"))
+                .checked(on)
+                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                    if let Some(e) = this.settings.network.get_mut(id) {
+                        e.wake = *on;
+                    }
+                    this.save_settings(cx);
+                    cx.notify();
+                })),
+        );
+        Self::pref_row_info(
+            &t!("network-wake"),
+            Some(t!("network-wake", "info")),
+            wake,
+            (on && !known).then(|| {
+                tid("pref-net-wake-note", div())
+                    .child(Self::note(t!("network-wake-unknown"), cx))
+                    .into_any_element()
+            }),
+            cx,
+        )
     }
 
     /// Connects the scanner used last.
@@ -1170,6 +1203,9 @@ impl Workspace {
         match remote_host(&self.settings.network) {
             Some(Ok(host)) => {
                 self.status = t!("network-connecting", address = host.address.as_str());
+                if host.wake.is_some() {
+                    self.status += &t!("network-waking", seconds = WAKE_TIME.as_secs());
+                }
                 // The new host reports its own firmware.
                 self.fw.host = None;
                 self.host_access(None);
@@ -1273,7 +1309,7 @@ impl Workspace {
             .as_ref()
             .map_or(0, |i| i.browser.hosts().len());
         format!(
-            "network: address={:?} remote={} secret={} found={found} saved={}\n",
+            "network: address={:?} remote={} secret={} found={found} saved={} wake={}{}\n",
             n.address,
             self.session.is_remote(),
             if Secret::parse(&n.secret).is_some() {
@@ -1281,7 +1317,9 @@ impl Workspace {
             } else {
                 "none"
             },
-            net.scanners.len()
+            net.scanners.len(),
+            n.wake,
+            if n.mac.is_empty() { "" } else { " mac" },
         )
     }
 }
@@ -1291,11 +1329,12 @@ mod tests {
     use flexdrum_session::remote::Secret;
     use flexdrum_session::remote::discovery::FoundHost;
     use flexdrum_session::remote::pairing::Paired;
+    use flexdrum_session::remote::wake::Mac;
     use flexdrum_session::remote::wire::LinkError;
 
     use flextight::model::Model;
 
-    use super::{HostAction, found_label, found_model, host_action, paired_status};
+    use super::{HostAction, found_label, found_model, host_action, paired_status, remote_host};
     use crate::workspace::prefs::NetworkSettings;
 
     #[test]
@@ -1364,6 +1403,24 @@ mod tests {
         // A host that did not say its version.
         h.version = None;
         assert!(found_label(&h).ends_with("another Flexdrum version"));
+    }
+
+    #[test]
+    fn only_a_scanner_that_should_wake_is_woken() {
+        let mut s = NetworkSettings::default();
+        let id = s.add("scanpc.local", "");
+        s.current = id;
+        s.get_mut(id).unwrap().secret = Secret::generate().display();
+        let mac = Mac::parse("02:00:00:00:00:01").unwrap();
+        assert!(s.note_mac(mac));
+        let wake = |s: &NetworkSettings| remote_host(s).unwrap().ok().unwrap().wake;
+        // Off until the person turns it on.
+        assert_eq!(wake(&s), None);
+        s.get_mut(id).unwrap().wake = true;
+        assert_eq!(wake(&s), Some(mac));
+        // The host never said its address.
+        s.get_mut(id).unwrap().mac.clear();
+        assert_eq!(wake(&s), None);
     }
 
     #[test]

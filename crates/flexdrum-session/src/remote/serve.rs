@@ -121,6 +121,8 @@ pub enum Notice {
     PairingEnded(PairingEnd),
     /// Apps do not find the host by themselves; the system's own words.
     NotAnnounced(String),
+    /// The host stopped.
+    Stopped,
 }
 
 /// The open pairing code, and since when.
@@ -191,6 +193,7 @@ impl Serving {
                 to.watch();
                 // No request finds the host after it is gone.
                 drop(control);
+                (to.notice)(Notice::Stopped);
             })?;
         Ok(Serving {
             shared,

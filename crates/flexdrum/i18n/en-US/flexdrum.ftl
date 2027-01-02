@@ -3403,10 +3403,40 @@ network-secret = Secret
 network-pairing-code = Pairing code
     .info = Pairing sets the secret for you. Start the host with `flexctl serve --lan --pair`, then type the code that the host shows.
 network-connecting = Connecting to { $address }...
+# Follows network-connecting when the host may sleep.
+network-waking = {" "}If it sleeps, this can take { $seconds } seconds.
+network-wake = Sleeping host
+    .info = When you click Connect, { -app-name } sends a Wake on LAN packet to the host, then waits until it answers. Turn on Wake on LAN in the settings of the host, or in its BIOS. It usually needs a network cable. It works only on the same network.
+network-wake-switch = Wake it when I connect
+network-wake-unknown = Connect to this host one time while it is on. Then { -app-name } knows how to wake it. An older host must be updated first.
 secret-remove-failed = Cannot remove the saved secret from the system credential store ({ $why }). The secret can come back when { -app-name } starts again.
 secret-no-store = Cannot save the secret: no credential store is running. Install and start GNOME Keyring, or turn on the Secret Service in KWallet or KeePassXC. The secret works until you quit { -app-name }.
 secret-no-keyring = Cannot save the secret: the credential store has no default keyring. Make a keyring in Passwords and Keys (Seahorse), or select a database group for the Secret Service in KeePassXC. The secret works until you quit { -app-name }.
 secret-save-failed = Cannot save the secret in the system credential store ({ $why }). The secret works until you quit { -app-name }.
+
+## The menu of the menu bar or tray icon that shares the scanner (crates/flexdrum-host)
+
+# $name: the name that other computers see, for example Studio iMac.
+host-ready = { $name }: ready
+host-in-use = In use by { $address }
+host-in-use-here = In use by { -app-name } on this computer
+host-scanning = Scanning: { $percent }%
+host-no-scanner = No scanner found. Turn it on.
+host-needs-firmware = The scanner needs its firmware. Open { -app-name }.
+host-port-taken = Another program uses the network port.
+host-failed = Cannot share the scanner: { $error }
+host-pair = Pair a Computer...
+host-pairing-code = Pairing code: { $code }
+host-start-at-login = Start at Login
+host-open-app = Open { -app-name }
+host-quit = Stop Sharing and Quit
+host-quit-scan = Stop the Scan and Quit
+host-pair-title = Pair a computer
+host-pair-text =
+    Pairing code: { $code }
+
+    In { -app-name } on the other computer, select { $name }, then type this code. It works for { $minutes } minutes.
+host-login-title = Cannot change the start at login
 
 ## Scanner host and app versions (the Update Needed sheet)
 

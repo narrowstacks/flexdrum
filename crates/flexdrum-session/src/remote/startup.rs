@@ -62,8 +62,22 @@ pub fn installed(entry: Entry) -> bool {
     imp::installed(entry)
 }
 
-/// Runs one of the system's programs; its error text when it fails.
-fn run(program: &str, args: &[&str]) -> Result<(), String> {
+/// Whether the entry starts a program inside `folder`.
+pub fn starts_from(entry: Entry, folder: &Path) -> bool {
+    imp::text(entry).is_some_and(|t| t.contains(&*folder.to_string_lossy()))
+}
+
+/// Starts an installed service that does not run.
+pub fn start_service() -> Result<(), String> {
+    if installed(Entry::Service) {
+        imp::start_service()
+    } else {
+        Ok(())
+    }
+}
+
+/// Runs one of the system's programs; what it prints, or its error text when it fails.
+fn run(program: &str, args: &[&str]) -> Result<String, String> {
     let mut c = Command::new(program);
     c.args(args).stdin(Stdio::null());
     #[cfg(windows)]
@@ -74,7 +88,7 @@ fn run(program: &str, args: &[&str]) -> Result<(), String> {
     }
     let out = c.output().map_err(|e| format!("{program}: {e}"))?;
     if out.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
     let said = [out.stderr, out.stdout]
         .iter()
@@ -336,7 +350,7 @@ mod imp {
             return Ok(());
         }
         let text = path.to_string_lossy();
-        let mut last = Ok(());
+        let mut last = Ok(String::new());
         // Right after an unload, launchd can still be busy with the old one.
         for _ in 0..10 {
             last = run("/bin/launchctl", &["bootstrap", &domain(), &text]);
@@ -346,7 +360,16 @@ mod imp {
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
         let _ = delete(&path);
-        last
+        last.map(|_| ())
+    }
+
+    pub fn text(entry: Entry) -> Option<String> {
+        std::fs::read_to_string(file(entry).ok()?).ok()
+    }
+
+    pub fn start_service() -> Result<(), String> {
+        let name = format!("{}/{}", domain(), label(Entry::Service));
+        run("/bin/launchctl", &["kickstart", &name]).map(|_| ())
     }
 
     /// Ends the loaded entry. That it was not loaded is no error.
@@ -396,11 +419,20 @@ mod imp {
         }
         write(&path, &systemd_unit(program))?;
         run("systemctl", &["--user", "daemon-reload"])
-            .and_then(|()| run("systemctl", &["--user", "enable", UNIT]))
-            .and_then(|()| run("systemctl", &["--user", "restart", UNIT]))
+            .and_then(|_| run("systemctl", &["--user", "enable", UNIT]))
+            .and_then(|_| run("systemctl", &["--user", "restart", UNIT]))
+            .map(|_| ())
             .inspect_err(|_| {
                 let _ = remove(entry);
             })
+    }
+
+    pub fn text(entry: Entry) -> Option<String> {
+        std::fs::read_to_string(file(entry).ok()?).ok()
+    }
+
+    pub fn start_service() -> Result<(), String> {
+        run("systemctl", &["--user", "start", UNIT]).map(|_| ())
     }
 
     pub fn remove(entry: Entry) -> Result<(), String> {
@@ -442,7 +474,8 @@ mod imp {
             return run(
                 "reg",
                 &["add", RUN_KEY, "/v", TASK, "/t", "REG_SZ", "/d", line, "/f"],
-            );
+            )
+            .map(|_| ());
         }
         let var = |name| std::env::var(name).map_err(|_| format!("{name} is not set"));
         let user = format!(r"{}\{}", var("USERDOMAIN")?, var("USERNAME")?);
@@ -456,7 +489,18 @@ mod imp {
         let text = file.to_string_lossy().into_owned();
         let made = run("schtasks", &["/Create", "/TN", TASK, "/XML", &text, "/F"]);
         let _ = std::fs::remove_file(&file);
-        made.and_then(|()| run("schtasks", &["/Run", "/TN", TASK]))
+        made.and_then(|_| start_service())
+    }
+
+    pub fn text(entry: Entry) -> Option<String> {
+        match entry {
+            Entry::Service => run("schtasks", &["/Query", "/TN", TASK, "/XML"]).ok(),
+            Entry::Helper => run("reg", &["query", RUN_KEY, "/v", TASK]).ok(),
+        }
+    }
+
+    pub fn start_service() -> Result<(), String> {
+        run("schtasks", &["/Run", "/TN", TASK]).map(|_| ())
     }
 
     pub fn remove(entry: Entry) -> Result<(), String> {
@@ -464,6 +508,7 @@ mod imp {
             Entry::Service => run("schtasks", &["/Delete", "/TN", TASK, "/F"]),
             Entry::Helper => run("reg", &["delete", RUN_KEY, "/v", TASK, "/f"]),
         }
+        .map(|_| ())
     }
 }
 
