@@ -93,6 +93,7 @@ pub mod render_hold;
 mod rendering;
 mod rescan;
 mod reset;
+mod ridgelines;
 mod roll;
 mod roll_break;
 mod roundtrip;

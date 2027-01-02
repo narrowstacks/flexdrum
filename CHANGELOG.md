@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- New effect for the area not scanned yet: **Ridgelines** draws the rows that arrive as hills that roll out from the scan line. Select it in **Settings > View > Unscanned area** ([#983](https://github.com/narrowstacks/flexdrum/pull/983)).
+
 ### Changed
 
 - Flexdrum saves a 3F several times faster after a scan. The file stays the same ([#961](https://github.com/narrowstacks/flexdrum/pull/961)).

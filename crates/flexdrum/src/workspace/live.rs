@@ -24,7 +24,7 @@ use flexdrum_imaging::setups::{self, Setup};
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
-use super::{Workspace, fx};
+use super::{Workspace, fx, ridgelines};
 use crate::batch::Crop;
 use crate::render;
 use crate::session::{LiveTarget, RowBand, ScanHold};
@@ -124,15 +124,18 @@ pub enum LiveEffect {
     /// Sparks thrown off the scan line as rows land, cooling from white to the rows' colors.
     /// Full effects only (Shimmer otherwise).
     Embers,
+    /// Curves shaped by the arriving rows, rolling out from the scan line like hills.
+    Ridgelines,
 }
 
 impl LiveEffect {
-    pub const ALL: [LiveEffect; 5] = [
+    pub const ALL: [LiveEffect; 6] = [
         LiveEffect::None,
         LiveEffect::Blur,
         LiveEffect::Shimmer,
         LiveEffect::Aurora,
         LiveEffect::Embers,
+        LiveEffect::Ridgelines,
     ];
 
     pub fn label(self) -> &'static str {
@@ -142,6 +145,7 @@ impl LiveEffect {
             LiveEffect::Shimmer => "Shimmer",
             LiveEffect::Aurora => "Aurora",
             LiveEffect::Embers => "Embers",
+            LiveEffect::Ridgelines => "Ridgelines",
         }
     }
 
@@ -163,7 +167,7 @@ impl LiveEffect {
     pub fn animates(self) -> bool {
         matches!(
             self,
-            LiveEffect::Shimmer | LiveEffect::Aurora | LiveEffect::Embers
+            LiveEffect::Shimmer | LiveEffect::Aurora | LiveEffect::Embers | LiveEffect::Ridgelines
         )
     }
 }
@@ -533,6 +537,8 @@ pub struct LiveScan {
     pub last_band: Instant,
     /// Recent jumps of the scan line, for the Embers effect.
     pub bursts: Vec<fx::Burst>,
+    /// Recent rows' colors, for the Ridgelines effect.
+    pub history: Vec<ridgelines::Landed>,
     /// Where a batch job sits on its preview: (document id, crop).
     pub on_preview: Option<(u64, Crop)>,
 }
@@ -652,6 +658,7 @@ impl Workspace {
             started: Instant::now(),
             last_band: Instant::now(),
             bursts: Vec::new(),
+            history: Vec::new(),
             on_preview,
         });
         match (band.target, on_preview) {
@@ -755,8 +762,9 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 if let Some(l) = w.live.as_mut().filter(|l| l.target == target) {
                     l.rendering = false;
-                    l.frame = Some(LiveFrame { image, smear, tint });
                     let (at, t) = (l.fraction(), l.started.elapsed().as_secs_f32());
+                    ridgelines::land(&mut l.history, t, tint.clone());
+                    l.frame = Some(LiveFrame { image, smear, tint });
                     l.shown = rows;
                     l.bursts.retain(|b| t - b.t < fx::BURST_LIFE);
                     l.bursts.push(fx::Burst {
@@ -904,6 +912,7 @@ impl Workspace {
             frame: l.frame.as_ref(),
             tint: l.frame.as_ref().map(|fr| fr.tint.as_slice()).unwrap_or(&[]),
             bursts: &l.bursts,
+            history: &l.history,
         };
         draw_live(&draw, &palette(cx), area)
     }
@@ -931,6 +940,7 @@ pub(super) struct LiveDraw<'a> {
     /// The newest row's colors (scanner order), for the effects that take them.
     pub tint: &'a [[f32; 3]],
     pub bursts: &'a [fx::Burst],
+    pub history: &'a [ridgelines::Landed],
 }
 
 /// The live scan drawn over `area` (x, y, w, h in points): rows so far, the effect on the rest,
@@ -1099,6 +1109,13 @@ pub(super) fn draw_live(
             out.push(glow_canvas(glows, o, area, Some(rest)));
         }
         LiveEffect::Embers => {}
+        LiveEffect::Ridgelines => out.push(ridgelines::ridge_canvas(
+            d,
+            accent,
+            placeholder,
+            area,
+            (along, down),
+        )),
     }
     if let Some(fr) = d.frame {
         out.push(

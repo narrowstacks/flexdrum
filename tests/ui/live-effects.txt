@@ -36,6 +36,17 @@ keys secondary-,
 click-id pref-live-aurora
 click-id sheet-close
 expect shown=Blur full=false
+# Ridgelines has no stand-in: it draws fewer curves with light effects.
+keys secondary-,
+click-id pref-live-ridgelines
+click-id sheet-close
+expect quality=Light shown=Ridgelines full=false
+shot live-ridgelines-light.png
+keys secondary-,
+click-id pref-fx-auto
+click-id sheet-close
+expect quality=Auto shown=Ridgelines full=true
+shot live-ridgelines.png
 sim-release
 idle 120
 expect live: none
