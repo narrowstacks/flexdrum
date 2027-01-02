@@ -88,6 +88,11 @@ impl Workspace {
         self.sheet == Some(Sheet::Setup) && self.setup.flow.question() == Question::Notice
     }
 
+    /// The guide is open at the question that shares the scanner.
+    pub(super) fn setup_at_sharing(&self) -> bool {
+        self.sheet == Some(Sheet::Setup) && self.setup.flow.question() == Question::Sharing
+    }
+
     /// The beta notice shows and waits for the user's agreement.
     pub(super) fn setup_needs_answer(&self) -> bool {
         self.setup_at_notice() && !self.settings.beta_notice_agreed
@@ -119,7 +124,7 @@ impl Workspace {
         self.setup.flow.choose(link);
         match link {
             Link::Network => self.ensure_network_inputs(window, cx),
-            Link::Local | Link::NoScanner => {}
+            Link::Local | Link::Share | Link::NoScanner => {}
         }
         cx.notify();
     }
@@ -348,6 +353,7 @@ impl Workspace {
             Question::Scanners => self.setup_scanners(cx),
             Question::Firmware => self.setup_firmware(cx),
             Question::Pairing => self.setup_pairing(cx),
+            Question::Sharing => self.setup_sharing(cx),
             Question::Output => self.setup_output(cx),
             Question::Files => self.setup_files(cx),
             Question::Extras => self.setup_extras(cx),
@@ -363,6 +369,7 @@ impl Workspace {
             }
             Question::Scanners => !self.settings.named_scanners().is_empty(),
             Question::Firmware => self.firmware_ready() && self.fw.importing.is_none(),
+            Question::Sharing => self.sharing.on(),
             Question::Files => self.scan_default.opens_here() == Some(true),
             Question::Extras => self.extras_wanted(),
             // Each control has a value from the start.
@@ -697,6 +704,13 @@ impl Workspace {
                 IconName::Cable,
                 t!("setup-choice-local"),
                 t!("setup-choice-local", "note"),
+            ),
+            (
+                Link::Share,
+                "share",
+                IconName::Wifi,
+                t!("setup-choice-share"),
+                t!("setup-choice-share", "note"),
             ),
             (
                 Link::Network,
@@ -1091,6 +1105,18 @@ impl Workspace {
                 d.child(self.pairing_body(cx))
                     .child(div().h_flex().child(self.pair_button(cx)))
             })
+    }
+
+    fn setup_sharing(&mut self, cx: &mut Context<Self>) -> Div {
+        div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-share-title"),
+                Some(t!("setup-share-body")),
+                cx,
+            ))
+            .child(self.sharing_controls(cx))
     }
 
     /// The scanner hosts found on the network, each with Pair or Connect.

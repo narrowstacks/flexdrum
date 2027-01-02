@@ -15,6 +15,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::prefs::AppSettings;
+use super::sharing;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::session::{Command, Source};
@@ -165,12 +166,21 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Looks for scanners once, without the person's asking ([`Self::look`]).
+    /// Looks for scanners once, without the person's asking ([`Self::look`]). Not while another
+    /// computer scans with the one here.
     pub(super) fn discover_devices(&self, rescan: Option<Prompt>, cx: &mut Context<Self>) {
         self.check_scanner_access(cx);
         let driver = self.check_scanner_driver(cx);
-        let look = self.look(rescan, cx);
+        let shared = cx
+            .background_executor()
+            .spawn(async { sharing::scanner_in_use() });
         cx.spawn(async move |this, cx| {
+            if shared.await {
+                return;
+            }
+            let Ok(look) = this.update(cx, |w, cx| w.look(rescan, cx)) else {
+                return;
+            };
             let found = look.await;
             // "No scanner" can be because of the driver.
             driver.await;
@@ -228,6 +238,7 @@ impl Workspace {
     pub(super) fn connect_when_free(&mut self, scanner: Candidate, cx: &mut Context<Self>) {
         // No search starts from here on.
         self.search.connecting = true;
+        self.sharing.used = false;
         let connect = Command::Connect(Source::Device(scanner));
         let gate = self.search.gate.clone();
         if !matches!(gate.try_lock(), Err(TryLockError::WouldBlock)) {
@@ -248,7 +259,8 @@ impl Workspace {
     /// a scanner was lost the person can still look, for one that comes back under another id.
     fn may_look(&self) -> bool {
         let idle = !self.search.connecting && !self.search.looking;
-        idle && (self.search.remote || self.connected.is_none() || self.simulated)
+        idle && !self.sharing.in_use()
+            && (self.search.remote || self.connected.is_none() || self.simulated)
     }
 
     /// `model` is plugged in to this computer. A scanner that tells only its family counts as

@@ -16,6 +16,11 @@ use Kind::*;
 /// Every group title and row label in Settings (message ids), by pane, in pane order.
 /// `index_names_every_row_in_the_pane_files` fails when a row is added without an entry here.
 pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
+    (Connect, Group, "share-title"),
+    (Connect, Row, "share-scanner"),
+    (Connect, Row, "share-login"),
+    (Connect, Row, "share-name"),
+    (Connect, Row, "share-pairing"),
     (Connect, Group, "network-title"),
     (Connect, Row, "network-on-lan"),
     (Connect, Row, "network-saved"),
@@ -24,6 +29,7 @@ pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Connect, Row, "network-host"),
     (Connect, Row, "network-secret"),
     (Connect, Row, "network-pairing-code"),
+    (Connect, Row, "network-wake"),
     (Connect, Group, "prefs-scanners-group"),
     (Connect, Row, "prefs-scanners-models"),
     (Connect, Group, "prefs-firmware-group"),
@@ -267,6 +273,7 @@ mod tests {
         include_str!("../auto_rotate.rs"),
         include_str!("../downloads.rs"),
         include_str!("../cli_tool.rs"),
+        include_str!("../sharing.rs"),
     ];
 
     /// The message ids that the sources pass as a row label or a group title.

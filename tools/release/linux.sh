@@ -14,12 +14,13 @@ case "$arch" in
     aarch64 | arm64) arch=aarch64 debarch=arm64 ;;
     *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
 esac
-cargo build --profile dist --locked -p flexdrum -p flexctl
+cargo build --profile dist --locked -p flexdrum -p flexctl -p flexdrum-host
 
 # The files both packages carry, laid out under /usr.
 install_usr() { # destination root
     install -Dm755 "$bin/flexdrum" "$1/usr/bin/flexdrum"
     install -Dm755 "$bin/flexctl" "$1/usr/bin/flexctl"
+    install -Dm755 "$bin/flexdrum-host" "$1/usr/bin/flexdrum-host"
     install -Dm644 packaging/linux/flexdrum.desktop "$1/usr/share/applications/org.flexdrum.Flexdrum.desktop"
     install -Dm644 packaging/linux/org.flexdrum.Flexdrum.xml "$1/usr/share/mime/packages/org.flexdrum.Flexdrum.xml"
     install -Dm644 packaging/icons/flexdrum.svg "$1/usr/share/icons/hicolor/scalable/apps/flexdrum.svg"
@@ -37,7 +38,7 @@ trap 'rm -rf "$work"' EXIT
 bin="$work/bin" sym="$work/symbols"
 mkdir -p "$bin" "$sym"
 build_id() { readelf -n "$1" | awk '/Build ID/ { print $3 }'; }
-for p in flexdrum flexctl; do
+for p in flexdrum flexctl flexdrum-host; do
     built="${CARGO_TARGET_DIR:-target}/dist/$p"
     objcopy --only-keep-debug "$built" "$sym/$p.debug"
     strip -o "$bin/$p" "$built"
@@ -51,7 +52,7 @@ for p in flexdrum flexctl; do
 done
 symbols="$root/dist/symbols-$version-linux-$arch.zip"
 rm -f "$symbols"
-(cd "$sym" && python3 -m zipfile -c "$symbols" flexdrum.debug flexctl.debug)
+(cd "$sym" && python3 -m zipfile -c "$symbols" flexdrum.debug flexctl.debug flexdrum-host.debug)
 
 # AppImage. GPUI's system libraries (Vulkan, Wayland/X11, xkbcommon, fontconfig) come from the
 # host, as on every desktop; nothing is bundled.

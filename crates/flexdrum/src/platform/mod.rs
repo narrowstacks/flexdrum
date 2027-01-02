@@ -248,6 +248,40 @@ pub fn flexctl_command() -> String {
     imp::flexctl_command()
 }
 
+/// The program behind Share this scanner (`crates/flexdrum-host`), called `name`, as it comes with
+/// this copy of the app. On macOS it is an application inside this one.
+pub fn host_program(name: &str) -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    imp::host_program(&exe, &format!("{name}{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// Starts the host program `path` so that it stays when the app ends.
+pub fn start_host(path: &Path, args: &[String]) -> Result<(), String> {
+    let mut cmd = imp::host_command(path);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// Becomes the host program: for the AppImage, whose one entry point is the app. Returns only when
+/// that failed.
+pub fn become_host(path: &Path) -> std::io::Error {
+    imp::become_host(path)
+}
+
+/// The desktop shows no tray icons (GNOME without an extension). Blocking.
+pub fn tray_missing() -> bool {
+    imp::tray_missing()
+}
+
 /// What `program arg` prints; None when it does not run or fails.
 pub fn output_of(program: &Path, arg: &str) -> Option<String> {
     let mut cmd = Command::new(program);

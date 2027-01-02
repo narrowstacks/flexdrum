@@ -1,0 +1,6 @@
+# The app's strings (crates/flexdrum/i18n), so that translators have one file.
+fallback_language = "en-US"
+
+[fluent]
+assets_dir = "../flexdrum/i18n"
+domain = "flexdrum"

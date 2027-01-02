@@ -1939,6 +1939,7 @@ setup-kicker = Step { $step } of { $steps } · { $name ->
     [scanners] Scanners
     [firmware] Firmware
     [pairing] Pairing
+    [sharing] Sharing
     [output] Output
     [extras] Downloads
     [appearance] Appearance
@@ -1967,8 +1968,10 @@ setup-continue = Continue
 setup-connection-title = Where is your Flextight?
 setup-choice-local = On This Computer
     .note = Connected by FireWire or SCSI.
+setup-choice-share = On This Computer, for Others
+    .note = I scan from another computer on my network.
 setup-choice-network = On Another Computer
-    .note = That computer runs flexctl serve.
+    .note = That computer shares its scanner.
 setup-choice-none = No Scanner Now
     .note = Open files or use the simulator.
 setup-scanners-title = Which Flextight do you have?
@@ -1994,9 +1997,11 @@ setup-scanner-none =
     { -app-name } found no scanner.
     Turn on the scanner, then click Find Scanners.
 setup-connect = Connect
+setup-share-title = Share your scanner.
+setup-share-body = Other computers on your network can then scan with it. On the other computer, install { -app-name }, and select On Another Computer in its Welcome Guide.
 setup-pair-title = Which computer has the scanner?
 setup-pair-body = Select the computer, then type the code that it shows.
-setup-pair-none-found = { -app-name } found no scanner host on this network. On that computer, run flexctl serve --lan --pair.
+setup-pair-none-found = { -app-name } found no scanner host on this network. On that computer, open Settings > Connect in { -app-name } and turn on Share this scanner.
 setup-output-title = Where do your scans go?
 setup-output-body = { -app-name } saves scans and exports in this folder.
 setup-folder-change = Change...
@@ -3378,12 +3383,12 @@ network-type-code = Type the { $digits }-digit code that the scanner host shows.
 network-pick-host = Select a scanner host or type its address first.
 network-pairing-with = Pairing with { $address }...
 network-secret-not-saved = {" "}The secret is not saved. See the note at Secret in Settings.
-network-none-found = No hosts found. On the host, run flexctl serve --lan.
+network-none-found = No hosts found. On the computer with the scanner, turn on Share this scanner in Settings > Connect.
 network-pairing = Pairing...
 network-pair = Pair
 network-title = Network scanner
 network-on-lan = On this network
-    .info = These are scanner hosts that started with `flexctl serve --lan`. Click a host to save it, or to open its saved scanner.
+    .info = These are computers that share their scanner. Click a host to save it, or to open its saved scanner.
 network-saved = Saved scanners
     .info = Pairing with a host saves it here. The toolbar shows a saved scanner when its host is on this network, and always shows the one that you used last. Remove also deletes the secret.
 network-saved-none = No saved scanners. Pair with a host, or click Add Scanner.
@@ -3401,16 +3406,84 @@ network-location = Location
     .info = Where the scanner is, for example Darkroom or Lab 204. The toolbar shows it when you hold the pointer on the button.
 network-location-placeholder = Room or building
 network-host = Host
-    .info = The host is a computer next to the scanner that runs `flexctl serve`. Type its name or address. If its port is not 48848, add the port, for example scanpc.local:5000.
+    .info = The host is the computer that has the scanner and shares it. Type its name or address. If its port is not 48848, add the port, for example scanpc.local:5000.
 network-secret = Secret
     .info = The host shows its secret when it starts. The connection is encrypted. The host refuses all connections without the secret.
 network-pairing-code = Pairing code
-    .info = Pairing sets the secret for you. Start the host with `flexctl serve --lan --pair`, then type the code that the host shows.
+    .info = Pairing sets the secret for you. On the host, open Settings > Connect and click New Code. Then type the code that the host shows. A host without { -app-name } uses `flexctl serve --lan --pair`.
 network-connecting = Connecting to { $address }...
+# Follows network-connecting when the host may sleep.
+network-waking = {" "}If it sleeps, this can take { $seconds } seconds.
+network-wake = Sleeping host
+    .info = When you click Connect, { -app-name } sends a Wake on LAN packet to the host, then waits until it answers. Turn on Wake on LAN in the settings of the host, or in its BIOS. It usually needs a network cable. It works only on the same network.
+network-wake-switch = Wake it when I connect
+network-wake-unknown = Connect to this host one time while it is on. Then { -app-name } knows how to wake it. An older host must be updated first.
 secret-remove-failed = Cannot remove the saved secret from the system credential store ({ $why }). The secret can come back when { -app-name } starts again.
 secret-no-store = Cannot save the secret: no credential store is running. Install and start GNOME Keyring, or turn on the Secret Service in KWallet or KeePassXC. The secret works until you quit { -app-name }.
 secret-no-keyring = Cannot save the secret: the credential store has no default keyring. Make a keyring in Passwords and Keys (Seahorse), or select a database group for the Secret Service in KeePassXC. The secret works until you quit { -app-name }.
 secret-save-failed = Cannot save the secret in the system credential store ({ $why }). The secret works until you quit { -app-name }.
+
+## The menu of the menu bar or tray icon that shares the scanner (crates/flexdrum-host)
+
+# $name: the name that other computers see, for example Studio iMac.
+share-title = Scanner sharing
+share-scanner = Share this scanner
+    .info = Other computers on your network can then scan with the scanner of this computer. A small program shares it, also while { -app-name } is closed. Its icon is in the menu bar or the system tray. A sleeping computer cannot share its scanner. { -app-name } on this computer uses the shared scanner too, but only one computer can use it at a time.
+share-switch = Let other computers scan
+share-starting = Starting...
+share-stopping = Stopping...
+share-ready = Ready. Other computers see it as { $name }.
+share-needs-firmware = The scanner needs its firmware. Import the firmware files.
+share-by-serve = A flexctl serve in a terminal shares the scanner of this computer.
+share-by-service = The flexctl service shares the scanner of this computer. To remove it, run flexctl service remove.
+share-no-answer = The sharing program does not answer. Try again.
+share-program-missing = The sharing program is not installed. Install { -app-name } again.
+share-scans = A scan runs. Wait until it is complete.
+share-confirm = Another computer uses the scanner. Its scan stops if you stop sharing.
+share-confirm-kept = A finished scan waits for another computer. If you stop sharing, the scan is lost.
+share-stop-anyway = Stop Sharing
+share-keep = Keep Sharing
+share-no-tray = Your desktop does not show tray icons, so you cannot see the sharing icon. The sharing works without it.
+share-tray-link = Get the AppIndicator Extension
+share-login = Start at login
+    .info = The sharing then starts when you log in to this computer, without { -app-name }. If you turn off Share this scanner, this stops too.
+share-login-switch = Start when I log in
+share-name = Shared name
+    .info = Other computers see the scanner with this name. If you do not type a name, they see the name of this computer.
+share-pairing = Pairing code
+    .info = A computer pairs one time, then it connects without a code. Click New Code for each new computer.
+share-new-code = New Code
+# $minutes: whole minutes that the code still works.
+share-code-note = On the other computer, open Settings > Connect in { -app-name }, select { $name }, and type these { $digits } digits. The code works for { $minutes ->
+        [one] 1 more minute
+       *[other] { $minutes } more minutes
+    }.
+share-paired = A computer paired.
+share-connecting = Connecting to the shared scanner...
+share-connect-tooltip = Uses the scanner that this computer shares.
+
+host-ready = { $name }: ready
+host-in-use = In use by { $address }
+host-in-use-here = In use by { -app-name } on this computer
+host-scanning = Scanning: { $percent }%
+host-no-scanner = No scanner found. Turn it on.
+host-needs-firmware = The scanner needs its firmware. Open { -app-name }.
+host-port-taken = Another program uses the network port.
+host-failed = Cannot share the scanner: { $error }
+host-pair = Pair a Computer...
+host-pairing-code = Pairing code: { $code }
+host-start-at-login = Start at Login
+host-open-app = Open { -app-name }
+host-quit = Stop Sharing and Quit
+host-quit-scan = Stop the Scan and Quit
+host-kept = A finished scan waits for its computer.
+host-quit-kept = Delete the Scan and Quit
+host-pair-title = Pair a computer
+host-pair-text =
+    Pairing code: { $code }
+
+    In { -app-name } on the other computer, select { $name }, then type this code. It works for { $minutes } minutes.
+host-login-title = Cannot change the start at login
 
 ## Scanner host and app versions (the Update Needed sheet)
 
@@ -3419,7 +3492,7 @@ sheet-pair = Pair With Scanner Host
 pair-sheet-cancel = Cancel
 pair-sheet-pair = Pair
 pair-sheet-type-code = Type the { $digits }-digit code that the host shows.
-pair-sheet-start-pairing = On the host, run `flexctl serve --lan --pair`. Then type the code that the host shows.
+pair-sheet-start-pairing = On the host, open Settings > Connect and click New Code, or run `flexctl serve --lan --pair`. Then type the code that the host shows.
 pair-sheet-state-ready = Pairing mode
 pair-sheet-state-waiting = Not in pairing mode
 host-compat-status-host-old = The flexctl on the scanner host is too old. Update flexctl on the host.

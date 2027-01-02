@@ -169,6 +169,7 @@ impl RemoteSession {
     pub fn connect(address: &str, secret: &Secret) -> Result<RemoteSession, Error> {
         let (tx, events) = async_channel::unbounded();
         let host = RemoteHost {
+            wake: None,
             address: address.to_owned(),
             secret: secret.clone(),
         };

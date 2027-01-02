@@ -9,8 +9,8 @@ Pairing gives Flexdrum the secret of the scanner host. You pair one time. After 
 
 ## Pair
 
-1. On the scanner host, start `flexctl serve --lan --pair`. See [scan from another computer](help:network-host).
-2. In Flexdrum, find the host in the toolbar. Flexdrum shows hosts that it finds on the network. **Settings > Connect** and the Welcome Guide also show the model of the scanner on each host. An older version of `flexctl` does not send the model, so you see it after the first connection.
+1. On the scanner host, turn on **Share this scanner** in **Settings > Connect**. If it is on, click **New Code** there. See [scan from another computer](help:network-host).
+2. In Flexdrum, find the host in the toolbar. Flexdrum shows hosts that it finds on the network. **Settings > Connect** and the Welcome Guide also show the model of the scanner on each host. An older host does not send the model, so you see it after the first connection.
 3. Click **Pair With** and the name of the host.
 4. Type the code that the host shows. Then click **Pair**.
 5. Click **Connect**.
@@ -33,10 +33,24 @@ To forget a scanner and its secret, click **Remove**.
 
 If the address of a host changes, Flexdrum still finds its saved scanner by the name of the host.
 
+## Wake a sleeping host
+
+Flexdrum can wake the host when you click **Connect**. It sends a Wake on LAN packet, then waits up to 90 seconds until the host answers.
+
+1. Connect to the host one time while it is on. Flexdrum then knows its network address for the packet.
+2. On your computer, go to **Settings > Connect** and click **Edit** on the scanner.
+3. At **Sleeping host**, turn on **Wake it when I connect**.
+4. On the host, let the network wake the computer:
+   - **macOS:** in **System Settings > Battery** or **Energy**, turn on **Wake for network access**.
+   - **Windows:** in Device Manager, open the network adapter. On the **Power Management** tab, select **Allow this device to wake the computer**.
+   - **Linux:** type `sudo ethtool -s eth0 wol g`, with the name of your network adapter in place of `eth0`. Some distributions need it again after each restart.
+
+Some computers also have a Wake on LAN setting in the BIOS. Most computers wake only through a network cable, not through Wi-Fi. The packet stays on your local network, so it does not go through a VPN. The sharing must start again after the computer wakes: a computer that was turned off also needs **Start when I log in**, and somebody must log in.
+
 ## If pairing does not work
 
-- **No hosts found:** make sure that the host runs `flexctl serve --lan`, and that both computers are on the same network. If the host is on a different network, see [scan from outside your network](help:network-host).
-- **Not in pairing mode:** on the host, start `flexctl serve --lan --pair` again. Pairing mode stops after five minutes.
+- **No hosts found:** make sure that **Share this scanner** is on at the host, or that it runs `flexctl serve --lan`. Make sure that both computers are on the same network. If the host is on a different network, see [scan from outside your network](help:network-host).
+- **Not in pairing mode:** on the host, click **New Code**, or type `flexctl service pair`. Pairing mode stops after five minutes.
 - **Too old:** the application and the host must have versions that work together. Flexdrum tells you which one to update, and how.
 
 Without pairing, you can type the secret of the host at **Secret** in **Settings > Connect**. `flexctl serve` shows the secret when it starts.

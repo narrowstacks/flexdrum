@@ -26,6 +26,7 @@ mod roll;
 mod roundtrip;
 mod self_update;
 mod serve;
+mod service;
 mod stats;
 
 use std::cell::RefCell;
@@ -569,6 +570,9 @@ enum Cmd {
     /// Run a scanner host: the scanner (or --sim) attached to this machine, for a Flexdrum app
     /// on another one. One app at a time; apps must give the host's secret.
     Serve(serve::ServeArgs),
+    /// Share the scanner of this computer each time you log in, without a terminal: installs,
+    /// removes or asks a startup service that runs `serve`.
+    Service(service::ServiceArgs),
     /// Show where an export came from: its source scan, setting and export choices, and whether
     /// the source is available and the file is still as Flexdrum wrote it.
     ExportInfo(roundtrip::InfoArgs),
@@ -1843,6 +1847,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Library(args) => library::run(args)?,
         Cmd::Stats(args) => stats::run(args)?,
         Cmd::Serve(args) => serve::run(args)?,
+        Cmd::Service(args) => service::run(args)?,
         Cmd::ContactSheet(args) => contact_sheet::run(args)?,
         Cmd::SelfUpdate(args) => return self_update::run(args),
         Cmd::Licenses => {

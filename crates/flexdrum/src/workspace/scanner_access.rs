@@ -130,7 +130,7 @@ impl Workspace {
 
     /// The command is for the scanner host, which is the scanner in Settings.
     fn host_needs_access(&self) -> bool {
-        self.access.host && self.settings.network.current_scanner().is_some()
+        self.access.host && !self.sharing.used && self.settings.network.current_scanner().is_some()
     }
 
     /// Test hook: as if the scanner host refused the connection with `error`.

@@ -168,12 +168,23 @@ pub struct SavedScanner {
     /// The [`flextight::model::Model::key`] of its scanner at the last connection; empty when not
     /// known. An older host does not announce its scanner.
     pub model: String,
+    /// Connect wakes the host when it sleeps (Wake on LAN).
+    pub wake: bool,
+    /// The hardware address that wakes it, as the host said at the last connection; empty when not
+    /// known.
+    pub mac: String,
     /// The secret, filled from the credential store when the app starts.
     #[serde(skip)]
     pub secret: String,
 }
 
 impl SavedScanner {
+    /// The entry now names another computer, perhaps with another scanner.
+    pub fn forget_host(&mut self) {
+        self.model.clear();
+        self.mac.clear();
+    }
+
     /// The name to show: the person's own, else the host's, else the address.
     pub fn display_name(&self) -> &str {
         [&self.name, &self.host_name, &self.address]

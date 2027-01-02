@@ -14,7 +14,24 @@ flextight-remote.workspace = true
 flexdrum-imaging.workspace = true
 log.workspace = true
 async-channel = "2"
+# Requests to the host that runs on this computer (src/remote/control.rs).
+serde.workspace = true
+serde_json = "1"
+
+# The computer's name and its network adapters (src/remote/computer.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_Power",
+] }
 
 [dev-dependencies]
+if-addrs = "0.15"
 # A test plays a pairing client that leaves halfway.
 spake2 = { version = "=0.5.0-pre.0", features = ["getrandom"] }

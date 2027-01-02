@@ -9,9 +9,10 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::compat::{self, HostInfo, Mismatch};
+use super::wake::{self, Mac, WAKE_TIME};
 use super::wire::{
     self, Assembly, HEARTBEAT, LinkError, Opener, Sealer, ToClient, ToHost, incoming,
 };
@@ -25,6 +26,10 @@ type Request = (ToHost, Vec<u8>);
 
 /// How long connecting to a host may take.
 const DIAL: Duration = Duration::from_secs(5);
+/// Between two tries to reach a host that wakes.
+const WAKE_RETRY: Duration = Duration::from_secs(2);
+/// How long a host program may take to start on a computer that is awake.
+const START_TIME: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
@@ -76,6 +81,8 @@ struct Peer {
     features: Vec<String>,
     /// Its scanner firmware, as it last said.
     firmware: Option<HostFirmware>,
+    /// Its network adapter's hardware address.
+    mac: Option<Mac>,
 }
 
 /// The step a command is, for the error that answers it without the host.
@@ -230,6 +237,12 @@ impl Link {
         self.shared.peer.lock().unwrap().firmware.clone()
     }
 
+    /// The hardware address to wake the host with later; None before its Welcome, and from a host
+    /// that did not say one.
+    pub fn host_mac(&self) -> Option<Mac> {
+        self.shared.peer.lock().unwrap().mac
+    }
+
     /// Sends a firmware set (`files`, imported from `source`) for the host to check and keep.
     /// The host answers with [`Event::HostFirmware`]; without a connection, or from a host
     /// that cannot take it, an [`Event::Error`] of [`Step::SendFirmware`] answers instead.
@@ -308,6 +321,43 @@ pub(crate) fn tcp(address: &str) -> Result<TcpStream, LinkError> {
     })))
 }
 
+/// Calls `dial` until it works, with a packet that wakes the host before each try. Only a host
+/// that does not answer is tried again, until `until` is over or `open` says to stop. One that
+/// refuses is awake, so it gets only `refused` more, for its host program to start.
+fn dial_waking<T>(
+    mut wake: impl FnMut(),
+    mut dial: impl FnMut() -> Result<T, LinkError>,
+    open: impl Fn() -> bool,
+    until: Duration,
+    refused: Duration,
+    pause: Duration,
+) -> Result<T, LinkError> {
+    let mut end = Instant::now() + until;
+    let mut awake = false;
+    loop {
+        wake();
+        match dial() {
+            Err(LinkError::Io(e))
+                if !awake && e.kind() == std::io::ErrorKind::ConnectionRefused && open() =>
+            {
+                awake = true;
+                end = end.min(Instant::now() + refused);
+                thread::sleep(pause.min(refused));
+            }
+            // An answer that breaks off is no sleeping host.
+            Err(LinkError::Io(e))
+                if e.kind() != std::io::ErrorKind::UnexpectedEof
+                    && open()
+                    && Instant::now() + pause < end =>
+            {
+                log::debug!("the scanner host does not answer yet: {e}");
+                thread::sleep(pause);
+            }
+            r => return r,
+        }
+    }
+}
+
 /// The host's Welcome.
 struct Welcome {
     name: String,
@@ -334,6 +384,7 @@ fn dial(
                     info,
                     features,
                     firmware,
+                    mac,
                 },
                 _,
             ) => Ok((
@@ -347,6 +398,7 @@ fn dial(
                         info,
                         features,
                         firmware,
+                        mac,
                     },
                 },
             )),
@@ -379,7 +431,22 @@ impl Shared {
                 self.emit(e);
             }
         };
-        let (stream, mut sealer, opener) = match dial(&self.host, self.id, progress) {
+        let dialed = match self.host.wake {
+            Some(mac) => dial_waking(
+                || {
+                    if let Err(e) = wake::wake(mac, &self.host.address) {
+                        log::warn!("cannot send the packet that wakes the scanner host: {e}");
+                    }
+                },
+                || dial(&self.host, self.id, progress),
+                || self.track.lock().unwrap().phase == Phase::Open,
+                WAKE_TIME,
+                START_TIME,
+                WAKE_RETRY,
+            ),
+            None => dial(&self.host, self.id, progress),
+        };
+        let (stream, mut sealer, opener) = match dialed {
             Ok((stream, sealer, opener, Welcome { name, held, peer })) => {
                 log::info!(
                     "connected to scanner host {name} at {} (flexctl {}, features {:?})",
@@ -644,5 +711,70 @@ impl Shared {
         if std::mem::take(&mut t.busy) {
             self.emit(Event::Idle);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn silent() -> LinkError {
+        LinkError::Io(std::io::ErrorKind::TimedOut.into())
+    }
+
+    #[test]
+    fn a_host_that_wakes_is_tried_until_it_answers() {
+        let (mut packets, mut tries) = (0, 0);
+        let r = dial_waking(
+            || packets += 1,
+            || {
+                tries += 1;
+                if tries < 3 { Err(silent()) } else { Ok(tries) }
+            },
+            || true,
+            Duration::from_secs(5),
+            Duration::ZERO,
+            Duration::from_millis(1),
+        );
+        assert_eq!(r.unwrap(), 3);
+        assert_eq!(packets, 3);
+    }
+
+    #[test]
+    fn a_host_that_refuses_is_awake_and_gets_less_time() {
+        let begin = Instant::now();
+        let r: Result<(), _> = dial_waking(
+            || {},
+            || Err(LinkError::Io(std::io::ErrorKind::ConnectionRefused.into())),
+            || true,
+            Duration::from_secs(60),
+            Duration::from_millis(50),
+            Duration::from_millis(10),
+        );
+        assert!(r.is_err() && begin.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn waking_ends_on_an_answer_a_stop_and_the_time() {
+        let run = |e: fn() -> LinkError, open: bool, until: u64| {
+            let mut tries = 0;
+            let r: Result<(), _> = dial_waking(
+                || {},
+                || {
+                    tries += 1;
+                    Err(e())
+                },
+                || open,
+                Duration::from_millis(until),
+                Duration::ZERO,
+                Duration::from_millis(10),
+            );
+            assert!(r.is_err());
+            tries
+        };
+        // The host is awake and says no.
+        assert_eq!(run(|| LinkError::Refused, true, 5000), 1);
+        assert_eq!(run(silent, false, 5000), 1);
+        assert!((1..=5).contains(&run(silent, true, 50)));
     }
 }

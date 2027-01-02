@@ -23,6 +23,7 @@ use snow::StatelessTransportState;
 
 use super::{ClientId, Secret};
 use crate::compat::{self, HostInfo, Mismatch};
+use crate::wake::Mac;
 use crate::{
     Command, Event, HostFirmware, JobFailure, LiveTarget, RowBand, ScanJob, Step, StepError,
 };
@@ -127,7 +128,7 @@ impl std::fmt::Display for LinkError {
             LinkError::Busy(who) => write!(f, "the host is busy: {who}"),
             LinkError::NotPairing => write!(
                 f,
-                "the host is not in pairing mode; start it with flexctl serve --lan --pair"
+                "the host is not in pairing mode; get a new pairing code on the host"
             ),
             LinkError::WrongCode => write!(
                 f,
@@ -741,6 +742,11 @@ pub enum ToClient {
         /// left out then, so the Welcome reads as before.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         firmware: Option<HostFirmware>,
+        /// The hardware address of the host's network adapter on this connection, to wake the
+        /// host with later ([`crate::wake`]). None from an older host, or over an adapter that has
+        /// none (a VPN, this computer itself).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mac: Option<Mac>,
     },
     /// Before Welcome: the host is still finishing job `job` for this client, whose connection
     /// dropped mid-scan.
@@ -1473,6 +1479,7 @@ mod tests {
                 }),
                 features: vec!["detail".into()],
                 firmware: None,
+                mac: None,
             },
             ToClient::Finishing {
                 job: 3,
@@ -1830,6 +1837,7 @@ mod tests {
             info: None,
             features: compat::features(),
             firmware: Some(report.clone()),
+            mac: Mac::parse("a4:83:e7:00:12:ff"),
         };
         let json = serde_json::to_string(&welcome).unwrap();
         // A Welcome without the field (an older host) reads as no report.

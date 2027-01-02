@@ -16,5 +16,6 @@ esac
 host=$(rustc -vV | sed -n 's/^host: //p')
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
 # shellcheck disable=SC2086
-cargo build $flag -p flexdrum
+cargo build $flag -p flexdrum -p flexdrum-host
 tools/make-app.sh dist/dev/Flexdrum.app "${CARGO_TARGET_DIR:-target}/$profile/flexdrum" "$host"
+tools/add-host-app.sh dist/dev/Flexdrum.app "${CARGO_TARGET_DIR:-target}/$profile/flexdrum-host"

@@ -1,4 +1,4 @@
-# Builds the Windows release for one architecture: flexdrum.exe and flexctl.exe (signed when a
+# Builds the Windows release for one architecture: flexdrum.exe, flexctl.exe and flexdrum-host.exe (signed when a
 # certificate is set up) with WinSparkle.dll, in dist\Flexdrum-<version>-windows-<arch>-setup.exe
 # (Inno Setup 7), flexctl.exe alone in dist\flexctl-<version>-windows-<arch>.zip, the function
 # names for crash reports in dist\symbols-<version>-windows-<arch>.zip, and the signed
@@ -16,7 +16,7 @@
 #                                                      Azure Artifact Signing, authenticated with
 #                                                      AZURE_TENANT_ID, AZURE_CLIENT_ID and
 #                                                      AZURE_CLIENT_SECRET
-# Our two programs, the setup and its uninstaller are signed (tools\release\sign.ps1);
+# Our three programs, the setup and its uninstaller are signed (tools\release\sign.ps1);
 # WinSparkle.dll keeps its maker's signature.
 [CmdletBinding()]
 param([ValidateSet("x64", "arm64")][string]$Arch = "x64")
@@ -87,30 +87,31 @@ $signScript = Join-Path $PSScriptRoot 'sign.ps1'
 function Invoke-Sign([string[]]$files) { & $signScript @files }
 $signing = [bool]($env:WINDOWS_SIGN_PFX_B64 -or $env:AZURE_SIGNING_ENDPOINT)
 
-Step "Building flexdrum and flexctl $version for $triple"
-Invoke-Checked cargo @('build', '--profile', 'dist', '--locked', '-p', 'flexdrum', '-p', 'flexctl', '--target', $triple)
+Step "Building flexdrum, flexctl and flexdrum-host $version for $triple"
+Invoke-Checked cargo @('build', '--profile', 'dist', '--locked', '-p', 'flexdrum', '-p', 'flexctl', '-p', 'flexdrum-host', '--target', $triple)
 
 Step "Staging in $stage"
 $ws = Get-WinSparkle
 $wsArch = if ($Arch -eq "arm64") { "ARM64" } else { "x64" }
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage, dist | Out-Null
-Copy-Item "$target\$triple\dist\flexdrum.exe", "$target\$triple\dist\flexctl.exe" $stage
+Copy-Item "$target\$triple\dist\flexdrum.exe", "$target\$triple\dist\flexctl.exe", "$target\$triple\dist\flexdrum-host.exe" $stage
 Copy-Item "$ws\$wsArch\Release\WinSparkle.dll" $stage
 Copy-Item "$ws\COPYING" (Join-Path $stage 'WinSparkle-LICENSE.txt')
-Invoke-Sign @((Join-Path $stage 'flexdrum.exe'), (Join-Path $stage 'flexctl.exe'))
+Invoke-Sign @((Join-Path $stage 'flexdrum.exe'), (Join-Path $stage 'flexctl.exe'), (Join-Path $stage 'flexdrum-host.exe'))
 
 # The function names for crash reports: the .pdb files of this build. Each program names its .pdb
-# by a GUID, which must also be in the file.
+# by a GUID, which must also be in the file. Rust writes a - in a program's name as _ in the .pdb's.
 $latin1 = [Text.Encoding]::GetEncoding(28591)
-$pdbs = foreach ($p in 'flexdrum', 'flexctl') {
-    $pdb = "$target\$triple\dist\$p.pdb"
+$pdbs = foreach ($p in 'flexdrum', 'flexctl', 'flexdrum-host') {
+    $name = $p -replace '-', '_'
+    $pdb = "$target\$triple\dist\$name.pdb"
     $exeText = $latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path "$target\$triple\dist\$p.exe")))
     $pdbText = $latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $pdb)))
-    $match = [regex]::Match($exeText, "RSDS([\s\S]{16})[\s\S]{4}$p\.pdb")
+    $match = [regex]::Match($exeText, "RSDS([\s\S]{16})[\s\S]{4}$name\.pdb")
     if (-not $match.Success) { throw "$p.exe does not name its .pdb" }
     if ($pdbText.IndexOf($match.Groups[1].Value, [StringComparison]::Ordinal) -lt 0) { throw "$pdb does not match $p.exe" }
-    if ($pdbText.IndexOf('flexdrum_imaging', [StringComparison]::Ordinal) -lt 0) { throw "$pdb has no function names" }
+    if ($pdbText.IndexOf('flexdrum_session', [StringComparison]::Ordinal) -lt 0) { throw "$pdb has no function names" }
     $pdb
 }
 $symbolsZip = "dist\symbols-$version-windows-$Arch.zip"
