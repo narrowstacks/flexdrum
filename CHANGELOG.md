@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Changed
+
+- Flexdrum saves a 3F several times faster after a scan. The file stays the same ([#961](https://github.com/narrowstacks/flexdrum/pull/961)).
+
 ### Fixed
 
 - **Preview and Scan** no longer scans the full frame when **Detect frames after each preview** is on and Flexdrum finds no frames or is not sure of them. It stops after the preview, and the status line tells you why ([#973](https://github.com/narrowstacks/flexdrum/issues/973)).

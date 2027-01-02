@@ -137,6 +137,9 @@ pub fn exceeds_flexcolor_limits(width: usize, height: usize) -> bool {
     (width as u64) * (height as u64) * 6 > i32::MAX as u64 || height >= FLEXCOLOR_MAX_LINES
 }
 
+/// Samples encoded and written at a time when a scan is saved.
+const SAVE_CHUNK: usize = 1 << 22;
+
 /// Linear 14-bit to the lossless 16-bit `sqrt` encoding.
 pub fn encode_sqrt16(lin: u16) -> u16 {
     ((f64::from(lin.min(16383)) / 16383.0).sqrt() * 65535.0).round() as u16
@@ -708,12 +711,14 @@ impl ScanDocument {
         let encode: Box<dyn Fn(u16) -> u16> = if classic {
             Box::new(move |v| g2[usize::from(v.min(16383))] << 2)
         } else {
-            Box::new(encode_sqrt16)
+            let sqrt: Vec<u16> = (0..16384).map(encode_sqrt16).collect();
+            Box::new(move |v| sqrt[usize::from(v.min(16383))])
         };
         let data = &image.data;
         let ifd0_pixels: tiff::PixelWriter = Box::new(move |w: &mut dyn Write| {
-            let mut buf = Vec::with_capacity(1 << 16);
-            for chunk in data.chunks(1 << 15) {
+            // Large pieces, so that the file's two hashes can run side by side.
+            let mut buf = Vec::with_capacity(data.len().min(SAVE_CHUNK) * 2);
+            for chunk in data.chunks(SAVE_CHUNK) {
                 buf.clear();
                 buf.extend(chunk.iter().flat_map(|v| o.u16(encode(*v))));
                 w.write_all(&buf)?;
@@ -1051,6 +1056,46 @@ mod tests {
         for v in 0..16384u16 {
             assert_eq!(decode_sqrt16(encode_sqrt16(v)), v);
         }
+    }
+
+    /// Every sample, also one above 14 bits, is saved as [`encode_sqrt16`] gives it, on both
+    /// sides of a chunk's end, and the hashes made on the way are the file's.
+    #[test]
+    fn a_save_encodes_every_sample_and_hashes_the_file() {
+        let path = std::env::temp_dir().join(format!("fff-encode-{}.fff", std::process::id()));
+        let mut d = doc();
+        let mut img = Image::new(1500, SAVE_CHUNK / 4500 + 40);
+        assert!(img.data.len() > SAVE_CHUNK);
+        for (i, v) in img.data.iter_mut().enumerate() {
+            *v = (i % 16400) as u16;
+        }
+        d.image = img.clone().into();
+        let hashes = d
+            .write_3f(
+                &path,
+                Flavor::Flexdrum,
+                SaveOptions::default(),
+                &Uncorrected,
+            )
+            .unwrap();
+        let mut t = tiff::TiffFile::open(&path).unwrap();
+        let saved = t.read_pixels(0).unwrap().data;
+        assert_eq!(saved.len(), img.data.len());
+        assert!(
+            saved
+                .iter()
+                .zip(&img.data)
+                .all(|(s, v)| *s == encode_sqrt16(*v))
+        );
+        let (o, ifd) = (t.order, &t.ifds[0]);
+        let offs = ifd.u64s(o, tag::STRIP_OFFSETS).unwrap();
+        let lens = ifd.u64s(o, tag::STRIP_BYTE_COUNTS).unwrap();
+        let mut h = crate::hash::FileHasher::new(Some(offs.into_iter().zip(lens).collect()));
+        for piece in std::fs::read(&path).unwrap().chunks(1000) {
+            h.update(piece);
+        }
+        assert_eq!(hashes, h.finish());
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]
