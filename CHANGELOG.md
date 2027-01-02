@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Changed
+
+- Flexdrum saves a 3F several times faster after a scan. The file stays the same ([#961](https://github.com/narrowstacks/flexdrum/pull/961)).
+
 ## [0.2.0] - 2027-01-01
 
 ### Before you update
