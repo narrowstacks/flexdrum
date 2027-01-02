@@ -765,7 +765,7 @@ string (source info 0xB4C7): Windows writes `"English v. 4.8.9 (PC)"`, Mac `"4.8
   machine Windows' default "sRGB Color Space Profile.icm".
 - Numerically: the classic engine, USM off, then exactly this Windows ICM call (mscms,
   `host::system_cmm_rgb14`) reproduces IFD1; with USM on the error is ~1.2 levels.
-- So unlike the Mac (3f-format.md §5.2: IFD1 is never ICC converted), a Windows IFD1 depends on
+- So unlike a Mac scan (3f-format.md §5.2: its IFD1 is not ICC converted), a Windows IFD1 depends on
   the writing machine's monitor profile. A file from a machine with a calibrated monitor will not
   be reproduced with sRGB; the profile used is not recorded in the file.
 
@@ -806,9 +806,9 @@ What turns them off is **not found**. Traced and ruled out:
   profiles (all much worse), the rendering intent, the display fallback, `FilmCurve` (camera
   only), the colour map and NEG constants.
 
-Flexdrum reproduces it by setting Gray to 128 for the Windows preview only
-(`flexcolor_preview::windows_preview_setting`). The classic engine itself is unchanged: exports
-and the Mac preview keep the neutral curves, as FlexColor for Mac does. If a Windows file's
+Flexdrum reproduces it by setting Gray to 128 for the on-screen preview only
+(`flexcolor_preview::on_screen_setting`). The classic engine itself is unchanged: exports
+and the Mac scan preview keep the neutral curves, as FlexColor for Mac does. If a Windows file's
 full-resolution export is ever compared with FlexColor for Windows' own TIFF, check whether the
 neutral curves are off there too; the stored settings alone do not say.
 
@@ -834,3 +834,24 @@ The same comparison showed FlexColor's interactive Auto picking levels by a rule
 shadow 7 / 68 / 138 and highlight 173 / 224 / 238 (8-bit) on that strip, against 0 and
 251 / 252 / 252 from its 3F Scan auto over the whole frame (which our port reproduces) and the
 film base at 11 / 82 / 140.
+
+## W.5 Files edited in FlexColor for Mac store the on-screen preview too (**confirmed** numerically)
+
+Fifteen FlexColor 4.8.13 Mac files from another 848 (#968, IFD2 developed with the current
+setting, 8-bit levels, mean per channel):
+
+| Files | As the Mac scan preview | As the on-screen preview of W.1 and W.3, to sRGB |
+|---|---|---|
+| 6 with the default setting only | 0.01 to 0.06, max 1 | 3.4 to 9.3 |
+| 8 edited color negatives, "Flextight Input" | 6 to 37 | 0.2 to 1.5 |
+| 1 edited slide, "Flextight X1 848 & 646" | 9 to 13 | 1.3 to 1.5 |
+
+- Every part is needed: USM off, neutral curves off, and the conversion from the profile that the
+  setting names. On the slide, the other Flextight profiles are worse.
+- On the negatives sRGB fits best of sRGB, Display P3, Adobe RGB and Generic RGB. The profile is
+  not recorded in the file, so a machine with another display can differ (**inferred**).
+- The rest is probably Little CMS against ColorSync, as in W.2 (**inferred**). The code path that
+  writes this preview was not read.
+- Nothing found in the file tells the two kinds apart. All 9 edited files have more than one saved
+  setting and the 6 others have one, but an edit that replaces the only setting was not seen.
+  `flexcolor_preview::reproduce` therefore develops both and keeps the closer one.

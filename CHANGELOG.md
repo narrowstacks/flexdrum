@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- `flexctl inspect --compare` no longer reports large false differences for 3F files that were edited in FlexColor for Mac. It now also says which kind of FlexColor preview it compared with ([#968](https://github.com/narrowstacks/flexdrum/issues/968)).
+
 ## [0.2.0] - 2027-01-01
 
 ### Before you update
