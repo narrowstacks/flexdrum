@@ -11,6 +11,7 @@ use crate::{Error, Result};
 
 pub mod driver;
 pub mod import;
+pub mod profiles;
 
 /// The firmware files a family of scanners uses, from a FlexColor installation (every version
 /// from 4.0.3 to 4.8.13 has them all).

@@ -5,9 +5,11 @@
 //! (`Session::send_firmware`), and a real scanner on the host is usable once the host keeps one.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use flextight::firmware::Kit;
 use flextight::firmware::import::{self, Installed, Role, model_names};
+use flextight::firmware::profiles;
 use flextight::model::Model;
 use gpui_kit::component::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
@@ -15,7 +17,7 @@ use gpui_kit::*;
 
 use super::help_panel::help_area;
 use super::pick::{PickKind, files_or_folders, mixes_files_and_folders, pick_path};
-use super::prefs::config_dir;
+use super::prefs::{config_dir, load_input_profile};
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
@@ -40,6 +42,8 @@ fn skip_onboarding() -> bool {
 pub(super) struct FirmwareUi {
     /// The stored sets, one for each kit, in [`Kit::ALL`] order.
     pub sets: Vec<(Kit, Installed)>,
+    /// How many scanner profiles are stored.
+    pub profiles: usize,
     /// A stored set is damaged, or the last import failed.
     pub error: Option<String>,
     /// What a running import is reading.
@@ -62,6 +66,7 @@ impl FirmwareUi {
         self.sets.clear();
         self.error = None;
         let root = firmware_root();
+        self.profiles = profiles::stored(&root).len();
         for kit in Kit::ALL {
             match import::installed(&root, kit) {
                 Ok(i) => self.sets.extend(i.map(|i| (kit, i))),
@@ -411,6 +416,8 @@ impl Workspace {
                         Msg::Done(result) => {
                             w.fw.importing = None;
                             w.fw.reload();
+                            w.input_profile = Arc::new(load_input_profile());
+                            w.view_color_changed(cx);
                             match result {
                                 Ok(driver_error) => {
                                     w.driver.problem = driver_error
@@ -516,6 +523,10 @@ impl Workspace {
                     .collect();
                 t!("firmware-other-scanners", scanners = names.join(", "))
             };
+            out = out.child(status_line(Status::Off, text, cx));
+        }
+        if self.fw.profiles > 0 {
+            let text = t!("firmware-profiles", count = self.fw.profiles);
             out = out.child(status_line(Status::Off, text, cx));
         }
         out

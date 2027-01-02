@@ -7,6 +7,7 @@ use clap::Subcommand;
 use flextight::firmware::Kit;
 use flextight::firmware::driver;
 use flextight::firmware::import::{self, Manifest};
+use flextight::firmware::profiles;
 use flextight::model::Model;
 use flextight::transport::driver::{self as system, Install};
 
@@ -73,6 +74,18 @@ fn print(m: &Manifest) {
     }
 }
 
+/// The kept scanner profiles.
+fn print_profiles(root: &Path) {
+    let all = profiles::stored(root);
+    for p in &all {
+        let release = if p.known { "" } else { "  unknown release" };
+        println!("profile   {}  sha256 {}{release}", p.name, p.sha256);
+    }
+    if !all.is_empty() {
+        println!("stored in {}", profiles::folder(root).display());
+    }
+}
+
 /// The kept Windows scanner driver, and whether Windows still needs it.
 fn print_driver(root: &Path) {
     match driver::stored(root) {
@@ -108,6 +121,7 @@ pub fn run(cmd: FirmwareCmd) -> Result<()> {
                     print(&m);
                     println!("stored in {}", root.join(&m.model).display());
                 }
+                print_profiles(&root);
                 print_driver(&root);
             }
         }
@@ -154,6 +168,7 @@ pub fn run(cmd: FirmwareCmd) -> Result<()> {
                     import::DOWNLOAD_PAGE
                 );
             }
+            print_profiles(&root);
             print_driver(&root);
         }
     }

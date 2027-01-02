@@ -83,7 +83,7 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   crop of a preview, or the whole image, keeping the other adjustments. **Auto on each new
   crop** runs it when a crop is drawn.
 - **Input profile**: the ICC profile that describes the classic engine's output as scanner device
-  RGB: FlexColor's "Flextight X1 848 & 646" from the user's install, or Flexdrum's labeled
+  RGB: FlexColor's "Flextight X1 848 & 646" from the user's install or download, or Flexdrum's labeled
   approximate stand-in.
 - **Output space**: the color space an export is converted to and tagged with (sRGB, Adobe RGB,
   ProPhoto, Display P3, or no conversion; gray gamma 1.8/2.2 for gray documents), or a custom

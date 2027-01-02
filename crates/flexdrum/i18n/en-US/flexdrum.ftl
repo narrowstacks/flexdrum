@@ -1127,7 +1127,7 @@ prefs-output-rounding-round = Round
 prefs-output-rounding-dither = Dither
 prefs-output-dng-scan = Scan
 prefs-output-dng-positive = Linear positive
-prefs-output-profile-approximate = { -app-name } cannot find the { -flexcolor } profile "Flextight X1 848 and 646". The { -flexcolor } conversion uses an approximate profile. For the real colors of the scanner, select the profile in your { -flexcolor } installation.
+prefs-output-profile-approximate = { -app-name } cannot find the { -flexcolor } profile "Flextight X1 848 and 646". The { -flexcolor } conversion uses an approximate profile. For the real colors of the scanner, import your { -flexcolor } download in Settings > Connect, or select a profile.
 # $path: the profile file's path.
 prefs-output-profile-user-copy = Your copy, in { $path }
 prefs-output-profile-from = From { $path }
@@ -1891,10 +1891,15 @@ firmware-missing = No firmware for { $scanner }. Import { $files }.
 # $scanners: scanners that are not selected, but whose firmware is stored too (Flextight Photo).
 firmware-other-scanners = Also imported: the firmware for { $scanners }.
 firmware-all-scanners = Also imported: the firmware for all other Flextight scanners.
+# $count: how many color profiles of scanners are stored.
+firmware-profiles = { $count ->
+    [one] Also imported: 1 { -flexcolor } scanner profile.
+   *[other] Also imported: { $count } { -flexcolor } scanner profiles.
+}
 # $source: the download or folder the firmware came from.
 firmware-from = From { $source }
 firmware-open-downloads = Open Hasselblad Downloads
-firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies only the firmware to this computer, for all scanners at the same time.
+firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include the firmware. The import copies the firmware and the scanner profiles to this computer, for all scanners at the same time.
 firmware-download = Download { -flexcolor }
 firmware-download-note = The Mac download and the Windows download both work on all computers.
 firmware-import = Import the download

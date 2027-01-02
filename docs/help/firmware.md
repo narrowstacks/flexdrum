@@ -16,9 +16,15 @@ Flexdrum never writes to the flash memory of the scanner.
 3. Click **Import the download**.
 4. Select the downloaded .zip file. You can also select the installer (.exe or .mpkg), one firmware file, an installed FlexColor.app or a FlexColor folder. On Windows and Linux, click **Select folder** to select a folder.
 
-Flexdrum copies only the firmware files, checks each file and keeps a copy on this computer. You do this one time. To do it again, click **Import Again** at the same place. When the import is complete, Flexdrum goes back to Settings.
+Flexdrum copies the firmware files, checks each file and keeps a copy on this computer. It also keeps the scanner profiles. You do this one time. To do it again, click **Import Again** at the same place. When the import is complete, Flexdrum goes back to Settings.
 
 On Windows, select the FlexColor download for Windows. It also has the scanner driver, and Flexdrum keeps a copy of that. See [connect a FireWire scanner](help:connect-firewire).
+
+## Scanner profiles
+
+The FlexColor download also has a color profile for each type of scanner. The FlexColor conversion and all slides use these profiles, and you do not install FlexColor to get them. If a picture uses a profile that Flexdrum could not find before, its colors change after the import.
+
+If you imported the firmware with an earlier version, click **Import Again** and select the same download to get the profiles. An installed FlexColor.app does not contain them, so select the download. If you selected your own profile in **Settings > Color > Scanner profile**, Flexdrum continues to use that one.
 
 ## Files for each scanner
 
@@ -38,6 +44,6 @@ A scanner host also needs the firmware. If the host has no firmware, Flexdrum ca
 
 ## On the command line
 
-`flexctl firmware import <download>` does the same import. To make sure that the files for your scanner are there, add its name, for example `--model photo`. `flexctl firmware show` shows the imported files.
+`flexctl firmware import <download>` does the same import. To make sure that the files for your scanner are there, add its name, for example `--model photo`. `flexctl firmware show` shows the imported files and profiles.
 
 The simulator works without firmware.

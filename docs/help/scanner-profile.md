@@ -9,6 +9,8 @@ A scanner profile tells Flexdrum which color the scanner sees. No two scanners a
 
 The FlexColor conversion and all slides use the scanner profile. Negatives with **Print** or **Flat** do not use it.
 
+Without your own profile, Flexdrum uses the FlexColor profiles for your type of scanner. They come with the [firmware import](help:firmware).
+
 ## What you need
 
 - An IT8.7/1 target on slide film. The target has 22 columns and 12 rows of color patches, and a gray scale below them.
