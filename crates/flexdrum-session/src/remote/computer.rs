@@ -139,7 +139,9 @@ mod imp {
                 libc::AF_PACKET => {
                     let ll = a.cast::<libc::sockaddr_ll>().read_unaligned();
                     let bytes = ll.sll_addr.get(..6)?.try_into().ok()?;
-                    (ll.sll_halen == 6).then(|| Mac::new(bytes))?.map(Entry::Mac)
+                    (ll.sll_halen == 6)
+                        .then(|| Mac::new(bytes))?
+                        .map(Entry::Mac)
                 }
                 #[cfg(target_os = "macos")]
                 libc::AF_LINK => {
@@ -192,7 +194,11 @@ mod imp {
     #[cfg(target_os = "macos")]
     fn commands() -> Vec<Vec<String>> {
         let pid = std::process::id().to_string();
-        vec![["/usr/bin/caffeinate", "-i", "-w", &pid].map(String::from).into()]
+        vec![
+            ["/usr/bin/caffeinate", "-i", "-w", &pid]
+                .map(String::from)
+                .into(),
+        ]
     }
 
     /// One for each lock: systemd can refuse the one on sleep to a user who is not at the

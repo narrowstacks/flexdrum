@@ -386,7 +386,9 @@ impl Shared {
             }
             let (port, running, scanner, pairing, client) = {
                 let host = self.host.lock().unwrap();
-                let h = host.as_ref().expect("checked above; only this thread takes it");
+                let h = host
+                    .as_ref()
+                    .expect("checked above; only this thread takes it");
                 let client = h.client().is_some();
                 (
                     h.addr().port(),
@@ -473,7 +475,10 @@ mod tests {
         let serving = Serving::start(options(&dir, Kind::Helper), |_| {}).unwrap();
         let first = control::status(&dir).unwrap();
         assert_eq!(first.pairing, None);
-        assert_eq!((first.kind, first.version.as_str()), (Kind::Helper, "9.9.9"));
+        assert_eq!(
+            (first.kind, first.version.as_str()),
+            (Kind::Helper, "9.9.9")
+        );
 
         let old = control::ask(&dir, Request::Pair).unwrap().unwrap();
         let old = old.pairing.unwrap();

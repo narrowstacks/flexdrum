@@ -40,7 +40,11 @@ impl Program {
 /// Makes the entry, in place of an earlier one. A service also starts now; the helper does not,
 /// because the program that asks for its entry starts it.
 pub fn install(entry: Entry, program: &Program, log: &Path) -> Result<(), String> {
-    if program.words().iter().any(|w| w.contains(['\n', '\r', '\0'])) {
+    if program
+        .words()
+        .iter()
+        .any(|w| w.contains(['\n', '\r', '\0']))
+    {
         return Err("a path or option with a line break cannot start with the computer".into());
     }
     imp::install(entry, program, log)
@@ -525,7 +529,10 @@ mod tests {
         assert!(t.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
         assert!(t.contains(r"<UserId>PC\Ana</UserId>"));
         assert!(t.contains("<Command>/opt/My Tools/flexctl</Command>"));
-        assert!(t.contains(r#"serve --name &quot;A &amp; \&quot;B\&quot; 50% $x&quot;"#), "{t}");
+        assert!(
+            t.contains(r#"serve --name &quot;A &amp; \&quot;B\&quot; 50% $x&quot;"#),
+            "{t}"
+        );
     }
 
     #[test]

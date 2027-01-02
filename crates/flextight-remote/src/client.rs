@@ -12,10 +12,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::compat::{self, HostInfo, Mismatch};
+use super::wake::{self, Mac, WAKE_TIME};
 use super::wire::{
     self, Assembly, HEARTBEAT, LinkError, Opener, Sealer, ToClient, ToHost, incoming,
 };
-use super::wake::{self, Mac, WAKE_TIME};
 use super::{ClientId, RemoteHost};
 use crate::{Command, Event, HostFirmware, JobFailure, LiveTarget, Lost, RowBand, Step, StepError};
 use flextight::firmware::import::Role;
